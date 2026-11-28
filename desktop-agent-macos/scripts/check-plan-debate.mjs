@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   planDebateBriefFromSummary,
   planReviewQuestion,
-  shouldDebatePlan,
+  shouldReviewPlan,
   topicsFromLeadSummary
 } from '../out-test/main/engineering/plan-review.js';
 
@@ -12,14 +12,16 @@ const plan = steps => ({ title: 't', steps, createdAt: 1 });
 const write = { tool: 'fs.writeFile', args: { path: 'a', content: 'x' }, description: '写文件' };
 const read = { tool: 'fs.read', args: { path: 'a' }, description: '读文件' };
 
-test('写文件不再单独触发强制辩题模板', () => {
-  assert.equal(shouldDebatePlan('off', plan([write])).debate, false);
+test('写文件不再单独触发强制辩题模板；off 连评审也不走', () => {
+  assert.equal(shouldReviewPlan('off', plan([write])).reviewRequired, false);
+  assert.equal(shouldReviewPlan('off', plan([write])).debateRequired, false);
 });
 
-test('纯只读短计划：off 关掉；auto/on 都走五段（模型定辩题）', () => {
-  assert.equal(shouldDebatePlan('off', plan([read])).debate, false);
-  assert.equal(shouldDebatePlan('auto', plan([read])).debate, true);
-  assert.equal(shouldDebatePlan('on', plan([read])).debate, true);
+test('纯只读短计划：auto 不评审（L0）；on 才按用户意图走五段', () => {
+  assert.equal(shouldReviewPlan('auto', plan([read])).reviewRequired, false);
+  assert.equal(shouldReviewPlan('off', plan([read])).reviewRequired, false);
+  assert.equal(shouldReviewPlan('on', plan([read])).reviewRequired, true);
+  assert.equal(shouldReviewPlan('on', plan([read])).debateRequired, true);
 });
 
 test('design 计划：五段里的辩题才开辩；材料含观点不含请判断', () => {
@@ -31,7 +33,8 @@ test('design 计划：五段里的辩题才开辩；材料含观点不含请判�
     steps: [read],
     completion: { condition: '评审通过' }
   };
-  assert.equal(shouldDebatePlan('auto', design).debate, true);
+  // 设计文档是 L3：评审与辩论都由系统放行，辩题内容仍归模型。
+  assert.equal(shouldReviewPlan('auto', design).debateRequired, true);
   const question = planReviewQuestion(design);
   assert.match(question, /采用两级缓存/);
   assert.match(question, /一致性问题/);

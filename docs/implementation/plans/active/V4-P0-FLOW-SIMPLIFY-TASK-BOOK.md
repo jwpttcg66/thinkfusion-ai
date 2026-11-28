@@ -212,6 +212,39 @@ ECO 的工程理解能力保留，**改的是触发时机与读取范围**，不
 4 高风险任务进入必要评审；5 真实分歧触发辩论；6 无分歧时不辩论；7 用户 On 生效；
 8 用户 Off 生效；9 不因关闭评审而跳过必要安全检查；10 评审上下文复用，不重复读取同一批文件。
 
+### 5.6 P0-A 实施结果（2026-11-28，状态 IMPLEMENTED + TESTED）
+
+落地位置：`shouldReviewPlan()` / `assessPlanComplexity()` / `PlanReviewDecision` 在
+`plan-review.ts`；调用点在 `orchestrator.reviewPlanWithDebate()` 开头（ECO 之前）；
+`debateRequired` 透传给 `index.ts` 的 `debatePlan` 能力实现。
+
+**与本章的一处有意偏差**：没有保留 `shouldDebatePlan()` 作为第二个入口，而是由
+`shouldReviewPlan()` 一次算出 `reviewRequired` 与 `debateRequired` 两个互相独立的布尔。
+理由：风险、复杂度、门禁、DMOCA 策略这四样输入对两个问题是共用的，拆成两个函数会把同一套
+事实算两遍，界面上还会出现两份可能对不上的理由。拆分语义没有丢——L1 升级出来的评审
+`reviewRequired: true` 而 `debateRequired: false`，即「看一眼，不派辩手」。
+**辩题内容仍 100% 归模型**：`topicsFromLeadSummary()` 只从主导五段的【辩题】段解析，
+没有该段时 `planDebateTopics()` 返回空数组（不得用步数模板造议题）。
+
+十项测试对应关系（`npm run test:plan-review` / `test:review-trigger`，均已并入 `verify`）：
+
+| # | 用例 | 落点 |
+| --- | --- | --- |
+| 1 | auto + L0 不评审、不读 ECO | `check-review-trigger.mjs`「auto + L0：整段跳过」 |
+| 2 | auto + L1 有验收条件不评审 | 同上「auto + L1 有验收条件」 |
+| 3 | auto + L2 多文件写入只进必要评审 | 「auto + L2：评审真的跑起来」 |
+| 4 | auto + L3 高风险必评审 | `check-plan-review.mjs`「L2 与高风险 L3」 |
+| 5 | 真实分歧才辩论（辩题由模型给） | 「议题只从主导五段【辩题】解析」+ `check-review-trigger.mjs`「on + L0」 |
+| 6 | 无分歧不辩论 | 「五段写「无」辩题：不编造辩论」「辩题段写「无」…也不辩论」 |
+| 7 | 用户 On 生效 | 「on 是用户意图」+「评审开关的两端接线」 |
+| 8 | 用户 Off 生效 | 「off + L3：高风险也按用户设置关闭」 |
+| 9 | 关闭评审不关安全检查 | `off` 的 `skippedReason` 点名权限检查/执行结果验证；门禁与 mode 无关 |
+| 10 | 评审上下文复用 | 「ECO 复用：上一轮的包没过期就沿用」+「包过期时明确作废后重建」 |
+
+A09 一并修复：设置界面此前只有 auto/on 两项且会把已存的 `off` 显示成 `on`，工程任务提交链路
+也从未读 `config.debateMode`——`off` 在真机上根本不可达。现三档齐全并接通 `task:submit`。
+
+
 ---
 
 ## 第 6 章 P0-03 执行后审核按需触发（批次 P0-B）

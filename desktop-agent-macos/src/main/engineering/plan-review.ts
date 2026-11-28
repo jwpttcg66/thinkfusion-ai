@@ -1,5 +1,6 @@
 import type { AgentPlan } from '../../shared/contracts';
 import type { EcoEvidenceSummary } from '../../shared/eco';
+import { defaultPolicyForRisk } from '../../shared/dmoca';
 import { ensurePlanDecomposition } from '../../shared/task-decomposition';
 import { planHasObservableEvidence, stepEvidenceKinds } from '../../shared/verification-evidence';
 import {
@@ -234,7 +235,9 @@ const HIGH_RISK_TOOLS = new Set([
 
 /**
  * 不调用模型：按工具族、步数、设计文档与能力门禁估协作等级。
- * 等级只喂 DMOCA/ECO（人数、角色、充分度），**不**替代主导模型写五段定辩题。
+ * 等级喂三处：`shouldReviewPlan`（要不要花这次模型调用）、DMOCA（人数、角色）、
+ * ECO（充分度）。它**不**替代主导模型写五段定辩题——值不值得问由这里判，
+ * 问出什么由模型判。
  */
 export function assessCollaborationRisk(plan: AgentPlan): CollaborationRiskAssessment {
   const steps = plan.steps ?? [];
@@ -277,27 +280,131 @@ export function assessCollaborationRisk(plan: AgentPlan): CollaborationRiskAsses
 }
 
 /**
- * 要不要走方案评审流水线（先五段，再按辩题决定是否辩论）。
- * - `off`：用户设置整段关掉（唯一允许的非模型跳过）
- * - `on` / `auto`：一定先让主导模型写五段。
- *   **辩题 / 是否辩论 / 是否继续审——一定由模型五段决定**，系统不得用 L0/步数启发式代替。
+ * 复杂度是风险之外的另一根轴（任务书 §3.2）：很大的只读检索复杂度高但风险低，
+ * 改一行生产配置复杂度低但风险高。这里只描述规模，不参与「要不要评审」的判定，
+ * 判定用风险等级；两根轴都记进决策，界面才答得出「为什么这次没评审」。
  */
-export function shouldDebatePlan(
+export type PlanComplexityLevel = 'low' | 'medium' | 'high';
+
+export function assessPlanComplexity(plan: AgentPlan): { level: PlanComplexityLevel; reason: string } {
+  const steps = plan.steps ?? [];
+  const writes = steps.filter(step => WRITE_TOOLS.has(step.tool)).length;
+  const families = new Set(steps.map(step => step.tool.split('.')[0]));
+  const reason = `步骤 ${String(steps.length)} · 写入 ${String(writes)} · 工具族 ${String(families.size)}`;
+  const level: PlanComplexityLevel =
+    steps.length > 12 || writes >= 4 ? 'high'
+      : steps.length >= 6 || writes >= 2 ? 'medium'
+        : 'low';
+  return { level, reason };
+}
+
+/** 系统侧的评审策略结果。它不决定任务状态，也不决定要不要开下一轮——那是 Cycle Decision 的事。 */
+export interface PlanReviewDecision {
+  /** 是否进入额外方案审查（主导模型五段）。 */
+  reviewRequired: boolean;
+  /** 评审之后是否允许派辩手。评审不等于辩论：低风险写入值得看一眼，不值得三张嘴。 */
+  debateRequired: boolean;
+  riskLevel: CollaborationRiskLevel;
+  complexityLevel: PlanComplexityLevel;
+  reasons: string[];
+  /** 这次判定读了哪些结构化事实，界面与验收都要能逐条回查。 */
+  evidenceRefs: string[];
+  skippedReason?: string;
+}
+
+/**
+ * 要不要走方案评审流水线，以及评审之后允不允许辩论（ADR 0012）。
+ *
+ * 分工一句话：**系统决定是否值得花一次模型调用；模型决定调用之后的专业判断内容。**
+ * 所以这里只回答 reviewRequired / debateRequired 两个问题；
+ * **辩题、分歧、是否真的辩成一轮——一定仍由主导模型的五段决定**，不得在这里用步数模板造辩题。
+ *
+ * - `off`：用户关闭**可选**的评审与辩论。权限检查、安全检查、计划校验、验收条件、
+ *   执行结果验证都不在这里，关掉它们不是本函数的语义。
+ * - `on`：用户明确开启，按意图走完整流水线（评审 + 允许辩论）。
+ * - `auto`：L0 不评审；L1 默认不评审，只有验收条件缺失或数据类无界读取才升级评审
+ *   （升级评审但不升级辩论）；L2/L3 评审并允许辩论。
+ */
+export function shouldReviewPlan(
   mode: 'auto' | 'on' | 'off' | undefined,
   plan: AgentPlan
-): { debate: boolean; reason?: string; risk?: CollaborationRiskAssessment } {
+): PlanReviewDecision {
   const effective = mode ?? 'auto';
-  if (effective === 'off') {
-    return { debate: false, reason: '这一轮按设置关闭了辩论' };
-  }
   const risk = assessCollaborationRisk(plan);
+  const complexity = assessPlanComplexity(plan);
+  const gate = checkPlanCapabilities(plan);
+  const policy = defaultPolicyForRisk(risk.level);
+  const evidenceRefs = [
+    `plan.kind=${String(plan.kind)}`,
+    `plan.steps=${String((plan.steps ?? []).length)}`,
+    `plan.completion=${plan.completion?.condition ? 'written' : 'missing'}`,
+    `risk=${risk.level}`,
+    `complexity=${complexity.level}`,
+    `gate.family=${gate.family}`,
+    `gate.missing=${String(gate.missing.length)}`,
+    `policy.debate=${policy.debate}`,
+    `policy.modelReview=${policy.modelReview}`
+  ];
+  const shared = {
+    riskLevel: risk.level,
+    complexityLevel: complexity.level,
+    evidenceRefs
+  };
+  const why = (label: string): string[] => [
+    `${label}（${risk.level}：${risk.reasons.join('；')}｜复杂度 ${complexity.level}）`,
+    ...risk.reasons
+  ];
+
+  if (effective === 'off') {
+    return {
+      ...shared,
+      reviewRequired: false,
+      debateRequired: false,
+      reasons: why('设置关闭了可选评审'),
+      skippedReason: '这一轮按设置关闭了方案评审与辩论；权限检查、安全检查、计划校验、关键验收条件与执行结果验证照常执行'
+    };
+  }
+  if (effective === 'on') {
+    return {
+      ...shared,
+      reviewRequired: true,
+      debateRequired: true,
+      reasons: why('设置开启方案评审：主导模型先写【结论/一致/分歧/存疑/辩题】；辩题与是否辩论仍由模型决定')
+    };
+  }
+  if (risk.level === 'L3') {
+    return { ...shared, reviewRequired: true, debateRequired: true, reasons: why('auto：高风险，进入针对性评审') };
+  }
+  if (risk.level === 'L2') {
+    return { ...shared, reviewRequired: true, debateRequired: true, reasons: why('auto：影响范围或判据缺口需要评审') };
+  }
+  if (risk.level === 'L1') {
+    // L1 已有小范围写入：默认只靠规则审核与执行验证收口。但两种「说不清」必须先看一眼——
+    // 验收条件没写（完成后无从判定）与数据类读取（无界查询会把整表灌进上下文）。
+    const needsReview = !plan.completion?.condition || gate.family === 'data';
+    if (needsReview) {
+      const trigger = !plan.completion?.condition ? '完成条件未写明' : `主族 ${gate.family}（数据读取需核对范围）`;
+      return {
+        ...shared,
+        reviewRequired: true,
+        debateRequired: false,
+        reasons: why(`auto：L1 升级到评审，因为${trigger}`)
+      };
+    }
+    return {
+      ...shared,
+      reviewRequired: false,
+      debateRequired: false,
+      reasons: why('auto：L1 小范围写入，规则审核与执行验证足以收口'),
+      skippedReason: 'auto：L1 小范围写入且验收条件已写明，未进入额外方案评审；规则审核与执行结果验证照常'
+    };
+  }
   return {
-    debate: true,
-    reason:
-      effective === 'on'
-        ? '设置开启方案评审：主导模型先写【结论/一致/分歧/存疑/辩题】；辩题/是否辩论一定由模型决定'
-        : `auto：${risk.level}（${risk.reasons.join('；')}）只作协作预算参考；五段、辩题、是否辩论一定由模型决定`,
-    risk
+    ...shared,
+    reviewRequired: false,
+    debateRequired: false,
+    reasons: why('auto：L0 只读/观察类计划，不需要额外方案评审'),
+    skippedReason: `auto：${risk.level}（${risk.reasons.join('；')}）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常`
   };
 }
 

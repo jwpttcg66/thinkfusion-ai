@@ -1,11 +1,12 @@
 /**
  * CB 真机：L0 只读列目录，核对协作克制。
  *
- * 断言：
+ * 断言（触发策略见 ADR 0012，2026-11-28 修订）：
  *   - 任务终态 completed（或失败也记证据）
- *   - 会走方案评审五段（plan.review.progress）；辩题由模型定，无辩题时可 skipped
- *   - 多模辩论不强制（maxExtra=0）；plan.debated 可为 skipped（无辩题）或 completed
- *   - review.ready 的 backend 优先 rules（验证通过时不调模型）
+ *   - L0 只读计划**不进**五段总结：没有 plan.review.progress、没有 lead-summary 增量，
+ *     但 `plan.debated` 必须留下 skipped 记录并写得出跳过原因（AGENTS.md §8：跳过要可见）
+ *   - 多模辩论不强制（maxExtra=0）；辩题由模型定，无辩题时可 skipped
+ *   - review.ready 的 backend 优先 rules（低风险 + 验证通过时不额外调模型，属 P0-B）
  *   - 面板「核心意见」展示数明显小于「88」量级；争议可为 0
  *
  * 用法：
@@ -167,10 +168,14 @@ const dom = await cdp.evaluate(`(() => {
 })()`);
 
 note('task-reached-terminal', Boolean(terminal), terminal ? terminal.status : 'timeout');
+// L0 只读计划的正确形态是「没评审，但留了痕」：plan.debated 有 skipped 记录、
+// 评审进度与五段增量都为 0。评审真跑起来（出现 plan.review.progress）说明触发判据又漂回强制调用。
+const skippedDebates = debated.filter(event => (event.debate?.status ?? event.status) === 'skipped');
 note(
-  'plan-review-five-paragraph',
-  reviewProgress.length > 0 || leadDeltas.length > 0 || debated.length > 0,
-  `plan.review.progress=${reviewProgress.length}; lead-deltas=${leadDeltas.length}; debated=${debated.length}`
+  'plan-review-skipped-for-l0',
+  debated.length > 0 && skippedDebates.length === debated.length && reviewProgress.length === 0 && leadDeltas.length === 0,
+  `debated=${debated.length}; skipped=${skippedDebates.length}; progress=${reviewProgress.length}; lead-deltas=${leadDeltas.length}; ` +
+    `reason=${skippedDebates[0]?.debate?.skippedReason ?? skippedDebates[0]?.skippedReason ?? '（无）'}`
 );
 const debateOk = debated.every(event => {
   const status = event.debate?.status ?? event.status;

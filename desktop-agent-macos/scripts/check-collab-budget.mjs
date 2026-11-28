@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import {
   assessCollaborationRisk,
-  shouldDebatePlan
+  shouldReviewPlan
 } from '../out-test/main/engineering/plan-review.js';
 import {
   shouldModelReviewExecution,
@@ -56,11 +56,16 @@ test('风险定级：只读 L0；带测试的单文件写入 L1；裸写入缺�
   );
 });
 
-test('auto/on：L0 也进五段，由模型定辩题；off 才整段关', () => {
+test('方案评审按风险触发：auto 下 L0 不进五段，on 才按用户意图进，off 整段关（ADR 0012）', () => {
   const read = plan([{ id: '1', tool: 'fs.readFile', args: { path: 'a' } }]);
-  assert.equal(shouldDebatePlan('auto', read).debate, true);
-  assert.equal(shouldDebatePlan('on', read).debate, true);
-  assert.equal(shouldDebatePlan('off', read).debate, false);
+  assert.equal(shouldReviewPlan('auto', read).reviewRequired, false);
+  assert.equal(shouldReviewPlan('on', read).reviewRequired, true);
+  assert.equal(shouldReviewPlan('off', read).reviewRequired, false);
+  const design = plan([{ id: '1', tool: 'fs.readFile', args: { path: 'a.md' } }], {
+    kind: 'design',
+    design: { document: 'doc', viewpoints: ['a'] }
+  });
+  assert.equal(shouldReviewPlan('auto', design).reviewRequired, true);
 });
 
 test('模型审核：验证通过也一定问模型；规则待修项不替代模型结论', async () => {

@@ -3608,7 +3608,10 @@ function registerIpc() {
           ...input,
           planningAdapter: lead.adapter,
           // 记成员 id：进程重启后编排器靠它用 memberAdapter 重建，不会再退回网页。
-          debateAgentIds: [lead.id]
+          debateAgentIds: [lead.id],
+          // 评审开关只有一处解释：设置里的「评审与辩论」。新建工程任务此前从不读它，
+          // 于是界面上选了「关闭」也照样强制评审——同一个开关不能两条入口各判一套。
+          planDebate: config?.debateMode ?? 'auto'
         }
         : input
     );
@@ -6346,7 +6349,7 @@ app.whenReady().then(async () => {
      * 让辩手钻进同一条会话会把计划请求和辩论请求搅在一起。一个 API 成员都
      * 没有时返回 null，编排器会如实记下「未经评审」，而不是假装辩过。
      */
-    debatePlan: async ({ taskId, roundId, planId, plan, userPrompt, ecoEvidence, debateAgentIds, onLeadReady }) => {
+    debatePlan: async ({ taskId, roundId, planId, plan, userPrompt, ecoEvidence, debateAgentIds, debateRequired, onLeadReady }) => {
       if (!debates) return null;
       // 只探本任务要用的模型，且跳过网页：全量探活（含 30 个 OpenCode 模型 + 网页）
       // 会在五段结论前再空等一轮。
@@ -6496,6 +6499,28 @@ app.whenReady().then(async () => {
           ? `五段结论已出，主导模型指定 ${String(topics.length)} 个辩题`
           : '五段结论已出，主导模型未指定辩题，跳过辩论'
       });
+      // 系统判「这次不值得开辩论」时不派辩手，但五段照写——模型真的提出了辩题的话
+      // 必须说出来：把「模型找到了分歧、系统却没辩」藏起来，用户就再没机会改设置。
+      if (!debateRequired) {
+        if (topics.length > 0) {
+          emit({
+            type: 'log', at: Date.now(), taskId, level: 'warn',
+            message: `主导模型提出了 ${String(topics.length)} 个辩题，但本轮按风险判定只做方案评审、不派辩手；要辩可以在设置里把评审调成「开启」`
+          });
+        }
+        return {
+          status: 'skipped' as const,
+          participants: leadPlan.participants,
+          topics: [],
+          summary: leadSummary,
+          leadSummary,
+          expressTarget: brief.expressTarget,
+          expressGoal: brief.expressGoal,
+          skippedReason: topics.length > 0
+            ? `按风险判定只做方案评审、不派辩手（评审不等于辩论）；主导模型提出的 ${String(topics.length)} 个辩题仍记录在五段原文里`
+            : '按风险判定只做方案评审、不派辩手（评审不等于辩论）'
+        };
+      }
       if (brief.topics.length === 0) {
         return {
           status: 'skipped' as const,

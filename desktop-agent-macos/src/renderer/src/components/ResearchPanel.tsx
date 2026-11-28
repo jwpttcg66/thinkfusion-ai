@@ -471,19 +471,22 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
                 {STRATEGIES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
 
-              <h3>辩论</h3>
+              <h3>评审与辩论</h3>
               <p className="muted">
-                默认辩。自动＝主导人找到实质分歧才辩；开启＝即使没有分歧也辩一次。
-                有存疑时会强制核查，不再提供关闭。
+                自动＝按任务风险决定这次值不值得花模型调用：只读小任务不再走五段评审，
+                有实质分歧才辩；开启＝一定评审并允许辩论（辩题仍由主导模型定）；
+                关闭＝只跳过可选的评审与辩论，<b>权限检查、计划校验、关键验收条件与执行结果验证照常</b>。
+                主导没写【辩题】时，【存疑】里的问题会被拿来当辩题——存疑不会被丢掉。
               </p>
               <select
-                value={config.debateMode === 'auto' ? 'auto' : 'on'}
+                value={config.debateMode ?? 'auto'}
                 onChange={event => onConfigChange({
-                  debateMode: event.target.value as 'auto' | 'on'
+                  debateMode: event.target.value as 'auto' | 'on' | 'off'
                 })}
               >
-                <option value="auto">自动（有分歧才辩）</option>
-                <option value="on">开启（一定辩）</option>
+                <option value="auto">自动（按风险评审，有分歧才辩）</option>
+                <option value="on">开启（一定评审、允许辩论）</option>
+                <option value="off">关闭（跳过评审与辩论）</option>
               </select>
 
               <h3>研究轮次（P6）</h3>

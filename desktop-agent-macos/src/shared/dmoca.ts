@@ -196,8 +196,10 @@ export interface DmocaWorkbenchView {
 /**
  * 风险 → 默认参与策略（与 CB L0–L3 对齐，不另建分级）。
  *
- * 人数/角色可按风险克制；**debate / modelReview 不得标 skip**——
- * 辩题、是否辩论、是否审核一定走模型（五段 + 执行后模型审），风险只影响编制规模。
+ * 2026-11-28 ADR 0012 修订：**`on_demand` 是真的按需，不是「换词写 required」。**
+ * 系统按风险与证据决定这次值不值得花一次模型调用（`shouldReviewPlan` /
+ * `shouldModelReviewExecution` 读本策略），`required` 才是一定调用；
+ * 调用之后辩题是什么、审核发现什么问题，仍一定由模型判，风险等级不得代替。
  */
 export function defaultPolicyForRisk(risk: CollaborationRiskLevel): {
   debate: ParticipationDecision['debate'];

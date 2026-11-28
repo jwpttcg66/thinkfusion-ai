@@ -40,7 +40,7 @@ import {
   assessCollaborationRisk,
   checkPlanCapabilities,
   planReviewRounds,
-  shouldDebatePlan
+  shouldReviewPlan
 } from './engineering/plan-review';
 import { checkCodingBudget } from '../shared/coding-workflow';
 import { collectDiffStats, withDiffStats } from './engineering/diff-stats';
@@ -190,6 +190,11 @@ export interface OrchestratorDeps {
     /** ECO：已核验工程证据（路径+摘要），以材料身份交给评审，不是指令。 */
     ecoEvidence?: readonly EcoEvidenceSummary[];
     debateAgentIds?: readonly string[];
+    /**
+     * 评审之后是否允许派辩手（ADR 0012）。五段照写——辩题、是否辩论仍由主导模型判；
+     * 这里只表达「系统认为这次值不值得再花多模型协作的钱」。
+     */
+    debateRequired: boolean;
     /**
      * 五段一出、辩论尚未开始时回调：编排器立刻刷新心跳议题与原文，
      * 避免界面在辩题已定时仍写「主导模型撰写五段结论中」。
@@ -2625,11 +2630,10 @@ export class AgentOrchestrator {
 
     const debate = await this.reviewPlanWithDebate(taskId, roundId, stored);
     this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
-    if (debate) {
-      this.deps.emit({
-        type: 'plan.debated', at: debate.at, taskId, roundId, planId: stored.planId, debate
-      });
-    }
+    // 无条件留痕：跳过也是一条记录，界面上要看得见「这次没评审」以及为什么。
+    this.deps.emit({
+      type: 'plan.debated', at: debate.at, taskId, roundId, planId: stored.planId, debate
+    });
 
     // 完全权限就不再要人点两次：计划审批与逐步骤审批问的都是「这台机器允许
     // 做这些吗」，而这一档已经回答过了。方案评审、NEEDS_ANALYSIS 都是质量
@@ -2734,20 +2738,37 @@ export class AgentOrchestrator {
   }
 
   /**
-   * 方案评审辩论（V2.1 D-03）。
+   * 方案评审（V2.1 D-03，触发策略见 ADR 0012）。
    *
-   * 没辩成也必须留下一条可读的记录：「关闭了辩论」「计划太小」「没有可用成员」
-   * 是三种不同的情况，审批的人需要知道自己看到的是一个没有被评审过的计划。
+   * 一定返回一条可读记录，不返回 null：「按判定不需要评审」「按设置关闭」「没有接入评审能力」
+   * 「没有可用成员」「没有辩题」是五种不同的情况，审批的人要能在方案评审卡上看出
+   * 自己看到的计划到底有没有被评审过。
    */
   private async reviewPlanWithDebate(
     taskId: string,
     roundId: string,
     stored: StoredPlan
-  ): Promise<PlanDebate | null> {
+  ): Promise<PlanDebate> {
     const task = this.tasks.get(taskId);
-    const decision = shouldDebatePlan(task.planDebate, stored.plan);
+    const decision = shouldReviewPlan(task.planDebate, stored.plan);
+    // 不评审就整段跳过，ECO 也不跑：简单任务不再为一次形式化评审读取大量工程上下文
+    // （任务书 §5.4）。跳过返回 skipped 而不是 null——方案评审卡要答得出「为什么没评审」，
+    // 静默返回 null 等于界面上什么都没发生。
+    if (!decision.reviewRequired) {
+      return {
+        status: 'skipped', topics: [], participants: [], summary: '',
+        skippedReason: decision.skippedReason ?? decision.reasons[0] ?? '按判定未进入方案评审',
+        at: Date.now()
+      };
+    }
+    if (!this.deps.debatePlan) {
+      return {
+        status: 'skipped', topics: [], participants: [], summary: '',
+        skippedReason: '这次运行没有接入辩论能力，计划未经评审', at: Date.now()
+      };
+    }
     // DMOCA：记录参与决策（人数/角色/辩论策略），不另建调度器。
-    const risk = decision.risk?.level ?? assessCollaborationRisk(stored.plan).level;
+    const risk = decision.riskLevel;
     // ECO：先准备工程上下文包，正式架构/审核角色受充分度约束（旁听≠已读工程）。
     //
     // 计划本身与工作区路径只算「知道在哪」，不算读过工程：它们分别记为
@@ -2776,6 +2797,10 @@ export class AgentOrchestrator {
     const repoState = this.repoStateFor(task.workspaceRoot);
     // 上一轮的包如果对不上现在的代码/目标，先明确作废再重建：悄悄换一份新包会让
     // 界面以为还是同一份证据，旧包里的行号与调用关系却可能早已指向别处。
+    // 没过期就复用（任务书 §5.4）：`buildPackage(baseResources)` 只带两条
+    // provided_context，等于把上一轮已核验的 sha256 全部清零，于是同一个计划
+    // 每轮都为评审重读一遍同样的文件。版本不变本身就是「复用了哪一份包」的证据。
+    let reusablePackage: EngineeringContextPackage | null = null;
     {
       const previous = projectEcoFromEvents({ workId: taskId, events: this.deps.store.listEvents(taskId) }).package;
       if (previous) {
@@ -2793,6 +2818,8 @@ export class AgentOrchestrator {
             contextVersion: voided.contextVersion,
             reason: voided.invalidatedBy ?? invalidation.reasons.join('；')
           });
+        } else {
+          reusablePackage = previous;
         }
       }
     }
@@ -2810,7 +2837,16 @@ export class AgentOrchestrator {
         ...(version === undefined ? {} : { version })
       });
 
-    let ecoPackage = buildPackage(baseResources);
+    let ecoPackage = reusablePackage ?? buildPackage(baseResources);
+    if (reusablePackage) {
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId,
+        level: 'info',
+        message: `ECO：复用上一轮上下文包 v${String(reusablePackage.contextVersion)}（未过期），本轮不重读已核验的文件`
+      });
+    }
     if (ecoPackage.sufficiency !== 'sufficient') {
       const requestedPaths = planEvidencePaths(stored.plan.steps);
       // ① 模型主动请求（符号/调用关系/测试定位/目录/diff）。这是唯一「模型说要看什么」
@@ -2930,16 +2966,8 @@ export class AgentOrchestrator {
       ],
       userPinned: participation.userPinned
     });
-    if (!decision.debate) {
-      if (!this.deps.debatePlan) return null;
-      return { status: 'skipped', topics: [], participants: [], summary: '', skippedReason: decision.reason, at: Date.now() };
-    }
-    if (!this.deps.debatePlan) {
-      return {
-        status: 'skipped', topics: [], participants: [], summary: '',
-        skippedReason: '这次运行没有接入辩论能力，计划未经评审', at: Date.now()
-      };
-    }
+    // 到这里评审是确定要跑的：不评审的情况已经在读 ECO 之前返回，
+    // 简单任务因此不会为一次形式化评审付工程上下文读取的钱。
 
     // 与知识问答一致：先让主导模型写五段，再按【辩题】决定是否辩论。
     // 议题在 debatePlan 内从五段解析，这里不预造 topics。
@@ -2959,7 +2987,7 @@ export class AgentOrchestrator {
         ...(progressTarget ? { expressTarget: progressTarget } : {}),
         ...(progressGoal ? { expressGoal: progressGoal } : {}),
         ...(progressLeadSummary ? { leadSummary: progressLeadSummary } : {}),
-        ...(decision.reason ? { reason: decision.reason } : {}),
+        ...(decision.reasons.length > 0 ? { reason: decision.reasons.join('；') } : {}),
         maxRounds: plannedRounds.rounds,
         roundsReason: plannedRounds.reason,
         elapsedMs: Date.now() - startedAt, message
@@ -2985,6 +3013,8 @@ export class AgentOrchestrator {
         taskId, roundId, planId: stored.planId, plan: stored.plan,
         userPrompt: live.userPrompt,
         ecoEvidence: engineeringEvidenceOf(ecoPackage),
+        // 评审 ≠ 辩论：L1 升级出来的评审只看五段，不派辩手。辩题有没有、值不值得辩仍由模型定。
+        debateRequired: decision.debateRequired,
         ...(dispatchedIds.length > 0 ? { debateAgentIds: dispatchedIds } : {}),
         onLeadReady: brief => {
           progressTopics = brief.topics;

@@ -1493,7 +1493,8 @@ export interface AgentTask {
    *
    * 和会话里的 `debateMode` 是同一个开关，但在这里必须落一份：任务可能来自
    * 没有会话的执行入口，而且审批发生在计划生成之后，那时已经不该再去读会话。
-   * 老任务没有这个字段，读到时按 `auto` 处理（小计划不辩）。
+   * 老任务没有这个字段，读到时按 `auto` 处理（`auto` 由风险与复杂度决定是否评审，
+   * L0/L1 默认不评审；见 ADR 0012 与 `shouldReviewPlan`）。
    */
   planDebate?: 'auto' | 'on' | 'off';
   createdAt: number;
