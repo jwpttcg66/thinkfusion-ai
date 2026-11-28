@@ -127,6 +127,35 @@
 - 已合并行为被改动，历史上「模型替系统决定」的实现（`63ae383`）会在 git 里留下反转痕迹。
   本 ADR 即是那次反转的正式说明，后来者读这里，不要读提交信息猜。
 
+## 真机采样的三点补记（2026-11-29，P0-D）
+
+裁决本身没改，改的是它对验收的要求。四批真机数据（[验收目录](../implementation/acceptance/v4-p0-flow-20261128/EVIDENCE.md)）
+暴露出三条只看代码看不出来的事实：
+
+1. **「必要评审可达」有一个隐含前提：被接受的计划里真的有写盘或设计步骤。**
+   run1 四场、run2 两场、run3a 一场，**没有一份被接受的计划含 `fs.writeFile/fs.edit/fs.remove`**——
+   模型确实按协议先出只读取证轮（「第 1 轮只读取证」），但续轮的计划多次因
+   「不受支持的工具名」「`Unrecognized key(s): note/status/step`」整份作废，退到最后是一份只读计划。
+   后果：`debate:'required'` / `modelReview:'required'` 这两个 L3 分支在真机上从未被触发，
+   本 ADR 表格里「高风险任务仍必审」是**规则上的仍必审**。所以 P0-A07 的验收必须先看
+   `writeStepRounds>0`，否则测到的只是跳过分支——`check-review-closure.mjs` 改用 L3 计划做 fixture
+   是同一个道理，只是真机这一侧还没有对应样本。
+2. **归档里没有任何一场完成的辩论。** 整改前（`v4-p1-m3-1`/`m3-2`）`plan.debated` 全部写着
+   「这一轮按设置关闭了辩论」，整改后写着「L0 为只读/观察类计划，未进入方案评审」——原因不同，
+   结果都是 `debatesCompleted=0`。因此第 132 行的「真实分歧仍能触发辩论」（P0-A04）目前**只有
+   表驱动断言支撑，真机正向样本为 0**，不能算通过；§10.3「必要辩论仍然有效」这条门槛在补齐
+   带真实分歧的设计类任务之前是挂起状态。跳过留痕本身是达标的（第 3 条实现约束），缺的是正向路径。
+3. **跳过留痕的强度只到「文案可读」，没到「字段可筛」。** `plan.debated` 只有一个发射点，
+   带的是 `debate.skippedReason` 散文，`shouldReviewPlan()` 算出的 `riskLevel` 与 `evidenceRefs`
+   没有并进事件。界面能读、人能核，但没法按「因为 L0 跳过」还是「因为用户 off 跳过」做统计。
+   本 ADR 第 3 条要求的是前者，已满足；要升级到后者，补的应该是事件字段，**不是再写一套判定引擎**。
+
+另有一条正面证据可以坐实第 98~103 行的判断：整改前 `v4-p1-m3-2` 的 `issueId` 是
+`model:1795840945646:issue:0:…` 这种带时间戳的形状，6 条处置全 `accepted` 却仍然 `needsFix=true`、
+连开 5 轮；`issueId` 去时间戳并让处置回流统一决策之后，run3a `simple` 的决策链是
+`REANALYZE → REANALYZE → REPLAN → WAIT_USER`，按「未满足标准集合是否变化」逐级升级而不是空转。
+无限修复循环的根因到 `reviewDecisionInput()` 这一步在真机上闭合。
+
 ## 验收口径
 
 见 [V4 P0 流程简化任务书](../implementation/plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：

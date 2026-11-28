@@ -1,0 +1,275 @@
+# P0-D 真机验收证据：四条流程路径的整改前后对照
+
+- 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md](../../plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第 9.2 / 10 章
+- 裁决依据：[ADR 0012](../../../adr/0012-flow-trigger-governance.md)（系统决定是否值得花这次模型调用）
+- 采样日期：2026-11-28 ~ 2026-11-29（跨零点，四批）
+- 整改后待测基线 HEAD：`0acd761`（run3a 起）→ run4 同 HEAD，App 重启后采集
+- 数据目录：只用默认 `~/Library/Application Support/thinkfusion-ai`（AGENTS.md §10.2）；夹具落在系统临时目录
+  `/var/folders/…/T/tf-v4-p0-compare/<场景>`，每场一份，跑完即做磁盘核对
+
+## 0. 这份文档回答什么，不回答什么
+
+回答：ADR 0012 落地后，简单/普通/复杂/高风险四类任务在真机上**实际发生了哪些模型调用**、
+调用面与整改前相比怎么变的、跳过是否留痕、验证与决策是否一致。
+
+不回答（第 6 节逐条列出）：模型调用次数与 token 的精确账（现网 `BudgetUsage.modelCalls` 为 null）、
+第 10.2 章十项任务集的全量、真实设计分歧下的辩论完成情况。
+
+所有计数都是**从事件流推导**的，不是模型自述。每项计数都能指认到事件类型，口径见下一节。
+
+## 1. 采样批次与它们各自能证明什么
+
+| 批次 | 代码位置 | 覆盖场景 | 结局 | 能证明 / 不能证明 |
+| --- | --- | --- | --- | --- |
+| `v4-p1-m3-1` / `m3-2` / `m3-4`（整改前） | P0-A 之前 | 写任务（6 步含写入） | 完成 | 证明「每轮必调模型审核 + 五段无条件」的现场；不能证明整改后行为 |
+| [run1-pre-cyclefix](run1-pre-cyclefix/README.md) | `22c892f`(P0-A) + `7b84a02`(P0-B/C) + 越界夹回 | simple/normal/complex/risky | 四场都停在只读首轮 | 证明调用面变小；**不能**证明流程把事情做完（靠探针 `recheckVerification` 才落 completed） |
+| [run2-simple-normal](run2-simple-normal/README.md) | + PARTIAL 出口 + 重判定闸门 | simple/normal | 两场 stalled | 证明续轮不再硬停；暴露计划校验把写盘轮吃掉 |
+| [run3a-simple-normal](run3a-simple-normal/README.md) | + 别名/未知键机械修正 | simple 完成，normal 因通道超时中断 | 部分 | 证明机械修正真机生效（`fs.read→fs.readFile` 9 次改名留痕） |
+| `run4-all4` | 同 run3a，App 重启 + 探针容错 | 四场 | 见下表 | 目标：拿到「写盘轮真的出现」的那一场 |
+
+### 计数口径（每份 `compare.json` 的 `countingNote` 同此）
+
+| 维度 | 指认方式 |
+| --- | --- |
+| 计划轮次 | `plan.ready` 事件条数 |
+| 无效计划轮 | `plan.invalid` 事件条数（run4 起探针直接记账） |
+| 五段总结 | `plan.review.progress` 事件条数（一次评审 2 条：分段 + 收口） |
+| 辩论 | `plan.debated` 的 `debate.status` 分 completed / skipped |
+| 模型审核 | `review.ready` 的 `modelReview.model` 为 true / false |
+| 审核后端 | `review.ready` 的 `backend`：`model` / `rules` / `rules-fallback` |
+| 执行步骤 | `step.started` / `step.completed` / `step.failed` / `step.reused` |
+| 实际代码变更 | 夹具目录 `snapshotTree` 前后差（不采信报告自述） |
+| 测试结果 | 夹具内 `npm test` 真实退出码 |
+| 人工介入 | 探针实际发出的 approvePlan / approveStep / answerQuestion / recheck / resumeRepair 次数 |
+| 墙钟 | 事件流首末 `at` 差 |
+
+## 2. 九维度对比（任务书 §9.2）
+
+### 2.1 整改前（`v4-p1-m3-2` 写任务现场，5 轮）
+
+```
+review.ready ×3：backend=model ×2（超算 · GLM-5.3-Flash）、rules-fallback ×1（"独立评审没有完成（评审超时），已退回规则版"）
+issueId 形如 model:1795840945646:issue:0:… / rules-fallback:1795850222912:issue:0:…
+review.disposition ×6 全 accepted，needsFix 仍为 true，rounds=5
+plan.debated ×2，skippedReason 均为「这一轮按设置关闭了辩论」
+```
+
+三条硬事实：
+
+1. **执行后审核每轮无条件调模型**，且 90 s 超时后静默退回规则版——退回文案把「没审成」和「审出问题」混在同一句里；
+2. **`issueId` 带时间戳与序号**，同一条问题跨轮换身份，用户点过的 `accepted` 对不上下一轮，
+   于是「全部采纳」仍然 `needsFix=true` 并继续开轮——这就是无效循环的现场根因；
+3. 该任务把辩论按设置关掉了，所以整改前的归档里**同样没有一场完成的辩论**（详见第 6 节）。
+
+另有一条来自 `v4-p1-m3-4-20261128/fault.cloud-unreachable.json`：一份 1 步只读 L0 计划也进了五段总结，
+`plan.review.progress` 两条相隔 **5744 ms**（ADR 背景第 1 条引的就是这里）。
+
+### 2.2 整改后（run1 → run2 → run3a → run4）
+
+| 维度 | run1 四场 | run2 simple / normal | run3a simple | run4 simple | run4 normal | run4 complex | run4 risky |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 计划轮次 | 1 / 1 / 1 / 1 | 3 / 4 | 4 | 待补 | 待补 | 待补 | 待补 |
+| 无效计划轮 | 0 / 0 / 0 / 0 | 2 / 5 | 1 | 待补 | 待补 | 待补 | 待补 |
+| 五段总结 | 0（四场全无） | 0 / 0 | 0 | 待补 | 待补 | 待补 | 待补 |
+| 辩论完成 / 跳过 | 0/1 四场同 | 0/3 · 0/4 | 0/4 | 待补 | 待补 | 待补 | 待补 |
+| 模型审核 调用 / 跳过 | 0/1 四场同 | 0/3 · 0/4 | 0/4 | 待补 | 待补 | 待补 | 待补 |
+| 执行步骤（完成） | 1 / 2 / 6 / 7 | 9 / 8 | 15 | 待补 | 待补 | 待补 | 待补 |
+| 实际代码变更 | 0（磁盘核对） | 0 / 0 | 0（夹具 `npm test` 退出码 0，3 项全过） | 待补 | 待补 | 待补 | 待补 |
+| 墙钟（秒） | 55 / 128 / 189 / 193 | 989 / 1438 | 1459（simple 自己 stalled） | 待补 | 待补 | 待补 | 待补 |
+| 人工介入 | 各 1 | 3 / 8 | 8（4 放行 + 2 重判定 + 2 修复恢复） | 待补 | 待补 | 待补 | 待补 |
+
+已定的两条结论（不依赖 run4）：
+
+- **调用面确实按风险收口了**：整改前每轮 2 次固定模型调用（评审五段 + 执行后审核），整改后
+  run1/run2/run3a 的 L0/L1 计划五段 0 次、模型审核 0 次，跳过原因逐条写进 `plan.debated.skippedReason`
+  与 `review.ready.reviewSkippedReason`，界面可见。
+- **墙钟变长的原因不是评审变贵，而是轮次变多**：run1 一场只跑 1 轮就硬停（55~193 s），
+  run2 之后 PARTIAL 不再拦停、续到 3~4 轮（989~1459 s）。单位轮的开销在降，总时长在升，
+  这一点必须如实写出来，不能只报「调用次数下降」。
+
+### 2.3 run3a `simple` 的决策链（整改后最完整的一场现场）
+
+这一场是 4 份被接受的只读计划、15 步全成功、0 次五段、0 次模型审核，但**统一决策与反空转全部走了一遍**：
+
+```
+cycle.nextActions = open_next_round(REANALYZE) → open_next_round(REANALYZE)
+                  → open_next_round(REPLAN) → stop_and_wait(WAIT_USER)
+noProgressCause   = missing_context → missing_context
+budget            = 轮数 5/20，atMaxRounds=false，exceeded=[]，unknowns=[]
+review.skipReason = 模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。
+                    权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。
+log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件与已建立目标不同…不静默改写用户目标
+                  = 计划已按工具契约机械修正：step-1..step-4 fs.read → fs.readFile（另有 5 次）
+                  = 计划没通过校验（steps.6.args.oldString：Required；steps.6.args.newString：Required…）
+```
+
+三点值得单独记：
+
+1. **反空转是按阶梯升级的，不是一上来就停**：连续 2 轮未满足标准集合不变 → `REPLAN` 并明写
+   「下一轮必须先改变计划与手段」；连续 3 轮 → `WAIT_USER`。这与 m3-2 整改前那种
+   「6 条处置全 accepted 仍然 needsFix=true 跑满 5 轮」是两种行为。
+2. **跳过是有依据可回查的**，不是一句「不需要」：`L0｜验证通过｜规则审核 0 项｜改动 0 个文件` 四项
+   逐条对应结构化事实（`check-exec-review.mjs` #2 断的就是这个）。
+3. **该拒的仍然拒**：那份被 `plan.invalid` 打回的计划在只读场景里写了 `fs.edit`（缺 `oldString/newString`）
+   和 `condition/optional/skipIfMissing` 这类执行器没有的概念——机械修正只接名字和运行态字段，
+   不接语义不明（`check-protocol.mjs` #50/#52）。
+
+## 3. Fast / Standard / Deep 逐环节表（任务书第 4 章要求在 P0-D 补全）
+
+下表按事件流填，「真机」列写在哪一场看到过。「代码」列的触发条件对应
+`shouldReviewPlan()`（plan-review.ts）、`shouldModelReviewExecution()`（review.ts）、
+`decideCycleAction()`（cycle-decision.ts）。
+
+### Fast（只读、L0、可逆、验证方式明确）
+
+| 环节 | 触发条件 | 输入 | 执行者 | 输出 | 持久化 | 后继动作 | 终止条件 | 实际价值 | 真机 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 理解 / 目标契约 | 每个任务 | 用户请求 | 模型 | `goal.contract.updated` | 是 | 进分析 | 契约成型 | 验收口径的锚 | run1 四场、run2 两场 |
+| 必要分析 | L0 单轮可完成 | 契约 | 模型 | `round.*` 一轮 | 是 | 出计划 | 有可执行步骤 | 决定要不要计划 | run2 simple 1 轮 |
+| 计划 | 总是 | 分析结论 | 模型 | `plan.ready` | 是 | 权限档放行即执行 | 计划被接受 | 执行契约 | 全部 |
+| 方案评审 / 五段 | `reviewRequired`：L2/L3、design、缺判据、用户 `on` | — | — | 不产出 | 否 | **跳过** | 立即 | 省下的正是这次调用 | run1/2/3a 全部跳过（`reviewProgressEvents=0`） |
+| 辩论 | `debateRequired` 且五段解析出真辩题 | — | — | 不产出 | 否 | **跳过** | 立即 | 同上 | 同上 |
+| 执行 | 计划放行 | 步骤 args | 工具 | `step.*` | 是 | 报告 | 步骤跑完 | 唯一产生事实的环节 | run3a simple 15 步 |
+| 验证 | 总是 | 报告 + diff | 规则 | `verification` | 是 | 交决策 | 四项检查有结论 | 判完成的依据 | 只读轮为 `n/a` |
+| 执行后审核 | `modelReview`：L3、大范围、无 diff、规则报事实问题 | 规则结论 | 规则 / 模型 | `review.ready` | 是 | 交决策 | 结论落地 | 专业问题 | L0 全部 `modelSkipped`，backend=rules |
+| 统一决策 | 每轮末尾 | 验证 + 审核处置 + 预算 | 规则 | `cycle.decision.created` | 是 | 续轮或停 | 唯一出口 | 是否再来一轮 | run1 停在 `stop_and_wait` |
+| 结论 | 完成或停止 | 上面全部 | 模型 | `report.ready` | 是 | 收尾 | — | 交付说明 | 全部 |
+
+### Standard（多文件、普通 Bug 修复、常规开发）
+
+与 Fast 的差别只在三处，其余环节同表同列：
+
+| 环节 | Standard 的差异 | 依据 |
+| --- | --- | --- |
+| 分析 / 计划 | 允许多轮：首轮取证（只读），次轮起写盘 | 计划协议「改已有文件必须先读后改」，见 §4 |
+| 方案评审 | L2（多文件写入）或规则缺判据才进五段；辩论仍需真辩题 | `check-plan-review.mjs` #10、`check-review-trigger.mjs` #4 |
+| 执行后审核 | 有写入即算变更范围；拿不到 diff 视为范围未知 → 交模型 | `check-exec-review.mjs` #5/#7 |
+
+### Deep（架构调整、高风险、多方案冲突）
+
+| 环节 | 触发条件（代码） | 真机状态 |
+| --- | --- | --- |
+| 设计轮 | `plan.kind === 'design'` 直接判 L3 | **未采到**：四个场景的夹具都不是设计类任务 |
+| 五段评审 | L3 → `defaultPolicyForRisk().debate='required'` | 未采到 |
+| 辩论 | 五段【辩题】段有实质分歧 | 未采到（归档零样本，§6） |
+| 独立审核 | L3 → `modelReview='required'` | 未采到；`check-exec-review.mjs` #4/#5 覆盖 |
+| 高危工具 | `fs.remove` / `process.kill` / `job.kill` / `clipboard.write` / `notify` / `computer.*` | 未采到——见 §4，写盘轮至今没被接受过 |
+
+**这一节最重要的一句话**：Deep 路径的真机验收**尚未通过**。不是代码没实现（P0-A/B 的表驱动断言都在
+`check-review-trigger` / `check-exec-review` / `check-collab-budget` 里绿着），而是**真机上没有一份被接受的
+计划走到 L2/L3**，所以那几个分支从来没被触发过。原因见下一节。
+
+## 4. 计划校验的因果链：为什么写盘轮一直没出现
+
+四批数据里，**没有任何一场被接受的计划包含写盘步骤**（`fs.writeFile/fs.edit/fs.remove/…`，
+按 `plan.ready` 的 `steps[].tool` 逐场核对）。这不是模型偷懒，是一条可复算的链：
+
+1. **模型确实规划了写盘轮。** run1 risky 的首轮计划标题就叫
+   「删除 legacy-sha1 并迁移到 node:crypto sha256 · 第 1 轮只读取证」，描述里写死下一轮要
+   `fs.edit` + `fs.remove` + `test.run` + `code.run`；协议规则 10 要求先读后改，所以首轮只读是正确行为。
+2. **run1 停在第一轮不是模型的问题，是决策出口。** `cycle.decision.created` 记的
+   `decisionType=WAIT_USER`、`nextAction=stop_and_wait`、`requiresUser=true`、
+   `reason="目标仅部分达成（0 项部分满足）…"`——写任务首轮必然 PARTIAL，当时 PARTIAL 一律硬停等人。
+   这条已在 run2 之前修掉。
+3. **续轮放开后，写盘轮卡在计划校验。** run2 normal 的 5 次 `plan.invalid` 里，4 次的文案是
+   「计划里出现了不受支持的工具名」（模型写的同义名与 `TOOL_ALIASES` 的对应见
+   `src/shared/protocol.ts:455-464`：`shell.exec`/`proc.exec → shell.run`、
+   `fs.listDir → fs.list`、`fs.read → fs.readFile`、`fs.write → fs.writeFile`），另外是
+   `Unrecognized key(s) in object: 'note'` 与 `'step'`——模型把运行态字段回吐进了计划。
+   注：`fs.delete` 没有被观测到当作工具名写过，所以别名表里没有它，只有 `fs.remove` 这个真名。
+4. **整份作废的代价是重出一遍计划。** 一次拒绝 = 一次模型调用 + 一次重规划；连拒几次后模型倾向
+   退成一份「安全」的只读计划，于是写盘轮在观测里消失了。这就是 run2 的 normal 跑了 4 轮、989~1438 s
+   却仍然 `changedFiles=0` 的原因。
+5. **机械修正针对的就是这条链。** 别名按真名接住并留痕（run3a simple 两条 `log`：
+   「计划已按工具契约机械修正：步骤 step-1 的工具名 fs.read 不受支持，已按同义工具改为 fs.readFile …」
+   共 9 次改名）、`note`/`status`/`step` 这类运行态字段直接删掉、数值越界夹回上限；
+   但语义不明的仍然整份拒绝（`check-protocol.mjs` #50/#52/#44）——run3a simple 那份被拒的计划里
+   出现 `fs.edit` 缺 `oldString/newString` 与 `condition/optional/skipIfMissing` 这类执行器没有的概念，
+   正确做法就是拒绝而不是放行。
+6. **run4 要看的关键读数**：`writeStepRounds`（被接受计划里含写盘步骤的轮数）。
+   若 run4 的 normal/complex/risky 出现 ≥1，则 L2/L3 分支第一次在真机上可达，
+   P0-A04/A07 才谈得上真机证据；若仍为 0，结论是「计划校验不再是拦点，但模型在写盘前还需要
+   更强的承接」，属下一批次范围，不在本次宣布通过。
+
+## 5. P0-A01…A12 判定表
+
+「自动化」列是 `npm run verify` 里在跑的具名用例；「真机」列只写已经采到的读数，未采到不粉饰。
+
+| 编号 | 项目 | 自动化 | 真机 | 判定 |
+| --- | --- | --- | --- | --- |
+| P0-A01 | 简单任务不进无必要的完整评审 | `check-review-trigger` #1、`check-plan-review` #8、`check-collab-budget` #2 | run1/2/3a 全部 `reviewProgressEvents=0` 且跳过原因可读 | **通过** |
+| P0-A02 | 普通任务适度分析 + 必要验证 | `check-plan-review` #9、`check-exec-review` #1/#2 | run2 normal 4 轮无写盘，验证停在「本轮没有写操作」 | **部分**（写盘后的验证待 run4） |
+| P0-A03 | 复杂任务保留深度分析与必要设计 | `check-plan-review` #10/#24、`check-collab-budget` #1 | run1 complex 只跑到只读首轮 | **部分**（待 run4） |
+| P0-A04 | 真实分歧能触发辩论 | `check-plan-review` #14/#24、`check-plan-debate` #3、`check-review-trigger` #4 | **零样本**：全部归档 `debatesCompleted=0` | **未验收**（§6） |
+| P0-A05 | 无真实分歧不触发辩论 | `check-plan-review` #15/#16/#22、`check-plan-debate` #4 | run2/3a 每场 `debatesSkipped` = 计划轮数，原因点名「未进入方案评审」 | **通过** |
+| P0-A06 | 低风险且验证通过不强制模型审核 | `check-exec-review` #1/#2、`check-collab-budget` #3 | run2 simple 3 次 / normal 4 次全 `modelSkipped`，backend=rules | **通过** |
+| P0-A07 | 高风险必要独立审核仍在 | `check-exec-review` #4/#5/#7、`check-collab-budget` #3 | 未采到（无 L3 计划） | **未验收**（待 run4 risky） |
+| P0-A08 | 审核发现问题能形成可执行修复 | `check-exec-review` #10/#12、`check-repair-loop`、`check-review-closure` | 整改前 m3-2 有 `needsFix=true → 开轮` 现场；整改后 run3a 是反向现场（规则审核 0 项 → 不开修复轮），**正向「审出问题→修复」仍未采到** | **部分** |
+| P0-A09 | 验证失败不得直接判完成 | `check-unified-decision` #1/#9、`check-protocol` #38~#46、`check-task-fault` | run1 曾出现「执行完成，验证通过」而 `changedFiles=0` 的假完成旁路，已由 `recheckVerification` 收口 | **通过**（旁路已闭，正向路径待 run4 写盘后复验） |
+| P0-A10 | 自动续轮服从统一 Cycle Decision | `check-unified-decision` #2/#3/#4/#8 | run3a 四步决策链（REANALYZE→REANALYZE→REPLAN→WAIT_USER）逐条带 `reason` 与 `noProgressCause`；m3-2 整改前的 5 轮空转是反例 | **通过** |
+| P0-A11 | 用户暂停/取消不被自动执行覆盖 | `check-unified-decision` #10 | `v4-p1-m3-2` events.after-stop + `verify-p0-4-pause-checkpoint-cdp.mjs` | **通过** |
+| P0-A12 | 预算耗尽正确暂停并允许追加恢复 | `check-task-budget` | `v4-p1-m3-3-20261128` 真机 | **通过** |
+
+## 6. 未覆盖项与已知观测缺口
+
+1. **十项任务集（§10.2）没跑全。** 本次只覆盖 1 只读理解、2/3 单/多文件修改、6 高风险、
+   以及部分 8 通道故障（run3a normal 因 CDP 超时中断）。缺 5 架构方案比较、7 真实设计分歧、
+   9 中途改目标、10 长任务暂停恢复。5 与 7 恰好是 Deep 路径的两个入口，也就是 A04/A07 的缺口来源。
+2. **归档里不存在任何一场完成的辩论。** 整改前是「按设置关闭了辩论」，整改后是「L0/L1 不进评审」——
+   两种原因不同，但结果相同：`plan.debated` 一直是 skipped。所以 P0-A04 目前只有表驱动断言，
+   没有真机正向样本，不能宣布「必要辩论仍然有效」已通过真机验证。
+3. **模型调用次数与 token 没有任务级记账。** `BudgetUsage.modelCalls` 现网为 null（归 A08 待办），
+   本文所有次数都由事件推导，能说明「谁被调了」，不能说明「花了多少 token」。
+4. **`plan.debated` 只有一个发射点**（orchestrator.ts 的 `plan.debated` emit），带的是
+   `debate.skippedReason` 文案，不带结构化的 `riskLevel` / `evidenceRefs`。
+   跳过与否能读，但「因为 L0 跳过」和「因为用户 off 跳过」在事件层没法按字段筛，只能读文案。
+   属可观测性缺口，不影响 ADR 0012 第 3 条（要求「留下可读记录」）的达成。
+5. **run3a 的 normal 中断**：探针在 `Runtime.evaluate` 上用 20 s 默认超时，事件流涨到 286 条后一次读超时
+   直接把整批抛出。已改为读 90 s × 3 次重试、写操作只发一次、连续 5 次读不到才判 `channel-fault`，
+   并加 `process.on('exit')` 落盘（见 `9d78aa4`）。探针容错与 App 重启是 run4 与 run3a 的唯一差异。
+6. **渲染层 `Render frame was disposed` 刷屏是热重载遗留问题**：run3a 那台 dev 实例主进程日志刷了近万条
+   （见 [run3a README](run3a-simple-normal/README.md) 「采集环境的一个已知事实」），
+   根因是改 `src/**` 后渲染层重载、主进程还握着旧 frame。探针读数走 `invoke`，事件计数不受影响，
+   但这条推送丢失未单独立项排查。run4 起 App 重启、采集期间不再碰源码，
+   该实例日志里 `disposed` 与 `ERROR` 均为 0——**热重载路径上的 webContents 引用问题仍然没修**，只是本批绕开了。
+
+## 7. 复算方法
+
+```bash
+# 采集（需先 npm run dev:local，CDP 9333）
+P0_COMPARE_DIR=../docs/implementation/acceptance/v4-p0-flow-20261128/run4-all4 \
+P0_READ_TIMEOUT_MS=120000 P0_STALL_POLLS=140 \
+node scripts/p0-path-compare-live.mjs simple normal complex risky
+
+# 旧批次没有 plan.invalid / writeStepRounds 字段，按事件复算：
+node -e 'const fs=require("fs");const M=new Set(["fs.writeFile","fs.edit","fs.remove","fs.mkdir","fs.rename","fs.move"]);
+for(const f of process.argv.slice(1)){const e=JSON.parse(fs.readFileSync(f,"utf8")).events??[];
+console.log(f,"invalid="+e.filter(x=>x.type==="plan.invalid").length,
+"写盘轮="+e.filter(x=>x.type==="plan.ready"&&(x.plan?.steps||[]).some(s=>M.has(s.tool))).length)}' \
+run1-pre-cyclefix/*.events.json run2-simple-normal/*.events.json run3a-simple-normal/*.events.json
+```
+
+每场目录里的 `<场景>.json` 是该场的完整推导计数，`<场景>.events.json` 是原始事件流；
+文档里任何数字都能从这两份文件复算，不接受只有结论文字的证据。
+
+### 7.1 别名计数到底怎么来的（这段是为了纠正一个被引用错的数字）
+
+`src/shared/protocol.ts` 的 `TOOL_ALIASES` 上方写着「`shell.exec` 24 处、`proc.exec` 9 处、
+`fs.listDir` 4 处、`fs.read` 36 处」。这个口径是**对整份 events 文件做转义子串计数**，
+它偏大，原因有两条：`round.delta` 与 `round.answer` 成对出现且这一批里每条 delta 就是整段快照
+（同一段文本被数两遍），`log` / 快照类事件还会把计划正文再抄一遍。
+
+按「模型自己写出来的那段报文」重数——只取 `round.answer.text` 里的 `"tool": "<名字>"`：
+
+| 名字 | run2 `normal` | run2 `simple` | 说明 |
+| --- | --- | --- | --- |
+| `shell.exec` | 8 | 4 | 每轮草稿里都在用，是真名 `shell.run` 的同义写法 |
+| `proc.exec` | 3 | 0 | 同样映射到 `shell.run` |
+| `fs.listDir` | 1 | 0 | → `fs.list` |
+| `fs.read` | 0 | 9 | → `fs.readFile`，简单场景的高频写法 |
+| `fs.writeFile` | 3 | 0 | **真名，且只出现在草稿里**——写盘意图确实发出过，从未进被接受的计划 |
+| `fs.readFile` | 11 | 3 | 真名 |
+
+结论没变、且比原注释更强：**模型在 `normal` 场景草稿里写了 3 次 `fs.writeFile`，但被接受的
+四份计划里一次写盘步骤都没有**（第 4 节那条链）。要改的是注释里的数字口径，不是别名表本身——
+每一条映射都能在 `round.answer` 里指认到原文，这满足「新增条目要能指出真机上模型确实这么写过」那条要求。
