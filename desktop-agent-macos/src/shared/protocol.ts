@@ -345,6 +345,9 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
     next.steps = next.steps.map((step, index) => {
       if (!step || typeof step !== 'object' || Array.isArray(step)) return step;
       const item = { ...(step as Record<string, unknown>) };
+      // id 只是个标识符：模型把「step-1」写成 1（run6c 真机 steps.0.id Expected string）
+      // 不改变任何一步会执行什么，数字转字符串是纯机械修正；缺 id 才补默认值。
+      if (typeof item.id === 'number' || typeof item.id === 'bigint') item.id = String(item.id);
       if (!item.id) item.id = item.stepId ?? `step-${String(index + 1)}`;
       delete item.stepId;
       // 工具名别名不在这里改：交给下面的机械修正，改了什么要能写进 planNotes 给审批的人看。
@@ -373,8 +376,12 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       // 都没进过被接受的计划。这串里 note / expect / dependsOn（还有 checksCategory、
       // description、acceptance、acceptanceCriteria）schema 本来就认（contracts.ts 的
       // stepNotes，M3-4d 与 P0-D 二轮补的），照 .strict() 原样放行、评审材料能看到，
-      // 这里不碰；run6 normal 又抓到第八个：category ×4（8 步草稿整份作废，写盘轮
-      // 再一次没被接受）。
+      // 这里不碰；run6 normal 抓到第八个 category ×4（8 步草稿整份作废，写盘轮
+      // 再一次没被接受），run6c 又抓到三个零语义键：why（纯注释）、expectedExitCode
+      // （shell.run 执行器不校验退出码，删=无变化）、createDirs（fs 写工具本就自动
+      // 建父目录，删=无变化）。删=语义不变的才进这份清单；allowMissing / fallback /
+      // condition / optional / skipIfMissing 这类「有条件执行」是执行意图，删掉等于
+      // 把模型的话改成必然执行，照旧整份拒绝并念出键名。
       delete item.purpose;
       delete item.reason;
       delete item.writes;
@@ -388,6 +395,9 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       delete item.satisfiesCriteria;
       delete item.dynamic;
       delete item.category;
+      delete item.why;
+      delete item.expectedExitCode;
+      delete item.createDirs;
       // 真机第二轮里模型还会回吐两个不属于它的键：`step: 1` 是人写的序号（id 上面已经补过），
       // `status: "planned"` 是运行态字段被模型照抄回来。删掉，不让它把整份计划顶掉；
       // 但执行意图键不在此列——`optional` / `skipIfMissing`（这步可以不做）、`condition`

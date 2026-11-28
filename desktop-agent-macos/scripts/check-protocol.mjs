@@ -743,6 +743,44 @@ test('汇总报错去重逐字重复的片段', () => {
   assert.match(message, /optional/, '不同的拦点照旧并列');
 });
 
+// run6c 真机：模型把步骤 id 写成数字（steps.0.id Expected string, received number）。
+// id 只是个标识符，数字转字符串不改变任何一步会执行什么——机械修正掉，不顶掉整份计划。
+test('数字步骤 id 机械转字符串，不再作废整份计划（run6c 真机）', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 1, tool: 'fs.readFile', args: { path: 'src/a.js' } },
+    { id: 2, tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].id, '1');
+  assert.equal(result.plan.steps[1].tool, 'fs.writeFile');
+});
+
+// run6c 真机又抓到三个零语义回声键：why（纯注释）、expectedExitCode（shell.run 执行器
+// 不校验退出码，删=无变化）、createDirs（fs 写工具本就自动建父目录，删=无变化）。
+// 删掉它们不改变任何一步会执行什么；args 一个字段都不许动。
+test('run6c 零语义回声键 why/expectedExitCode/createDirs 删掉即可，不顶掉写盘步骤', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' },
+      why: '按验收条件改', expectedExitCode: 0, createDirs: true }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].tool, 'fs.writeFile');
+  assert.deepEqual(result.plan.steps[0].args, { path: 'src/a.js', content: 'x' },
+    '回声键只准从步骤上删，不准动 args');
+});
+
+// 意图键拒绝面扩大一档：run6c 里模型还发明了 allowMissing（读不到就跳过）与
+// fallback（失败了换命令）——删掉等于把「有条件执行」改成「必然执行」，照旧整份拒绝。
+test('执行意图键照旧拒绝：allowMissing / fallback', () => {
+  for (const [key, value] of [['allowMissing', true], ['fallback', 'npm run build']]) {
+    const result = parseAnswer(fenced(plan({ steps: [
+      { id: 's1', tool: 'fs.list', args: { path: '.' }, [key]: value }
+    ] })), { taskId: TASK, roundId: ROUND });
+    assert.equal(result.kind, 'invalid', `${key} 不该被悄悄放行`);
+    assert.match(result.error, new RegExp(key), `拒绝 ${key} 时要念出键名`);
+  }
+});
+
 // schema 认的说明性键照原样保留（评审材料能看到），这正是 stepNotes 存在的意义；
 // 抽查 run4 频次最高的三个，防止有人把「删回声键」扩大成「删一切多余键」。
 test('合法说明键保留：note / expect / dependsOn 原样过，不被删也不被判非法', () => {
