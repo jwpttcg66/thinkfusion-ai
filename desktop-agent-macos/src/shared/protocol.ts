@@ -21,7 +21,7 @@ export type ParseResult =
   | { kind: 'none' }
   | { kind: 'invalid'; error: string }
   | { kind: 'conflict'; blocks: number }
-  | { kind: 'plan'; plan: AgentPlan }
+  | { kind: 'plan'; plan: AgentPlan; argNotes?: string[] }
   | { kind: 'clarification'; questions: string[] }
   | { kind: 'complete'; summary: string };
 
@@ -412,6 +412,62 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
   return value;
 }
 
+/**
+ * 计划里「数值越界」按 schema 自己报的上下界夹回来，并把改了什么留在 `argNotes`。
+ *
+ * 真机上一个「只读列出文件名和行数」的简单任务：模型把扫描参数写超了（`maxDepth: 10` 对 fs.list
+ * 上限 6、`maxEntries: 1000` 对上限 500），三轮 `plan.invalid` 报的都是这一类越界，430 秒后停在
+ * `blocked`（证据 `docs/implementation/acceptance/v4-p0-flow-20261128/before-clamp-d9d22efd.events.json`）。
+ * 这些数是扫描深度的护栏，不是「要做什么」的语义——夹回上限执行的仍是模型要的那件事，
+ * 白烧的却是整轮调用。
+ *
+ * 边界在哪：只夹 `steps.*.args.*` 上 zod 报的 `too_big` / `too_small`，且**剩余问题必须
+ * 全是这一类**。未知键、缺必填、字符串越界（截断查询词会改变要搜什么）一律照旧整份拒绝，
+ * 否则这里就成了悄悄放宽计划校验的后门。上限的唯一定义处仍是 contracts.ts 的 schema，
+ * 本函数不另抄一份数。
+ */
+type BoundIssue = { path: (string | number)[]; code: string; maximum?: unknown; minimum?: unknown };
+type ArgClamp = { stepIndex: number; stepId: string; key: string; from: number; to: number };
+
+function collectArgBoundClamps(issues: readonly BoundIssue[], steps: readonly unknown[]): ArgClamp[] | null {
+  const clamps: ArgClamp[] = [];
+  for (const issue of issues) {
+    const path = issue.path;
+    if (issue.code !== 'too_big' && issue.code !== 'too_small') return null;
+    if (path.length !== 4 || path[0] !== 'steps' || path[2] !== 'args') return null;
+    const stepIndex = path[1];
+    if (typeof stepIndex !== 'number') return null;
+    const step = steps[stepIndex] as { id?: unknown; args?: Record<string, unknown> } | undefined;
+    const key = String(path[3]);
+    const raw = step?.args?.[key];
+    // 只夹数值：字符串的 too_big 代表「内容被改短了」，那是换语义不是越界。
+    if (typeof raw !== 'number') return null;
+    const bound = issue.code === 'too_big' ? issue.maximum : issue.minimum;
+    if (typeof bound !== 'number') return null;
+    clamps.push({ stepIndex, stepId: typeof step?.id === 'string' ? step.id : `#${String(stepIndex + 1)}`, key, from: raw, to: bound });
+  }
+  return clamps.length > 0 ? clamps : null;
+}
+
+function parsePlanWithBoundClamp(normalized: Record<string, unknown>): { plan: AgentPlan; argNotes: string[] } {
+  const first = PlanSchema.safeParse(normalized);
+  if (first.success) return { plan: first.data, argNotes: [] };
+  const steps = Array.isArray(normalized.steps) ? normalized.steps : [];
+  // zod 的 issue 是纯对象，这里只读 path/code/maximum/minimum 四个字段。
+  const clamps = collectArgBoundClamps(first.error.issues as unknown as BoundIssue[], steps);
+  if (!clamps) throw first.error;
+  const patched = JSON.parse(JSON.stringify(normalized)) as { steps: { args?: Record<string, unknown> }[] };
+  for (const clamp of clamps) patched.steps[clamp.stepIndex].args![clamp.key] = clamp.to;
+  const second = PlanSchema.safeParse(patched);
+  // 夹完还是过不了：说明越界不是唯一原因，回到原来的严格报错，不拿夹数当挡箭牌。
+  if (!second.success) throw first.error;
+  return {
+    plan: second.data,
+    argNotes: clamps.map(clamp =>
+      `步骤 ${clamp.stepId} 的 args.${clamp.key} 越界（模型写 ${String(clamp.from)}），已按工具上限改为 ${String(clamp.to)}`)
+  };
+}
+
 export function parseAnswer(
   text: string,
   expected: { taskId: string; roundId: string },
@@ -459,14 +515,14 @@ export function parseAnswer(
 
   try {
     if (type === 'plan') {
-      const plan = PlanSchema.parse(normalizePlanShape(value));
+      const { plan, argNotes } = parsePlanWithBoundClamp(normalizePlanShape(value));
       if (plan.taskId !== expected.taskId) {
         return { kind: 'invalid', error: `计划 taskId 不匹配（期望 ${expected.taskId}，实际 ${plan.taskId}）` };
       }
       if (plan.roundId !== expected.roundId) {
         return { kind: 'invalid', error: `计划 roundId 不匹配（期望 ${expected.roundId}，实际 ${plan.roundId}）` };
       }
-      return { kind: 'plan', plan };
+      return { kind: 'plan', plan, ...(argNotes.length > 0 ? { argNotes } : {}) };
     }
 
     if (type === 'clarification_required') {

@@ -547,9 +547,89 @@ test('续跑报告带 reusedFrom 的复用步骤必须通过 schema', () => {
   );
 });
 
+// P0-D 真机证据：一个「只读列目录」的简单任务连开三轮 plan_repair，每轮等 2–3 分钟模型，
+// 最后停在 blocked——三轮的失败原因都是 `maxDepth` / `maxEntries` 这类数值越界。
+// 越界的数夹回上限不改变「要跑什么」，白烧的却是整轮。
+test('数值越界按 schema 上限夹回，不再为「扫多深」作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 10, maxEntries: 5000 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].args.maxDepth, 6, 'fs.tree.maxDepth 的上限是 6');
+  assert.equal(result.plan.steps[0].args.maxEntries, 500, 'fs.tree.maxEntries 的上限是 500');
+});
+
+test('夹回必须留下改了什么：原值、新值、字段名都要说得出', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 10 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.ok(Array.isArray(result.argNotes) && result.argNotes.length === 1,
+    `argNotes=${JSON.stringify(result.argNotes)}`);
+  assert.match(result.argNotes[0], /s1/);
+  assert.match(result.argNotes[0], /maxDepth/);
+  assert.match(result.argNotes[0], /10/);
+  assert.match(result.argNotes[0], /6/);
+});
+
+test('低于下限同样夹回（maxDepth: 0 → 1），不因此多问模型一次', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 0 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].args.maxDepth, 1);
+});
+
+// 夹数只治「越界」这一个病。下面四种都必须照旧严格，否则等于把计划校验关掉。
+test('未知键不夹：写错字段名不能静默放行', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', depth: 3 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('字符串越界不夹：截断查询词会改变要搜什么', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.search', args: { query: 'x'.repeat(300) } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('缺必填不夹：没有 path 就是执行不了', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { maxDepth: 99 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('越界和真错误混在一起时整份仍判非法：不能一边夹数一边放行未知键', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 99, bogus: 1 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('工具名与路径不被改动：夹数只动 args 里的越界数值', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.readFile', args: { path: 'src/a.ts', limit: 99999 } },
+    { id: 's2', tool: 'shell.run', args: { command: 'npm test' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(s => [s.tool, s.args.path ?? s.args.command]),
+    [['fs.readFile', 'src/a.ts'], ['shell.run', 'npm test']]);
+  assert.equal(result.plan.steps[0].args.limit, 2000);
+});
+
+test('没有越界时不产 argNotes：干净计划不该带一条假警告', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 3 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.argNotes, undefined, JSON.stringify(result.argNotes));
+});
+
 console.log('');
-if (process.exitCode) {
-  console.error(`Protocol tests failed.`);
+if (process.exitCode) {  console.error(`Protocol tests failed.`);
 } else {
   console.log(`All ${passed} protocol tests passed.`);
 }
