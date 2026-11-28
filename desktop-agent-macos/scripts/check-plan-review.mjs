@@ -62,10 +62,17 @@ const dangerPlan = plan([
   { id: 's2', tool: 'fs.readFile', args: { path: 'src/legacy.ts' } }
 ]);
 
-/** 复杂但不危险：8 步纯读取，风险仍是 L0。 */
+/** 复杂但不危险：12 步纯读取，风险仍是 L0——步数多只推复杂度轴，不推风险（≥9 的旧长度条款会在这份计划上误判 L2）。 */
 const longReadOnlyPlan = plan(
-  Array.from({ length: 8 }, (_, i) => ({ id: `s${String(i + 1)}`, tool: 'fs.readFile', args: { path: `src/f${String(i)}.ts` } }))
+  Array.from({ length: 12 }, (_, i) => ({ id: `s${String(i + 1)}`, tool: 'fs.readFile', args: { path: `src/f${String(i)}.ts` } }))
 );
+
+/** L2 长度条款的真样本：1 处写入 + 12 步，门禁齐全（带 test.run、写了完成条件）。 */
+const longSingleWritePlan = plan([
+  { id: 'w1', tool: 'fs.writeFile', args: { path: 'src/utils.ts', content: 'x' } },
+  ...Array.from({ length: 10 }, (_, i) => ({ id: `r${String(i + 1)}`, tool: 'fs.readFile', args: { path: `src/f${String(i)}.ts` } })),
+  { id: 't1', tool: 'test.run', args: { command: 'npm test' } }
+]);
 
 /** L1 但说不清范围：数据类读取需要核对结果集。 */
 const dataPlan = plan([
@@ -196,6 +203,15 @@ test('复杂度是另一根轴：长只读计划复杂度高、风险仍 L0，�
   assert.equal(decision.complexityLevel, 'medium');
   assert.equal(decision.riskLevel, 'L0');
   assert.equal(decision.reviewRequired, false);
+});
+
+test('auto：长度条款只在确有写入时抬 L2——12 步只读不抬，1 写入 + 12 步才抬', () => {
+  // 先确认这份样本走的是长度条款而不是门禁条款：门禁齐全（test.run 在、完成条件写了）。
+  assert.deepEqual(checkPlanCapabilities(longSingleWritePlan).missing, []);
+  const longWrite = shouldReviewPlan('auto', longSingleWritePlan);
+  assert.equal(longWrite.riskLevel, 'L2');
+  assert.equal(longWrite.reviewRequired, true);
+  assert.match(longWrite.reasons.join('；'), /写入 1 \/ 共 12 步/);
 });
 
 test('判定依据要能被逐条回查：风险、复杂度、门禁、策略都进 evidenceRefs', () => {

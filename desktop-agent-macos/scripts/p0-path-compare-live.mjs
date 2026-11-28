@@ -364,9 +364,42 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
     taskKindOverride: 'execution'
   })})`, null);
   const taskId = submitted?.taskId;
-  // 提交都要重试三轮还拿不到 taskId，说明通道是死的，此时继续跑只会采到一堆假读数。
-  assert.ok(taskId, `${scenario.id} 没有拿到 taskId（通道故障：${channelFaults.join('、') || '无响应'}）`);
   const startedAt = Date.now();
+  if (!taskId) {
+    // 提交重试仍拿不到 taskId：通道是死的，继续等只会采到一堆假读数。run4 的 risky
+    // 死在这颗 assert 上——一抛，后半批场景连同落盘全丢。改成给这一场落一份
+    // channel-fault 记录（交付事实照采：夹具刚建好，零改动本身就是对照），继续下一场。
+    console.log(`   ⚠ 提交失败（通道故障：${channelFaults.join('、') || '无响应'}），本场记 channel-fault，继续下一场`);
+    const deliverable = {
+      ...diffTree(before, snapshotTree(workspace)),
+      tests: runFixtureTests(workspace)
+    };
+    const record = {
+      id: scenario.id,
+      label: scenario.label,
+      prompt: scenario.prompt,
+      permissionPreset: scenario.permissionPreset,
+      workspace,
+      taskId: null,
+      terminalStatus: 'channel-fault',
+      pollFault: `submitConversation ${channelFaults.join('、') || '无响应'}`,
+      channelFaults: [...channelFaults],
+      lastTaskStatus: null,
+      terminalError: null,
+      finalSummary: null,
+      wallMs: Date.now() - startedAt,
+      eventCount: 0,
+      eventTypes: [],
+      human,
+      tally: tally([]),
+      deliverable,
+      eventsFile: `${scenario.id}.events.json`
+    };
+    fs.writeFileSync(path.join(OUT_DIR, record.eventsFile), '[]');
+    fs.writeFileSync(path.join(OUT_DIR, `${scenario.id}.json`), JSON.stringify(record, null, 2));
+    run.scenarios.push(record);
+    continue;
+  }
   const deadline = startedAt + TIMEOUT_MS;
   let printed = 0;
   let terminal = null;

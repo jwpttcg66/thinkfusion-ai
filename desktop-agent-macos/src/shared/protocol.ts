@@ -365,15 +365,32 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
           if (at >= 0) args.path = raw.slice(at + marker.length).split('/').slice(2).join('/') || '.';
         }
       }
+      // 下面这两组都是模型爱回吐、但执行器没有对应概念、删掉不改变任何一步会执行什么的键。
+      // 不删的代价在真机上量得出来：run1–run4 的 14 份被拒草稿里，步骤键出现频次
+      // purpose ×48、expect ×14、dependsOn ×12、check ×8、checkType ×7、title ×6、expected ×6、
+      // checkCategory ×5、note ×5、satisfiesCriteria ×4、dynamic ×2——complex 场那份
+      // fs.writeFile ×2 + proc.exec ×4 的草稿就死在 title/expected 上，写盘轮因此一次
+      // 都没进过被接受的计划。这串里 note / expect / dependsOn（还有 checksCategory、
+      // description、acceptance、acceptanceCriteria）schema 本来就认（contracts.ts 的
+      // stepNotes，M3-4d 与 P0-D 二轮补的），照 .strict() 原样放行、评审材料能看到，
+      // 这里不碰；真正拦路的只剩下面这七个非法回声键。
       delete item.purpose;
       delete item.reason;
       delete item.writes;
       delete item.notes;
       delete item.expectation;
+      delete item.expected;
+      delete item.title;
+      delete item.check;
+      delete item.checkType;
+      delete item.checkCategory;
+      delete item.satisfiesCriteria;
+      delete item.dynamic;
       // 真机第二轮里模型还会回吐两个不属于它的键：`step: 1` 是人写的序号（id 上面已经补过），
       // `status: "planned"` 是运行态字段被模型照抄回来。删掉，不让它把整份计划顶掉；
-      // 但 `optional` / `skipIfMissing` 这种「这步可以不做」的意图不在此列——执行器没有对应概念，
-      // 悄悄删掉等于把一句模型的真实意图变成必然执行，仍按未知键拒绝并说清该怎么做。
+      // 但执行意图键不在此列——`optional` / `skipIfMissing`（这步可以不做）、`condition`
+      // （满足什么条件才做）删掉等于把模型的真实意图改成必然执行，仍按未知键拒绝并说清
+      // 该怎么做；`dependsOn` 不在此列，schema 认它，只是执行器不强制依赖（M3-4d）。
       delete item.step;
       delete item.status;
       return item;
@@ -422,9 +439,14 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
  *   fs.list 上限 6、`maxEntries: 1000` 对上限 500），三轮 `plan.invalid` 报的都是同一类越界，
  *   430 秒后停在 `blocked`（`acceptance/v4-p0-flow-20261128/before-clamp-d9d22efd.events.json`）。
  * - 工具名别名：普通（改一个文件）场景 5 次 `plan.invalid` 有 3 次整份只报「计划里出现了不受支持的
- *   工具名」——一步一句、既不给名字也不给替代，模型下一轮照写。回原始报文数模型写的名字：
- *   `shell.exec` 24 处、`proc.exec` 9 处、`fs.listDir` 4 处（真名 shell.run / fs.list）；简单场景
- *   另有 `fs.read` 36 处（真名 fs.readFile）。1437 秒、四轮之后夹具里的 bug 一个字没改
+ *   工具名」——一步一句、既不给名字也不给替代，模型下一轮照写。按「模型自己写出的那段草稿」计数
+ *   （整份 events 文件的转义子串计数会把 `round.delta` 的整段快照和 `log` 里的计划正文重复算入，
+ *   口径见 `acceptance/v4-p0-flow-20261128/EVIDENCE.md` §7.1）：normal 草稿 `shell.exec` 8、
+ *   `proc.exec` 3、`fs.listDir` 1；simple 草稿 `fs.read` 9、`shell.exec` 4；真名 `fs.writeFile`
+ *   在 normal 草稿里也写了 3 次——写盘意图发出来了，但从未进被接受的计划（见本文件
+ *   `parsePlanWithMechanicalFixes` 上方那段「修正失败时报修正前的错」与 `normalizePlanShape`
+ *   的回声键清单：run4 的草稿死于协议外键，别名表接得住名字、接不住整份作废）。
+ *   1437 秒、四轮之后夹具里的 bug 一个字没改
  *   （`acceptance/v4-p0-flow-20261128/run2-simple-normal/normal.events.json`、
  *   `run2-simple-normal/simple.events.json`）。
  *
@@ -449,8 +471,9 @@ type ToolRename = { stepIndex: number; stepId: string; from: string; to: string 
 
 /**
  * 只收「同一个意思的另一种写法」：新增条目要能指出真机上模型确实这么写过，不拿猜测换能力。
- * 前三条来自 P0-D 第二轮报文计数，`fs.read` 同轮也出现过 36 处；后四条是从 `normalizePlanShape`
- * 里搬进来的——那里改完不留痕，审批的人看见的是一条模型没写过的工具名。
+ * 前四条在 run2 的 `round.answer` 草稿里逐条指认得到（normal：shell.exec ×8、proc.exec ×3、
+ * fs.listDir ×1；simple：fs.read ×9）；后四条是从 `normalizePlanShape` 里搬进来的——
+ * 那里改完不留痕，审批的人看见的是一条模型没写过的工具名。
  */
 const TOOL_ALIASES: Record<string, string> = {
   'shell.exec': 'shell.run',
@@ -517,8 +540,19 @@ function parsePlanWithMechanicalFixes(normalized: Record<string, unknown>): { pl
   for (const rename of fixes.renames) patched.steps[rename.stepIndex].tool = rename.to;
   for (const clamp of fixes.clamps) patched.steps[clamp.stepIndex].args![clamp.key] = clamp.to;
   const second = PlanSchema.safeParse(patched);
-  // 修完还是过不了：说明越界/别名不是唯一原因，回到原来的严格报错，不拿机械修正当挡箭牌。
-  if (!second.success) throw first.error;
+  // 修完还是过不了：说明越界/别名不是唯一原因，照旧整份拒绝，不拿机械修正当挡箭牌。
+  // 但报的必须是「还剩什么」，不能把修正前的错原样抛回——真机（run4 simple 第 604e0f8e 轮，
+  // 10 步坏名全在别名表里）收到的是只列那 9 个名字的文案，真正的拦点（未知键）一个字没有：
+  // 坏名让整个步骤在判别器处失败，第一遍 parse 根本走不到该步骤的未知键检查。模型照着
+  // 那份文案去改名字，下一轮撞上同一个没露过面的键，修复轮就这么白烧。已改掉的名字仍要提，
+  // 模型才能对上「是哪一步」。
+  if (!second.success) {
+    const receipt = [
+      ...fixes.renames.map(item => `步骤 ${item.stepId} 的工具名 ${item.from} 已按同义工具改为 ${item.to}`),
+      ...fixes.clamps.map(item => `步骤 ${item.stepId} 的 args.${item.key} 越界（${String(item.from)}）已夹到 ${String(item.to)}`)
+    ].join('、');
+    throw new Error(`计划经机械修正（${receipt}）后仍未通过校验，剩下不能自动改的问题：${describePlanIssues(second.error, steps)}`);
+  }
   return {
     plan: second.data,
     planNotes: [

@@ -263,7 +263,11 @@ export function assessCollaborationRisk(plan: AgentPlan): CollaborationRiskAsses
     reasons.push(`计划缺判据：${gate.missing[0] ?? '未知'}`);
     return { level: 'L2', reasons };
   }
-  if (writes.length >= 3 || steps.length >= 9) {
+  // 长度只在确有写入时抬等级：一份纯只读的长计划不该因为步数多就进评审+辩论——
+  // 真机实测过（out-test 直调），9 步只读计划按旧条件判 L2，理由文案自己写着
+  // 「写入 0 / 共 9 步」，而它就在 :274 那条 code.read→L0 的上面把路堵死了。
+  // 复杂度是另一根轴（assessPlanComplexity），不进风险等级（ADR 0012 第 4 条补记）。
+  if (writes.length >= 3 || (writes.length > 0 && steps.length >= 9)) {
     reasons.push(`写入 ${String(writes.length)} / 共 ${String(steps.length)} 步`);
     return { level: 'L2', reasons };
   }
