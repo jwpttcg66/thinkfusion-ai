@@ -2652,13 +2652,14 @@ export class AgentOrchestrator {
     if (ignoredText) {
       planPreview.warnings = [...(planPreview.warnings ?? []), ignoredText];
     }
-    // P0-D：越界数值被夹回工具上限后放行（`maxDepth: 10` → 6 这一类）。夹是系统改写了
-    // 模型写的数，必须让审批的人看见——否则计划卡上显示的是一个模型没写过的值。
-    if (result.argNotes?.length) {
-      planPreview.warnings = [...(planPreview.warnings ?? []), ...result.argNotes];
+    // P0-D：数值越界夹回上限（`maxDepth: 10` → 6）、工具别名改成真名（`shell.exec` → shell.run）
+    // 都是系统改写了模型写的东西。这两处都必须让审批的人看见——否则计划卡上显示的是一个模型
+    // 没写过的值，而跑起来的是一条模型没打算过的能力。
+    if (result.planNotes?.length) {
+      planPreview.warnings = [...(planPreview.warnings ?? []), ...result.planNotes];
       this.deps.emit({
         type: 'log', at: Date.now(), taskId, level: 'info',
-        message: `计划参数越界已按工具上限收敛：${result.argNotes.join('；')}`
+        message: `计划已按工具契约机械修正：${result.planNotes.join('；')}`
       });
     }
     this.deps.emit({

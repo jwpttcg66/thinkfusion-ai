@@ -564,12 +564,12 @@ test('夹回必须留下改了什么：原值、新值、字段名都要说得�
     { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 10 } }
   ] })), { taskId: TASK, roundId: ROUND });
   assert.equal(result.kind, 'plan', result.error ?? '');
-  assert.ok(Array.isArray(result.argNotes) && result.argNotes.length === 1,
-    `argNotes=${JSON.stringify(result.argNotes)}`);
-  assert.match(result.argNotes[0], /s1/);
-  assert.match(result.argNotes[0], /maxDepth/);
-  assert.match(result.argNotes[0], /10/);
-  assert.match(result.argNotes[0], /6/);
+  assert.ok(Array.isArray(result.planNotes) && result.planNotes.length === 1,
+    `planNotes=${JSON.stringify(result.planNotes)}`);
+  assert.match(result.planNotes[0], /s1/);
+  assert.match(result.planNotes[0], /maxDepth/);
+  assert.match(result.planNotes[0], /10/);
+  assert.match(result.planNotes[0], /6/);
 });
 
 test('低于下限同样夹回（maxDepth: 0 → 1），不因此多问模型一次', () => {
@@ -620,12 +620,82 @@ test('工具名与路径不被改动：夹数只动 args 里的越界数值', ()
   assert.equal(result.plan.steps[0].args.limit, 2000);
 });
 
-test('没有越界时不产 argNotes：干净计划不该带一条假警告', () => {
+test('没有越界时不产 planNotes：干净计划不该带一条假警告', () => {
   const result = parseAnswer(fenced(plan({ steps: [
     { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 3 } }
   ] })), { taskId: TASK, roundId: ROUND });
   assert.equal(result.kind, 'plan', result.error ?? '');
-  assert.equal(result.argNotes, undefined, JSON.stringify(result.argNotes));
+  assert.equal(result.planNotes, undefined, JSON.stringify(result.planNotes));
+});
+
+// 真机 P0-D 第二轮：普通场景 5 次 plan.invalid 有 3 次整份只报「计划里出现了不受支持的工具名」，
+// 一步一句、不给名字也不给真名，模型每轮照写，四轮 1437 秒后夹具里的 bug 一个字没改。回原始报文
+// 数名字：shell.exec 24 处、proc.exec 9 处、fs.listDir 4 处、fs.read 36 处（simple.events.json）。
+// 同义别名按真名接住，没得对映的照旧拒绝。
+test('工具同义别名按真名接住（shell.exec → shell.run），不再为名字作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'shell.exec', args: { command: 'npm test' } },
+    { id: 's2', tool: 'proc.exec', args: { command: 'node -v' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(step => step.tool), ['shell.run', 'shell.run']);
+  assert.equal(result.plan.steps[0].args.command, 'npm test', '改名不得动 args，否则就是换了一条命令');
+});
+
+test('别名同样要留痕：写错的名字、改成的真名、哪一步都得说得出', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'shell.exec', args: { command: 'npm test' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.planNotes?.length, 1, JSON.stringify(result.planNotes));
+  assert.match(result.planNotes[0], /s1/);
+  assert.match(result.planNotes[0], /shell\.exec/);
+  assert.match(result.planNotes[0], /shell\.run/);
+});
+
+test('简单场景的真名同样接住：fs.read → fs.readFile、fs.listDir → fs.list，参数字段一个不动', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.read', args: { path: 'src/wordcount.js', limit: 50 } },
+    { id: 's2', tool: 'fs.listDir', args: { path: 'src' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(step => step.tool), ['fs.readFile', 'fs.list']);
+  assert.deepEqual(result.plan.steps[0].args, { path: 'src/wordcount.js', limit: 50 });
+  assert.equal(result.planNotes?.length, 2, JSON.stringify(result.planNotes));
+});
+
+test('别名指向的真名参数对不上时照旧整份拒绝：改名不等于改语义', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.read', args: { file: 'src/wordcount.js' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /fs\.read/, '报错里要还是模型自己写的那个名字');
+});
+
+test('没有对应真名的工具名照旧拒绝，且报错必须念出写错的名字', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'deploy.now', args: { target: 'prod' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /deploy\.now/, '不念出名字模型下一轮还是照写');
+  assert.match(result.error, /shell\.run/, '要给出真名所在的范围');
+});
+
+test('别名和真错误混在一起时整份仍判非法：不能一边改名一边放行未知键', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'shell.exec', args: { command: 'npm test', timeout: 5 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('别名不改路径也不提权：只把名字改对，能不能跑仍由权限档决定', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'proc.exec', args: { command: 'rm -rf /tmp/x' } },
+    { id: 's2', tool: 'fs.readFile', args: { path: 'src/a.ts' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(step => [step.tool, step.args.path ?? step.args.command]),
+    [['shell.run', 'rm -rf /tmp/x'], ['fs.readFile', 'src/a.ts']]);
 });
 
 console.log('');
