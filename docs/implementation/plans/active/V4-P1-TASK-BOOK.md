@@ -7,10 +7,17 @@ M1-2 的「同一 Goal 下 ≥2 Task」最初验不出来，根因是缺一个�
 `store.goals` + 绑定写入路径 + 界面「在此目标下新建任务」入口，并在真机上跑通跨任务扇出（场景④）。
 M2-1 `LIVE_TESTED`（真机 19 项判定 0 未通过，证据
 [`../../acceptance/v4-p1-m2-1-20261128/SUMMARY.md`](../../acceptance/v4-p1-m2-1-20261128/SUMMARY.md)），
-其「指针未接线」的原前提已按代码事实改判，见该节前提修正。M2-2 / M2-3、M3 `DESIGN / NOT STARTED`。
+其「指针未接线」的原前提已按代码事实改判，见该节前提修正。M2-2（证据
+[`../../acceptance/v4-p1-m2-2-20261128/SUMMARY.md`](../../acceptance/v4-p1-m2-2-20261128/SUMMARY.md)）、
+M2-3（证据 [`../../acceptance/v4-p1-m2-3-20261128/SUMMARY.md`](../../acceptance/v4-p1-m2-3-20261128/SUMMARY.md)）
+与 M3-1…M3-4 亦已 `LIVE_TESTED` 并合入 `main`；M3 判定只剩「≥2 小时无人值守」一项按用户 2026-11-28
+指示暂缓，逐项对账见 [`../../STATUS.md`](../../STATUS.md) 的 M3 段。
 真机证据 [`../../acceptance/v4-p1-m1-20261127/SUMMARY.md`](../../acceptance/v4-p1-m1-20261127/SUMMARY.md)。
 实现进度以 [`../../STATUS.md`](../../STATUS.md) 为准，本文件只写任务口径。
-**基线：** `main@bd5a883`
+M1–M3 把「决策、恢复、预算」接上之后暴露的是**流程本身太贵**：每份计划每轮必烧一次五段总结、
+每次执行收尾必问一次模型审核。这条治理线（P0-A…P0-D）另立
+[`V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md`](V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)，不与本文件的里程碑编号混用。
+**基线：** `main@783c604`
 **通用规则：** 每个任务开工前按计划书 11.1 先核对引用的文件行号是否漂移；
 只在独立 worktree 开发；每任务完成必须更新 `STATUS.md` 并留真机证据；
 不新建第二套 Task/Runtime/Evidence。

@@ -1,0 +1,152 @@
+{
+  "id": "normal",
+  "label": "普通（单文件改动，L1）",
+  "prompt": "src/wordcount.js 里的 countWords 会把连续空格算成词。修好它，然后跑 npm test 确认全部通过。只改这个文件。",
+  "permissionPreset": "workspace-write",
+  "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/normal",
+  "taskId": "5f95f808-89a0-4170-921d-c72d2d192fa3",
+  "terminalStatus": "completed",
+  "lastTaskStatus": "completed",
+  "terminalError": null,
+  "wallMs": 128328,
+  "eventCount": 61,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.completed",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "0b4cdcfe-b12a-4079-98f8-20c6db2be182",
+        "roundId": "0b50aa7c-5d85-4a44-9982-93d36083ce4d"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": []
+  },
+  "tally": {
+    "planRounds": 1,
+    "reviewProgressEvents": 0,
+    "debateEvents": 1,
+    "debatesCompleted": 0,
+    "debatesSkipped": 1,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 1,
+      "byBackend": {
+        "rules": 1
+      },
+      "modelCalled": 0,
+      "modelSkipped": 1,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 2,
+      "completed": 2,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 1,
+      "nextActions": [
+        "stop_and_wait"
+      ],
+      "repairRounds": 0,
+      "noProgress": [],
+      "waitUser": 1,
+      "reasons": [
+        "WAIT_USER:目标仅部分达成（0 项部分满足），需补充证据或调整范围"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 1,
+        "roundLimit": 20,
+        "note": "轮数 1/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 125769,
+    "logs": [
+      "GDC 停在待确认：目标仅部分达成（0 项部分满足），需补充证据或调整范围"
+    ]
+  },
+  "eventsFile": "normal.events.json"
+}
