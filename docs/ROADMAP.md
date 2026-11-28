@@ -29,7 +29,10 @@ V3 全局生产闭环（P0–P5）的方向、阶段边界与验收口径见
 
 ## 后续候选方向
 
-以下是候选，不代表已承诺排期或已实现：
+以下是候选，不代表已承诺排期或已实现；外部能力插件与后续扩展的阶段边界、
+接入验收与「当前不做」清单统一放在
+[architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md](architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md)，
+本页不复制其阶段表：
 
 - 可复用的 Workflow Definition / Plugin 执行定义；
 - Java 结构化 AST、类型绑定和调用图；
