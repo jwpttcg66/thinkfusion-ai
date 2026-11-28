@@ -133,7 +133,7 @@ B `464b50b0`、C `56f93127`，截图 01–05），卡片只读、数字全部来
 | P0-A 方案评审按需触发 | `IMPLEMENTED / TESTED` | 评审与辩论解耦：`assessCollaborationRisk()` 判 L0–L3，`defaultPolicyForRisk()` 给出 `debate` / `modelReview` 策略（L0–L2 `on_demand`、L3 `required`）；跳过必须留痕——`plan.debated` 的 `skippedReason` 与 `review.ready` 的 `modelReview` 入事件。`off` 只关「问不问模型」，权限检查、必要安全检查、基本计划校验、关键验收条件、执行结果验证不受影响。测试见任务书 5.5（十条）。 |
 | P0-B 执行后审核按需触发 | `IMPLEMENTED / TESTED / VERIFIED` | 两级审核：`ruleReview()` 只写可验证事实（计划一致性、权限安全、变更规模），模型审核由 `shouldModelReviewExecution()` 按风险、变更范围、验证证据决定是否调用，跳过时把依据（`modelReview.model=false` + 原因 + factors）写进 `review.ready`。真机（[协作预算验收](acceptance/collaboration-budget/ACCEPTANCE.md)）：L0 只读任务 `review.ready backend=rules`、评审未调用模型、面板意见从 88 量级降到展示 1 条。测试见任务书 6.4。 |
 | P0-C 统一决策回归 | `IMPLEMENTED / TESTED` | 评审/审核处置回流唯一出口：新增 `reviewDecisionInput()` 作为「处置 → 决策入参」的唯一映射，`orchestrator` 的执行收尾与统一决策两处都取它，不再各自手抄 filter；`emitAcceptedDispositions` 只并入 `pending`，用户已判过的条目保持不变并写一条说明日志；`review.ready` 仍记录评审方自己的原始主张（口径收窄发生在决策入参，不在事件里改别人的话）；被暂缓/拒绝的风险通过 `riskOpen` 继续落 `accepted_with_risks`，不假装干净；老 journal 事件缺 `backend` 时面板投影为 `unknown` 而非猜测。测试 `test:unified-decision` 11 条 + `test:exec-review` 21 条，已并入 `verify`。 |
-| P0-D 四类任务真机对比 | 进行中 | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。 |
+| P0-D 四类任务真机对比 | 进行中 | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。五批采集（run1~run5）：调用面收口与跳过留痕已多批达标；run5 拿到首个真机写盘轮（normal `writeStepRounds=1`）与首次真机模型审核调用，同时拍出执行/决策/证据侧四缺陷（#59~#62，`3e1a4c2` 已修）——其中 #61 是第二种假完成形态（基线测试冒充验证）。run6 在修复后构建上复跑 normal/complex 做复验，P0-A04/A07（辩论与 L3 独立审核的正向真机样本）仍未采到。 |
 
 仍未闭合（归 P1 A08，不在本任务书范围）：≥2 小时自然长跑的生产验收；任务级模型调用/token
 记账（`BudgetUsage.modelCalls` 现网为 `null`，P0-D 的调用次数只能由事件推导并在证据里标口径）；
