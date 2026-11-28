@@ -1,0 +1,214 @@
+{
+  "id": "simple",
+  "label": "简单（只读，L0）",
+  "prompt": "只读列出工作区 src 目录下的文件名与各自行数，结论直接给清单。不要新建或修改任何文件。",
+  "permissionPreset": "read-only",
+  "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/simple",
+  "taskId": "379183c6-a422-4299-a7e8-71a640a70700",
+  "terminalStatus": "stalled",
+  "lastTaskStatus": "planning",
+  "terminalError": null,
+  "finalSummary": null,
+  "wallMs": 989460,
+  "eventCount": 207,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.invalid",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.breakdown.replanned",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "de978634-eb76-40fa-bf97-5da189d39b8b",
+        "roundId": "f58bd7b5-c7da-4989-b64c-e2b972acfc07"
+      },
+      {
+        "planId": "c250fe6d-2551-43d0-906a-c0c12bcf444d",
+        "roundId": "153e8c77-595b-4aac-a602-deafcf74efb7"
+      },
+      {
+        "planId": "cc9657b3-541f-43c7-8f24-2ce77e7dd98d",
+        "roundId": "e13335b6-94f9-456d-ad2e-735bb133ea52"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": [],
+    "rechecks": [],
+    "repairs": []
+  },
+  "tally": {
+    "planRounds": 3,
+    "peers": [
+      "lead:超算 · GLM-5.3-Flash"
+    ],
+    "reviewProgressEvents": 0,
+    "debateEvents": 3,
+    "debatesCompleted": 0,
+    "debatesSkipped": 3,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常",
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常",
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 3,
+      "byBackend": {
+        "rules": 3
+      },
+      "modelCalled": 0,
+      "modelSkipped": 3,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。",
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。",
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 9,
+      "completed": 9,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 3,
+      "nextActions": [
+        "open_next_round",
+        "open_next_round",
+        "open_next_round"
+      ],
+      "repairRounds": 3,
+      "noProgress": [
+        "missing_context"
+      ],
+      "waitUser": 0,
+      "reasons": [
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐",
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐",
+        "REPLAN:连续无进展（原因分类：缺上下文，这是连续第 1 轮）：这一轮采到了不一样的证据，但未满足的标准一条也没变；未满足的标准集合连续 2 轮没有变化；诊断指向事实/分析不足；下一轮必须先改变计划与手段（换验证方式、换工具，或把范围缩到一条未满足的标准上），不得重复同样的调用"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 4,
+        "roundLimit": 20,
+        "note": "轮数 4/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 988493,
+    "logs": [
+      "计划没通过校验（steps.5：Unrecognized key(s) in object: 'optional', 'skipIfMissing'），已让模型修正后重出（第 1/2 次）",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "计划没通过校验（steps.0：Unrecognized key(s) in object: 'status'；steps.1：Unrecognized key(s) in object: 'status'；steps.2：Unrecognized key），已让模型修正后重出（第 1/2 次）"
+    ]
+  },
+  "deliverable": {
+    "filesChanged": 0,
+    "filesAdded": 0,
+    "filesDeleted": 0,
+    "lineDelta": 0,
+    "changed": [],
+    "tests": {
+      "exitCode": 0,
+      "signal": null,
+      "tests": 3,
+      "failures": 0,
+      "tail": "\n✔ digest 返回 40 位十六进制 (0.815541ms)\n✔ capitalize 首字母大写 (0.500417ms)\n✔ 连续空格不算词 (0.529875ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 67.783792"
+    }
+  },
+  "eventsFile": "simple.events.json"
+}
