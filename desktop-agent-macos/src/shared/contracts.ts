@@ -2043,6 +2043,13 @@ export type AgentEvent = AgentEventBase &
         issues: string[];
         issueDetails?: ReviewIssueDetail[];
         needsFix: boolean;
+        /**
+         * 这次模型审核调了没有、依据是什么（ADR 0012）。
+         * 「没审」和「审了说没问题」是两种事实，界面与复盘都要分得开（AGENTS.md §8）。
+         */
+        modelReview?: { model: boolean; reason: string; factors: string[] };
+        /** 跳过模型审核时的完整说明：必须点明五项不得关闭的检查仍然执行。 */
+        reviewSkippedReason?: string;
       }
     /**
      * 评审问题的处理决定（V3 U3 闭环）。

@@ -359,6 +359,13 @@ export function CollaborationResultPanel(props: {
                   </span>
                 </header>
                 <p>{review.verdict}</p>
+                {/* 「没问模型」与「问完说没问题」是两种事实，得能分开读（AGENTS.md §8）。 */}
+                {review.modelReview && (
+                  <div className="muted" title={review.modelReview.factors.join(' · ')}>
+                    模型审核：{review.modelReview.model ? '已调用' : '未调用'} ·{' '}
+                    {review.skippedReason ?? review.modelReview.reason}
+                  </div>
+                )}
                 {review.issues.length === 0 ? (
                   <p className="muted">没有可跟踪的具体问题。</p>
                 ) : (

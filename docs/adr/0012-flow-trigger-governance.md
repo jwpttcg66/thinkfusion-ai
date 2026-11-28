@@ -86,6 +86,30 @@
 | `src/renderer/src/components/ResearchPanel.tsx:479-487` | 只提供 `auto`/`on`，文案「不再提供关闭」 | 恢复三档，并说明 `off` 不关哪五项 |
 | `scripts/collab-budget-live.mjs:8`、`docs/archive/implementation/dmoca/V3-DMOCA-P0-ARCHITECTURE-AUDIT.md:17` | 仍在说「验证通过时不调模型」，与当前代码相反 | 标注为历史材料，不作为现状依据 |
 
+### 修订项落地状态（2026-11-28）
+
+上表已随 P0-A / P0-B 全部改完，行号会漂移，按名字找：
+
+- `shouldReviewPlan()` 一次算出 `reviewRequired` 与 `debateRequired`（`shouldDebatePlan()` 已删除，
+  理由记在任务书 §5.6）；ECO 上下文包准备移到评审门禁之后，跳过时不再白读工作区。
+- `shouldModelReviewExecution()` 读 `defaultPolicyForRisk().modelReview`，规则结论回到判断里
+  （`_ruleIssues` 改回 `ruleIssues`），跳过与调用都带 `factors` 依据；
+  规则层补上计划一致性、越界写入、不可逆命令三项，变更幅度进结论文本。
+- `issueId` 去掉时间戳与序号（`structureReviewIssues`），用户的拒绝/暂缓在喂给
+  `decideCycleAction` 之前由 `applyReviewDispositions` 叠回。但**光叠回列表不够**（P0-C 补）：
+  决策读的 `needsFix` 当时仍是评审原文的布尔值，`emitAcceptedDispositions` 还会把整份问题
+  盖成「已采纳」——两处都在把用户表过态的条目重新算成新账。现在统一走
+  `reviewDecisionInput()`（`pending`+`accepted` 才 actionable，`riskOpen` 独立决定收尾结论
+  是否带风险），自动采纳只并 `pending` 项。真机无限修复循环的根因到这一步才闭合。
+- 三处旧断言（`check-plan-review` / `check-collab-budget` / `check-plan-debate`）按新规则重写，
+  新增 `check-review-trigger.mjs`（编排器级 10 条）、`check-exec-review.mjs`（审核触发与降级 21 条）
+  与 `check-unified-decision.mjs`（处置回流进唯一决策出口 11 条），三者均已并入 `npm run verify`。
+  `check-review-closure.mjs` 的评审原文解析用例改用 L3 计划：低风险的计划根本不会调模型，
+  留在原fixture 上只会测到跳过分支。
+- 界面：`ResearchPanel` 恢复 `auto`/`on`/`off` 三档并说明 `off` 不关哪五项；
+  `CollaborationResultPanel` 每次评审显示「模型审核：已调用/未调用 + 依据」。
+- 归档材料（`docs/archive/**`）不改内容，只在需要时按上表读作历史。
+
 ## 后果
 
 正面：

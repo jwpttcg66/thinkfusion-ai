@@ -298,6 +298,60 @@ accepted/rejected/deferred/pending）。原任务书要求的 fixed/verified/dup
 有新的重要风险证据：允许升级审核。**另加**：审核超时/降级路径此前零覆盖（A10），必须补测；
 `issueId` 跨两轮稳定且 disposition 不被重置。
 
+### 6.5 P0-B 实施结果（2026-11-28，状态 IMPLEMENTED + TESTED）
+
+落点（行号会漂，按名字找）：
+
+| 改动 | 位置 | 说明 |
+| --- | --- | --- |
+| 审核触发判据 | `review.ts: shouldModelReviewExecution()` | 读 `defaultPolicyForRisk(risk).modelReview`：L3 `required` 必审；L0–L2 `on_demand` 按升级信号审。`_ruleIssues` 改回 `ruleIssues` 并真的参与判断 |
+| 升级信号 | 同上 | 验证未过、规则有事实问题、计划内不可逆命令、写到工作区外、变更范围 ≥6 文件或 ≥400 行、diff 取不到、风险 L2、计划缺判据 |
+| 判定依据 | 同上（`factors`） | `risk/policy/verification/ruleIssues/changedFiles/changedLines/gate.missing` 逐条结构化，跳过与调用都留痕 |
+| 规则层补三项 | `review.ts: collectExecutionFacts()` + `ruleReview()` | 计划要求写却零落盘、计划外文件写入、计划外不可逆命令、越界写入；变更幅度写进 `summary` |
+| 计划内动作不误报 | `collectExecutionFacts()` | 计划里本来就写了的 `rm -rf` 只作升级审核的证据，不进待修列表——否则每轮凭空造一条待修项，修复轮关不掉 |
+| 意见身份 | `review.ts: structureReviewIssues()` + `issueSlug()` | `issueId = 来源:issue:原文摘要`，去掉时间戳与序号 |
+| 处置回流 | `review.ts: applyReviewDispositions()` → `orchestrator.ts: finishPlanExecution()` | 在发 `review.ready` 之前叠回用户点过的拒绝/暂缓，`decideCycleAction` 读到的已是回流后的列表 |
+| 审核归属可见 | `contracts.ts: review.ready`、`collaboration-result.ts: ReviewView`、`CollaborationResultPanel.tsx` | 事件带 `modelReview{model,reason,factors}` 与 `reviewSkippedReason`；面板每次评审显示「模型审核：已调用/未调用 + 依据」，鼠标悬停看逐条 factors |
+| 工作区入参 | `index.ts` 的 `review` 依赖 | 传 `task.workspaceRoot`，拿不到时越界项不判（不猜） |
+
+§6.4 的 7 条 + A10 + A05 与用例对应关系（`scripts/check-exec-review.mjs`，21 条全绿）：
+
+| 要求 | 用例 |
+| --- | --- |
+| 低风险且验证通过不调模型 | 「低风险且验证通过：规则审核即可，不调用模型（P0-A06）」 |
+| 判定依据可回查 | 「跳过模型审核的依据要能逐条回查」 |
+| 规则结论参与判断 | 「规则层发现事实问题时升级审核」 |
+| 高风险仍独立审核 | 「高风险但验证通过：仍可触发独立模型审核（P0-A07）」 |
+| 审核发现问题形成可执行修复 | 同上（断言 `issueDetails[0].issueId` 与描述） |
+| 变更范围/验证不一致升级 | 「变更范围大…」「拿不到 diff 统计时不算通过…」 |
+| 新的重要风险证据升级审核 | 「有新的重要风险证据（写在工作区外）」 |
+| 规则层三项补测 | 「计划要求写文件却一个都没落盘」「计划里写了的不可逆命令不算执行偏差」「计划外的不可逆命令是执行偏差」「外部 CLI 改的文件不能被当成计划外写入误报」「变更幅度写进规则结论」 |
+| 超时降级（A10） | 「模型审核超时：按规则结果降级并明写审核未完成」 |
+| 调用抛错、返回空 | 「模型审核抛错…」「模型审核返回空内容…」 |
+| 无依据建议不自动阻塞 | 「模型提出的无依据建议不得自动成为阻塞问题（§6.4）」 |
+| `issueId` 跨轮稳定 + disposition 不被重置（A05） | 「issueId 不带时间戳…」「审核结论里的身份也要稳定…」「用户点过的拒绝/暂缓要能叠回本轮问题列表」「pending 之外的处置不再是 pending」「源码结构锁：处置回流必须在喂给统一决策之前发生」 |
+
+`scripts/check-collab-budget.mjs` 原来断言「验证通过也一定问模型」（`gate.model === true`），
+已按 ADR 0012 重写为「L0 只读不调模型、L3 必审」，并在 `package.json` 里新增
+`test:exec-review` 并入 `npm run verify`。真机侧 `scripts/collab-budget-live.mjs` 增加
+`review-skip-has-provenance`：只有 `backend=rules` 不算通过，必须读得到「按风险跳过」的依据
+（没有可用模型时同样是 `rules`，两者是不同事实）。
+
+顺带修掉的两处：老报告没有 numstat 结果时规则结论不再写「+0/-0」（改成「行数未记录」，
+与 `diff-stats.ts` 的口径一致）；`reviewExecution` 超时降级分支此前零覆盖，现已覆盖
+超时/抛错/空返回三条。
+
+### 6.6 未纳入本次范围
+
+- **`off` 档不下推到执行后审核**：`debateMode='off'` 语义是关可选评审与辩论，ADR 0012 明写
+  它不得关闭「执行结果验证」；审核触发仍按风险判。真要做用户侧的审核开关需要新的配置字段
+  与 UI 文案，属 P1。
+- **`ReviewDisposition` 三态扩展（fixed/verified/duplicate）**：§6.3 要求在 P0-B 里先决定
+  「扩枚举还是映射」。本次选择**映射**：`fixed` 由「问题在下一轮报告里不再出现 + 该 issueId
+  有 accepted 处置」推导，`duplicate` 由稳定 `issueId` 的跨轮去重天然成立，`verified` 复用
+  `verificationRefs`。扩枚举要同时改 UI 投影与旧任务读取兼容，收益不及风险。
+- 规则层不判代码质量（§6.1 边界）：变更幅度只作触发依据与结论陈述，不直接生成待修项。
+
 ---
 
 ## 第 7 章 P0-04 统一决策与执行动作（批次 P0-C，回归不改造）
@@ -318,6 +372,49 @@ M3-1 至 M3-4 已完成这部分。**不重做。** 只检查：计划评审是�
 
 验收：同一份 Cycle Decision 结果必须同时决定事件记录、任务状态、下一轮是否创建、
 用户是否需要介入、最终交付结论；并记录审核来源归属（`backend: 'model' | 'rules'`）可追溯。
+
+### 7.1 P0-C 实施结果（2026-11-28，状态 IMPLEMENTED + TESTED）
+
+单一出口本身（M3-1～M3-4）未重做，本轮只补**回归缺口**。审计时发现两处「回流只做了一半」：
+
+1. **`needsFix` 绕过了处置回流**。`applyReviewDispositions` 把用户点过的拒绝/暂缓叠回了
+   `issueDetails`，但喂给 `decideCycleAction` 的三个数各算各的：`blockingIssues`/`unresolved`
+   过滤了处置，`needsFix` 仍是评审原文的布尔值。结果用户把每条问题都判成误报之后，
+   `input.review.needsFix ||` 这一条照样把任务拖进下一轮——A05 只关了一半。
+2. **修复轮把用户表态改写掉**。`emitAcceptedDispositions()` 无条件把整份问题列表写成
+   `accepted`（理由「已并入下一轮修复计划」）。只要本轮因别的原因开了修复轮，
+   上一轮被拒绝/暂缓的条目也会被盖成已采纳，`applyReviewDispositions` 又是后写覆盖，
+   于是「用户意图优先」在最后一环失效。
+
+落点（行号会漂，按名字找）：
+
+| 改动 | 位置 | 说明 |
+| --- | --- | --- |
+| 唯一评审口径 | `review.ts: reviewDecisionInput()` | 由处置后的 `issueDetails` 一次算出 `needsFix`/`blockingIssues`/`unresolved`/`riskOpen`；`pending`+`accepted` 才算 actionable，`rejected`+`deferred` 不再触发修复轮；无 `issueDetails` 的旧评审按原文布尔透传 |
+| 决策入参 | `orchestrator.ts: continueAfterReport()` | `review: reviewDecision`，删掉原先两处内联 filter；`actionableReview` 改读 `riskOpen`——暂缓不再自动开轮，但收尾结论仍写「带风险」 |
+| needsFix 取值 | 同上 `finishPlanExecution()` | 本地 `review.needsFix` 用处置后的值；`review.ready` 事件仍记 `verdict.needsFix`（评审自己的声明），处置是后续 `review.disposition` 事件，两者不互相覆盖 |
+| 自动采纳收窄 | `orchestrator.ts: emitAcceptedDispositions()` | 只并 `pending` 项；无 `issueDetails` 的旧评审按已有 disposition 事件的 issueId 排除；跳过时补一条 info 日志说明并了几条、按什么口径没并 |
+| 取消优先 | `orchestrator.ts: finishPlanExecution()` | 现状已满足（`report.status === 'cancelled'` 的 return 早于 `continueAfterReport`），本轮以源码锁守住，不再靠人记 |
+| 来源回查 | `collaboration-result.ts` | `backend: event.backend ?? 'unknown'`——字段是后加的，老事件读出来要如实标 unknown，不能显示空白，也不能猜成 `model` |
+
+要求 → 用例（`scripts/check-unified-decision.mjs`，11 条，已并入 `verify` 与 `test:all`）：
+
+| §7 要求 | 用例 |
+| --- | --- |
+| 审核结果通过统一输入进入决策 | 「评审结论并入唯一出口：未处置的高危问题仍然开修复轮」 |
+| 已解决问题不得无依据重新打开（A05） | 「用户判为误报（rejected）的问题不得再单独开一轮」 |
+| 用户意图优先（暂缓） | 「暂缓（deferred）不再自动开轮，但收尾结论仍是『带风险』」 |
+| 处置不等于放行 | 「采纳（accepted）的问题仍要修」 |
+| 不冒充处置过 | 「旧评审没有 issueDetails：按原文布尔判定」 |
+| 审核来源归属可追溯 | 「跳过模型审核的依据从事件投影到结果视图」「历史事件没有 backend/modelReview：投影写 unknown」 |
+| 不得在各调用方重新判断一次 | 四条源码锁：口径只有一处 / 事件留原文 / 取消先于决策 / 自动采纳只并 pending |
+
+`scripts/check-exec-review.mjs` 的「pending 之外的处置不再是 pending」用例原先在测试里另抄
+一份 filter（与生产口径各写各的），现改为直接断言 `reviewDecisionInput()` 的返回值。
+
+未纳入本次范围：`deferred` 目前既不触发修复轮也不进 `unresolved`，但它仍出现在面板与
+`riskOpen` 里——若后续要区分「延后到下个版本」与「延后到下一轮」，应扩 disposition 枚举
+而不是复用 deferred，见 §6.6 的映射结论。
 
 ---
 

@@ -188,6 +188,16 @@ note(
   modelReviews.length === 0 || terminal?.status !== 'completed',
   `reviews=${reviews.length}; model=${modelReviews.length}; backends=${reviews.map(r => r.backend).join(',') || 'none'}`
 );
+// ADR 0012 / P0-B：L0 只读的审核必须是「按风险跳过」，而且跳过依据要落在事件里。
+// 只有 backend=rules 不够——没有可用模型时同样是 rules，两者是不同事实。
+const skippedReview = reviews.find(event => event.modelReview && event.modelReview.model === false);
+note(
+  'review-skip-has-provenance',
+  Boolean(skippedReview) || reviews.length === 0,
+  skippedReview
+    ? `reason=${skippedReview.modelReview.reason}; factors=${skippedReview.modelReview.factors.join(',')}`
+    : `reviews=${reviews.map(r => `${r.backend}:${r.modelReview?.model ?? '未记录'}`).join(',') || 'none'}`
+);
 note('result-panel-visible', Boolean(dom.hasPanel), dom.hasPanel ? 'found' : 'missing');
 note(
   'opinions-not-runaway',
@@ -201,7 +211,12 @@ evidence.debated = debated.map(event => ({
   status: event.debate?.status ?? event.status,
   skippedReason: event.debate?.skippedReason ?? event.skippedReason
 }));
-evidence.reviews = reviews.map(event => ({ backend: event.backend, needsFix: event.needsFix }));
+evidence.reviews = reviews.map(event => ({
+  backend: event.backend,
+  needsFix: event.needsFix,
+  modelReview: event.modelReview ?? null,
+  reviewSkippedReason: event.reviewSkippedReason ?? null
+}));
 evidence.dom = dom;
 evidence.finishedAt = new Date().toISOString();
 evidence.ok = Object.values(evidence.checks).every(item => item.ok);

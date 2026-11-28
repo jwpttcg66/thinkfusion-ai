@@ -68,7 +68,7 @@ test('方案评审按风险触发：auto 下 L0 不进五段，on 才按用户�
   assert.equal(shouldReviewPlan('auto', design).reviewRequired, true);
 });
 
-test('模型审核：验证通过也一定问模型；规则待修项不替代模型结论', async () => {
+test('模型审核按风险触发：L0 只读且验证通过不再问模型；L3 仍必审（ADR 0012）', async () => {
   const readPlan = plan([{ id: '1', tool: 'fs.list', args: { path: '.' } }]);
   const reportOk = {
     status: 'completed',
@@ -88,18 +88,28 @@ test('模型审核：验证通过也一定问模型；规则待修项不替代�
     }
   };
   const gate = shouldModelReviewExecution(reportOk, readPlan, []);
-  assert.equal(gate.model, true);
+  assert.equal(gate.model, false, `L0 低风险且验证通过应当跳过：${gate.reason}`);
+  assert.match(gate.skippedReason ?? '', /权限检查/);
+  assert.ok(gate.factors.includes('policy.modelReview=on_demand'));
 
+  // 跳过必须留下可见痕迹：结论里写得清「没问模型」，不能被读成「模型说没问题」。
   let asked = 0;
-  const verdict = await reviewExecution(reportOk, readPlan, {
+  const skipped = await reviewExecution(reportOk, readPlan, {
     ask: async () => {
       asked += 1;
       return '【结论】通过';
     }
   });
-  assert.equal(asked, 1);
-  assert.equal(verdict.backend, 'model');
-  assert.match(verdict.verdict, /通过/);
+  assert.equal(asked, 0);
+  assert.equal(skipped.backend, 'rules');
+  assert.match(skipped.verdict, /未调用模型/);
+
+  // 高风险（设计类）不受这条影响：独立审核仍然必需（P0-A07）。
+  const design = plan([{ id: '1', tool: 'fs.writeFile', args: { path: 'a.md' } }], {
+    kind: 'design',
+    design: { document: 'doc', viewpoints: ['a'] }
+  });
+  assert.equal(shouldModelReviewExecution(reportOk, design, []).model, true);
 });
 
 test('意见去重：同文案只留一条；补充摘要有上限', () => {

@@ -44,6 +44,7 @@ import {
 } from './engineering/plan-review';
 import { checkCodingBudget } from '../shared/coding-workflow';
 import { collectDiffStats, withDiffStats } from './engineering/diff-stats';
+import { applyReviewDispositions, reviewDecisionInput, type ReviewVerdict } from './engineering/review';
 import { verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { verificationIsComplete } from '../shared/task-view';
 import {
@@ -157,16 +158,7 @@ export interface OrchestratorDeps {
    * V2.1：执行后的独立 Review。可选——现有测试与「只跑 Runtime」的场景
    * 不提供它时，整条执行链路和以前一模一样。
    */
-  review?: (report: ExecutionReport, plan: AgentPlan, task: AgentTask) => Promise<{
-    reviewer: string;
-    backend: 'model' | 'rules';
-    verdict: string;
-    rawVerdict?: string;
-    issues: string[];
-    issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
-    needsFix: boolean;
-    at: number;
-  }>;
+  review?: (report: ExecutionReport, plan: AgentPlan, task: AgentTask) => Promise<ReviewVerdict>;
   /**
    * 逐次审批的粒度。不传时按 `mutating`（只问有副作用的步骤）。
    *
@@ -949,25 +941,47 @@ export class AgentOrchestrator {
       needsFix: boolean;
       rawVerdict?: string;
       issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
+      modelReview?: { model: boolean; reason: string; factors: string[] };
+      reviewSkippedReason?: string;
     } | null = null;
     if (this.deps.review) {
       try {
         const verdict = await this.deps.review(report, plan, task);
+        // 用户在往轮点过的「拒绝/暂缓」必须先叠回来再喂统一决策，否则同一条
+        // 问题每轮都是新 pending，修复轮关不掉（任务书 A05）。
+        const issueDetails = applyReviewDispositions(
+          verdict.issueDetails,
+          this.deps.store.listEvents(task.taskId)
+        );
+        // 处置叠回来之后还要重算「要不要修」：needsFix 原本直接抄评审原文的布尔值，
+        // 用户把每条问题都判成误报之后，它仍会独立把任务拖进下一轮修复（A05）。
+        const reviewDecision = reviewDecisionInput(issueDetails, verdict.needsFix);
         review = {
           reviewer: verdict.reviewer,
           verdict: verdict.verdict,
           issues: verdict.issues,
-          needsFix: verdict.needsFix,
+          needsFix: reviewDecision.needsFix,
           ...(verdict.rawVerdict ? { rawVerdict: verdict.rawVerdict } : {}),
-          ...(verdict.issueDetails ? { issueDetails: verdict.issueDetails } : {})
+          ...(issueDetails ? { issueDetails } : {}),
+          ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
+          ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
         };
         this.deps.emit({
           type: 'review.ready', at: verdict.at, taskId: task.taskId, roundId: stored.roundId,
           reviewer: verdict.reviewer, backend: verdict.backend, verdict: verdict.verdict,
           issues: verdict.issues, needsFix: verdict.needsFix,
           ...(verdict.rawVerdict ? { rawVerdict: verdict.rawVerdict } : {}),
-          ...(verdict.issueDetails ? { issueDetails: verdict.issueDetails } : {})
+          ...(issueDetails ? { issueDetails } : {}),
+          // 审核来源归属与「这次没问模型」的依据都要能回查（AGENTS.md §8、任务书 §7 验收）。
+          ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
+          ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
         });
+        if (!verdict.modelReview?.model) {
+          this.deps.emit({
+            type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
+            message: `执行后模型审核未调用：${verdict.reviewSkippedReason ?? verdict.modelReview?.reason ?? '未记录依据'}`
+          });
+        }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         this.deps.emit({ type: 'log', at: Date.now(), taskId: task.taskId, level: 'warn', message: `独立评审没有完成：${detail}` });
@@ -3200,39 +3214,54 @@ export class AgentOrchestrator {
     };
   }): void {
     const { taskId, reviewRoundId, repairRoundId, review } = input;
-    const details = review.issueDetails && review.issueDetails.length > 0
-      ? review.issueDetails
-      : null;
-    if (details) {
-      for (const detail of details) {
+    const events = this.deps.store.listEvents(taskId);
+    // 进入修复轮即视为采纳这些问题：写 disposition 事件，投影才能从 pending 变成 accepted。
+    // 但用户已经表过态的条目不能在这里被改写——拒绝/暂缓是人的决定，自动盖成「已采纳」
+    // 等于把「用户意图优先」在最后一环上抹掉（任务书 §7）。
+    const adopt = (issueIds: string[], skipped: number): void => {
+      for (const issueId of issueIds) {
         this.deps.emit({
           type: 'review.disposition',
           at: Date.now(),
           taskId,
           roundId: reviewRoundId,
-          issueId: detail.issueId,
+          issueId,
           disposition: 'accepted',
           reason: '已并入下一轮修复计划',
           repairRoundId
         });
       }
+      if (skipped > 0) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'info',
+          message: `修复轮只并入未处置的评审问题：${String(skipped)} 条按用户已做的处置（拒绝/暂缓/已采纳）保持不变`
+        });
+      }
+    };
+    const details = review.issueDetails && review.issueDetails.length > 0
+      ? review.issueDetails
+      : null;
+    if (details) {
+      const open = details.filter(detail => detail.disposition === 'pending').map(detail => detail.issueId);
+      adopt(open, details.length - open.length);
       return;
     }
     if (review.issues.length === 0) return;
-    const reviewIndex = this.deps.store.listEvents(taskId).filter(event => event.type === 'review.ready').length;
-    for (const [index, text] of review.issues.entries()) {
+    const reviewIndex = events.filter(event => event.type === 'review.ready').length;
+    const decided = new Set(
+      events.flatMap(event =>
+        event.type === 'review.disposition' && typeof event.issueId === 'string' ? [event.issueId] : []
+      )
+    );
+    const legacy = review.issues.map((text, index) => {
       const slug = text.trim().slice(0, 48).replace(/\s+/g, ' ');
-      this.deps.emit({
-        type: 'review.disposition',
-        at: Date.now(),
-        taskId,
-        roundId: reviewRoundId,
-        issueId: `review:${String(reviewIndex)}:issue:${String(index)}:${slug}`,
-        disposition: 'accepted',
-        reason: '已并入下一轮修复计划',
-        repairRoundId
-      });
-    }
+      return `review:${String(reviewIndex)}:issue:${String(index)}:${slug}`;
+    });
+    const open = legacy.filter(issueId => !decided.has(issueId));
+    adopt(open, legacy.length - open.length);
   }
 
   /**
@@ -3495,8 +3524,12 @@ export class AgentOrchestrator {
     // nextAction 仍写 continue，也直接收尾——否则会再开一轮规划，被非法
     // 协议块拖成 failed，结果面板出现「像完成又像失败」的残缺状态
     // （真机 2026-11-24：只读列目录已验证通过，仍因 continue 进入修复轮失败）。
-    const actionableReview =
-      Boolean(review?.needsFix) || (review?.issues?.length ?? 0) > 0;
+    //
+    // `reviewDecision` 是这一轮评审进统一决策的唯一口径：它按处置回流后的
+    // issueDetails 算，`riskOpen` 只问「还有没被用户否决的问题吗」——决定收尾结论
+    // 要不要写「带风险」；`needsFix/blockingIssues/unresolved` 决定要不要再开一轮。
+    const reviewDecision = reviewDecisionInput(review?.issueDetails, Boolean(review?.needsFix));
+    const actionableReview = reviewDecision.riskOpen;
     const reports = [...this.deps.store.allReportsFor(taskId), report];
     const genuineDelivery = hasGenuineDelivery(reports);
     // Computer Use：桌面动作链未收口时不得 complete（与 main 闸门一致）。
@@ -3642,15 +3675,7 @@ export class AgentOrchestrator {
         ...(liveContract ? { goalStatus: liveContract.status } : {}),
         goalFit: goalAssessment?.fit ?? null,
         delivery: deliveryFromReport(report, goalAssessment?.fit.fit ?? 'UNKNOWN'),
-        review: {
-          needsFix: Boolean(review?.needsFix),
-          blockingIssues: (review?.issueDetails ?? []).filter(
-            item => item.severity === 'high' && item.disposition !== 'rejected'
-          ).length,
-          unresolved: (review?.issueDetails ?? []).filter(
-            item => item.disposition === 'pending' || item.disposition === 'deferred'
-          ).length
-        },
+        review: reviewDecision,
         task: {},
         progress,
         diagnosis,

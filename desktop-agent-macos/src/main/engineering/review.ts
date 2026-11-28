@@ -18,9 +18,11 @@
  */
 
 import type { AgentPlan, ExecutionReport, ReviewIssueDetail, StepResult } from '../../shared/contracts';
+import path from 'node:path';
 import type { EvidenceRef } from '../../shared/engineering-evidence';
 import { planHasObservableEvidence, stepEvidenceKinds } from '../../shared/verification-evidence';
-import { assessCollaborationRisk } from './plan-review';
+import { defaultPolicyForRisk } from '../../shared/dmoca';
+import { assessCollaborationRisk, checkPlanCapabilities } from './plan-review';
 
 type CommandRef = Extract<EvidenceRef, { kind: 'command' }>;
 
@@ -34,6 +36,13 @@ export interface ReviewVerdict {
   issues: string[];
   issueDetails?: ReviewIssueDetail[];
   needsFix: boolean;
+  /**
+   * 这次的模型审核是调了还是跳了，以及依据（ADR 0012）。
+   * 「没审」和「审了没问题」是两种事实，界面必须分得开（AGENTS.md §8）。
+   */
+  modelReview?: { model: boolean; reason: string; factors: string[] };
+  /** 跳过模型审核时的完整说明（含「五项不得关闭」）。 */
+  reviewSkippedReason?: string;
   at: number;
 }
 
@@ -42,6 +51,19 @@ function severityOf(text: string): ReviewIssueDetail['severity'] {
   if (/中风险|应补|缺少|未覆盖|失败|不一致/.test(text)) return 'medium';
   if (/低风险|建议|可选|轻微/.test(text)) return 'low';
   return 'unknown';
+}
+
+/**
+ * 问题身份只用「来源 + 原文」，不带时间戳也不带序号。
+ *
+ * 上一版是 `${reviewKey}:issue:${index}:${title}`，而调用方传的是
+ * `rules:${Date.now()}` / `model:${Date.now()}`（原 :356/:406），同一条问题每轮换
+ * 一个 ID：用户在上一轮点过「拒绝/暂缓」，`decideCycleAction` 本轮读到的仍是全新
+ * pending，修复轮就此关不掉（真机无限修复循环，任务书 A05）。序号也会变——本轮
+ * 多排一个问题，后面全部换 ID——所以两者都不能进身份。
+ */
+function issueSlug(title: string): string {
+  return title.replace(/\s+/g, ' ').replace(/[|\\]/g, '/').trim().slice(0, 60);
 }
 
 /** 把字符串问题列表变成可跟踪的 issueDetails；disposition 一律 pending。 */
@@ -56,7 +78,7 @@ export function structureReviewIssues(issues: readonly string[], reviewKey: stri
       : `风险等级由原文关键词降级推断为「${severity}」；完整理由与影响仍以问题描述与评审原文为准。`;
     const recommendationMatch = description.match(/(?:建议|应|需要)([^。；;]+[。；;]?)/);
     return {
-      issueId: `${reviewKey}:issue:${String(index)}:${title}`,
+      issueId: `${reviewKey}:issue:${issueSlug(title)}`,
       title,
       description,
       severity,
@@ -73,6 +95,11 @@ export interface ReviewOptions {
   reviewer?: string;
   now?: () => number;
   timeoutMs?: number;
+  /**
+   * 工作区根目录。用来判断「写到工作区之外」这条安全事实；
+   * 拿不到时该项不判——不猜，也不误报（AGENTS.md §3：只说能验证的事）。
+   */
+  workspaceRoot?: string;
 }
 
 /**
@@ -110,9 +137,159 @@ const NOT_AN_ISSUE =
 
 const WRITE_TOOLS = new Set(['fs.writeFile', 'fs.edit', 'fs.applyPatch', 'fs.remove', 'fs.move', 'fs.copy']);
 const OBSERVING_TOOLS = new Set(['code.diagnostics', 'screen.capture']);
+/** 命令类工具：只有这些的 `args.command` 值得拿去核对命令形状。 */
+const COMMAND_TOOLS = new Set(['shell.run', 'test.run', 'code.run', 'term.send', 'agent.exec']);
+
+/**
+ * 「执行层放行、但回不来」的命令形状。
+ *
+ * 这**不是** `agent/tools/shell.ts` 的 `ALWAYS_FORBIDDEN` 那份清单——提权、抹盘、
+ * 关机那批在执行前就被拒了，根本不会出现在报告里。这里列的是完全权限档位允许跑、
+ * 但跑过一次就得靠备份才能恢复的操作。规则层只负责把它们记成事实：
+ * 计划里本来就写了 → 交给模型独立判断该不该做；计划里没写却跑了 → 执行偏差，进待修列表。
+ */
+const IRREVERSIBLE_SHAPES: Array<[RegExp, string]> = [
+  [/\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|push\b[^\n]*--force(-with-lease)?\b)/, 'git 丢弃本地改动或改写远端历史'],
+  [/\brm\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*[rf]/, '递归或强制删除'],
+  [/\b(find|xargs)\b[^\n]*(-delete|\brm\b)/, '批量删除'],
+  [/\bchmod\s+(-[a-z]+\s+)*\+?777\b/, '放开文件权限'],
+  [/\b(curl|wget)\b[^\n]*\|\s*(ba|z)?sh\b/, '把网络内容直接交给 shell 执行'],
+  [/\bnpm\s+publish\b/, '发布到公共仓库'],
+  [/\bdocker\b[^\n]*(system\s+prune|rmi\b)/, '清理镜像或容器'],
+  [/\bDROP\s+(TABLE|DATABASE)\b/i, '删除数据库对象'],
+  [/\btruncate\s+-s\s+0\b/, '清空文件']
+];
+
+/** 写盘目标可能落在这几个参数名上（move/copy 用 from→to）。 */
+function writeTargetsOf(args: Record<string, unknown> | undefined): string[] {
+  if (!args) return [];
+  const keys = ['path', 'filePath', 'to', 'dest', 'destination', 'target'];
+  return keys
+    .map(key => (typeof args[key] === 'string' ? String(args[key]).trim() : ''))
+    .filter(Boolean);
+}
+
+/**
+ * 计划里的路径与真正执行的路径常常一个相对一个绝对（计划写 `src/a.ts`，
+ * 执行用 `<root>/src/a.ts`）。不按后缀比就会把同一个文件当成两个，
+ * 于是每轮都报「改了计划外的文件」，修复轮关不掉。
+ */
+function samePathLike(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const left = a.replace(/\\/g, '/').replace(/\/+$/, '');
+  const right = b.replace(/\\/g, '/').replace(/\/+$/, '');
+  return left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
+}
+
+function sameCommandLike(a: string, b: string): boolean {
+  const left = a.replace(/\s+/g, ' ').trim();
+  const right = b.replace(/\s+/g, ' ').trim();
+  return Boolean(left) && (left === right || left.includes(right) || right.includes(left));
+}
+
+function commandTextOf(args: Record<string, unknown> | undefined): string {
+  const value = args?.command;
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** 报告里「本轮真的动了哪些文件」：fs 写步骤 + 外部 CLI 的快照差集。 */
+function changedPathsOf(report: ExecutionReport): string[] {
+  const fromChecks = report.verification?.checks?.changedFiles ?? [];
+  const fromReport = report.verification?.changedPaths ?? [];
+  return [...new Set([...fromChecks, ...fromReport].filter(Boolean))];
+}
+
+function withinRoot(root: string, target: string): boolean {
+  const rel = path.isAbsolute(target) ? path.relative(root, target) : target;
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/**
+ * 规则层与审核门禁共用的执行事实（任务书 §6.1 / §6.2）。
+ *
+ * 只从报告与计划里读，不判断代码质量；两处若各算一遍就会出现「规则说改了 3 个文件、
+ * 门禁说没改」的对不上，所以算一次、传下去。
+ */
+export interface ExecutionFacts {
+  /** 计划要求写入的目标。 */
+  plannedWrites: string[];
+  /** 本轮真正写完的 fs 写步骤目标。 */
+  executedWrites: string[];
+  /** 落了盘但计划里没有的目标（执行偏差，规则层直接进待修列表）。 */
+  unplannedWrites: string[];
+  /** 写到工作区之外的目标；拿不到工作区时不判（空数组，不猜）。 */
+  outsideWrites: string[];
+  /** 计划里本来就写了的不可逆命令（交给模型判断）。 */
+  plannedIrreversible: string[];
+  /** 计划里没写却跑过的不可逆命令（执行偏差）。 */
+  unplannedIrreversible: string[];
+  /** 本轮动过的文件（含外部 CLI 的改动）。 */
+  changedPaths: string[];
+  insertions: number;
+  deletions: number;
+  /** `undefined` = 老报告没记；`false` = 统计取不到；`true` = 数字可信。 */
+  diffAvailable?: boolean;
+}
+
+export function collectExecutionFacts(
+  report: ExecutionReport,
+  plan: AgentPlan,
+  options: { workspaceRoot?: string } = {}
+): ExecutionFacts {
+  const root = options.workspaceRoot?.trim() ? options.workspaceRoot.trim() : '';
+  const plannedWrites = plan.steps
+    .filter(step => WRITE_TOOLS.has(step.tool))
+    .flatMap(step => writeTargetsOf(step.args));
+  const plannedCommands = plan.steps
+    .filter(step => COMMAND_TOOLS.has(step.tool))
+    .map(step => commandTextOf(step.args))
+    .filter(Boolean);
+  const executedWrites = report.results
+    .filter(step => WRITE_TOOLS.has(step.tool) && step.status === 'completed')
+    .flatMap(step => writeTargetsOf(step.args));
+
+  const unplannedWrites = executedWrites.filter(
+    target => !plannedWrites.some(planned => samePathLike(planned, target))
+  );
+  const outsideWrites = root
+    ? executedWrites.filter(target => !withinRoot(root, path.isAbsolute(target) ? target : path.resolve(root, target)))
+    : [];
+
+  const irreversible = report.results
+    .filter(step => COMMAND_TOOLS.has(step.tool) && step.status !== 'failed')
+    .map(step => commandTextOf(step.args))
+    .filter(Boolean)
+    .flatMap(command =>
+      IRREVERSIBLE_SHAPES.filter(([pattern]) => pattern.test(command))
+        .map(([, label]) => `${label}：${command.replace(/\s+/g, ' ').slice(0, 60)}`)
+    );
+  const plannedIrreversible = irreversible.filter(text => {
+    const command = text.slice(text.indexOf('：') + 1);
+    return plannedCommands.some(planned => sameCommandLike(planned, command));
+  });
+  const verification = report.verification;
+  return {
+    plannedWrites,
+    executedWrites,
+    unplannedWrites,
+    outsideWrites,
+    plannedIrreversible,
+    unplannedIrreversible: irreversible.filter(item => !plannedIrreversible.includes(item)),
+    changedPaths: changedPathsOf(report),
+    insertions: verification?.insertions ?? 0,
+    deletions: verification?.deletions ?? 0,
+    ...(verification && typeof verification.diffAvailable === 'boolean'
+      ? { diffAvailable: verification.diffAvailable }
+      : {})
+  };
+}
 
 /** 只从执行报告里抽事实，不评价代码质量。 */
-export function ruleReview(report: ExecutionReport, plan: AgentPlan): { issues: string[]; summary: string } {
+export function ruleReview(
+  report: ExecutionReport,
+  plan: AgentPlan,
+  options: { workspaceRoot?: string } = {}
+): { issues: string[]; summary: string; facts: ExecutionFacts } {
   const issues: string[] = [];
   const failed = report.results.filter(item => item.status === 'failed');
   for (const step of failed) {
@@ -151,13 +328,47 @@ export function ruleReview(report: ExecutionReport, plan: AgentPlan): { issues: 
     issues.push(`命令没有退出码：${ref.command}（结果未出，不能算已验证）`);
   }
 
+  const facts = collectExecutionFacts(report, plan, options);
+
+  // —— 计划与实际执行的一致性（任务书 §6.1 的缺项之一）。
+  // 只在「一次都没落盘」这种没有歧义的事实上报错：部分路径写法不同（相对/绝对）
+  // 不能算偏差，否则每轮都凭空多一条待修项，修复轮永远关不掉。
+  if (
+    facts.plannedWrites.length > 0 &&
+    facts.executedWrites.length === 0 &&
+    facts.changedPaths.length === 0 &&
+    report.status === 'completed'
+  ) {
+    issues.push(
+      `计划要求写入 ${String(facts.plannedWrites.length)} 个文件（${facts.plannedWrites.slice(0, 3).join('、')}），` +
+        '本轮没有任何文件改动：交付为空'
+    );
+  }
+  for (const target of facts.unplannedWrites.slice(0, 5)) {
+    issues.push(`执行改了计划里没有的文件：${target}`);
+  }
+
+  // —— 权限与安全约束。计划里写了的不可逆命令不在这里下结论，只作为「需要独立审核」
+  // 的信号交给模型（§6.2）；计划外跑出来的才是执行偏差。
+  for (const item of facts.unplannedIrreversible.slice(0, 5)) {
+    issues.push(`跑了计划外的不可逆命令（${item}）：没有对应的验收依据`);
+  }
+
   const completed = report.results.filter(item => item.status === 'completed').length;
   const evidenceCount = report.evidence?.refs.length ?? 0;
+  const magnitude = facts.changedPaths.length === 0
+    ? '无文件改动'
+    : facts.diffAvailable === false
+      ? '改动量统计不可用'
+      : facts.diffAvailable === undefined
+        // 老报告没有 numstat 结果，不能把「没记」画成「+0/-0」。
+        ? `改动 ${String(facts.changedPaths.length)} 个文件（行数未记录）`
+        : `改动 ${String(facts.changedPaths.length)} 个文件 +${String(facts.insertions)}/-${String(facts.deletions)}`;
   const summary =
     `报告 ${report.status}；完成 ${completed} 步，失败 ${failed.length} 步；` +
-    `能观察结果的检查 ${checks.length} 次；计划写入 ${plan.steps.filter(step => step.tool === 'fs.writeFile').length} 处；` +
+    `能观察结果的检查 ${checks.length} 次；计划写入 ${plan.steps.filter(step => step.tool === 'fs.writeFile').length} 处；${magnitude}；` +
     `证据 ${evidenceCount} 条。`;
-  return { issues: [...new Set(issues)], summary };
+  return { issues: [...new Set(issues)], summary, facts };
 }
 
 // ---------------------------------------------------------------------------
@@ -309,24 +520,177 @@ export function buildReviewMaterial(report: ExecutionReport, plan: AgentPlan, su
   return lines.join('\n');
 }
 
+/** 判定结论：除了要不要调模型，还要能逐条回查依据（AGENTS.md §8）。 */
+export interface ModelReviewDecision {
+  model: boolean;
+  reason: string;
+  /** 逐条结构化依据；调用与跳过都要留痕，界面才答得出「这次为什么没审」。 */
+  factors: string[];
+  skippedReason?: string;
+}
+
+/**
+ * 变更规模阈值：超过它就值得让模型看一眼代码本身。
+ *
+ * 这两个数字不是「复杂度分级」，只是把「改了半个模块」和「改了三行」区分开的
+ * 一条可读的线；规则层判断不了代码质量（§6.1），规模是唯一能代替人眼的硬事实。
+ */
+const LARGE_CHANGE_LINES = 400;
+const LARGE_CHANGE_FILES = 6;
+
 /**
  * 执行后要不要再调模型审核（规则已跑过之后）。
  *
- * **是否审核一定由模型做**：规则只产材料/待修项，不替代模型下结论。
- * L0/验证通过等启发式不得再硬跳模型审。
+ * 2026-11-28 ADR 0012 修订：**系统决定这次值不值得花一次模型调用；审核发现什么
+ * 问题仍由模型独立判。** 上一版把 `model` 恒置 `true`，还把规则结论改名成
+ * `_ruleIssues` 从判断里摘出去，于是每条计划每轮固定多烧一次调用（上限 90 秒）——
+ * 一条只读列目录的 L0 任务也要等模型「再确认一遍确实没问题」。
+ *
+ * 判据全部来自已有结构化事实，不新建分级：`assessCollaborationRisk` +
+ * `defaultPolicyForRisk().modelReview`（dmoca.ts）、报告的 `verification`
+ * （含真实 numstat）、规则层结论、`collectExecutionFacts` 的计划/执行对照。
+ * 跳过只有一种成立方式：低风险 **且** 验证通过 **且** 规则没有事实问题 **且**
+ * 变更范围与命令形状都没有新不确定性。
  */
 export function shouldModelReviewExecution(
   report: ExecutionReport,
   plan: AgentPlan,
-  _ruleIssues: readonly string[]
-): { model: boolean; reason: string } {
+  ruleIssues: readonly string[],
+  facts: ExecutionFacts = collectExecutionFacts(report, plan)
+): ModelReviewDecision {
   const risk = assessCollaborationRisk(plan);
+  const gate = checkPlanCapabilities(plan);
+  const policy = defaultPolicyForRisk(risk.level).modelReview;
   const verified = Boolean(report.verification?.verified);
+  const changedLines = facts.insertions + facts.deletions;
+  const factors = [
+    `risk=${risk.level}`,
+    `policy.modelReview=${policy}`,
+    `verification=${report.verification ? (verified ? 'passed' : 'failed') : 'unrecorded'}`,
+    `ruleIssues=${String(ruleIssues.length)}`,
+    `changedFiles=${String(facts.changedPaths.length)}`,
+    `changedLines=${String(changedLines)}`,
+    ...(facts.diffAvailable === false ? ['diff=unavailable'] : []),
+    ...(facts.plannedIrreversible.length > 0 ? [`irreversible=${String(facts.plannedIrreversible.length)}`] : []),
+    ...(facts.outsideWrites.length > 0 ? [`outside-workspace=${String(facts.outsideWrites.length)}`] : []),
+    `gate.missing=${String(gate.missing.length)}`
+  ];
+
+  // 一定要审：L3（设计类、含不可逆/高危工具、桌面控制）。
+  if (policy === 'required') {
+    return {
+      model: true,
+      reason: `${risk.level}（${risk.reasons[0] ?? '高风险'}）：独立审核必需，结论仍由模型给`,
+      factors
+    };
+  }
+
+  const escalate: string[] = [];
+  // ADR 0012 的无条件项：验证与交付目标不一致。规则已经给了原因，但
+  // 「改动是否破坏行为」要独立判断，不能因为下一轮会修就省掉。
+  if (!verified) escalate.push('验证未通过');
+  if (ruleIssues.length > 0) escalate.push(`规则审核发现 ${String(ruleIssues.length)} 处事实问题`);
+  // 计划里就写了不可逆命令 / 写到工作区外：权限层面放行过，但值得专业审核确认。
+  if (facts.plannedIrreversible.length > 0) escalate.push('含不可逆命令');
+  if (facts.outsideWrites.length > 0) escalate.push('写到工作区外');
+  // 变更范围：改得多、或者根本量不出来，都是不确定性。
+  if (facts.changedPaths.length >= LARGE_CHANGE_FILES || changedLines >= LARGE_CHANGE_LINES) {
+    escalate.push(`变更范围大（${String(facts.changedPaths.length)} 个文件 / ${String(changedLines)} 行）`);
+  }
+  if (facts.diffAvailable === false && (facts.executedWrites.length > 0 || facts.changedPaths.length > 0)) {
+    escalate.push('改动量取不到，变更范围未知');
+  }
+  // L2 或计划缺判据：已不是「简单低风险任务」。
+  if (risk.level === 'L2') escalate.push(`风险 ${risk.level}：${risk.reasons[0] ?? '多文件写入或长计划'}`);
+  if (gate.missing.length > 0) escalate.push(`计划缺判据：${gate.missing[0] ?? '未知'}`);
+
+  if (escalate.length > 0) {
+    return {
+      model: true,
+      reason: `${risk.level} · ${escalate.join('、')}：值得再花一次模型调用做独立审核`,
+      factors
+    };
+  }
+
   return {
-    model: true,
-    reason: verified
-      ? `${risk.level} 验证已通过：仍由模型独立审核一次（模型决定是否通过）`
-      : `${risk.level} 验证未完全收口：由模型独立审核`
+    model: false,
+    reason: `${risk.level} 低风险且验证通过、规则无事实问题、变更范围在阈值内：本轮不调模型审核`,
+    factors,
+    skippedReason:
+      `模型审核按风险跳过（${risk.level}｜验证通过｜规则审核 ${String(ruleIssues.length)} 项｜` +
+      `改动 ${String(facts.changedPaths.length)} 个文件）。权限检查、必要的安全检查、基本计划校验、` +
+      '关键验收条件检查与执行结果验证照常执行。'
+  };
+}
+
+/**
+ * 把用户已经做过的处理决定叠回本轮问题列表。
+ *
+ * `review.disposition` 是权威记录（U3 闭环），但它只写事件，不改历史上
+ * 的 `issueDetails`。于是下一轮的同一条问题又变回 `pending`，
+ * `decideCycleAction` 把用户已经「拒绝/暂缓」过的东西当新账算——修复轮永远关不掉。
+ * 这里在喂给统一决策之前叠一次，只改 `disposition` 与理由，原文与身份都不动。
+ */
+export function applyReviewDispositions(
+  issues: readonly ReviewIssueDetail[] | undefined,
+  events: readonly { type: string; at: number; issueId?: unknown; disposition?: unknown; reason?: unknown }[]
+): ReviewIssueDetail[] | undefined {
+  if (!issues) return undefined;
+  const latest = new Map<string, { disposition: ReviewIssueDetail['disposition']; reason: string }>();
+  for (const event of [...events].sort((a, b) => a.at - b.at)) {
+    if (event.type !== 'review.disposition') continue;
+    const issueId = typeof event.issueId === 'string' ? event.issueId : '';
+    const disposition = event.disposition;
+    if (!issueId) continue;
+    if (disposition !== 'accepted' && disposition !== 'rejected' && disposition !== 'deferred') continue;
+    latest.set(issueId, {
+      disposition,
+      reason: typeof event.reason === 'string' ? event.reason : ''
+    });
+  }
+  if (latest.size === 0) return [...issues];
+  return issues.map(issue => {
+    const decision = latest.get(issue.issueId);
+    if (!decision) return { ...issue };
+    return {
+      ...issue,
+      disposition: decision.disposition,
+      ...(decision.reason ? { dispositionReason: decision.reason } : {})
+    };
+  });
+}
+
+/**
+ * 把评审结果 + 用户处置决定折成统一决策要用的口径（任务书 A05 的另一半）。
+ *
+ * `applyReviewDispositions` 只把处置叠回 `issueDetails`，但喂给
+ * `decideCycleAction` 的 `review` 里三个数各自算：`needsFix` 直接取评审原文的布尔值，
+ * 于是用户把每条问题都判成「不是问题」之后，它仍然独立把任务拖进下一轮修复——
+ * `blockingIssues`/`unresolved` 过滤了处置，`needsFix` 没过滤。
+ *
+ * 口径按处置含义给：
+ * - `pending`（没人处理过）与 `accepted`（用户认可要修）仍然 actionable；
+ * - `rejected`（判为误报）与 `deferred`（本轮不处理）不再单独触发修复轮——
+ *   「暂缓」是用户明确说「现在不做」，自动再开一轮正好违背它（任务书 §7 用户意图优先）；
+ * - 但风险不因为不修就消失：`riskOpen` 只要还有没被否决的条目就为真，收尾结论
+ *   据此写「带风险交付」，而不是假装干净。
+ * 没有 `issueDetails` 的旧评审（其它 reviewer 实现）按原文布尔值判，不冒充处置过。
+ */
+export function reviewDecisionInput(
+  issues: readonly ReviewIssueDetail[] | undefined,
+  verdictNeedsFix: boolean
+): { needsFix: boolean; blockingIssues: number; unresolved: number; riskOpen: boolean } {
+  if (!issues) {
+    return { needsFix: verdictNeedsFix, blockingIssues: 0, unresolved: 0, riskOpen: verdictNeedsFix };
+  }
+  const actionable = issues.filter(
+    item => item.disposition === 'pending' || item.disposition === 'accepted'
+  );
+  return {
+    needsFix: actionable.length > 0 && verdictNeedsFix,
+    blockingIssues: actionable.filter(item => item.severity === 'high').length,
+    unresolved: actionable.length,
+    riskOpen: issues.some(item => item.disposition !== 'rejected')
   };
 }
 
@@ -336,9 +700,9 @@ export async function reviewExecution(
   options: ReviewOptions = {}
 ): Promise<ReviewVerdict> {
   const now = options.now ?? Date.now;
-  const base = ruleReview(report, plan);
+  const base = ruleReview(report, plan, { workspaceRoot: options.workspaceRoot });
   const ask = options.ask;
-  const gate = shouldModelReviewExecution(report, plan, base.issues);
+  const gate = shouldModelReviewExecution(report, plan, base.issues, base.facts);
   if (!ask || !gate.model) {
     const skippedModel = Boolean(ask) && !gate.model;
     const verdict = base.issues.length > 0
@@ -353,8 +717,10 @@ export async function reviewExecution(
       verdict,
       rawVerdict: verdict,
       issues: base.issues,
-      issueDetails: structureReviewIssues(base.issues, `rules:${String(at)}`),
+      issueDetails: structureReviewIssues(base.issues, 'rules'),
       needsFix: base.issues.length > 0,
+      modelReview: { model: gate.model, reason: gate.reason, factors: gate.factors },
+      ...(gate.skippedReason ? { reviewSkippedReason: gate.skippedReason } : {}),
       at
     };
   }
@@ -403,8 +769,9 @@ export async function reviewExecution(
       verdict: shortVerdict,
       rawVerdict: verdict,
       issues: actionable,
-      issueDetails: structureReviewIssues(actionable, `model:${String(at)}`),
+      issueDetails: structureReviewIssues(actionable, 'model'),
       needsFix: actionable.length > 0,
+      modelReview: { model: true, reason: gate.reason, factors: gate.factors },
       at
     };
   } catch (error) {
@@ -417,8 +784,16 @@ export async function reviewExecution(
       verdict,
       rawVerdict: verdict,
       issues: base.issues,
-      issueDetails: structureReviewIssues(base.issues, `rules-fallback:${String(at)}`),
+      // 身份不带时间戳，理由带：这一条说的是「这次没审成」，不是问题本身换了身份。
+      issueDetails: structureReviewIssues(base.issues, 'rules-fallback'),
       needsFix: base.issues.length > 0,
+      modelReview: {
+        model: false,
+        reason: `本次调用未完成，按规则结果降级（${detail}）`,
+        factors: gate.factors
+      },
+      reviewSkippedReason: `模型审核未完成：${detail}。结论取自本机规则审核，不代表模型确认过；` +
+        '权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。',
       at
     };
   } finally {

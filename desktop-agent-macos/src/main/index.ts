@@ -6334,13 +6334,15 @@ app.whenReady().then(async () => {
       return reviewExecution(report, plan, reviewer
         ? {
             reviewer: reviewer.label,
+            // 越界写入这条安全事实要有工作区才判得出；拿不到就不判，不拿猜测当真。
+            workspaceRoot: task.workspaceRoot ?? '',
             ask: async material => (await reviewer!.ask({
               question: material,
               stage: 'challenge',
               timeoutMs: 90_000
             })).text
           }
-        : {});
+        : { workspaceRoot: task.workspaceRoot ?? '' });
     },
     /**
      * V2.1 D-03：方案评审辩论。
