@@ -155,7 +155,9 @@
    「不得仅凭步骤数量决定是否辩论或审核」禁止的形状。测试也拦不住：`check-plan-review.mjs` 的
    `longReadOnlyPlan` 只有 8 步，卡在阈值下方，那条「长只读计划风险仍 L0」的断言一直在空转。
    按本 ADR 的分工，复杂度是另一根轴（`assessPlanComplexity`），长度不该进风险等级；
-   修复为「长度分支只在确有写入时生效」并把 fixture 抬到 12 步让断言真的咬住。
+   修复为「长度分支只在确有写入时生效」并把 fixture 抬到 12 步让断言真的咬住
+   （已修：`0060e55`，条件改为 `writes.length >= 3 || (writes.length > 0 && steps.length >= 9)`，
+   `longReadOnlyPlan` 12 步断言 L0、新增「1 写入 + 12 步 → L2 且理由是长度条款」具名用例）。
 
 另有一条正面证据可以坐实第 98~103 行的判断：整改前 `v4-p1-m3-2` 的 `issueId` 是
 `model:1795840945646:issue:0:…` 这种带时间戳的形状，6 条处置全 `accepted` 却仍然 `needsFix=true`、
