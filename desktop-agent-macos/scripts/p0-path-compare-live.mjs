@@ -12,6 +12,7 @@
  *   node scripts/p0-path-compare-live.mjs               # 四类全跑
  *   node scripts/p0-path-compare-live.mjs simple risky  # 只跑指定场景
  *   E2E_TIMEOUT_MS=600000 node scripts/p0-path-compare-live.mjs
+ *   P0_READ_TIMEOUT_MS=120000 P0_STALL_POLLS=140 node scripts/p0-path-compare-live.mjs complex risky
  *
  * 交付事实独立量：开跑前给夹具目录拍内容快照，跑完对差集并在夹具里真跑 `npm test`。
  * 「实际代码变更 / 测试结果」两栏读的是这两份数，不抄执行报告里的验证结论——首轮整改
@@ -288,6 +289,32 @@ const apiReady = await cdp.evaluate(`typeof window.agentAPI?.submitConversation 
 assert.equal(apiReady, true, 'agentAPI 未注入');
 const defaults = await cdp.evaluate(`window.agentAPI.getExecutionDefaults()`);
 
+/**
+ * 通道读数的容错层。
+ *
+ * run3a 的 normal 场景就是这样丢的：事件流涨到 286 条后一次 `Runtime.evaluate` 超过
+ * `lib/cdp.mjs` 的 20 秒默认值（渲染层每轮把整份事件流同步画一遍），脚本抛出，
+ * 剩下三个场景连带 `compare.json` 一起没落盘。真机一次模型轮本就几分钟，
+ * 读状态超时不是任务的结论，不能拿它当结论——所以这里放宽预算 + 重试，
+ * 仍失败只记在案（`channelFaults`），让这一场带着已采到的数据收尾。
+ */
+const READ_TIMEOUT_MS = Number(process.env.P0_READ_TIMEOUT_MS ?? 90000);
+let channelFaults = [];
+async function readChannel(label, expression, fallback, { retries = 3 } = {}) {
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    try {
+      return await cdp.evaluate(expression, READ_TIMEOUT_MS);
+    } catch (error) {
+      console.log(`   通道读数失败(${label}) 第 ${attempt} 次：${String(error?.message ?? error).slice(0, 90)}`);
+      await sleep(3000);
+    }
+  }
+  channelFaults.push(label);
+  return fallback;
+}
+// 放行/回答只发一次：超时可能只是回包丢了，主进程早已收到，重试会把同一步批两遍。
+const sendOnce = (label, expression) => readChannel(label, expression, null, { retries: 1 });
+
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const run = {
   startedAt: new Date().toISOString(),
@@ -298,23 +325,38 @@ const run = {
     model: defaults?.model ?? defaults?.primaryModel ?? null
   },
   countingNote: 'modelCalls 维度现网无任务级计数（BudgetUsage.modelCalls=null，归 A08）；下列计数由事件推导，每项可指认到事件类型。',
+  readTimeoutMs: READ_TIMEOUT_MS,
   scenarios: []
 };
 
+/**
+ * 不管以什么方式退出都先把已采到的场景落盘。
+ *
+ * run3a 的教训：`compare.json` 在脚本最后一行才写，normal 场景中途抛出后
+ * 整批读数（含已经跑完的 simple）只剩散落的单场 JSON，还得靠 `finishedAt` 反推时间窗。
+ */
+function flushRun() {
+  run.finishedAt = new Date().toISOString();
+  fs.writeFileSync(path.join(OUT_DIR, 'compare.json'), JSON.stringify(run, null, 2));
+}
+process.on('exit', flushRun);
+
 for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includes(item.id))) {
+  channelFaults = [];
   const workspace = makeFixture(scenario.id);
   const before = snapshotTree(workspace);
   console.log(`\n=== ${scenario.label} @ ${workspace}`);
-  const submitted = await cdp.evaluate(`window.agentAPI.submitConversation(${JSON.stringify({
+  const submitted = await readChannel('submitConversation', `window.agentAPI.submitConversation(${JSON.stringify({
     text: scenario.prompt,
     permissionPreset: scenario.permissionPreset,
     workspaceRoot: workspace,
     workspaceMode: 'engineering',
     executionConfig: defaults,
     taskKindOverride: 'execution'
-  })})`);
-  const taskId = submitted.taskId;
-  assert.ok(taskId, `${scenario.id} 没有拿到 taskId`);
+  })})`, null);
+  const taskId = submitted?.taskId;
+  // 提交都要重试三轮还拿不到 taskId，说明通道是死的，此时继续跑只会采到一堆假读数。
+  assert.ok(taskId, `${scenario.id} 没有拿到 taskId（通道故障：${channelFaults.join('、') || '无响应'}）`);
   const startedAt = Date.now();
   const deadline = startedAt + TIMEOUT_MS;
   let printed = 0;
@@ -323,6 +365,9 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
   let stallPolls = 0;
   let lastEventCount = -1;
   let lastStatus = null;
+  let lastEvents = [];
+  let pollFault = null;
+  let taskFaults = 0;
   const approved = new Set();
   const handled = new Set();
   // 真机跑通不等于无人值守：代用户点的每一次头都记进证据，四类场景的对比才可比。
@@ -332,13 +377,14 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
   };
   while (Date.now() < deadline) {
     await sleep(3000);
-    const events = await cdp.evaluate(`window.agentAPI.getTaskEvents(${JSON.stringify(taskId)})`);
+    const events = await readChannel('getTaskEvents', `window.agentAPI.getTaskEvents(${JSON.stringify(taskId)})`, lastEvents);
+    lastEvents = events;
     for (const event of events.slice(printed)) console.log(`  ${event.type}`);
     printed = events.length;
     for (const event of events) {
       if (event.type === 'step.approval' && !handled.has(`step:${event.stepId}`)) {
         handled.add(`step:${event.stepId}`);
-        await cdp.evaluate(`window.agentAPI.approveStep(${JSON.stringify({
+        await sendOnce('approveStep', `window.agentAPI.approveStep(${JSON.stringify({
           taskId, stepId: event.stepId, remember: true
         })})`);
         human.stepApprovals.push({ stepId: event.stepId, tool: event.tool, risk: event.risk });
@@ -346,18 +392,23 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
       }
       if (event.type === 'step.question' && !handled.has(`q:${event.stepId}`)) {
         handled.add(`q:${event.stepId}`);
-        await cdp.evaluate(`window.agentAPI.answerStepQuestion(${JSON.stringify({
+        await sendOnce('answerStepQuestion', `window.agentAPI.answerStepQuestion(${JSON.stringify({
           taskId, stepId: event.stepId, answer: '按你的专业判断继续，把取舍写进结论即可。'
         })})`);
         human.stepQuestions.push({ stepId: event.stepId, question: event.question });
         console.log(`   回答执行中提问 ${String(event.question).slice(0, 40)}`);
       }
     }
-    const task = await cdp.evaluate(`window.agentAPI.getTask(${JSON.stringify(taskId)})`);
-    if (!task) continue;
+    const task = await readChannel('getTask', `window.agentAPI.getTask(${JSON.stringify(taskId)})`, null);
+    if (!task) {
+      // 读不到任务不等于任务结束。连续读不到才收尾，否则一次超时就把整场判死。
+      if (++taskFaults >= 5) { pollFault = `getTask 连续 ${taskFaults} 次读不到`; break; }
+      continue;
+    }
+    taskFaults = 0;
     if (task.status === 'awaiting_clarification' && !handled.has('clarify')) {
       handled.add('clarify');
-      await cdp.evaluate(`window.agentAPI.answerClarification(${JSON.stringify({
+      await sendOnce('answerClarification', `window.agentAPI.answerClarification(${JSON.stringify({
         taskId, answer: '就按工作区里现有文件做，缺的信息你自己判断并在结论里说明。'
       })})`);
       human.clarifications.push(task.question ?? null);
@@ -365,15 +416,15 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
     if (task.status === 'awaiting_approval') {
       const plan = [...events].reverse().find(e => e.type === 'plan.ready' && e.plan?.planId);
       if (plan?.plan?.planId && !approved.has(plan.plan.planId)) {
-        await cdp.evaluate(`window.agentAPI.approvePlan(${JSON.stringify({
+        approved.add(plan.plan.planId);
+        await sendOnce('approvePlan', `window.agentAPI.approvePlan(${JSON.stringify({
           taskId, roundId: plan.roundId, planId: plan.plan.planId, approved: true
         })})`);
-        approved.add(plan.plan.planId);
         human.planApprovals.push({ planId: plan.plan.planId, roundId: plan.roundId });
       }
     }
     if (task.status === 'awaiting_next_round' && human.roundNudges.length < 3) {
-      const pushed = await cdp.evaluate(`window.agentAPI.continueWithUserInstruction(${JSON.stringify({
+      const pushed = await sendOnce('continueWithUserInstruction', `window.agentAPI.continueWithUserInstruction(${JSON.stringify({
         taskId, instruction: '请按验收条件换个做法继续推进；需要人来定的点在结论里写清楚。'
       })})`);
       human.roundNudges.push({ roundNumber: pushed?.roundNumber ?? null, gate: pushed?.gate ?? null });
@@ -382,11 +433,11 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
     if (task.status === 'report_pending' && human.rechecks.length < 2) {
       // 重判定只该在「验证口径确实变宽」时收尾。整改后它遇到目标缺口会拒绝收尾并
       // 把选择权留下——那一格拒绝本身就是要采的证据，必须记下来而不是吞掉。
-      const verdict = await cdp.evaluate(`(async () => { try { return await window.agentAPI.recheckVerification(${JSON.stringify(taskId)}) } catch (e) { return { thrown: String(e) } } })()`);
+      const verdict = await sendOnce('recheckVerification', `(async () => { try { return await window.agentAPI.recheckVerification(${JSON.stringify(taskId)}) } catch (e) { return { thrown: String(e) } } })()`);
       human.rechecks.push(verdict ?? null);
       console.log(`   重判定 verified=${verdict?.verified}${verdict?.thrown ? ` thrown=${verdict.thrown.slice(0, 60)}` : ''}`);
       if (verdict && verdict.verified === false && human.repairs.length < 2) {
-        const repaired = await cdp.evaluate(`(async () => { try { await window.agentAPI.resumeRepair(${JSON.stringify(taskId)}); return true } catch (e) { return String(e) } })()`);
+        const repaired = await sendOnce('resumeRepair', `(async () => { try { await window.agentAPI.resumeRepair(${JSON.stringify(taskId)}); return true } catch (e) { return String(e) } })()`);
         human.repairs.push(repaired);
         console.log(`   继续修复 → ${repaired === true ? '已开轮' : String(repaired).slice(0, 70)}`);
       }
@@ -401,7 +452,7 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
     // 卡住不再空等：既没有新事件也没换状态才算停（首 token 慢是常态，45s 起播过一次）。
     if (stallPolls >= STALL_POLLS) { stalled = true; break; }
   }
-  const events = await cdp.evaluate(`window.agentAPI.getTaskEvents(${JSON.stringify(taskId)})`);
+  const events = await readChannel('getTaskEvents(final)', `window.agentAPI.getTaskEvents(${JSON.stringify(taskId)})`, lastEvents);
   // 交付事实：夹具目录的真实差集 + 独立跑一遍测试的结果，与报告自述并列存放。
   const deliverable = {
     ...diffTree(before, snapshotTree(workspace)),
@@ -414,7 +465,9 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
     permissionPreset: scenario.permissionPreset,
     workspace,
     taskId,
-    terminalStatus: terminal?.status ?? (stalled ? 'stalled' : 'timeout'),
+    terminalStatus: terminal?.status ?? (pollFault ? 'channel-fault' : stalled ? 'stalled' : 'timeout'),
+    pollFault,
+    channelFaults: [...channelFaults],
     lastTaskStatus: terminal?.status ?? lastStatus,
     terminalError: terminal?.error ?? null,
     finalSummary: terminal?.summary ?? null,
@@ -442,6 +495,6 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
 }
 
 run.finishedAt = new Date().toISOString();
-fs.writeFileSync(path.join(OUT_DIR, 'compare.json'), JSON.stringify(run, null, 2));
+flushRun();
 console.log(`\nreport -> ${path.join(OUT_DIR, 'compare.json')}`);
 cdp.close();
