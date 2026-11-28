@@ -254,8 +254,11 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 6. **渲染层 `Render frame was disposed` 刷屏是热重载遗留问题**：run3a 那台 dev 实例主进程日志刷了近万条
    （见 [run3a README](run3a-simple-normal/README.md) 「采集环境的一个已知事实」），
    根因是改 `src/**` 后渲染层重载、主进程还握着旧 frame。探针读数走 `invoke`，事件计数不受影响，
-   但这条推送丢失未单独立项排查。run4 起 App 重启、采集期间不再碰源码，
-   该实例日志里 `disposed` 与 `ERROR` 均为 0——**热重载路径上的 webContents 引用问题仍然没修**，只是本批绕开了。
+   但这条推送丢失未单独立项排查。run4 起 App 重启、采集期间不再碰源码，该实例日志（`/tmp/tf-run4-dev.log`，
+   截至 simple+normal 两场共 56 行）里 `Render frame was disposed` **一次都没有**——
+   热重载路径上的 webContents 引用问题仍然没修，只是本批绕开了。
+   那份日志里唯一的两条 error 是 `Error occurred in handler for 'task:resume-repair'`，
+   内容正是第 7 条那句「这一轮已经完成全部检查，不需要继续修复」，即探针自己点出来的，与渲染层丢帧无关。
 7. **探针在 `report_pending` 上不会用「换手段再来一轮」，所以 `stalled` 是探针的停表、不是产品的死点。**
    `task-continue.ts:7-10` 写得很清楚：GDC 判 `stop_and_wait` 落在 `report_pending`，那里
    「继续修复」会先过 `verificationIsComplete`——四类检查全过但目标仍有未满足标准时当场抛
@@ -263,8 +266,12 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
    剩下的活路是人点「按你说的换个做法再来」。探针只在 `awaiting_next_round` 点这颗按钮
    （`p0-path-compare-live.mjs:435-441`），所以在 `report_pending` 上它只会把轮询次数耗完记成 `stalled`。
    run3a 的 simple 与 run4 的 simple 就是这个形状：`重判定 verified=false` → `继续修复` 被拒 →
-   停在 `report_pending`。**这条恰好是 `b029333`（重判定再过一次目标契约）封掉假完成旁路后应有的行为**，
-   但界面上这颗按钮真的能不能点，得靠 `verify-p0-4-pause-checkpoint-cdp.mjs` 那类带截图的验证补，本批没有。
+   停在 `report_pending`。**这条恰好是 `b029333`（重判定再过一次目标契约）封掉假完成旁路后应有的行为**。
+   那颗活路按钮本身不需要本批再证一次：M3-4b 的验收已在 `report_pending` 上真机验过
+   ——入口渲染=true、同组四颗按钮齐全、点下去开出第 2 轮（`inputType=user_continue`、
+   用户原话逐字进请求文本、预算门禁回执 `轮数 1/20` 通过），见
+   [上一里程碑的 EVIDENCE](../v4-p1-m3-4-20261128/EVIDENCE.md) 第 120~160 行与 `b-exit-visible-in-ui`。
+   本批缺的只是探针没去点它（`stalled` 是探针的停表），不是「按钮能不能用」没验过。
 8. **读码另发现一处未触发的缺陷（已立单修）**：`plan-review.ts:266` 的
    `if (writes.length >= 3 || steps.length >= 9)` 让一份**纯只读**的 9 步计划直接判 L2，
    而 `gate.family === 'code.read' → L0` 那条写在它后面（`:274`）永远够不着。
