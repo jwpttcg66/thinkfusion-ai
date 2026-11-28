@@ -7,7 +7,7 @@
  *   npm run build:agent && node scripts/check-protocol.mjs
  */
 import assert from 'node:assert/strict';
-import { parseAnswer, buildInitialPrompt, buildPlanRepairPrompt, buildReportPrompt } from '../out/shared/protocol.js';
+import { parseAnswer, buildInitialPrompt, buildPlanRepairPrompt, buildReportPrompt, describePlanIssues } from '../out/shared/protocol.js';
 import { ExecutionReportSchema } from '../out/shared/schemas.js';
 
 let passed = 0;
@@ -715,6 +715,32 @@ test('步骤上的非法描述回声键不再顶掉整份计划（run4 真机统
   assert.equal(result.plan.steps[0].tool, 'fs.writeFile');
   assert.deepEqual(result.plan.steps[0].args, { path: 'src/a.js', content: 'x' },
     '回声键只准从步骤上删，不准动 args');
+});
+
+// run6 normal 真机：模型换了新花样——步骤上回吐 `category`（4 步各一份），不在上面的清单里，
+// 一份带写盘的草稿整份作废，写盘轮再一次没被接受（run6 normal 仍 writeStepRounds=0）。
+test('run6 真机新回声键 category 删掉即可，不顶掉带写盘的整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.readFile', args: { path: 'src/wordcount.js' }, category: 'investigate' },
+    { id: 's2', tool: 'fs.writeFile', args: { path: 'src/wordcount.js', content: 'x' }, category: 'fix' },
+    { id: 's3', tool: 'shell.run', args: { command: 'npm test' }, category: 'verify' }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[1].tool, 'fs.writeFile');
+  assert.equal(result.plan.steps[1].category, undefined);
+});
+
+// run6 同一份草稿 4 个步骤各带一份 category，汇总报错把同一句话逐字重复 4 遍——
+// 零信息量还稀释真正不同的拦点。逐字重复的片段只留第一份，不同的照旧并列。
+test('汇总报错去重逐字重复的片段', () => {
+  const message = describePlanIssues({ issues: [
+    { path: ['steps', 0], code: 'unrecognized_keys', keys: ['category'] },
+    { path: ['steps', 1], code: 'unrecognized_keys', keys: ['category'] },
+    { path: ['steps', 2], code: 'unrecognized_keys', keys: ['optional'] }
+  ] });
+  assert.equal(message.split('步骤里多出的字段（category）').length - 1, 1,
+    '逐字重复的片段只留一份');
+  assert.match(message, /optional/, '不同的拦点照旧并列');
 });
 
 // schema 认的说明性键照原样保留（评审材料能看到），这正是 stepNotes 存在的意义；

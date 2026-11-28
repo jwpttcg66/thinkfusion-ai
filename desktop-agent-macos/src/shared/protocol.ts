@@ -373,7 +373,8 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       // 都没进过被接受的计划。这串里 note / expect / dependsOn（还有 checksCategory、
       // description、acceptance、acceptanceCriteria）schema 本来就认（contracts.ts 的
       // stepNotes，M3-4d 与 P0-D 二轮补的），照 .strict() 原样放行、评审材料能看到，
-      // 这里不碰；真正拦路的只剩下面这七个非法回声键。
+      // 这里不碰；run6 normal 又抓到第八个：category ×4（8 步草稿整份作废，写盘轮
+      // 再一次没被接受）。
       delete item.purpose;
       delete item.reason;
       delete item.writes;
@@ -386,6 +387,7 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       delete item.checkCategory;
       delete item.satisfiesCriteria;
       delete item.dynamic;
+      delete item.category;
       // 真机第二轮里模型还会回吐两个不属于它的键：`step: 1` 是人写的序号（id 上面已经补过），
       // `status: "planned"` 是运行态字段被模型照抄回来。删掉，不让它把整份计划顶掉；
       // 但执行意图键不在此列——`optional` / `skipIfMissing`（这步可以不做）、`condition`
@@ -682,6 +684,9 @@ export function describePlanIssues(
     }>;
   })?.issues;
   if (!Array.isArray(issues)) return error instanceof Error ? error.message : String(error);
+  // 同一个键经常在多个步骤上各犯一次（run6：category ×4），逐字重复的片段只留第一份——
+  // 重复不添信息，反而把真正不同的拦点淹没。
+  const seen = new Set<string>();
   return issues
     .map(issue => {
       const path = (issue.path ?? []).join('.');
@@ -711,6 +716,7 @@ export function describePlanIssues(
       if (path === 'steps') return '计划的步骤格式不对（每步要有 id / tool / args）';
       return `${path || '计划'}：${issue.message ?? '格式不正确'}`;
     })
+    .filter(fragment => (seen.has(fragment) ? false : (seen.add(fragment), true)))
     .join('；');
 }
 
