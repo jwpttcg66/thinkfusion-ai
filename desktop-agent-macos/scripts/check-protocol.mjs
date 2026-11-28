@@ -698,6 +698,36 @@ test('别名不改路径也不提权：只把名字改对，能不能跑仍由�
     [['shell.run', 'rm -rf /tmp/x'], ['fs.readFile', 'src/a.ts']]);
 });
 
+// 同一轮报文的另一半病因：模型给步骤加说明用的是单数 `note`，还回吐了 `status` / `step` 序号。
+// 三类都是注释或回声，不该顶掉整份计划；但「这步可以不做」执行器没有对应概念，仍要拒。
+test('步骤上的单数 note 接住为注释，不再作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'test.run', args: { command: 'npm test' }, note: '运行全部测试以覆盖回归' }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].note, '运行全部测试以覆盖回归');
+  assert.equal(result.planNotes, undefined, 'note 是接住不是修正，不该编出一条修正记录');
+});
+
+test('回吐的运行态字段（status / step 序号）删掉即可，不顶掉整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.list', args: { path: '.' }, status: 'planned', step: 1 },
+    { id: 's2', tool: 'fs.readFile', args: { path: 'a.js' }, status: 'completed', step: 2 }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].status, undefined, '步骤状态归运行时，不能让模型回吐的字段带进来');
+  assert.equal(result.plan.steps[1].step, undefined);
+});
+
+test('「这一步可以跳过」仍判非法，且报错要给出下一步怎么写', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.list', args: { path: '.' }, optional: true, skipIfMissing: true }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /optional/, '要念出模型写的字段名');
+  assert.match(result.error, /note/, '要告诉它说明该放哪儿，否则下一轮只是换个键');
+});
+
 console.log('');
 if (process.exitCode) {  console.error(`Protocol tests failed.`);
 } else {

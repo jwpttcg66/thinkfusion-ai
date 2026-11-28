@@ -217,6 +217,10 @@ const ComputerExpect = z.object({
  */
 const stepNotes = {
   description: z.string().max(500).optional(),
+  // P0-D 真机第二轮（`acceptance/v4-p0-flow-20261128/run2-simple-normal/normal.events.json`）：
+  // 模型给步骤写的说明用的是单数 `note`（「运行全部测试以覆盖回归」这类），而这里只认复数，
+  // 于是 `.strict()` 把整份计划拒了。它和上面几条一样是注释，不是执行参数。
+  note: z.string().max(500).optional(),
   acceptance: z
     .union([z.string().max(1000), z.array(z.string().min(1).max(300)).max(8)])
     .optional(),

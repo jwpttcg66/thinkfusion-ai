@@ -370,6 +370,12 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       delete item.writes;
       delete item.notes;
       delete item.expectation;
+      // 真机第二轮里模型还会回吐两个不属于它的键：`step: 1` 是人写的序号（id 上面已经补过），
+      // `status: "planned"` 是运行态字段被模型照抄回来。删掉，不让它把整份计划顶掉；
+      // 但 `optional` / `skipIfMissing` 这种「这步可以不做」的意图不在此列——执行器没有对应概念，
+      // 悄悄删掉等于把一句模型的真实意图变成必然执行，仍按未知键拒绝并说清该怎么做。
+      delete item.step;
+      delete item.status;
       return item;
     });
   }
@@ -628,8 +634,19 @@ export function parseAnswer(
  * 看到的是 `[{"validation":"regex","code":"invalid_string","path":["steps",1,"args","expectedHash"]}]`。
  * 那条消息说不清「该怎么做」，而这里恰好有一个明确的下一步：先读，再写。
  */
-export function describePlanIssues(error: unknown, steps?: readonly unknown[]): string {
-  const issues = (error as { issues?: Array<{ path?: Array<string | number>; message?: string; received?: unknown }> })?.issues;
+export function describePlanIssues(
+  error: unknown,
+  steps?: readonly unknown[]
+): string {
+  const issues = (error as {
+    issues?: Array<{
+      path?: Array<string | number>;
+      code?: string;
+      keys?: string[];
+      message?: string;
+      received?: unknown;
+    }>;
+  })?.issues;
   if (!Array.isArray(issues)) return error instanceof Error ? error.message : String(error);
   return issues
     .map(issue => {
@@ -638,6 +655,12 @@ export function describePlanIssues(error: unknown, steps?: readonly unknown[]): 
         return '修改已有文件必须带 64 位十六进制的 sha256。同一份计划里拿不到它：先只输出 fs.readFile，下一轮拿到 sha256 再改';
       }
       if (path.endsWith('overwrite')) return 'overwrite 只能是 true 或 false';
+      // 未知键原来直接吐 zod 的英文原文「Unrecognized key(s) in object: 'optional'」，模型看得懂
+      // 字段名却不知道该把它想说的话放到哪儿，下一轮换个键再试一次。
+      if (issue.code === 'unrecognized_keys' && Array.isArray(issue.keys) && issue.keys.length > 0) {
+        return `步骤里多出的字段（${issue.keys.join('、')}）不在计划协议里：要补充说明就写进 note；`
+          + 'optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它';
+      }
       // 真机上这条只报「计划里出现了不受支持的工具名」，一步一句、不给名字，模型无从改起。
       // 把写错的那个念出来，并给出该用的真名所在的范围。判别值错误里 zod 不给 received，
       // 所以按 steps 下标回到计划里取。

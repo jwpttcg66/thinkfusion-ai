@@ -157,7 +157,8 @@ export const IGNORED_STEP_KEYS = [
   'acceptanceCriteria',
   'dependsOn',
   'expect',
-  'checksCategory'
+  'checksCategory',
+  'note'
 ] as const;
 
 export function describeIgnoredAnnotations(steps: readonly PlanStep[]): string | null {
