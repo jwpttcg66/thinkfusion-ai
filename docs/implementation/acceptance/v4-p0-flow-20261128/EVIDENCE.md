@@ -164,8 +164,9 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 
 ## 4. 计划校验的因果链：为什么写盘轮一直没出现
 
-四批数据里，**没有任何一场被接受的计划包含写盘步骤**（`fs.writeFile/fs.edit/fs.remove/…`，
-按 `plan.ready` 的 `steps[].tool` 逐场核对）。这不是模型偷懒，是一条可复算的链：
+已采完的三批（run1 四场、run2 两场、run3a 一场）里，**没有任何一场被接受的计划包含写盘步骤**
+（`fs.writeFile/fs.edit/fs.remove/…`，按 `plan.ready` 的 `steps[].tool` 逐场核对）。
+这不是模型偷懒，是一条可复算的链：
 
 1. **模型确实规划了写盘轮。** run1 risky 的首轮计划标题就叫
    「删除 legacy-sha1 并迁移到 node:crypto sha256 · 第 1 轮只读取证」，描述里写死下一轮要
@@ -245,6 +246,15 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
    run3a 的 simple 与 run4 的 simple 就是这个形状：`重判定 verified=false` → `继续修复` 被拒 →
    停在 `report_pending`。**这条恰好是 `b029333`（重判定再过一次目标契约）封掉假完成旁路后应有的行为**，
    但界面上这颗按钮真的能不能点，得靠 `verify-p0-4-pause-checkpoint-cdp.mjs` 那类带截图的验证补，本批没有。
+8. **读码另发现一处未触发的缺陷（已立单修）**：`plan-review.ts:266` 的
+   `if (writes.length >= 3 || steps.length >= 9)` 让一份**纯只读**的 9 步计划直接判 L2，
+   而 `gate.family === 'code.read' → L0` 那条写在它后面（`:274`）永远够不着。
+   后果是「很大的只读检索任务」被步数抬进评审并允许辩论——正是任务书 §3.2
+   「不得仅凭步骤数量决定是否辩论或审核」禁止的形状。测试没盖住它的原因很具体：
+   `check-plan-review.mjs:66-68` 的 `longReadOnlyPlan` 只有 **8** 步，卡在阈值下方，
+   于是那条「长只读计划风险仍 L0」的断言一直在空转。
+   本批四场的被接受计划最多 6~7 步（run3a simple 各轮 2/5/2/6 步、run1 risky 7 步），
+   所以这是**读码发现的潜在缺陷，不是真机采到的现象**，修复记在 P0-A 名下另开提交。
 
 ## 7. 复算方法
 

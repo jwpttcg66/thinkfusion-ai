@@ -149,6 +149,13 @@
    带的是 `debate.skippedReason` 散文，`shouldReviewPlan()` 算出的 `riskLevel` 与 `evidenceRefs`
    没有并进事件。界面能读、人能核，但没法按「因为 L0 跳过」还是「因为用户 off 跳过」做统计。
    本 ADR 第 3 条要求的是前者，已满足；要升级到后者，补的应该是事件字段，**不是再写一套判定引擎**。
+4. **触发条件里还留着一条「只凭步数」的分支，与本裁决冲突。** `assessCollaborationRisk()`
+   写作 `if (writes.length >= 3 || steps.length >= 9)` 判 L2，而 `gate.family === 'code.read'` → L0
+   那条在它后面，所以一份九步纯只读计划会被步数单独抬进「评审 + 允许辩论」——正是任务书 §3.2
+   「不得仅凭步骤数量决定是否辩论或审核」禁止的形状。测试也拦不住：`check-plan-review.mjs` 的
+   `longReadOnlyPlan` 只有 8 步，卡在阈值下方，那条「长只读计划风险仍 L0」的断言一直在空转。
+   按本 ADR 的分工，复杂度是另一根轴（`assessPlanComplexity`），长度不该进风险等级；
+   修复为「长度分支只在确有写入时生效」并把 fixture 抬到 12 步让断言真的咬住。
 
 另有一条正面证据可以坐实第 98~103 行的判断：整改前 `v4-p1-m3-2` 的 `issueId` 是
 `model:1795840945646:issue:0:…` 这种带时间戳的形状，6 条处置全 `accepted` 却仍然 `needsFix=true`、

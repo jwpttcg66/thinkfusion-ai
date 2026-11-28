@@ -448,7 +448,7 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
       if (verdict && verdict.verified === false && human.repairs.length < 2) {
         const repaired = await sendOnce('resumeRepair', `(async () => { try { await window.agentAPI.resumeRepair(${JSON.stringify(taskId)}); return true } catch (e) { return String(e) } })()`);
         human.repairs.push(repaired);
-        console.log(`   继续修复 → ${repaired === true ? '已开轮' : String(repaired).slice(0, 70)}`);
+        console.log(`   继续修复 → ${repaired === true ? '已开轮' : String(repaired).slice(0, 200)}`);
       }
     }
     if (['completed', 'failed', 'cancelled'].includes(task.status)) {
