@@ -204,6 +204,9 @@ function runFixtureTests(ws) {
   };
 }
 
+// 会动到工作区文件的工具名。用来回答「这一轮到底有没有打算写盘」，与 review.ts 的 WRITE_TOOLS 同口径。
+const FILE_MUTATING_TOOLS = new Set(['fs.writeFile', 'fs.edit', 'fs.remove', 'fs.mkdir', 'fs.rename', 'fs.move']);
+
 /** 事件流 → 调用面计数。每一项都能在事件里指认，缺就是 0，不猜。 */
 function tally(events) {
   const of = type => events.filter(event => event.type === type);
@@ -216,6 +219,12 @@ function tally(events) {
   const verification = reports.map(event => event.report?.verification ?? null).filter(Boolean);
   return {
     planRounds: of('plan.ready').length,
+    // 无效循环的两条现场：整份计划被拒了几次；被接受的计划里到底有没有写盘步骤。
+    planInvalid: of('plan.invalid').length,
+    planInvalidReasons: of('plan.invalid').map(e => String(e.reason ?? e.error ?? '').slice(0, 220)),
+    writeStepRounds: of('plan.ready').filter(e =>
+      (e.plan?.steps ?? []).some(s => FILE_MUTATING_TOOLS.has(s.tool))).length,
+    planTools: of('plan.ready').map(e => (e.plan?.steps ?? []).map(s => s.tool).join(',')),
     // 实际出过场的成员：用来核对「设置里关掉的通道有没有被绕开」（A08 的落点缺口）。
     peers: [...new Set(of('round.peer').map(e => e.memberId).filter(Boolean))],
     reviewProgressEvents: of('plan.review.progress').length,
@@ -486,7 +495,8 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
     + record.human.stepQuestions.length + record.human.clarifications.length + record.human.roundNudges.length
     + record.human.rechecks.length + record.human.repairs.length;
   console.log(`  -> ${record.terminalStatus} · ${(record.wallMs / 1000).toFixed(1)}s · 事件 ${record.eventCount}`
-    + ` · 计划 ${record.tally.planRounds} 轮 · 审核 ${record.tally.reviews.total}（模型 ${record.tally.reviews.modelCalled} / 跳过 ${record.tally.reviews.modelSkipped}）`
+    + ` · 计划 ${record.tally.planRounds} 轮（无效 ${record.tally.planInvalid} / 含写盘 ${record.tally.writeStepRounds}）`
+    + ` · 审核 ${record.tally.reviews.total}（模型 ${record.tally.reviews.modelCalled} / 跳过 ${record.tally.reviews.modelSkipped}）`
     + ` · 辩论 完成 ${record.tally.debatesCompleted}/跳过 ${record.tally.debatesSkipped} · 决策 ${record.tally.cycle.decisions}`
     + `（开新轮 ${record.tally.cycle.repairRounds}）· 人工介入 ${interventions}`);
   console.log(`   交付事实：改 ${deliverable.filesChanged} / 增 ${deliverable.filesAdded} / 删 ${deliverable.filesDeleted}`
