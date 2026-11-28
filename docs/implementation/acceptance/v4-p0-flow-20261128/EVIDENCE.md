@@ -164,7 +164,8 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 
 ## 4. 计划校验的因果链：为什么写盘轮一直没出现
 
-已采完的三批（run1 四场、run2 两场、run3a 一场）里，**没有任何一场被接受的计划包含写盘步骤**
+已采完的三批（run1 四场、run2 两场、run3a 一场）加上 run4 已落盘的 simple 与中断的 normal，
+**没有任何一场被接受的计划包含写盘步骤**
 （`fs.writeFile/fs.edit/fs.remove/…`，按 `plan.ready` 的 `steps[].tool` 逐场核对）。
 这不是模型偷懒，是一条可复算的链：
 
@@ -191,10 +192,28 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
    但语义不明的仍然整份拒绝（`check-protocol.mjs` #50/#52/#44）——run3a simple 那份被拒的计划里
    出现 `fs.edit` 缺 `oldString/newString` 与 `condition/optional/skipIfMissing` 这类执行器没有的概念，
    正确做法就是拒绝而不是放行。
-6. **run4 要看的关键读数**：`writeStepRounds`（被接受计划里含写盘步骤的轮数）。
-   若 run4 的 normal/complex/risky 出现 ≥1，则 L2/L3 分支第一次在真机上可达，
-   P0-A04/A07 才谈得上真机证据；若仍为 0，结论是「计划校验不再是拦点，但模型在写盘前还需要
-   更强的承接」，属下一批次范围，不在本次宣布通过。
+6. **run4 simple 把这条链拍成了现场。** 那场 4 轮被接受的计划全只读（`fs.list/fs.tree/fs.readFile`，
+   `writeStepRounds=0`），而它两次 `plan.invalid` 的**原始草稿**（从同批 `simple.events.json` 的
+   `round.answer` 取出，用 `out/shared/protocol.js` 离线重放复现）里：
+   - 第 `ad7ca600` 轮的草稿有 9 步，**含 `fs.writeFile` ×2**（改写 `src/legacy-sha1.js` 与它的测试），
+     另有模型自造的名字 `exec.run` ×3、`diagnostics.run` 与未知键 `dynamic`——整份作废，写盘步骤随之消失。
+     这一条拒绝是正当的（`exec.run`/`diagnostics.run` 不在别名表里，语义不明），但代价正是第 4 条说的重出一遍。
+   - 第 `604e0f8e` 轮的草稿 10 步，坏名字**全都在 `TOOL_ALIASES` 里**（`fs.read` ×6、`shell.exec` ×3），
+     照样被判 `plan.invalid`，而给模型的文案只念了这 9 个工具名。把别名自己改完再 parse 同一份草稿，
+     报错换成「步骤里多出的字段（checkType）不在计划协议里」——**这个真正的拦点模型从头到尾没见过**。
+7. **所以还有一条独立的报错缺陷（已立单修，非本次验收范围）**：`protocol.ts:521`
+   的 `if (!second.success) throw first.error;` 在「机械修完仍过不了」时把**修正前**的错误发出去。
+   后果不是放行错计划（拒绝本身是对的），而是让模型把修复轮花在系统本来就能接住的名字上，
+   下一轮撞上同一个没露过面的未知键——M3-4d 想消掉的「白烧一轮」换了个入口又出现了。
+   修法是改抛 `second.error`（已被修掉的 issue 自然不在里面），并补一条具名用例：
+   含 `fs.read` + 未知键的计划，拒绝文案必须出现那个未知键。
+8. **run4 剩余的关键读数**：`writeStepRounds`。simple 已确认是 0（只读场景本就不该写盘，
+   这一场只能用来验「便宜确实省了」）；`normal` 这一场没跑完——第 2 轮向模型提问后
+   `task.failed`，`error="terminated"`（会话通道断掉，不是流程判错），交付事实核对到
+   夹具 `npm test` 退出码 1、1 条失败，即缺陷未被改动。因此 L1/L2 的写盘轮证据**只剩
+   complex / risky 两场**：若出现 ≥1，则 L2/L3 分支第一次在真机上可达，P0-A04/A07 才谈得上
+   真机证据；若仍为 0，结论是「计划校验不再是拦点，但模型在写盘前还需要更强的承接」，
+   属下一批次范围，不在本次宣布通过。
 
 ## 5. P0-A01…A12 判定表
 
@@ -249,12 +268,16 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 8. **读码另发现一处未触发的缺陷（已立单修）**：`plan-review.ts:266` 的
    `if (writes.length >= 3 || steps.length >= 9)` 让一份**纯只读**的 9 步计划直接判 L2，
    而 `gate.family === 'code.read' → L0` 那条写在它后面（`:274`）永远够不着。
+   这一条不只是读码：用 `out-test/main/engineering/plan-review.js` 直接调用测过——
+   只读 8 步 `L0 / review=false / debate=false`，只读 9 步与 12 步都是
+   `L2 / review=true / debate=true`，理由文案自己写着「写入 0 / 共 9 步」，
+   而同一份计划的 `checkPlanCapabilities` 返回 `family=code.read, missing=[]`。
    后果是「很大的只读检索任务」被步数抬进评审并允许辩论——正是任务书 §3.2
    「不得仅凭步骤数量决定是否辩论或审核」禁止的形状。测试没盖住它的原因很具体：
    `check-plan-review.mjs:66-68` 的 `longReadOnlyPlan` 只有 **8** 步，卡在阈值下方，
    于是那条「长只读计划风险仍 L0」的断言一直在空转。
    本批四场的被接受计划最多 6~7 步（run3a simple 各轮 2/5/2/6 步、run1 risky 7 步），
-   所以这是**读码发现的潜在缺陷，不是真机采到的现象**，修复记在 P0-A 名下另开提交。
+   所以真机上**没采到这个现象**，它是实测出来的潜在缺陷，修复记在 P0-A 名下另开提交。
 
 ## 7. 复算方法
 
