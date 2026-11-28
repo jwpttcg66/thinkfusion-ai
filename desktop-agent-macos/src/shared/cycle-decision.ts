@@ -625,9 +625,14 @@ export function openCriteriaKey(contract: GoalContract | null | undefined): stri
  *
  * 只认冒号前的结构化 code，不解析中文文案：把失败归到 environment 会让决策
  * 去 REANALYZE/REPLAN，而真正该做的是停下来告诉用户源不可用（AGENTS.md §9.1）。
+ *
+ * `TOOL_ERROR` 不在这里：它是 `errorCode()` 认不出时的兜底。2026-11-29 run5 normal
+ * 真机上 fs.writeFile 落在已有文件的 EEXIST 兜底成 TOOL_ERROR，被当成「执行通道或
+ * 模型源不满足」连续 WAIT_USER，「继续修复」收下后第 3 轮永远开不出来。未识别的
+ * 工具失败归实现层（换参数就能修，空转判定兜住循环）；真正的通道/源故障各有专名
+ * code，不会落进兜底。
  */
 const ENVIRONMENT_ERROR_CODES = new Set([
-  'TOOL_ERROR',
   'PLUGIN_UNAVAILABLE',
   'UNAVAILABLE',
   'ADAPTER_UNAVAILABLE',

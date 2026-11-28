@@ -449,6 +449,29 @@ test('诊断从结构化事实推导，不读模型自述', () => {
   );
 });
 
+test('TOOL_ERROR 兜底不再归为环境故障：EEXIST 修复轮开得出来', () => {
+  // 2026-11-29 run5 normal 真机：fs.writeFile 落在已有文件吃 EEXIST，errorCode() 的
+  // 未识别兜底 TOOL_ERROR 被当成「宿主/通道不满足」，决策连续 WAIT_USER「执行通道或
+  // 模型源不满足」——「继续修复」收下后第 3 轮开不出来，而且理由把可修复的参数问题
+  // 说成配置问题。未识别的工具失败应归实现层（换参数就能修）；真正的通道/源故障
+  // 各有专名 code（PLUGIN/ADAPTER/MODEL/SESSION_UNAVAILABLE），不受影响。
+  assert.equal(
+    deriveCycleDiagnosis({
+      goalFit: fit('MET'), uncoveredCriteria: 0, verification: null,
+      reportStatus: 'failed', failedSteps: 1, errorCodes: ['TOOL_ERROR'], reviewIssues: 0
+    }),
+    'implementation',
+    'TOOL_ERROR 是未识别兜底，落实现层修复，不落 environment'
+  );
+  const out = decideCycleAction(input({
+    diagnosis: 'implementation',
+    delivery: { ...DONE_DELIVERY, verification: 'FAILED' }
+  }));
+  assert.equal(out.decision, 'REPAIR');
+  assert.equal(out.nextAction, 'open_next_round');
+  assert.doesNotMatch(out.reason, /执行通道或模型源不满足/);
+});
+
 // --- 投影层：判定句是界面唯一可读的那份说法 ------------------------------------------
 
 test('判定句：只认带落点的循环判定，取最近一条', async () => {

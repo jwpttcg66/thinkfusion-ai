@@ -211,6 +211,31 @@ test('覆盖已有文件必须带当时读到的 sha256，旧版本一律拒绝'
   );
 });
 
+test('fs.writeFile 兑现 overwrite+expectedHash 语义，EEXIST 给出可照做的指引', async () => {
+  // 2026-11-29 run5 normal 真机：schema 给 fs.writeFile 广告了 overwrite/expectedHash，
+  // 执行器却只做 O_EXCL 新建——连守协议带上 overwrite:true + expectedHash 的模型也在
+  // 「目标已存在」上吃裸 EEXIST，错误文本没有任何下一步指引。
+  const before = await filesystemTools.readFile(grant(), { path: 'src/index.ts' });
+  await assert.rejects(
+    filesystemTools.writeFile(grant(), { path: 'src/index.ts', content: 'export const q = 1;\n' }),
+    (error) => /已存在/.test(error.message)
+      && /overwrite/.test(error.message)
+      && /expectedHash/.test(error.message)
+      && /sha256/.test(error.message),
+    '拒绝文本必须把「先读 sha256、带 overwrite+expectedHash 重发」说全'
+  );
+  const replaced = await filesystemTools.writeFile(grant(), {
+    path: 'src/index.ts', content: 'export const name = "rewritten";\n',
+    overwrite: true, expectedHash: before.sha256
+  });
+  assert.equal(replaced.replaced, true);
+  assert.match(readFileSync(join(root, 'src', 'index.ts'), 'utf8'), /rewritten/);
+  await assert.rejects(
+    filesystemTools.writeFile(grant(), { path: 'src/index.ts', content: 'y', overwrite: true }),
+    /sha256/
+  );
+});
+
 test('只读预设允许搜索，但绝不允许测试命令', () => {
   const readOnly = grant({ permissionPreset: 'read-only', allowedTools: [...READ_ONLY_TOOLS] });
   assert.doesNotThrow(() => assertGrant(readOnly, 'fs.search', 1));

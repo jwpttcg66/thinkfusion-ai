@@ -399,8 +399,11 @@ export function shouldReviewPlan(
       ...shared,
       reviewRequired: false,
       debateRequired: false,
-      reasons: why('auto：L1 小范围写入，规则审核与执行验证足以收口'),
-      skippedReason: 'auto：L1 小范围写入且验收条件已写明，未进入额外方案评审；规则审核与执行结果验证照常'
+      // L1 有两种来路：小范围写入，或写盘 0 但主族非 code.read、步数 >5 的兜底档
+      // （run5 complex 真机：只读摸底 + 基线 test.run → 主族 test）。理由不能写死
+      // 「小范围写入」——写盘 0 的计划会被留痕成「有写入」，跳过依据就不可核对了。
+      reasons: why(`auto：L1（${risk.reasons.join('；')}），规则审核与执行验证足以收口`),
+      skippedReason: `auto：L1（${risk.reasons.join('；')}），验收条件已写明，未进入额外方案评审；规则审核与执行结果验证照常`
     };
   }
   return {

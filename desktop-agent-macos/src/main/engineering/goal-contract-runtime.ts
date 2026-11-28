@@ -147,6 +147,9 @@ export interface ReportEvidenceInput {
  *
  * 只使用报告真实字段：
  * - 测试/编译/运行/诊断通过 → 对应 RESULT；
+ * - 零改动轮里跑出来的 PASS 是改动前基线，只算 UNKNOWN——2026-11-29 run5 complex
+ *   真机假完成的根因：只读摸底轮的基线 npm test 通过被当成 PASSED，把「摸底」
+ *   标准判成 MET，任务 0 写盘就 COMPLETE。基线失败仍算 FAILED（那是真的失败）；
  * - 非代码改动且 verification.verified → FILE_READBACK；
  * - 报告失败/取消 → FAILED 证据；
  * - 只有“执行完成”而没有可核对验证 → UNKNOWN；
@@ -162,6 +165,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   const checks = verification?.checks;
   const changed = verification?.changedPaths ?? [];
   const nonCode = changed.length > 0 ? changed.every(path => !codePath(path)) : false;
+  const baselineOnly = changed.length === 0;
 
   type Kind = GoalEvidenceLink['evidenceType'];
   const observed: Array<{ type: Kind; status: GoalEvidenceLink['verificationStatus']; suffix: string }> = [];
@@ -171,14 +175,14 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
 
   // 失败报告也要读取 checks：真正失败的是测试时，证据必须是 TEST_RESULT
   // FAILED，而不是一条无法匹配任何测试标准的 TOOL_RESULT。
-  if (checks?.tests.status === 'passed') add('TEST_RESULT', 'PASSED', 'tests');
+  if (checks?.tests.status === 'passed') add('TEST_RESULT', baselineOnly ? 'UNKNOWN' : 'PASSED', 'tests');
   else if (checks?.tests.status === 'failed') add('TEST_RESULT', 'FAILED', 'tests-failed');
-  if (checks?.compile.status === 'passed') add('BUILD_RESULT', 'PASSED', 'compile');
+  if (checks?.compile.status === 'passed') add('BUILD_RESULT', baselineOnly ? 'UNKNOWN' : 'PASSED', 'compile');
   else if (checks?.compile.status === 'failed') add('BUILD_RESULT', 'FAILED', 'compile-failed');
-  if (checks?.run?.status === 'passed') add('RUNTIME_RESULT', 'PASSED', 'run');
+  if (checks?.run?.status === 'passed') add('RUNTIME_RESULT', baselineOnly ? 'UNKNOWN' : 'PASSED', 'run');
   else if (checks?.run?.status === 'failed') add('RUNTIME_RESULT', 'FAILED', 'run-failed');
   if (checks?.diagnostics.status === 'passed' && observed.length === 0) {
-    add('TOOL_RESULT', 'PASSED', 'diagnostics');
+    add('TOOL_RESULT', baselineOnly ? 'UNKNOWN' : 'PASSED', 'diagnostics');
   } else if (checks?.diagnostics.status === 'failed' && observed.length === 0) {
     add('TOOL_RESULT', 'FAILED', 'diagnostics-failed');
   }

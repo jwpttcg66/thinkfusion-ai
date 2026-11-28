@@ -74,6 +74,29 @@ const longSingleWritePlan = plan([
   { id: 't1', tool: 'test.run', args: { command: 'npm test' } }
 ]);
 
+/** L1 兜底档的真样本（run5 complex 真机）：只读摸底 + 基线 test.run，写盘 0，
+ *  主族 test、6 步 → 落进「无写入但主族非 code.read」的 L1 分支。 */
+const readOnlyTestRunPlan = plan([
+  { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 3, maxEntries: 200 } },
+  { id: 's2', tool: 'fs.readFile', args: { path: 'package.json' } },
+  { id: 's3', tool: 'fs.readFile', args: { path: 'README.md' } },
+  { id: 's4', tool: 'fs.readFile', args: { path: 'test/str.test.js' } },
+  { id: 's5', tool: 'fs.readFile', args: { path: 'src/str.js' } },
+  { id: 's6', tool: 'test.run', args: { command: 'npm test' } }
+]);
+
+test('L1 兜底档（写盘 0、主族 test）的跳过理由不得谎称「小范围写入」', () => {
+  // 2026-11-29 run5 complex 真机：这份计划写盘 0，plan.debated 的 skippedReason
+  // 却是写死的「L1 小范围写入且验收条件已写明」——跳过留痕变成假陈述，
+  // 「因为什么跳过」不可核对（ADR 0012 第 3 条）。理由必须引用真实 risk.reasons。
+  const decision = shouldReviewPlan('auto', readOnlyTestRunPlan);
+  assert.equal(decision.riskLevel, 'L1');
+  assert.equal(decision.reviewRequired, false);
+  assert.equal(decision.debateRequired, false);
+  assert.match(decision.skippedReason ?? '', /主族 test/, '跳过理由要写出真实的定级依据');
+  assert.doesNotMatch(decision.skippedReason ?? '', /小范围写入/, '写盘 0 的计划不得被留痕成「有写入」');
+});
+
 /** L1 但说不清范围：数据类读取需要核对结果集。 */
 const dataPlan = plan([
   { id: 's1', tool: 'sqlite.query', args: { path: 'db.sqlite', sql: 'SELECT * FROM users LIMIT 50' } },
