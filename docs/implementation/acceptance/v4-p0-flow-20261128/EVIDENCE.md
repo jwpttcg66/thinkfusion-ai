@@ -232,6 +232,15 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
    根因是改 `src/**` 后渲染层重载、主进程还握着旧 frame。探针读数走 `invoke`，事件计数不受影响，
    但这条推送丢失未单独立项排查。run4 起 App 重启、采集期间不再碰源码，
    该实例日志里 `disposed` 与 `ERROR` 均为 0——**热重载路径上的 webContents 引用问题仍然没修**，只是本批绕开了。
+7. **探针在 `report_pending` 上不会用「换手段再来一轮」，所以 `stalled` 是探针的停表、不是产品的死点。**
+   `task-continue.ts:7-10` 写得很清楚：GDC 判 `stop_and_wait` 落在 `report_pending`，那里
+   「继续修复」会先过 `verificationIsComplete`——四类检查全过但目标仍有未满足标准时当场抛
+   「这一轮已经完成全部检查，不需要继续修复」（`orchestrator.ts:1118`），另两个出口都是收尾，
+   剩下的活路是人点「按你说的换个做法再来」。探针只在 `awaiting_next_round` 点这颗按钮
+   （`p0-path-compare-live.mjs:435-441`），所以在 `report_pending` 上它只会把轮询次数耗完记成 `stalled`。
+   run3a 的 simple 与 run4 的 simple 就是这个形状：`重判定 verified=false` → `继续修复` 被拒 →
+   停在 `report_pending`。**这条恰好是 `b029333`（重判定再过一次目标契约）封掉假完成旁路后应有的行为**，
+   但界面上这颗按钮真的能不能点，得靠 `verify-p0-4-pause-checkpoint-cdp.mjs` 那类带截图的验证补，本批没有。
 
 ## 7. 复算方法
 
