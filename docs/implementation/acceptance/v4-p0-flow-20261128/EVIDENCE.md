@@ -21,10 +21,11 @@
 
 | 批次 | 代码位置 | 覆盖场景 | 结局 | 能证明 / 不能证明 |
 | --- | --- | --- | --- | --- |
-| `v4-p1-m3-1` / `m3-2` / `m3-4`（整改前） | P0-A 之前 | 写任务（6 步含写入） | 完成 | 证明「每轮必调模型审核 + 五段无条件」的现场；不能证明整改后行为 |
+| `v4-p1-m3-4`（整改前） | P0-A 之前 | 1 步只读 L0 计划 | 通道故障场景 | 全仓唯一一条「低风险也进五段」的真机现场（`plan.review.progress` started→done，等 5744 ms） |
+| `v4-p1-m3-2`（整改前） | P0-A 之前 | 写任务（计划写入 6 处，完成 6 步失败 1 步） | 5 轮 | 证明「每轮必调模型审核 + `issueId` 带时间戳 → 全采纳仍空开轮」的现场；不能证明整改后行为 |
 | [run1-pre-cyclefix](run1-pre-cyclefix/README.md) | `22c892f`(P0-A) + `7b84a02`(P0-B/C) + 越界夹回 | simple/normal/complex/risky | 四场都停在只读首轮 | 证明调用面变小；**不能**证明流程把事情做完（靠探针 `recheckVerification` 才落 completed） |
 | [run2-simple-normal](run2-simple-normal/README.md) | + PARTIAL 出口 + 重判定闸门 | simple/normal | 两场 stalled | 证明续轮不再硬停；暴露计划校验把写盘轮吃掉 |
-| [run3a-simple-normal](run3a-simple-normal/README.md) | + 别名/未知键机械修正 | simple 完成，normal 因通道超时中断 | 部分 | 证明机械修正真机生效（`fs.read→fs.readFile` 9 次改名留痕） |
+| [run3a-simple-normal](run3a-simple-normal/README.md) | + 别名/未知键机械修正 | simple 采到完整一场（40 分钟未收尾记 stalled），normal 因通道超时中断 | 部分 | 证明机械修正真机生效（`fs.read→fs.readFile` 9 次改名留痕） |
 | `run4-all4` | 同 run3a，App 重启 + 探针容错 | 四场 | 见下表 | 目标：拿到「写盘轮真的出现」的那一场 |
 
 ### 计数口径（每份 `compare.json` 的 `countingNote` 同此）
@@ -33,7 +34,7 @@
 | --- | --- |
 | 计划轮次 | `plan.ready` 事件条数 |
 | 无效计划轮 | `plan.invalid` 事件条数（run4 起探针直接记账） |
-| 五段总结 | `plan.review.progress` 事件条数（一次评审 2 条：分段 + 收口） |
+| 五段总结 | `plan.review.progress` 的 `state`（`started` / `waiting` / `done`），一次评审最多 3 条；`done` 只表示「等待结束」不等于评审通过（`contracts.ts:2079`）。计数为 0 就是**一次都没调** |
 | 辩论 | `plan.debated` 的 `debate.status` 分 completed / skipped |
 | 模型审核 | `review.ready` 的 `modelReview.model` 为 true / false |
 | 审核后端 | `review.ready` 的 `backend`：`model` / `rules` / `rules-fallback` |
@@ -56,13 +57,15 @@ plan.debated ×2，skippedReason 均为「这一轮按设置关闭了辩论」
 
 三条硬事实：
 
-1. **执行后审核每轮无条件调模型**，且 90 s 超时后静默退回规则版——退回文案把「没审成」和「审出问题」混在同一句里；
+1. **进了执行的轮一定要问一次模型审核**，3 次 `review.ready` 里 2 次真拿到模型结论、1 次 90 s 超时
+   退回规则版——退回文案把「没审成」和「审出问题」写在同一句里，界面上分不出是哪种；
 2. **`issueId` 带时间戳与序号**，同一条问题跨轮换身份，用户点过的 `accepted` 对不上下一轮，
    于是「全部采纳」仍然 `needsFix=true` 并继续开轮——这就是无效循环的现场根因；
 3. 该任务把辩论按设置关掉了，所以整改前的归档里**同样没有一场完成的辩论**（详见第 6 节）。
 
 另有一条来自 `v4-p1-m3-4-20261128/fault.cloud-unreachable.json`：一份 1 步只读 L0 计划也进了五段总结，
-`plan.review.progress` 两条相隔 **5744 ms**（ADR 背景第 1 条引的就是这里）。
+`plan.review.progress` 的 `started` 与 `done` 相隔 **5744 ms**——一次评审、白等 5.7 秒
+（ADR 背景第 1 条引的就是这里）。
 
 ### 2.2 整改后（run1 → run2 → run3a → run4）
 
@@ -130,7 +133,7 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 | 方案评审 / 五段 | `reviewRequired`：L2/L3、design、缺判据、用户 `on` | — | — | 不产出 | 否 | **跳过** | 立即 | 省下的正是这次调用 | run1/2/3a 全部跳过（`reviewProgressEvents=0`） |
 | 辩论 | `debateRequired` 且五段解析出真辩题 | — | — | 不产出 | 否 | **跳过** | 立即 | 同上 | 同上 |
 | 执行 | 计划放行 | 步骤 args | 工具 | `step.*` | 是 | 报告 | 步骤跑完 | 唯一产生事实的环节 | run3a simple 15 步 |
-| 验证 | 总是 | 报告 + diff | 规则 | `verification` | 是 | 交决策 | 四项检查有结论 | 判完成的依据 | 只读轮为 `n/a` |
+| 验证 | 总是 | 报告 + diff | 规则 | `report.ready.report.verification` | 是 | 交决策 | 四项检查有结论 | 判完成的依据 | 只读轮为 `n/a` |
 | 执行后审核 | `modelReview`：L3、大范围、无 diff、规则报事实问题 | 规则结论 | 规则 / 模型 | `review.ready` | 是 | 交决策 | 结论落地 | 专业问题 | L0 全部 `modelSkipped`，backend=rules |
 | 统一决策 | 每轮末尾 | 验证 + 审核处置 + 预算 | 规则 | `cycle.decision.created` | 是 | 续轮或停 | 唯一出口 | 是否再来一轮 | run1 停在 `stop_and_wait` |
 | 结论 | 完成或停止 | 上面全部 | 模型 | `report.ready` | 是 | 收尾 | — | 交付说明 | 全部 |
@@ -166,7 +169,8 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 
 1. **模型确实规划了写盘轮。** run1 risky 的首轮计划标题就叫
    「删除 legacy-sha1 并迁移到 node:crypto sha256 · 第 1 轮只读取证」，描述里写死下一轮要
-   `fs.edit` + `fs.remove` + `test.run` + `code.run`；协议规则 10 要求先读后改，所以首轮只读是正确行为。
+   `fs.edit` + `fs.remove` + `test.run` + `code.run`；模型自己引的理由是协议里的
+   「修改已有文件必须先读、并带 expectedHash」（`contracts.ts:1362`），所以首轮只读是正确行为。
 2. **run1 停在第一轮不是模型的问题，是决策出口。** `cycle.decision.created` 记的
    `decisionType=WAIT_USER`、`nextAction=stop_and_wait`、`requiresUser=true`、
    `reason="目标仅部分达成（0 项部分满足）…"`——写任务首轮必然 PARTIAL，当时 PARTIAL 一律硬停等人。
