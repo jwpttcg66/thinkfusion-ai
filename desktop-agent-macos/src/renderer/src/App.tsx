@@ -1815,8 +1815,8 @@ export default function App() {
       const result = await window.agentAPI.recheckVerification(activeTask.taskId);
       setNotice(
         result.verified
-          ? '重新判定通过：这一轮已有成功的构建 / 测试 / 运行断言，任务按完成收尾'
-          : `重新判定仍未通过：${result.reasons.join('；') || '没有可用的检查证据'}`
+          ? `重新判定成立，任务按完成收尾：${result.reasons.join('；') || '本轮验证结论通过'}`
+          : `重判定没有收尾任务：${result.reasons.join('；') || '没有可用的检查证据'}`
       );
     } catch (e) {
       setError(errorText(e));

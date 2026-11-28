@@ -73,7 +73,7 @@ import {
   openCriteriaKey
 } from '../shared/cycle-decision';
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
-import { isContinueRoundAllowed, isDeliveryCloseAllowed, autoContinueOf, meansOfRound } from '../shared/task-continue';
+import { isContinueRoundAllowed, isDeliveryCloseAllowed, autoContinueOf, meansOfRound, decideRecheckClose } from '../shared/task-continue';
 import { classifyFault, stopIntent, PlanUnusableError, describeIgnoredAnnotations } from '../shared/task-fault';
 import { deliveryFromReport, evidenceFacts, repeatedCommands, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
 import {
@@ -1203,6 +1203,10 @@ export class AgentOrchestrator {
    * 断言也算作证据）。口径改宽之后，早先被卡在 report_pending 的任务不该逼着
    * 用户点「接受未验证」——执行事实没变，只是判定该重算。重算只读已落库的
    * 报告，不会重新执行任何步骤。
+   *
+   * 但它只重算「本轮验证」，不能替用户认定「目标已达成」：契约里还有未满足或
+   * 未验证的强制标准时，重判定保持待确认，把「继续修复」和「接受未验证」两个
+   * 出口留在人手里。
    */
   async recheckVerification(taskId: string): Promise<{ verified: boolean; reasons: string[] }> {
     const task = this.tasks.get(taskId);
@@ -1226,12 +1230,49 @@ export class AgentOrchestrator {
       return { verified: false, reasons: verification.reasons };
     }
 
-    this.tasks.transition(taskId, 'completed', { summary: '执行完成，验证通过', error: undefined });
-    this.deps.emit({
-      type: 'log', at: Date.now(), taskId, level: 'info',
-      message: '按当前口径重新判定：这一轮已有成功的构建 / 测试 / 运行断言，任务按完成收尾。'
+    // 本轮验证口径变宽 ≠ 用户要的那件事做完了：完成与否必须同时过目标契约这一关
+    // （用户裁决：最终是否完成＝统一 Verification 与 Goal 管理机制判定）。
+    const contract = task.goalContract;
+    const allReports = this.deps.store.allReportsFor(taskId);
+    const assessment = contract
+      ? assessReportsAgainstGoal({
+          contract,
+          reports: allReports.length > 0 ? allReports : [updated],
+          at: Date.now()
+        })
+      : null;
+    if (assessment) {
+      this.tasks.patch(taskId, { goalContract: assessment.contract });
+      this.deps.emit({ type: 'goal.contract.updated', at: Date.now(), taskId, contract: assessment.contract });
+      this.deps.emit({
+        type: 'goal.fit', at: Date.now(), taskId,
+        ...(legacyGoalFitEvent(assessment.contract, assessment.fit) ?? {})
+      });
+    }
+    const checkRows: Array<[string, string | undefined]> = [
+      ['编译', verification.checks.compile.status],
+      ['运行', verification.checks.run?.status],
+      ['测试', verification.checks.tests.status],
+      ['诊断', verification.checks.diagnostics.status]
+    ];
+    const close = decideRecheckClose({
+      verificationReasons: verification.reasons,
+      passedChecks: checkRows.filter(([, status]) => status === 'passed').map(([label]) => label),
+      goal: assessment
+        ? {
+            fit: assessment.fit.fit,
+            notes: assessment.fit.notes,
+            blockingMusts: assessment.contract.criteria
+              .filter(item => item.priority === 'MUST'
+                && (item.status === 'UNVERIFIED' || item.status === 'PARTIAL' || item.status === 'UNMET'))
+              .map(item => item.status)
+          }
+        : null
     });
-    this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary: '执行完成，验证通过' });
+    this.deps.emit({ type: 'log', at: Date.now(), taskId, level: close.level, message: close.message });
+    if (!close.canClose) return { verified: false, reasons: [close.message] };
+    this.tasks.transition(taskId, 'completed', { summary: close.summary, error: undefined });
+    this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary: close.summary });
     return { verified: true, reasons: verification.reasons };
   }
 

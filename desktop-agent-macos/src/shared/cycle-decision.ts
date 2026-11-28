@@ -499,14 +499,20 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
     return result('COMPLETE', '执行、验证和目标标准均已满足');
   }
 
-  if (goalFit.fit === 'PARTIAL' || goalFit.fit === 'UNKNOWN') {
-    if (input.diagnosis === 'implementation') return advance('REPAIR', '部分标准未满足，继续实现修复');
-    return result(
-      'WAIT_USER',
-      goalFit.fit === 'PARTIAL'
-        ? `目标仅部分达成（${String(goalFit.partial)} 项部分满足），需补充证据或调整范围${gateNote}`
-        : `目标符合度无法判定，需补充目标或证据${gateNote}`
+  if (goalFit.fit === 'PARTIAL') {
+    // 需要人拍板的东西在前面都已经返回了（环境、权限、预算、空转、修复闸门、契约未确认）。
+    // 走到这里只剩「目标还差实现或还差证据」——那是下一轮的活，不是等人的理由。真机上
+    // 「本轮先读盘拿 sha256、下一轮才改」是写任务的常态首轮形态（2026-11-28 P0-D 四类任务
+    // 全部如此），把 PARTIAL 一律停成等人，无人值守每个写任务都要人点一次才进得了改动轮。
+    // 刹车是空转判定（未满足标准集合连续 N 轮不变）与轮数预算，两条都在上面拦。
+    return advance(
+      diagnosisSplit(input.diagnosis, 'REPAIR'),
+      `目标还差证据：${String(goalFit.unverified)} 项未验证、${String(goalFit.partial)} 项部分满足，开下一轮补齐`
     );
+  }
+
+  if (goalFit.fit === 'UNKNOWN') {
+    return result('WAIT_USER', `目标符合度无法判定，需补充目标或证据${gateNote}`);
   }
 
   return result('CONTINUE', '继续当前阶段');
