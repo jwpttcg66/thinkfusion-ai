@@ -164,8 +164,8 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 
 ## 4. 计划校验的因果链：为什么写盘轮一直没出现
 
-已采完的三批（run1 四场、run2 两场、run3a 一场）加上 run4 已落盘的 simple 与中断的 normal，
-**没有任何一场被接受的计划包含写盘步骤**
+已采完的三批（run1 四场、run2 两场、run3a 一场）加上 run4 已落盘的 simple、中断的 normal
+与 48.6 分钟超时的 complex，**没有任何一场被接受的计划包含写盘步骤**
 （`fs.writeFile/fs.edit/fs.remove/…`，按 `plan.ready` 的 `steps[].tool` 逐场核对）。
 这不是模型偷懒，是一条可复算的链：
 
@@ -207,13 +207,23 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
    下一轮撞上同一个没露过面的未知键——M3-4d 想消掉的「白烧一轮」换了个入口又出现了。
    修法是改抛 `second.error`（已被修掉的 issue 自然不在里面），并补一条具名用例：
    含 `fs.read` + 未知键的计划，拒绝文案必须出现那个未知键。
-8. **run4 剩余的关键读数**：`writeStepRounds`。simple 已确认是 0（只读场景本就不该写盘，
+8. **complex 把「顶掉写盘轮的最后一块石头」也拍出来了。** 那场跑了 48.6 分钟判 `timeout`
+   （第 3 轮还在 `planning`，模型通道慢），2 轮被接受的计划全只读，9 步全成。
+   它唯一一次 `plan.invalid` 的草稿是 **`fs.writeFile` ×2 + `proc.exec` ×4**——正是任务要的
+   「写 src/str.js、补测试、改 README」的前两步加跑测试。别名本可把 `proc.exec` 全接住，
+   让这份计划带着写盘步骤过闸（风险档 L2、评审与辩论第一次真机可达）；作废它的是步骤里
+   两个协议外键 **`title`、`expected`**。这跟 simple 的 `checkType`、`dynamic` 是同一类：
+   模型爱在步骤上回吐描述键，而现在的删除清单只认 `purpose/reason/writes/notes/expectation/step/status`
+   （`protocol.ts:368-378`）六个，清单外的任何一个键照样整份作废。已立单修（扩白名单四个键），
+   修完需要重跑 complex/normal 才能拿到 L2 的真机样本——这就是 run5 的由来。
+9. **run4 剩余的关键读数**：`writeStepRounds`。simple 已确认是 0（只读场景本就不该写盘，
    这一场只能用来验「便宜确实省了」）；`normal` 这一场没跑完——第 2 轮向模型提问后
    `task.failed`，`error="terminated"`（会话通道断掉，不是流程判错），交付事实核对到
-   夹具 `npm test` 退出码 1、1 条失败，即缺陷未被改动。因此 L1/L2 的写盘轮证据**只剩
-   complex / risky 两场**：若出现 ≥1，则 L2/L3 分支第一次在真机上可达，P0-A04/A07 才谈得上
-   真机证据；若仍为 0，结论是「计划校验不再是拦点，但模型在写盘前还需要更强的承接」，
-   属下一批次范围，不在本次宣布通过。
+   夹具 `npm test` 退出码 1、1 条失败，即缺陷未被改动；`complex` 48.6 分钟 `timeout`，
+   停在第 3 轮 `planning`，交付事实 0 改动。因此 L1/L2 的写盘轮证据**只剩 risky 一场**：
+   若出现 ≥1，则 L2/L3 分支第一次在真机上可达，P0-A04/A07 才谈得上真机证据；若仍为 0，
+   结论是「计划校验不再是拦点，但模型在写盘前还需要更强的承接」，属下一批次范围，
+   不在本次宣布通过。
 
 ## 5. P0-A01…A12 判定表
 
