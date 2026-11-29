@@ -188,6 +188,14 @@
 `REANALYZE → REANALYZE → REPLAN → WAIT_USER`，按「未满足标准集合是否变化」逐级升级而不是空转。
 无限修复循环的根因到 `reviewDecisionInput()` 这一步在真机上闭合。
 
+8. **P0-R：源归属与“实际调用”必须是可核对事实，不能用候选名单冒充。**
+   2026-11-29 复核发现：会话提交仍全域探网页；云端分流会补用未勾选 Provider；空候选被
+   解释成全部；CLI 虽在 DMOCA 里兼任 reviewer/challenger，实际审核/辩论候选又把它过滤掉；
+   重启重建失败会退回网页；没有审核调用口时 `modelReview.model` 仍写 `true`。P0-R 把这些
+   都收回到任务记录的成员 id：空名单不补源、CLI 可兼任、重建失败点名报错、事件只记录真实
+   调用。规划链路同时补总上限与快照节流、网页 onPartial 看门狗、CLI 取消 id 一致性；必要评审无候选时失败关闭，非流式 CLI 不套流式静默看门狗；用户取消审核时真实进程停止且任务落点不被改写。
+   模型输出长度与 token/调用记账仍归 P1-02；本批不截断模型正文，也不新建第二套决策引擎。
+
 ## 验收口径
 
 见 [V4 P0 流程简化任务书](../implementation/plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：

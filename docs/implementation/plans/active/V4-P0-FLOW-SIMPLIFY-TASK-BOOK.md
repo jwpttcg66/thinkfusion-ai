@@ -1,9 +1,9 @@
 # ThinkFusion V4 P0 工程流程简化与执行效率治理实施任务书
 
-- 状态：ACTIVE（前置裁决已冻结，代码未开始）
-- 日期：2026-11-28
-- 代码基线：`main@783c6044bdd706d91b20f52cca0aace5202efa65`
-- 实施工作树：`../thinkfusion-ai-v4-p0-flow`，分支 `v4/p0-flow-simplify`
+- 状态：ACTIVE（P0-R 自动化、独立复审与 F1/F2 真机正向链通过）
+- 日期：2026-11-29
+- 代码基线：`main@3653265`
+- 实施工作树：`/Users/yalla/.local/share/opencode/worktree/7a89f3/v4-p0-r-closure`，分支 `v4/p0-r-closure`
 - 优先级：P0
 - 任务性质：现有工程流程整改，**不是**新建一套流程管理系统
 - 事实底稿：[V4 P0 流程触发审计](../../audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
@@ -518,6 +518,39 @@ Task DAG 与动态调度、Execution 独立生命周期、Evidence 与 Goal Comp
 长任务两小时生产验收（A08）、Native Java 工程理解。
 已有基础功能只补缺口，不重写。外部插件与 Fast Decision Brain 归
 [路线图](../../../architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md) P3–P7，不进当前主线。
+
+## 第 13 章 P0-R：源归属与规划可靠性收尾（2026-11-29）
+
+用户裁决：流程触发与选源仍属 P0；模型输出长度、任务级 token/调用记账与 Deep 效果调优属 P1-02，另行推进，不混入本批。
+
+### 13.1 代码修复
+
+- 会话提交只在网页/混合档探网页；云端/本地不再调用 `ensureChannelSnapshot()`。
+- 云端工程分流只试用户点名/勾选的模型；选中源全部失败后返回 `null`，不再遍历全部 Provider。
+- 方案评审与执行审核只使用任务记录的成员；显式空名单保持为空，不再解释成“全部候选”；必要评审无可用成员时失败关闭并点名原因，不自动批准。
+- CLI 与 API 模型同属模型源，可兼任五段总结、辩手和 reviewer；非流式 CLI 不使用静默看门狗误杀。
+- 任务记录了模型/CLI 成员但重启重建失败时，点名报 `Planner 不可用`，不再退回网页。
+- Provider/CLI 的超时和用户取消都通过稳定 `requestId`/`AbortSignal` 落到真实进程；审核期间用户停止后任务不再被拖回 `verifying`。
+- 没有可用审核调用口时，`review.ready` 的 `modelReview.model` 必须为 `false`，不能谎称模型已调用。
+- Provider 规划恢复总上限（默认 600 秒，与任务超时对齐）；完整快照按 150ms 节流，收尾只补最终快照。
+- 网页规划的 `onPartial` 接入规划看门狗；健康长回答不再因无 `round.delta` 被误判静默。
+- CLI 规划使用外层 `requestId` 贯穿运行与取消；`AbortSignal` 能真正终止 CLI 进程；CLI 审核/辩论按非流式固定时限运行，不套静默看门狗。
+- 网页主导任务保留 web 规划源用于重启恢复，用户显式勾选的 CLI/模型仍可作为审核候选。
+- F2 探针把 `backend=model` 作为正向判据，不再只数 `modelReview.model=true`。
+
+### 13.2 验收
+
+- 自动化：typecheck、P0 相关脚本与 `npm run verify`。
+- 真机：默认数据目录、干净重启后新建设计任务，F2 必须出现 `review.ready backend=model` → `review.disposition` → `cycle.decision.created`。
+- 真机证据目录：`docs/implementation/acceptance/v4-p0-r-closure-20261129/`。
+- 仍归 P1：A03 的 L2 多文件写盘采集、A08 的“按审核意见修到完成”、任务级 token/调用记账、Deep 输出长度调优。
+- 用户 2026-11-29 指示：P0 完成并合入 `main` 后进入 P1；≥2 小时无人值守长跑暂时不跑。
+
+### 13.3 结果
+
+- 自动化：最终 `npm run verify` 通过；独立复审无剩余阻断。
+- 真机：Qoder CLI 任务 `85412d2c…` 采到设计计划、L3 单源兼任、辩论 completed、`review.ready backend=model`、`review.disposition` 与 `cycle.decision.created(REPAIR)`，F1/F2 通过。
+- 边界：默认 GLM 输出过长未形成计划归 P1-02；Qoder 修复轮修到完成归 A08/P1；≥2 小时长跑按用户指示暂缓。
 
 ## 最终工程原则
 

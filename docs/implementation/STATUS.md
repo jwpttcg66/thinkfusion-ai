@@ -1,11 +1,9 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。快照对应 `main` 于 2026-11-29 合入 V4 P0 流程简化（合并点 `634fcaa`）之后的状态；此前记的
-`783c604`（M3-4 合并点）、`bf03d1f`（M3-3 合并点）、`e769af8`（M3-2 合并点）、`add2be9`（M2-3 合并点）、
-`b39a587`（M2-2 合并点）、`5e72934`（M2-1 合并点）与 `b15ee56`（2026-11-27，目标卡鼠标交互与恢复契约核对）
-已随 M1/M2-1/M2-2/M2-3/M3-1/M3-2/M3-3/M3-4 与 P0 流程简化九次合并过期。
-代码、测试和真实验收变化时更新本页；
-不要在其他文档另建阶段完成度表。
+**唯一当前状态来源**。快照对应 P0-R 收尾批次（基于 `main@3653265`，2026-11-29）：源归属与规划可靠性修复、独立复审和 F1/F2 真机正向链均通过。此前记的 `634fcaa`（P0 流程简化合并点）、`783c604`（M3-4 合并点）、
+`bf03d1f`（M3-3 合并点）、`e769af8`（M3-2 合并点）、`add2be9`（M2-3 合并点）、`b39a587`（M2-2 合并点）、
+`5e72934`（M2-1 合并点）与 `b15ee56`（2026-11-27，目标卡鼠标交互与恢复契约核对）已随 M1/M2/M3、P0 与 P0-F1~F4 合并过期。
+代码、测试和真实验收变化时更新本页；不要在其他文档另建阶段完成度表。
 
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
 > 缺证据时标“未确认”，不要从目录、类型或任务书标题推断完成。
@@ -43,7 +41,7 @@
 
 | 模块 | 已实现 | 已接线（生产调用链） | 自动化测试 | 真机验证 | 当前缺口 | 证据位置 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Goal | 目标投影、变更分类、版本递增、影响面与继承 | `Orchestrator.reviseGoal` + IPC `task:revise-goal`；任务创建写入 `goalId/goalVersion` | `test:gdc-goal`（6） | 目标卡修改成功标准已点验 | 尚缺自动重开规划轮；界面暂无独立的“目标变更影响面”确认页 | `shared/goal-driven-cycle.ts`、`shared/contracts.ts` |
+| Goal | 目标投影、变更分类、版本递增、影响面与继承 | `Orchestrator.reviseGoal` + IPC `task:revise-goal`；任务创建写入 `goalId/goalVersion` | `test:gdc-goal`（10） | 目标卡修改成功标准已点验 | 尚缺自动重开规划轮；界面暂无独立的“目标变更影响面”确认页 | `shared/goal-driven-cycle.ts`、`shared/contracts.ts` |
 | TDL | L0–L3 WorkTask、状态机、依赖、验收、CAS、局部重规划；每个 L2 独立 cycleId | 种树时 `ensurePlanDecomposition` 定稿 L2；NEEDS_ANALYSIS 取消自动批准；步骤生命周期推进子任务循环并阻塞失败依赖者 | `test:tdl*`（17）、`test:subtask-cycle`（8） | 未验证 | 模型不给分解且目录不可归纳时只阻断、不自动补问模型；子任务循环复用主任务轮次，非物理并行 | `shared/task-decomposition.ts`、`shared/subtask-cycle.ts`、`main/index.ts` |
 | GDC | 八阶段投影、结论与下一步、目标符合度 | `Orchestrator` 每轮投影 | `test:gdc-cycle`、`test:gdc-goal` | 部分（历史 P7 样本） | 阶段投影不等于真实独立子循环；子任务层由 TDL 循环补充 | `shared/goal-driven-cycle.ts` |
 | ECO | 上下文包、充分度、六类类型化补充请求、来源与版本、失效判定 | 计划可带 `contextRequests` 主动请求；`eco-explore.ts` 真读文件/目录/符号/调用/测试/diff；代码或目标变化发 `eco.context.invalidated` | `test:eco`（10）、`test:eco-explore`（7） | 未验证 | 符号/调用是正则级定位，不是 AST/类型绑定；扫不到如实跳过 | `shared/eco.ts`、`main/engineering/eco-explore.ts`、`main/orchestrator.ts` |
@@ -132,24 +130,19 @@ B `464b50b0`、C `56f93127`，截图 01–05），卡片只读、数字全部来
 | P0-01 调用链审计 | `IMPLEMENTED`（文档批次） | 审计逐条判定 A01–A10，其中 A05「审核结论未并入统一决策」按代码实况**改判**：结论确实已并入，真实缺口是意见身份带时间戳导致跨轮无法去重（`review.ts` 的 `rules:${at}` / `model:${at}`）；A06 即本页快照过期，已随本批修正。 |
 | P0-A 方案评审按需触发 | `IMPLEMENTED / TESTED` | 评审与辩论解耦：`assessCollaborationRisk()` 判 L0–L3，`defaultPolicyForRisk()` 给出 `debate` / `modelReview` 策略（L0–L2 `on_demand`、L3 `required`）；跳过必须留痕——`plan.debated` 的 `skippedReason` 与 `review.ready` 的 `modelReview` 入事件。`off` 只关「问不问模型」，权限检查、必要安全检查、基本计划校验、关键验收条件、执行结果验证不受影响。测试见任务书 5.5（十条）。 |
 | P0-B 执行后审核按需触发 | `IMPLEMENTED / TESTED / VERIFIED` | 两级审核：`ruleReview()` 只写可验证事实（计划一致性、权限安全、变更规模），模型审核由 `shouldModelReviewExecution()` 按风险、变更范围、验证证据决定是否调用，跳过时把依据（`modelReview.model=false` + 原因 + factors）写进 `review.ready`。真机（[协作预算验收](acceptance/collaboration-budget/ACCEPTANCE.md)）：L0 只读任务 `review.ready backend=rules`、评审未调用模型、面板意见从 88 量级降到展示 1 条。测试见任务书 6.4。 |
-| P0-C 统一决策回归 | `IMPLEMENTED / TESTED` | 评审/审核处置回流唯一出口：新增 `reviewDecisionInput()` 作为「处置 → 决策入参」的唯一映射，`orchestrator` 的执行收尾与统一决策两处都取它，不再各自手抄 filter；`emitAcceptedDispositions` 只并入 `pending`，用户已判过的条目保持不变并写一条说明日志；`review.ready` 仍记录评审方自己的原始主张（口径收窄发生在决策入参，不在事件里改别人的话）；被暂缓/拒绝的风险通过 `riskOpen` 继续落 `accepted_with_risks`，不假装干净；老 journal 事件缺 `backend` 时面板投影为 `unknown` 而非猜测。测试 `test:unified-decision` 11 条 + `test:exec-review` 21 条，已并入 `verify`。 |
-| P0-D 四类任务真机对比 | 完成（含遗留边界） | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。六批采集（run1~run6，累计 16 场）：调用面收口与跳过留痕多批达标；run5 拍出执行/决策/证据侧四缺陷（#59~#62，`3e1a4c2` 修），run6 五场逐条真机复验——#61/#60/#62 通过、#59 修复文本兑现、复验中新拍 #63/#63b（`96f2a3b`/`3ff547a` 修）；A09 回「通过」，A02/A03/A08 判「部分」（「按指引重写→真完成」正向链缺口定性为对端模型能力方差，ADR 0012 补记第 7 条），A04/A07（辩论与 L3 独立审核正向样本）仍未采到，见 EVIDENCE §6。F 收尾批（2026-11-29）：[run-F3](acceptance/v4-p0-flow-20261128/run-f3-success/README.md) 闭合「写成功→验证通过→完成」正向链（新文件一次写对、独立复跑红转绿、`goal.fit` MET、completed），A02 回「通过」；F1 已闭合（A04 回「通过」），F2 采到审核触发链但 `backend=model` 待 #81 修后复采。 |
+| P0-C 统一决策回归 | `IMPLEMENTED / TESTED` | 评审/审核处置回流唯一出口：新增 `reviewDecisionInput()` 作为「处置 → 决策入参」的唯一映射，`orchestrator` 的执行收尾与统一决策两处都取它，不再各自手抄 filter；`emitAcceptedDispositions` 只并入 `pending`，用户已判过的条目保持不变并写一条说明日志；`review.ready` 仍记录评审方自己的原始主张（口径收窄发生在决策入参，不在事件里改别人的话）；被暂缓/拒绝的风险通过 `riskOpen` 继续落 `accepted_with_risks`，不假装干净；老 journal 事件缺 `backend` 时面板投影为 `unknown` 而非猜测。测试 `test:unified-decision` 11 条 + `test:exec-review` 25 条，已并入 `verify`。 |
+| P0-D 四类任务真机对比 | 完成（含遗留边界） | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。六批采集（run1~run6，累计 16 场）：调用面收口与跳过留痕多批达标；run5 拍出执行/决策/证据侧四缺陷（#59~#62，`3e1a4c2` 修），run6 五场逐条真机复验——#61/#60/#62 通过、#59 修复文本兑现、复验中新拍 #63/#63b（`96f2a3b`/`3ff547a` 修）；A09 回「通过」，A02/A03/A08 判「部分」（「按指引重写→真完成」正向链缺口定性为对端模型能力方差，ADR 0012 补记第 7 条），A04/A07（辩论与 L3 独立审核正向样本）仍未采到，见 EVIDENCE §6。F 收尾批（2026-11-29）：[run-F3](acceptance/v4-p0-flow-20261128/run-f3-success/README.md) 闭合「写成功→验证通过→完成」正向链（新文件一次写对、独立复跑红转绿、`goal.fit` MET、completed），A02 回「通过」；F1 已闭合（A04 回「通过」），F2 采到审核触发链但 `backend=model` 待 #81 修后复采；该正向样本已由 P0-R `run-f2d` 补齐（A04/A07 均通过）。 |
+| P0-R 源归属与规划可靠性 | `IMPLEMENTED / TESTED / VERIFIED（F1/F2）` | 修复会话提交全域探网页、云端分流补用未勾选模型、空候选解释成全部、CLI 不可兼任 reviewer/辩手、必要评审无候选仍可审批、重建失败退回网页、无审核口却谎称模型已调用、Provider/CLI 超时与取消不停真实进程、web id 挤占评审名额。Qoder CLI 真机采到设计计划、L3 单源兼任、辩论 completed、`review.ready backend=model`、`review.disposition` 与 `cycle.decision.created(REPAIR)`；证据目录 `acceptance/v4-p0-r-closure-20261129/`。 |
 
 仍未闭合（2026-11-29 审计定版为收尾批次，不动 P0 代码，只补真机正向样本与文档）：P0-F3 已于
 当日闭合（[run-F3](acceptance/v4-p0-flow-20261128/run-f3-success/README.md)，A02 回「通过」）。
 **P0-F1 当日闭合**：[run-f1f2-deep](acceptance/v4-p0-flow-20261128/run-f1f2-deep/README.md) 用设计任务形状把
 L3 逼出来，拿到真辩题（主导模型五段解析，非模板造题）+ `plan.debated status=completed` + 结论进决策快照，
 A04 回「通过」；该场由 #76~#80 五个真机缺陷修批（`c11bd04`，合并点 `28cb330`）打通。
-**P0-F2 差最后一步**：L3 计划获批后审核链在真机上跑通（`review.ready` → `cycle.decision.created(REPAIR)` →
-`review.disposition`），但 `backend=model` 的正向返回拿不到——审核层只有一个 90 秒总墙钟，慢模型的完整评审
-必然被掐死退回规则版（缺陷 #81，已改为「连续静默 120 秒 / 总量 420 秒」的流式等待并补 3 条回归，
-`528e856`）。修后复采**没有拿到**：复验途中的重建把主进程热重启了一次，正在写的评审流作废、该轮审批窗随后过期，
-用户据此指示中止这场复验（过程与教训记在同一 README §3）。故 A07 停在「部分」——触发链、降级可解释、
-等待语义的单测均已成立，缺的只有「真机上 `backend=model` 一次成功返回」。**P0 到此收口**：F1/F3/F4 已闭合并合并，
-F2 的这一步留作后续（要采就得干净重启后再提新任务，不能给在途任务热更新构建）。按用户 2026-11-29 指示，
-P1 及以后阶段暂停推进——含 ≥2 小时自然长跑（P1-01）、任务级模型调用/token 记账（P1-02，
-`BudgetUsage.modelCalls` 现网为 `null`，P0-D 的调用次数只能由事件推导并在证据里标口径）、
-通道选择门禁（P1-03，M3-4 落地校正 4：设置里指定关闭的通道其真实落点被上游提交门禁绕开）。
+**P0-F2 已由 P0-R 闭合**：此前 `backend=model` 正向样本缺失，P0-R 修复必要评审失败关闭、审核流等待/取消语义后，用显式选择的 Qoder CLI 采到 `review.ready backend=model` → `review.disposition(accepted)` → `cycle.decision.created(REPAIR)`，A07 回「通过」。证据见 [P0-R run-f2d](acceptance/v4-p0-r-closure-20261129/run-f2d/README.md)。默认 GLM 输出过长未形成计划、Qoder 修复轮被外层看门狗误停两件事分别归 P1-02 与 A08，不反向否定 P0-F2 正向链。
+按用户 2026-11-29 最新指示：P0 完成并合入 `main` 后进入 P1；≥2 小时自然长跑暂时不跑。
+P1 优先处理任务级模型调用/token 记账（P1-02，`BudgetUsage.modelCalls` 现网为 `null`）与
+通道选择门禁（P1-03，设置里指定关闭的通道其真实落点不得被上游提交门禁绕开）。
 
 ## 目标契约证据闭环（GCE）
 

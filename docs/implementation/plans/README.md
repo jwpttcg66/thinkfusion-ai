@@ -20,12 +20,12 @@
   事实底稿见 [../audits/V4-P0-FLOW-TRIGGER-AUDIT.md](../audits/V4-P0-FLOW-TRIGGER-AUDIT.md)。
 - [active/V4-P1-TASK-BOOK.md](active/V4-P1-TASK-BOOK.md)：P1 按 M1（Goal/Task/Execution 统一）→
   M2（Checkpoint 与恢复）→ M3（Decision/Verification/持续循环，判定点）拆分的任务书；
-  M1/M2/M3 已 `LIVE_TESTED`（见 STATUS），剩 ≥2h 无人值守闸门与 P1-02~P1-08 后续项。
+  M1/M2/M3 已 `LIVE_TESTED`（见 STATUS）；P0 收尾并合入后进入 P1，≥2h 无人值守闸门按用户指示暂缓。
 - [V3-PRODUCTION-CLOSURE-PLAN.md](V3-PRODUCTION-CLOSURE-PLAN.md)：V3 全局生产闭环总计划（P0–P5），
   定义方向、架构、阶段边界与验收口径；其 P0（版本一致性与长任务中断恢复）已合入 `main`。
   已被 V4 计划接续，保留用于追溯 V3 期间的阶段划分。
 - [active/P0-VERSION-RECOVERY-TASK-BOOK.md](active/P0-VERSION-RECOVERY-TASK-BOOK.md)：
-  总计划 P0（版本一致性与长任务中断恢复）详细任务书，基于 `main@af7b312` 的只读审计；`DESIGN / NOT STARTED`。
+  V3 总计划 P0（版本一致性与长任务中断恢复）任务书，已完成并合入 `main`；保留用于追溯当时的任务口径。
 - [active/P1-REMEDIATION-PLAN.md](active/P1-REMEDIATION-PLAN.md)：远程审计整改项。
   P0/P1 两批已闭合，文中保留落地结论与仍未闭合的边界（P2 不在本计划内）。
 
