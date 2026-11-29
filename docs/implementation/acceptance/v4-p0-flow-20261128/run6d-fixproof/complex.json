@@ -1,0 +1,176 @@
+{
+  "id": "complex",
+  "label": "复杂（多文件功能，L2）",
+  "prompt": "给这个工程加一个 toKebabCase(str) 工具函数：在 src/str.js 里实现、在 test/str.test.js 里补测试、并在 README.md 的 API 段登记一行用法说明。改完跑 npm test。",
+  "permissionPreset": "workspace-write",
+  "workspace": "/tmp/tf-v4-p0-compare-run6d/complex",
+  "taskId": "bd629db5-da1b-4b01-bd05-cf89248090ed",
+  "terminalStatus": "timeout",
+  "pollFault": null,
+  "channelFaults": [
+    "approvePlan",
+    "getTaskEvents",
+    "getTask",
+    "getTaskEvents",
+    "getTask",
+    "getTaskEvents",
+    "getTask",
+    "getTaskEvents(final)"
+  ],
+  "lastTaskStatus": "planning",
+  "terminalError": null,
+  "finalSummary": null,
+  "wallMs": 3006499,
+  "eventCount": 88,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.approval",
+    "step.approval-resolved",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "13a3e311-91a8-4331-a942-980c33b31f74",
+        "roundId": "3e10d3a9-2f09-4089-8986-30828230d899"
+      }
+    ],
+    "stepApprovals": [
+      {
+        "stepId": "step-6",
+        "tool": "test.run",
+        "risk": "danger"
+      }
+    ],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": [],
+    "rechecks": [],
+    "repairs": []
+  },
+  "tally": {
+    "planRounds": 1,
+    "planInvalid": 0,
+    "planInvalidReasons": [],
+    "writeStepRounds": 0,
+    "planTools": [
+      "fs.tree,fs.readFile,fs.readFile,fs.readFile,fs.readFile,test.run"
+    ],
+    "peers": [
+      "lead:超算 · GLM-5.3-Flash"
+    ],
+    "reviewProgressEvents": 0,
+    "debateEvents": 1,
+    "debatesCompleted": 0,
+    "debatesSkipped": 1,
+    "debateSkipReasons": [
+      "auto：L1（主族 test · 6 步），验收条件已写明，未进入额外方案评审；规则审核与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 1,
+      "byBackend": {
+        "rules": 1
+      },
+      "modelCalled": 0,
+      "modelSkipped": 1,
+      "skipReasons": [
+        "模型审核按风险跳过（L1｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 6,
+      "completed": 6,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 1,
+      "nextActions": [
+        "open_next_round"
+      ],
+      "repairRounds": 1,
+      "noProgress": [],
+      "waitUser": 0,
+      "reasons": [
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 1,
+        "roundLimit": 20,
+        "note": "轮数 1/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "passed",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 505646,
+    "logs": []
+  },
+  "deliverable": {
+    "filesChanged": 0,
+    "filesAdded": 0,
+    "filesDeleted": 0,
+    "lineDelta": 0,
+    "changed": [],
+    "tests": {
+      "exitCode": 0,
+      "signal": null,
+      "tests": 3,
+      "failures": 0,
+      "tail": "\n✔ digest 返回 40 位十六进制 (0.710125ms)\n✔ capitalize 首字母大写 (0.511583ms)\n✔ 连续空格不算词 (0.536417ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 65.018959"
+    }
+  },
+  "eventsFile": "complex.events.json"
+}

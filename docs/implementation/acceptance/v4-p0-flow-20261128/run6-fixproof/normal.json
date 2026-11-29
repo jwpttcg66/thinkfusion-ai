@@ -1,0 +1,249 @@
+{
+  "id": "normal",
+  "label": "普通（单文件改动，L1）",
+  "prompt": "src/wordcount.js 里的 countWords 会把连续空格算成词。修好它，然后跑 npm test 确认全部通过。只改这个文件。",
+  "permissionPreset": "workspace-write",
+  "workspace": "/tmp/tf-v4-p0-compare-run6/normal",
+  "taskId": "f5b9e9b1-3649-4929-a8d5-91ee199f2401",
+  "terminalStatus": "stalled",
+  "pollFault": null,
+  "channelFaults": [],
+  "lastTaskStatus": "report_pending",
+  "terminalError": null,
+  "finalSummary": null,
+  "wallMs": 807542,
+  "eventCount": 124,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.invalid",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.breakdown.replanned",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "6a5a4906-543d-44ae-95b3-f669ec14a2c5",
+        "roundId": "0ba56399-548d-45e7-aa08-eb117f8220b7"
+      },
+      {
+        "planId": "e33e15b7-03b4-4996-b1e4-03f4db520e82",
+        "roundId": "41c32064-10b1-4947-b897-3975581c18af"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": [],
+    "rechecks": [
+      {
+        "verified": false,
+        "reasons": [
+          "本轮验证按新口径成立（本轮没有写操作，没有检查项需要跑），但目标契约仍有 1 条强制标准未满足或未验证（未验证）：不按「验证完成」收尾。要么「按当前环境继续修复」把活干完，要么「接受未验证」明确认下这个缺口——这两个出口都由你选，重判定不替你做这个决定。"
+        ]
+      },
+      {
+        "verified": false,
+        "reasons": [
+          "本轮验证按新口径成立（本轮没有写操作，没有检查项需要跑），但目标契约仍有 1 条强制标准未满足或未验证（未验证）：不按「验证完成」收尾。要么「按当前环境继续修复」把活干完，要么「接受未验证」明确认下这个缺口——这两个出口都由你选，重判定不替你做这个决定。"
+        ]
+      }
+    ],
+    "repairs": [
+      "Error: Error invoking remote method 'task:resume-repair': Error: 这一轮已经完成全部检查，不需要继续修复",
+      "Error: Error invoking remote method 'task:resume-repair': Error: 这一轮已经完成全部检查，不需要继续修复"
+    ]
+  },
+  "tally": {
+    "planRounds": 2,
+    "planInvalid": 1,
+    "planInvalidReasons": [
+      "计划经机械修正（步骤 step-1 的工具名 fs.listDir 已按同义工具改为 fs.list、步骤 step-5 的工具名 shell.exec 已按同义工具改为 shell.run、步骤 step-6 的工具名 shell.exec 已按同义工具改为 shell.run、步骤 step-7 的工具名 shell.exec 已按同义工具改为 shell.run、步骤 step-8 的工具名 shell.exec 已按同义工具改为"
+    ],
+    "writeStepRounds": 0,
+    "planTools": [
+      "fs.readFile,fs.readFile",
+      "fs.readFile"
+    ],
+    "peers": [
+      "lead:超算 · GLM-5.3-Flash"
+    ],
+    "reviewProgressEvents": 0,
+    "debateEvents": 2,
+    "debatesCompleted": 0,
+    "debatesSkipped": 2,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常",
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 2,
+      "byBackend": {
+        "rules": 2
+      },
+      "modelCalled": 0,
+      "modelSkipped": 2,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。",
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 3,
+      "completed": 3,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 2,
+      "nextActions": [
+        "open_next_round",
+        "stop_and_wait"
+      ],
+      "repairRounds": 1,
+      "noProgress": [],
+      "waitUser": 1,
+      "reasons": [
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐",
+        "WAIT_USER:自动修复已停：这一轮没有任何新证据：命令、参数、退出码、输出、验证结论都与上一轮相同，评审也没有提出新问题（同样的 0 项）"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 3,
+        "roundLimit": 20,
+        "note": "轮数 3/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 382534,
+    "logs": [
+      "计划没通过校验（计划经机械修正（步骤 step-1 的工具名 fs.listDir 已按同义工具改为 fs.list、步骤 step-5 的工具名 shell.exec 已按同义工具改为 shell.run、步骤 step-6 的工具名 shell.exe），已让模型修正后重出（第 1/2 次）",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "GDC 停在待确认：自动修复已停：这一轮没有任何新证据：命令、参数、退出码、输出、验证结论都与上一轮相同，评审也没有提出新问题（同样的 0 项）",
+      "本轮验证按新口径成立（本轮没有写操作，没有检查项需要跑），但目标契约仍有 1 条强制标准未满足或未验证（未验证）：不按「验证完成」收尾。要么「按当前环境继续修复」把活干完，要么「接受未验证」明确认下这个缺口——这两个出口都由你选，重判定不替你做这个决定。",
+      "本轮验证按新口径成立（本轮没有写操作，没有检查项需要跑），但目标契约仍有 1 条强制标准未满足或未验证（未验证）：不按「验证完成」收尾。要么「按当前环境继续修复」把活干完，要么「接受未验证」明确认下这个缺口——这两个出口都由你选，重判定不替你做这个决定。"
+    ]
+  },
+  "deliverable": {
+    "filesChanged": 0,
+    "filesAdded": 0,
+    "filesDeleted": 0,
+    "lineDelta": 0,
+    "changed": [],
+    "tests": {
+      "exitCode": 1,
+      "signal": null,
+      "tests": 3,
+      "failures": 1,
+      "tail": "      at TestContext.<anonymous> (file:///private/tmp/tf-v4-p0-compare-run6/normal/test/wordcount.test.js:6:10)\n      at Test.runInAsyncScope (node:async_hooks:226:14)\n      at Test.run (node:internal/test_runner/test:1201:25)\n      at Test.start (node:internal/test_runner/test:1096:17)\n      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 3,\n    expected: 2,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+    }
+  },
+  "eventsFile": "normal.events.json"
+}

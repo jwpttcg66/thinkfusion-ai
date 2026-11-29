@@ -2,10 +2,11 @@
 
 - 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md](../../plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第 9.2 / 10 章
 - 裁决依据：[ADR 0012](../../../adr/0012-flow-trigger-governance.md)（系统决定是否值得花这次模型调用）
-- 采样日期：2026-11-28 ~ 2026-11-29（跨零点，四批）
+- 采样日期：2026-11-28 ~ 2026-11-29（跨零点，六批）
 - 整改后待测基线 HEAD：`0acd761`（run3a 起）→ run4 同 HEAD，App 重启后采集 → run5 在
   `0060e55`（计划侧三缺陷 #56~#58 修复 + 只读长计划 L2 缺陷修复）上采集 → run6 在
-  `3e1a4c2`（执行/决策/证据侧四缺陷 #59~#62 修复）上采集
+  `3e1a4c2`（执行/决策/证据侧四缺陷 #59~#62 修复）上采集，批内随新缺陷修复推进到
+  `96f2a3b`（#63）与 `3ff547a`（#63b），逐场对号见 [run6d README](run6d-fixproof/README.md)
 - 数据目录：只用默认 `~/Library/Application Support/thinkfusion-ai`（AGENTS.md §10.2）；夹具落在系统临时目录
   `/var/folders/…/T/tf-v4-p0-compare/<场景>`，每场一份，跑完即做磁盘核对
 
@@ -30,6 +31,7 @@
 | [run3a-simple-normal](run3a-simple-normal/README.md) | + 别名/未知键机械修正 | simple 采到完整一场（40 分钟未收尾记 stalled），normal 因通道超时中断 | 部分 | 证明机械修正真机生效（`fs.read→fs.readFile` 9 次改名留痕） |
 | `run4-all4` | 同 run3a，App 重启 + 探针容错 | 四场 | 见下表 | 目标：拿到「写盘轮真的出现」的那一场 |
 | [run5-writes](run5-writes/README.md) | `0060e55`（run4 三缺陷已修） | normal/complex/risky 三场各跑到底 | normal stalled、complex **假完成**、risky 通道故障 | **写盘轮首次真机出现**（normal 第 2 轮）；同时拍出执行/决策/证据侧四个新缺陷（§4.1 #59~#62）；模型审核真机首次真调用 |
+| [run6 修复复验](run6d-fixproof/README.md) | `3e1a4c2`→`96f2a3b`→`3ff547a`（批内随 #63/#63b 修复推进） | normal ×4 + complex ×1 | 全部探针侧停表（stalled/timeout），无一场假完成 | **#59/#60/#61/#62 真机复验通过**（§2.4）；反空转全梯子首次在写任务上走满；新拍计划侧尾巴 #63/#63b 并当场修掉；「模型按指引重写 → 真完成」缺口定性为对端模型侧（§6 第 12 条） |
 
 ### 计数口径（每份 `compare.json` 的 `countingNote` 同此）
 
@@ -128,6 +130,28 @@ log               = GDC 下一轮=reanalyze / GCE：本轮计划的完成条件�
 3. **该拒的仍然拒**：那份被 `plan.invalid` 打回的计划在只读场景里写了 `fs.edit`（缺 `oldString/newString`）
    和 `condition/optional/skipIfMissing` 这类执行器没有的概念——机械修正只接名字和运行态字段，
    不接语义不明（`check-protocol.mjs` #50/#52）。
+
+### 2.4 run6 修复复验批（normal ×4 + complex ×1，#59~#62 逐条对账）
+
+数据源：[run6d README](run6d-fixproof/README.md)（覆盖 `run6/6b/6c/6d` 四个档案目录，
+逐场构建对号）。要点：
+
+| 复验对象 | 修复提交 | 真机证据（场） | 结论 |
+| --- | --- | --- | --- |
+| #61 基线冒充验证 | `3e1a4c2` | 五场只读轮决策全部 REANALYZE 开新轮；complex 同提示词 run5 判 COMPLETE / run6d 判 PARTIAL | **通过**（唯一变量是修复本身） |
+| #59 overwrite 语义 | `3e1a4c2` | run6d normal 第 4 轮写失败报错原文含「先 fs.readFile 取 sha256，带 overwrite:true + expectedHash 重发」；同轮模型审核 `backend=model` verdict「需修复」点名此事 | **修复文本兑现**（模型未照做，见下） |
+| #60 修复轮误分类 | `3e1a4c2` | run6d normal 写失败后连开三轮；WAIT_USER 理由从「执行通道或模型源不满足」变为「缺权限，只有用户能解除」 | **通过**（误分类消失） |
+| #62 留痕谎称写入 | `3e1a4c2` | run6d normal 写 1 步留痕「L1（小范围写入 1 步）」；run6d complex 只读 6 步留痕「L1（主族 test · 6 步）」，审核跳过理由引「改动 0 个文件」 | **通过**（两处文案均属实） |
+| #63/#63b 回声键 | `96f2a3b`/`3ff547a` | attempt1 被 `category` 顶掉、attempt3 被 `why/expectedExitCode/createDirs`+数字 id 顶掉、attempt4 写盘轮面世 | **机制闭环**（每步有档案；治理原则进 protocol.ts 注释） |
+
+run6 新增的两条批级结论：
+
+- **反空转全梯子首次在写任务上走满**：run6d normal
+  `REANALYZE×2 → REPLAN（缺上下文，连续第 1 轮）→ WAIT_USER（缺权限，连续第 2/3/4 轮）`，
+  每拍带「未满足标准集合连续 N 轮没有变化」计数——§2.3 那条只读场景的阶梯在写场景同样成立。
+- **模型侧边界（批级负结果）**：系统侧四环（可执行报错、审核点名、修复轮连开、诚实停机）
+  全部兑现，但写失败后对端模型再没产出过含写盘的计划——「按指引重写 → 真完成」的缺口
+  定性为对端模型能力方差，详见 §6 第 12 条。
 
 ## 3. Fast / Standard / Deep 逐环节表（任务书第 4 章要求在 P0-D 补全）
 
@@ -247,8 +271,10 @@ run5 对第 9 条的**正面回答**：`writeStepRounds=1`——normal 第 2 轮
 
 ### 4.1 run5 四缺陷：执行侧、决策侧、证据侧各一处，加一条留痕造假
 
-四条全部红测试先行、`3e1a4c2` 一次修复、`npm run verify` 全绿；run6（`run6-fixproof/`）
-在修复后的构建上复跑 normal 与 complex 做真机复验。
+四条全部红测试先行、`3e1a4c2` 一次修复、`npm run verify` 全绿；run6 批（normal ×4 + complex ×1，
+批内构建推进到 `3ff547a`）在修复后的构建上逐条复验——#61/#60/#62 通过、#59 修复文本兑现、
+复验中新拍计划侧尾巴 #63/#63b 并当场修掉，逐条对账见 §2.4 与 [run6d README](run6d-fixproof/README.md)。
+未闭合的只剩「模型按指引带 overwrite 重写 → 真完成」，缺口定性见 §6 第 12 条。
 
 **#59 执行侧：schema 承诺的 overwrite 语义没兑现。** 协议工具表与 schema 都教模型
 「改已有文件必须 `overwrite:true` 并附当时读到的 sha256」（`contracts.ts:250-261`、
@@ -292,14 +318,14 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
 | 编号 | 项目 | 自动化 | 真机 | 判定 |
 | --- | --- | --- | --- | --- |
 | P0-A01 | 简单任务不进无必要的完整评审 | `check-review-trigger` #1、`check-plan-review` #8、`check-collab-budget` #2 | run1/2/3a 全部 `reviewProgressEvents=0` 且跳过原因可读 | **通过** |
-| P0-A02 | 普通任务适度分析 + 必要验证 | `check-plan-review` #9、`check-exec-review` #1/#2 | run5 normal 写盘计划被接受、`writeStepRounds=1`；写失败后验证拒绝按完成收尾、重判定两次 verified=false | **部分**（写盘轮已真机出现；写成功→验证通过→完成的正向链待 run6） |
-| P0-A03 | 复杂任务保留深度分析与必要设计 | `check-plan-review` #10/#24、`check-collab-budget` #1 | run5 complex 6 步只读摸底轮正常执行，但被 #61 假完成截断；L2 多文件写盘样本仍缺 | **部分**（待 run6 complex 复验） |
+| P0-A02 | 普通任务适度分析 + 必要验证 | `check-plan-review` #9、`check-exec-review` #1/#2 | run5/run6d normal 写盘计划两次被接受（`writeStepRounds=1`×2）；写失败后验证拒绝按完成收尾、修复轮真机开出来（run6d）；「写成功→验证通过→完成」正向链未闭合，缺口定性为对端模型侧（§6 第 12 条） | **部分**（系统侧各环真机兑现；正向完成样本缺） |
+| P0-A03 | 复杂任务保留深度分析与必要设计 | `check-plan-review` #10/#24、`check-collab-budget` #1 | run6d complex 只读摸底轮 6 步全成、决策正确 PARTIAL 开新轮（run5 同场假完成已不复现）；第 2 轮被 CDP 楔死截断，L2 多文件写盘样本仍缺 | **部分**（摸底轮行为已复验；写盘样本缺） |
 | P0-A04 | 真实分歧能触发辩论 | `check-plan-review` #14/#24、`check-plan-debate` #3、`check-review-trigger` #4 | **零样本**：run1~run5 全部归档 `debatesCompleted=0`；run5 risky 死在第 2 轮规划期 | **未验收**（§6） |
 | P0-A05 | 无真实分歧不触发辩论 | `check-plan-review` #15/#16/#22、`check-plan-debate` #4 | run2/3a 每场 `debatesSkipped` = 计划轮数，原因点名「未进入方案评审」；run5 全部跳过带 factors | **通过** |
 | P0-A06 | 低风险且验证通过不强制模型审核 | `check-exec-review` #1/#2、`check-collab-budget` #3 | run2 simple 3 次 / normal 4 次全 `modelSkipped`；run5 normal 写失败轮模型审核真调用、L0 轮照旧跳过——两侧都按风险走 | **通过** |
 | P0-A07 | 高风险必要独立审核仍在 | `check-exec-review` #4/#5/#7、`check-collab-budget` #3 | 未采到（run5 risky 的 L3 计划未面世） | **未验收**（待 L3 真机） |
-| P0-A08 | 审核发现问题能形成可执行修复 | `check-exec-review` #10/#12、`check-repair-loop`、`check-review-closure` | run5 normal 模型审核点名 EEXIST「需修复」→ 修复被收下两次；但新轮被 #60 误拦（已修，`3e1a4c2`） | **部分**（修复闭环正向链待 run6） |
-| P0-A09 | 验证失败不得直接判完成 | `check-unified-decision` #1/#9、`check-protocol` #38~#46、`check-task-fault` | run1 旁路已由 `b029333` 收口；run5 complex 出现**第二种假完成**（#61：基线测试冒充验证），已修（`3e1a4c2`），risky 反面对照证明正确出口是开新轮 | **部分**（修复待 run6 complex 复验后回「通过」） |
+| P0-A08 | 审核发现问题能形成可执行修复 | `check-exec-review` #10/#12、`check-repair-loop`、`check-review-closure` | run6d normal 模型审核第二次真机真调用、verdict「需修复」点名写失败；修复轮真机连开三轮（#60 复验通过）；「按审核意见修到完成」正向链未闭合（对端模型未按指引重写，§6 第 12 条） | **部分**（审核→修复轮已真机闭环；修到完成缺） |
+| P0-A09 | 验证失败不得直接判完成 | `check-unified-decision` #1/#9、`check-protocol` #38~#46、`check-task-fault` | run1 旁路由 `b029333` 收口；run5 complex 第二种假完成（#61）由 `3e1a4c2` 修复；run6d complex 同提示词复验：只读摸底轮判 PARTIAL 开新轮，五场无一假完成 | **通过**（两种假完成形态都已真机修复并复验） |
 | P0-A10 | 自动续轮服从统一 Cycle Decision | `check-unified-decision` #2/#3/#4/#8 | run3a 四步决策链逐条带 `reason`；run5 normal 暴露误分类拦死修复轮（#60，已修）；run5 risky REANALYZE 留痕正确 | **通过**（出口唯一性成立；#60 属输入误分类，不在本条范围） |
 | P0-A11 | 用户暂停/取消不被自动执行覆盖 | `check-unified-decision` #10 | `v4-p1-m3-2` events.after-stop + `verify-p0-4-pause-checkpoint-cdp.mjs` | **通过** |
 | P0-A12 | 预算耗尽正确暂停并允许追加恢复 | `check-task-budget` | `v4-p1-m3-3-20261128` 真机 | **通过** |
@@ -367,6 +393,22 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
 10. **run5 的 dev 实例继续刷 `Render frame was disposed` 噪音**（第 6 条同款遗留问题，
     本批没有改源码触发热重载，日志仍上万条），探针计数不受影响。采集期间不碰源码的纪律
     run5 是遵守了的，说明这条噪音与热重载无关、是更早就存在的问题，仍未立项。
+
+11. **「模型通道静默 → App CDP 楔死」已三次成对出现，未立项排查。** run5 risky（第 2 轮
+    规划期 7 次 CDP 读数超时，第 9 条）→ run6b 场后（对 `1+1` 的 `Runtime.evaluate` 都无响应，
+    实例日志 `Render frame was disposed` 3816 条）→ run6d complex（第 2 轮 `round.peer` 起流
+    250 秒后仅一条 `round.delta`，随后全部读数超时，噪音 14612 条；同批健康实例为 0 条）。
+    共同形状：任务停在 `planning`、模型源先没声、CDP 随后楔死、重启实例即恢复。
+    采集纪律（不碰源码、逐场重启）已把影响限制在一次重启；根因排查留待复现条件更明确时立项。
+
+12. **对端模型侧的两个边界，系统侧验收不覆盖。** 其一，模型爱在步骤上回吐协议外键
+    （run4：`title/expected/checkType/dynamic`；run6：`category`；run6c：`why/expectedExitCode/
+    createDirs` + 数字 id）——每轮组合都不同，逐键打地鼠不可穷尽，`3ff547a` 的治理原则
+    （删掉不改变任何一步会执行什么才删；执行意图键照旧拒绝）把这类拒绝的成本压回单轮。
+    其二，run6d normal 里模型收到可执行报错与审核点名后**不再产出写盘计划**（指引不服从）；
+    同一对端在 run5/run6d 都能产出写盘计划，说明是能力方差不是能力缺失。「按指引重写 →
+    真完成」的正向链要在真机闭合，前提是换一个能稳定服从指引的对端模型再采——属 P1 采集范围，
+    不是本次系统整改的遗留缺陷。
 
 ## 7. 复算方法
 
