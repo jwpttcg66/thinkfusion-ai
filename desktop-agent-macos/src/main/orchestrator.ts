@@ -2488,9 +2488,10 @@ export class AgentOrchestrator {
         text => {
           // 网页适配器只在 waitForAnswer 里能读到正在渲染的完整回答；必须把它
           // 接回规划看门狗，否则健康的长回答会被误判成连续静默。
+          if (text === lastPartialText) return;
           this.touchPlanning(taskId);
           const now = Date.now();
-          if (text === lastPartialText || now - lastPartialAt < 150) return;
+          if (now - lastPartialAt < 150) return;
           lastPartialAt = now;
           lastPartialText = text;
           this.deps.emit({

@@ -203,6 +203,49 @@ function streamingAdapter(label, totalMs, textOf) {
   };
 }
 
+test('网页 onPartial 重复同一文本不能无限重置规划看门狗', async () => {
+  const lead = {
+    ...adapter('web', 0, planFromPrompt),
+    sendMessage: async () => ({
+      submitted: true,
+      snapshotBefore: snapshot(),
+      method: 'stub',
+      signals: [],
+      waitedMs: 0
+    }),
+    waitForAnswer: async (...args) => {
+      const onPartial = args[5];
+      for (let index = 0; index < 10; index += 1) {
+        onPartial?.('没有变化的同一段');
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return planFromPrompt(args[3] ?? '');
+    }
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => lead,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 70
+  });
+  const task = await orchestrator.submit({
+    prompt: '网页静默测试',
+    permissionPreset: 'read-only',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [{ id: 'web', label: '网页', adapter: lead }]
+  });
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const status = tasks.get(task.taskId).status;
+    if (['plan_ready', 'awaiting_approval', 'failed'].includes(status)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(tasks.get(task.taskId).status, 'interrupted');
+  assert.match(tasks.get(task.taskId).error ?? '', /没有输出/);
+});
 test('规划看门狗按「无输出」计时：持续吐字时不因总时长被杀', async () => {
   const lead = streamingAdapter('lead', 180, planFromPrompt);
   const peer = streamingAdapter('peer', 180, () => '旁听完成');
