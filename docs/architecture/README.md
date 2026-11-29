@@ -30,6 +30,12 @@
   [`../spec/LONG_TASK_CONTEXT_CONTRACTS.md`](../spec/LONG_TASK_CONTEXT_CONTRACTS.md)；
   UI 约束唯一放在 [`../spec/LONG_TASK_CONTEXT_UI.md`](../spec/LONG_TASK_CONTEXT_UI.md)。
 
+## V4 配套规划
+
+| 文档 | 唯一职责 |
+| --- | --- |
+| [V4-EXTERNAL-CAPABILITY-ROADMAP.md](V4-EXTERNAL-CAPABILITY-ROADMAP.md) | 外部能力插件与后续扩展（P0–P7）的方向、边界与「当前不做」清单；不增加当前 P0/P1 开发负担 |
+
 ## 阅读规则
 
 - 同一类型/事件/状态转换不在架构文档复制定义；请链接到 `spec/`。

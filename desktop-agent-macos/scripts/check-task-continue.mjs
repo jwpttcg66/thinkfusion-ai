@@ -12,6 +12,7 @@
  * - IPC 边界：指令空白/超长/多余键必须在边界拒掉，不能悄悄开一轮空请求；
  * - 计划请求：用户原话逐字进请求、清单一起下发、口径句按本轮范围改写给；
  * - 活动流投影：人要的那一轮与模型判出来的轮次分得开，详情说清「门禁怎么算的」；
+ * - 重判定收尾（P0-D）：本轮验证与目标契约两条都过才允许按完成收尾，措辞只写真发生过的检查；
  * - 源码守卫：不重跑判定（否则又拿一次 stop_and_wait）、过预算门禁、IPC/ preload/ 界面
  *   三件齐——只有源码能证明这条出口没被后来的改动摘掉。
  *
@@ -23,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { autoContinueOf, continueExitText, isContinueRoundAllowed, meansOfRound } from '../out-test/shared/task-continue.js';
+import { autoContinueOf, continueExitText, decideRecheckClose, isContinueRoundAllowed, meansOfRound } from '../out-test/shared/task-continue.js';
 import { buildReportPrompt } from '../out-test/shared/protocol.js';
 import { ContinueTaskRoundSchema, SetTaskAutoContinueSchema } from '../out-test/shared/schemas.js';
 import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
@@ -343,4 +344,84 @@ test('渲染层与 IPC：入口、preload、IPC 三层都接上', () => {
   // 动作行按「停在哪」出，不再写死 report_pending：关掉无人值守后的落点也要有出口。
   assert.ok(app.includes('continueExitText(activeTask.status)'), '动作行的措辞没走唯一出处');
   assert.ok(app.includes('&& continueExit && ('), 'awaiting_next_round 没接上这条动作行');
+});
+
+// P0-D 真机：重判定这颗按钮只重算「本轮验证」，不能替用户认定「目标已达成」。
+// normal 场景（改一个函数再跑测试）首轮只读盘，验证因「本轮没有写操作」判通过，
+// 旧代码就此记「执行完成，验证通过」——文件没改、测试没跑，而当时的统一决策出口
+// 说的是「停下等你决定」，等于一条 IPC 绕过了唯一出口。
+test('重判定：本轮验证成立也不许越过目标契约宣布完成', () => {
+  const noWrite = { verificationReasons: ['本轮没有写操作，无需验证'], passedChecks: [] };
+
+  const partial = decideRecheckClose({
+    ...noWrite,
+    goal: { fit: 'PARTIAL', notes: ['1 条强制标准尚未满足或未验证'], blockingMusts: ['UNVERIFIED'] }
+  });
+  assert.equal(partial.canClose, false);
+  assert.equal(partial.level, 'warn');
+  assert.match(partial.message, /1 条强制标准/);
+  assert.match(partial.message, /未验证/);
+  // 出口必须点名，不能只说「不行」。
+  assert.ok(partial.message.includes('继续修复') && partial.message.includes('接受未验证'));
+  // 假话不能留下：没跑过检查就不许写「已有成功的构建 / 测试 / 运行断言」。
+  assert.ok(!partial.message.includes('已有成功的构建'));
+  assert.equal(partial.summary, '');
+
+  const gap = decideRecheckClose({
+    ...noWrite,
+    goal: { fit: 'GAP', notes: [], blockingMusts: ['UNMET', 'UNVERIFIED'] }
+  });
+  assert.equal(gap.canClose, false);
+  assert.match(gap.message, /未达成（未满足、未验证）/);
+
+  const unknown = decideRecheckClose({
+    ...noWrite,
+    goal: { fit: 'UNKNOWN', notes: ['尚未建立成功标准'], blockingMusts: [] }
+  });
+  assert.equal(unknown.canClose, false);
+  assert.match(unknown.message, /判不出来/);
+});
+
+test('重判定：目标达成或只剩已授权的缺口时才允许收尾，措辞按实际证据写', () => {
+  const met = decideRecheckClose({
+    verificationReasons: ['测试通过'],
+    passedChecks: ['测试', '诊断'],
+    goal: { fit: 'MET', notes: [], blockingMusts: [] }
+  });
+  assert.equal(met.canClose, true);
+  assert.equal(met.summary, '执行完成，验证通过');
+  assert.equal(met.level, 'info');
+  assert.match(met.message, /通过的检查：测试、诊断/);
+
+  const risks = decideRecheckClose({
+    verificationReasons: [],
+    passedChecks: ['编译'],
+    goal: { fit: 'WITH_RISKS', notes: ['1 条标准已授权豁免'], blockingMusts: [] }
+  });
+  assert.equal(risks.canClose, true);
+  assert.equal(risks.level, 'warn');
+  assert.match(risks.summary, /1 条标准已授权豁免/);
+  assert.ok(!risks.summary.includes('验证通过'), '带缺口时不能写成「验证通过」');
+
+  // 没有契约（老任务/纯问答）：按交付证据收尾，但要说清是「没有契约」而不是「目标已达成」。
+  const noContract = decideRecheckClose({
+    verificationReasons: ['本轮没有写操作，无需验证'],
+    passedChecks: [],
+    goal: null
+  });
+  assert.equal(noContract.canClose, true);
+  assert.match(noContract.message, /没有目标契约/);
+  assert.match(noContract.message, /本轮没有写操作，没有检查项需要跑/);
+});
+
+test('源码守卫：重判定必须走这条纯函数，界面上也不得再写死那句假话', () => {
+  const orch = read('src/main/orchestrator.ts');
+  const app = read('src/renderer/src/App.tsx');
+  const start = orch.indexOf('async recheckVerification(');
+  assert.ok(start > 0, '找不到 recheckVerification');
+  const body = orch.slice(start, orch.indexOf('commitPauseCheckpoint', start));
+  assert.ok(body.includes('decideRecheckClose('), '重判定没有走唯一判据');
+  assert.ok(body.includes('assessReportsAgainstGoal('), '重判定没有按目标契约重算');
+  assert.ok(!body.includes("'执行完成，验证通过'"), '收尾文案不能绕过判据硬写');
+  assert.ok(!app.includes('这一轮已有成功的构建 / 测试 / 运行断言'), '界面还在代替判定说没发生过的话');
 });

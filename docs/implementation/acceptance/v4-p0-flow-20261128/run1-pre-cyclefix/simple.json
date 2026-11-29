@@ -1,0 +1,152 @@
+{
+  "id": "simple",
+  "label": "简单（只读，L0）",
+  "prompt": "只读列出工作区 src 目录下的文件名与各自行数，结论直接给清单。不要新建或修改任何文件。",
+  "permissionPreset": "read-only",
+  "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/simple",
+  "taskId": "41dd0149-a3c7-4ead-a6a7-f6ae38649749",
+  "terminalStatus": "completed",
+  "lastTaskStatus": "completed",
+  "terminalError": null,
+  "wallMs": 55400,
+  "eventCount": 56,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.completed",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "6f324c61-a578-4da8-8ce4-20dc860b464c",
+        "roundId": "66a015b6-6030-4df9-8e4e-d98221f5a0b9"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": []
+  },
+  "tally": {
+    "planRounds": 1,
+    "reviewProgressEvents": 0,
+    "debateEvents": 1,
+    "debatesCompleted": 0,
+    "debatesSkipped": 1,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 1,
+      "byBackend": {
+        "rules": 1
+      },
+      "modelCalled": 0,
+      "modelSkipped": 1,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 1,
+      "completed": 1,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 1,
+      "nextActions": [
+        "stop_and_wait"
+      ],
+      "repairRounds": 0,
+      "noProgress": [],
+      "waitUser": 1,
+      "reasons": [
+        "WAIT_USER:目标仅部分达成（0 项部分满足），需补充证据或调整范围"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 1,
+        "roundLimit": 20,
+        "note": "轮数 1/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 52825,
+    "logs": [
+      "GDC 停在待确认：目标仅部分达成（0 项部分满足），需补充证据或调整范围"
+    ]
+  },
+  "eventsFile": "simple.events.json"
+}

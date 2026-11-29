@@ -216,6 +216,13 @@ test('没有 dependsOn 时不提它，只说明字段被保留', () => {
   assert.equal(describeIgnoredAnnotations([{ id: 'a', tool: 'fs.list', args: { path: '.' } }]), null);
 });
 
+test('note 同样计入被忽略的说明字段：接住不等于执行器会读它', () => {
+  const text = describeIgnoredAnnotations([
+    { id: 'a', tool: 'test.run', args: { command: 'npm test' }, note: '运行全部测试以覆盖回归' }
+  ]);
+  assert.match(text ?? '', /note ×1/, '真机第二轮模型写的是单数 note，接住后必须说明它不被执行');
+});
+
 test('活动流：异常停住要留下一行「停在哪、怎么回来」', () => {
   const entries = buildTaskConversation([
     { type: 'round.started', at: 10, taskId: TASK, roundId: ROUND, roundNumber: 1, inputType: 'execution_report' },

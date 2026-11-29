@@ -130,6 +130,12 @@ export interface ReviewView {
   targetRef?: string;
   verdict: string;
   needsFix: boolean;
+  /**
+   * 这次模型审核调了没有、依据是什么（ADR 0012）。老事件没有这个字段，
+   * 界面按「未记录」处理——不得把它画成「模型审核过且没问题」。
+   */
+  modelReview?: { model: boolean; reason: string; factors: string[] };
+  skippedReason?: string;
   issues: ReviewIssueView[];
   sourceRefs: SourceReference[];
 }
@@ -422,9 +428,13 @@ export function projectEngineeringCollaborationResult(input: {
       reviewId: `review:${taskId}:${String(reviewIndex)}:${String(event.at)}`,
       index: reviewIndex,
       reviewer: event.reviewer,
-      backend: event.backend,
+      // 旧任务的事件里没有 backend（字段是后加的）：写清「unknown」，别让它显示成空白，
+      // 也不能顺手补成 'model'——那等于替历史谎称调用过模型。
+      backend: event.backend ?? 'unknown',
       verdict: event.verdict,
       needsFix: event.needsFix,
+      ...(event.modelReview ? { modelReview: event.modelReview } : {}),
+      ...(event.reviewSkippedReason ? { skippedReason: event.reviewSkippedReason } : {}),
       issues,
       sourceRefs: [source]
     });

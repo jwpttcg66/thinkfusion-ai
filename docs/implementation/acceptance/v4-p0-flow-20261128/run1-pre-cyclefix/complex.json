@@ -1,0 +1,152 @@
+{
+  "id": "complex",
+  "label": "复杂（多文件功能，L2）",
+  "prompt": "给这个工程加一个 toKebabCase(str) 工具函数：在 src/str.js 里实现、在 test/str.test.js 里补测试、并在 README.md 的 API 段登记一行用法说明。改完跑 npm test。",
+  "permissionPreset": "workspace-write",
+  "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/complex",
+  "taskId": "48a93883-3f95-4398-b422-5ee930f29c61",
+  "terminalStatus": "completed",
+  "lastTaskStatus": "completed",
+  "terminalError": null,
+  "wallMs": 188776,
+  "eventCount": 85,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.completed",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "c9fa7030-6082-4cb6-bbd7-d63144c90c23",
+        "roundId": "7645ba0d-0f59-476c-97e3-126c191a9da3"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": []
+  },
+  "tally": {
+    "planRounds": 1,
+    "reviewProgressEvents": 0,
+    "debateEvents": 1,
+    "debatesCompleted": 0,
+    "debatesSkipped": 1,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 1,
+      "byBackend": {
+        "rules": 1
+      },
+      "modelCalled": 0,
+      "modelSkipped": 1,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 6,
+      "completed": 6,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 1,
+      "nextActions": [
+        "stop_and_wait"
+      ],
+      "repairRounds": 0,
+      "noProgress": [],
+      "waitUser": 1,
+      "reasons": [
+        "WAIT_USER:目标仅部分达成（0 项部分满足），需补充证据或调整范围"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 1,
+        "roundLimit": 20,
+        "note": "轮数 1/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 186218,
+    "logs": [
+      "GDC 停在待确认：目标仅部分达成（0 项部分满足），需补充证据或调整范围"
+    ]
+  },
+  "eventsFile": "complex.events.json"
+}

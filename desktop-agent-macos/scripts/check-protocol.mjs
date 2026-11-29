@@ -7,7 +7,7 @@
  *   npm run build:agent && node scripts/check-protocol.mjs
  */
 import assert from 'node:assert/strict';
-import { parseAnswer, buildInitialPrompt, buildPlanRepairPrompt, buildReportPrompt } from '../out/shared/protocol.js';
+import { parseAnswer, buildInitialPrompt, buildPlanRepairPrompt, buildReportPrompt, describePlanIssues } from '../out/shared/protocol.js';
 import { ExecutionReportSchema } from '../out/shared/schemas.js';
 
 let passed = 0;
@@ -547,9 +547,325 @@ test('续跑报告带 reusedFrom 的复用步骤必须通过 schema', () => {
   );
 });
 
+// P0-D 真机证据：一个「只读列目录」的简单任务连开三轮 plan_repair，每轮等 2–3 分钟模型，
+// 最后停在 blocked——三轮的失败原因都是 `maxDepth` / `maxEntries` 这类数值越界。
+// 越界的数夹回上限不改变「要跑什么」，白烧的却是整轮。
+test('数值越界按 schema 上限夹回，不再为「扫多深」作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 10, maxEntries: 5000 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].args.maxDepth, 6, 'fs.tree.maxDepth 的上限是 6');
+  assert.equal(result.plan.steps[0].args.maxEntries, 500, 'fs.tree.maxEntries 的上限是 500');
+});
+
+test('夹回必须留下改了什么：原值、新值、字段名都要说得出', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 10 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.ok(Array.isArray(result.planNotes) && result.planNotes.length === 1,
+    `planNotes=${JSON.stringify(result.planNotes)}`);
+  assert.match(result.planNotes[0], /s1/);
+  assert.match(result.planNotes[0], /maxDepth/);
+  assert.match(result.planNotes[0], /10/);
+  assert.match(result.planNotes[0], /6/);
+});
+
+test('低于下限同样夹回（maxDepth: 0 → 1），不因此多问模型一次', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 0 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].args.maxDepth, 1);
+});
+
+// 夹数只治「越界」这一个病。下面四种都必须照旧严格，否则等于把计划校验关掉。
+test('未知键不夹：写错字段名不能静默放行', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', depth: 3 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('字符串越界不夹：截断查询词会改变要搜什么', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.search', args: { query: 'x'.repeat(300) } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('缺必填不夹：没有 path 就是执行不了', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { maxDepth: 99 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('越界和真错误混在一起时整份仍判非法：不能一边夹数一边放行未知键', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 99, bogus: 1 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('工具名与路径不被改动：夹数只动 args 里的越界数值', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.readFile', args: { path: 'src/a.ts', limit: 99999 } },
+    { id: 's2', tool: 'shell.run', args: { command: 'npm test' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(s => [s.tool, s.args.path ?? s.args.command]),
+    [['fs.readFile', 'src/a.ts'], ['shell.run', 'npm test']]);
+  assert.equal(result.plan.steps[0].args.limit, 2000);
+});
+
+test('没有越界时不产 planNotes：干净计划不该带一条假警告', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 3 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.planNotes, undefined, JSON.stringify(result.planNotes));
+});
+
+// 真机 P0-D 第二轮：普通场景 5 次 plan.invalid 有 3 次整份只报「计划里出现了不受支持的工具名」，
+// 一步一句、不给名字也不给真名，模型每轮照写，四轮 1437 秒后夹具里的 bug 一个字没改。回原始报文
+// 数名字：shell.exec 24 处、proc.exec 9 处、fs.listDir 4 处、fs.read 36 处（simple.events.json）。
+// 同义别名按真名接住，没得对映的照旧拒绝。
+test('工具同义别名按真名接住（shell.exec → shell.run），不再为名字作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'shell.exec', args: { command: 'npm test' } },
+    { id: 's2', tool: 'proc.exec', args: { command: 'node -v' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(step => step.tool), ['shell.run', 'shell.run']);
+  assert.equal(result.plan.steps[0].args.command, 'npm test', '改名不得动 args，否则就是换了一条命令');
+});
+
+test('别名同样要留痕：写错的名字、改成的真名、哪一步都得说得出', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'shell.exec', args: { command: 'npm test' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.planNotes?.length, 1, JSON.stringify(result.planNotes));
+  assert.match(result.planNotes[0], /s1/);
+  assert.match(result.planNotes[0], /shell\.exec/);
+  assert.match(result.planNotes[0], /shell\.run/);
+});
+
+test('简单场景的真名同样接住：fs.read → fs.readFile、fs.listDir → fs.list，参数字段一个不动', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.read', args: { path: 'src/wordcount.js', limit: 50 } },
+    { id: 's2', tool: 'fs.listDir', args: { path: 'src' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(step => step.tool), ['fs.readFile', 'fs.list']);
+  assert.deepEqual(result.plan.steps[0].args, { path: 'src/wordcount.js', limit: 50 });
+  assert.equal(result.planNotes?.length, 2, JSON.stringify(result.planNotes));
+});
+
+test('别名指向的真名参数对不上时照旧整份拒绝：改名不等于改语义', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.read', args: { file: 'src/wordcount.js' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /fs\.read/, '报错里要还是模型自己写的那个名字');
+});
+
+test('没有对应真名的工具名照旧拒绝，且报错必须念出写错的名字', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'deploy.now', args: { target: 'prod' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /deploy\.now/, '不念出名字模型下一轮还是照写');
+  assert.match(result.error, /shell\.run/, '要给出真名所在的范围');
+});
+
+test('别名和真错误混在一起时整份仍判非法：不能一边改名一边放行未知键', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'shell.exec', args: { command: 'npm test', timeout: 5 } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+});
+
+test('别名不改路径也不提权：只把名字改对，能不能跑仍由权限档决定', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'proc.exec', args: { command: 'rm -rf /tmp/x' } },
+    { id: 's2', tool: 'fs.readFile', args: { path: 'src/a.ts' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps.map(step => [step.tool, step.args.path ?? step.args.command]),
+    [['shell.run', 'rm -rf /tmp/x'], ['fs.readFile', 'src/a.ts']]);
+});
+
+// 真机 run4（v4-p0-flow-20261128）：14 份被拒草稿的步骤键统计里，模型最爱在步骤上回吐
+// 描述性键——expect ×14、dependsOn ×12、check ×8、checkType ×7、title ×6、expected ×6、
+// checkCategory ×5、note ×5、satisfiesCriteria ×4、dynamic ×2。其中 expect / dependsOn /
+// note / checksCategory schema 本来就认（contracts.ts 的 stepNotes，M3-4d 与 P0-D 二轮补的），
+// 照 .strict() 原样放行；真正把 complex 那份 fs.writeFile ×2 + proc.exec ×4 的草稿顶掉的
+// 是下面这七个非法回声键——写盘轮因此一次都没进过被接受的计划，四批真机数据零写盘。
+// 删掉它们不改变任何一步会执行什么；args 一个字段都不许动。
+test('步骤上的非法描述回声键不再顶掉整份计划（run4 真机统计里的七个）', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' },
+      title: '改文件', expected: '改完', check: { type: 'manual' },
+      checkType: 'manual', checkCategory: 'io', satisfiesCriteria: ['task-1'], dynamic: true }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].tool, 'fs.writeFile');
+  assert.deepEqual(result.plan.steps[0].args, { path: 'src/a.js', content: 'x' },
+    '回声键只准从步骤上删，不准动 args');
+});
+
+// run6 normal 真机：模型换了新花样——步骤上回吐 `category`（4 步各一份），不在上面的清单里，
+// 一份带写盘的草稿整份作废，写盘轮再一次没被接受（run6 normal 仍 writeStepRounds=0）。
+test('run6 真机新回声键 category 删掉即可，不顶掉带写盘的整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.readFile', args: { path: 'src/wordcount.js' }, category: 'investigate' },
+    { id: 's2', tool: 'fs.writeFile', args: { path: 'src/wordcount.js', content: 'x' }, category: 'fix' },
+    { id: 's3', tool: 'shell.run', args: { command: 'npm test' }, category: 'verify' }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[1].tool, 'fs.writeFile');
+  assert.equal(result.plan.steps[1].category, undefined);
+});
+
+// run6 同一份草稿 4 个步骤各带一份 category，汇总报错把同一句话逐字重复 4 遍——
+// 零信息量还稀释真正不同的拦点。逐字重复的片段只留第一份，不同的照旧并列。
+test('汇总报错去重逐字重复的片段', () => {
+  const message = describePlanIssues({ issues: [
+    { path: ['steps', 0], code: 'unrecognized_keys', keys: ['category'] },
+    { path: ['steps', 1], code: 'unrecognized_keys', keys: ['category'] },
+    { path: ['steps', 2], code: 'unrecognized_keys', keys: ['optional'] }
+  ] });
+  assert.equal(message.split('步骤里多出的字段（category）').length - 1, 1,
+    '逐字重复的片段只留一份');
+  assert.match(message, /optional/, '不同的拦点照旧并列');
+});
+
+// run6c 真机：模型把步骤 id 写成数字（steps.0.id Expected string, received number）。
+// id 只是个标识符，数字转字符串不改变任何一步会执行什么——机械修正掉，不顶掉整份计划。
+test('数字步骤 id 机械转字符串，不再作废整份计划（run6c 真机）', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 1, tool: 'fs.readFile', args: { path: 'src/a.js' } },
+    { id: 2, tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].id, '1');
+  assert.equal(result.plan.steps[1].tool, 'fs.writeFile');
+});
+
+// run6c 真机又抓到三个零语义回声键：why（纯注释）、expectedExitCode（shell.run 执行器
+// 不校验退出码，删=无变化）、createDirs（fs 写工具本就自动建父目录，删=无变化）。
+// 删掉它们不改变任何一步会执行什么；args 一个字段都不许动。
+test('run6c 零语义回声键 why/expectedExitCode/createDirs 删掉即可，不顶掉写盘步骤', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' },
+      why: '按验收条件改', expectedExitCode: 0, createDirs: true }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].tool, 'fs.writeFile');
+  assert.deepEqual(result.plan.steps[0].args, { path: 'src/a.js', content: 'x' },
+    '回声键只准从步骤上删，不准动 args');
+});
+
+// 意图键拒绝面扩大一档：run6c 里模型还发明了 allowMissing（读不到就跳过）与
+// fallback（失败了换命令）——删掉等于把「有条件执行」改成「必然执行」，照旧整份拒绝。
+test('执行意图键照旧拒绝：allowMissing / fallback', () => {
+  for (const [key, value] of [['allowMissing', true], ['fallback', 'npm run build']]) {
+    const result = parseAnswer(fenced(plan({ steps: [
+      { id: 's1', tool: 'fs.list', args: { path: '.' }, [key]: value }
+    ] })), { taskId: TASK, roundId: ROUND });
+    assert.equal(result.kind, 'invalid', `${key} 不该被悄悄放行`);
+    assert.match(result.error, new RegExp(key), `拒绝 ${key} 时要念出键名`);
+  }
+});
+
+// schema 认的说明性键照原样保留（评审材料能看到），这正是 stepNotes 存在的意义；
+// 抽查 run4 频次最高的三个，防止有人把「删回声键」扩大成「删一切多余键」。
+test('合法说明键保留：note / expect / dependsOn 原样过，不被删也不被判非法', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' },
+      note: '先备份', expect: { exitCode: 0 }, dependsOn: [] }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].note, '先备份');
+  assert.deepEqual(result.plan.steps[0].expect, { exitCode: 0 });
+  assert.deepEqual(result.plan.steps[0].dependsOn, []);
+});
+
+// 「这一步可以不做」「满足什么条件才做」是执行意图：删掉等于把模型的话
+// 改成必然执行，所以照旧整份拒绝，且拒绝文案要念出键名（说清该放哪儿）。
+// 注意 dependsOn 不是这类：schema 认它，只是执行器不强制依赖（M3-4d）。
+test('执行意图键照旧拒绝：optional / skipIfMissing / condition', () => {
+  for (const [key, value] of [['optional', true], ['skipIfMissing', true],
+    ['condition', '若文件存在']]) {
+    const result = parseAnswer(fenced(plan({ steps: [
+      { id: 's1', tool: 'fs.list', args: { path: '.' }, [key]: value }
+    ] })), { taskId: TASK, roundId: ROUND });
+    assert.equal(result.kind, 'invalid', `${key} 不该被悄悄放行`);
+    assert.match(result.error, new RegExp(key), `拒绝 ${key} 时要念出键名`);
+  }
+});
+
+// 真机 run4 simple 第 604e0f8e 轮：10 步的坏名全在别名表里（fs.read ×6、shell.exec ×3），
+// 模型实际收到的 plan.invalid 只念这 9 个名字——根因是坏名让整个步骤在判别器处失败，
+// zod 根本没走到未知键检查，修复轮照着旧文案改名字、下一轮撞上同一个键，白烧。
+// 整改后这条草稿不再需要任何修复轮：别名改完、回声键删掉，直接成为合法计划。
+test('run4 simple 的 604e0f8e 草稿形状（别名 + checkType）整改后直接收下', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.read', args: { path: 'src/a.ts' }, checkType: 'manual' },
+    { id: 's2', tool: 'shell.exec', args: { command: 'npm test' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].tool, 'fs.readFile');
+  assert.equal(result.plan.steps[0].checkType, undefined);
+});
+
+// 别名修完仍过不了时（真正无解的未知键），报错必须念「还差的那件事」+ 已代改的名字。
+// 一旦机械修正全做完还是非法，模型看到的不能只是修正前的别名清单。
+test('别名修完仍过不了时，报错念的是还差的那件事，也要提自己写错的名字', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.read', args: { path: 'src/a.ts' }, weather: 'sunny' },
+    { id: 's2', tool: 'shell.exec', args: { command: 'npm test' } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /weather/, '模型要能看到真拦点，否则下一轮还撞同一个键');
+  assert.match(result.error, /fs\.read/, '也要提模型自己写的名字，否则对不上是哪一步');
+});
+
+// 同一轮报文的另一半病因：模型给步骤加说明用的是单数 `note`，还回吐了 `status` / `step` 序号。
+// 三类都是注释或回声，不该顶掉整份计划；但「这步可以不做」执行器没有对应概念，仍要拒。
+test('步骤上的单数 note 接住为注释，不再作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'test.run', args: { command: 'npm test' }, note: '运行全部测试以覆盖回归' }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].note, '运行全部测试以覆盖回归');
+  assert.equal(result.planNotes, undefined, 'note 是接住不是修正，不该编出一条修正记录');
+});
+
+test('回吐的运行态字段（status / step 序号）删掉即可，不顶掉整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.list', args: { path: '.' }, status: 'planned', step: 1 },
+    { id: 's2', tool: 'fs.readFile', args: { path: 'a.js' }, status: 'completed', step: 2 }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.steps[0].status, undefined, '步骤状态归运行时，不能让模型回吐的字段带进来');
+  assert.equal(result.plan.steps[1].step, undefined);
+});
+
+test('「这一步可以跳过」仍判非法，且报错要给出下一步怎么写', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.list', args: { path: '.' }, optional: true, skipIfMissing: true }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'invalid');
+  assert.match(result.error, /optional/, '要念出模型写的字段名');
+  assert.match(result.error, /note/, '要告诉它说明该放哪儿，否则下一轮只是换个键');
+});
+
 console.log('');
-if (process.exitCode) {
-  console.error(`Protocol tests failed.`);
+if (process.exitCode) {  console.error(`Protocol tests failed.`);
 } else {
   console.log(`All ${passed} protocol tests passed.`);
 }

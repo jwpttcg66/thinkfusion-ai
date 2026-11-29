@@ -21,7 +21,7 @@ export type ParseResult =
   | { kind: 'none' }
   | { kind: 'invalid'; error: string }
   | { kind: 'conflict'; blocks: number }
-  | { kind: 'plan'; plan: AgentPlan }
+  | { kind: 'plan'; plan: AgentPlan; planNotes?: string[] }
   | { kind: 'clarification'; questions: string[] }
   | { kind: 'complete'; summary: string };
 
@@ -345,13 +345,12 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
     next.steps = next.steps.map((step, index) => {
       if (!step || typeof step !== 'object' || Array.isArray(step)) return step;
       const item = { ...(step as Record<string, unknown>) };
+      // id 只是个标识符：模型把「step-1」写成 1（run6c 真机 steps.0.id Expected string）
+      // 不改变任何一步会执行什么，数字转字符串是纯机械修正；缺 id 才补默认值。
+      if (typeof item.id === 'number' || typeof item.id === 'bigint') item.id = String(item.id);
       if (!item.id) item.id = item.stepId ?? `step-${String(index + 1)}`;
       delete item.stepId;
-      const alias = {
-        'fs.read': 'fs.readFile', 'fs.readText': 'fs.readFile', 'fs.write': 'fs.writeFile',
-        'fs.writeText': 'fs.writeFile', 'project.read': 'fs.readFile'
-      }[String(item.tool ?? '')];
-      if (alias) item.tool = alias;
+      // 工具名别名不在这里改：交给下面的机械修正，改了什么要能写进 planNotes 给审批的人看。
       if (item.tool === 'git.status') {
         item.tool = 'shell.run';
         item.args = { command: 'git status --short' };
@@ -369,11 +368,43 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
           if (at >= 0) args.path = raw.slice(at + marker.length).split('/').slice(2).join('/') || '.';
         }
       }
+      // 下面这两组都是模型爱回吐、但执行器没有对应概念、删掉不改变任何一步会执行什么的键。
+      // 不删的代价在真机上量得出来：run1–run4 的 14 份被拒草稿里，步骤键出现频次
+      // purpose ×48、expect ×14、dependsOn ×12、check ×8、checkType ×7、title ×6、expected ×6、
+      // checkCategory ×5、note ×5、satisfiesCriteria ×4、dynamic ×2——complex 场那份
+      // fs.writeFile ×2 + proc.exec ×4 的草稿就死在 title/expected 上，写盘轮因此一次
+      // 都没进过被接受的计划。这串里 note / expect / dependsOn（还有 checksCategory、
+      // description、acceptance、acceptanceCriteria）schema 本来就认（contracts.ts 的
+      // stepNotes，M3-4d 与 P0-D 二轮补的），照 .strict() 原样放行、评审材料能看到，
+      // 这里不碰；run6 normal 抓到第八个 category ×4（8 步草稿整份作废，写盘轮
+      // 再一次没被接受），run6c 又抓到三个零语义键：why（纯注释）、expectedExitCode
+      // （shell.run 执行器不校验退出码，删=无变化）、createDirs（fs 写工具本就自动
+      // 建父目录，删=无变化）。删=语义不变的才进这份清单；allowMissing / fallback /
+      // condition / optional / skipIfMissing 这类「有条件执行」是执行意图，删掉等于
+      // 把模型的话改成必然执行，照旧整份拒绝并念出键名。
       delete item.purpose;
       delete item.reason;
       delete item.writes;
       delete item.notes;
       delete item.expectation;
+      delete item.expected;
+      delete item.title;
+      delete item.check;
+      delete item.checkType;
+      delete item.checkCategory;
+      delete item.satisfiesCriteria;
+      delete item.dynamic;
+      delete item.category;
+      delete item.why;
+      delete item.expectedExitCode;
+      delete item.createDirs;
+      // 真机第二轮里模型还会回吐两个不属于它的键：`step: 1` 是人写的序号（id 上面已经补过），
+      // `status: "planned"` 是运行态字段被模型照抄回来。删掉，不让它把整份计划顶掉；
+      // 但执行意图键不在此列——`optional` / `skipIfMissing`（这步可以不做）、`condition`
+      // （满足什么条件才做）删掉等于把模型的真实意图改成必然执行，仍按未知键拒绝并说清
+      // 该怎么做；`dependsOn` 不在此列，schema 认它，只是执行器不强制依赖（M3-4d）。
+      delete item.step;
+      delete item.status;
       return item;
     });
   }
@@ -410,6 +441,139 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
     }
   }
   return value;
+}
+
+/**
+ * 计划里「机械层面写歪了」的两类错误按 schema 自己的定义修回来，改了什么写进 `planNotes`。
+ *
+ * 真机两类都撞到过：
+ * - 数值越界：一个「只读列出文件名和行数」的简单任务，模型把扫描参数写超（`maxDepth: 10` 对
+ *   fs.list 上限 6、`maxEntries: 1000` 对上限 500），三轮 `plan.invalid` 报的都是同一类越界，
+ *   430 秒后停在 `blocked`（`acceptance/v4-p0-flow-20261128/before-clamp-d9d22efd.events.json`）。
+ * - 工具名别名：普通（改一个文件）场景 5 次 `plan.invalid` 有 3 次整份只报「计划里出现了不受支持的
+ *   工具名」——一步一句、既不给名字也不给替代，模型下一轮照写。按「模型自己写出的那段草稿」计数
+ *   （整份 events 文件的转义子串计数会把 `round.delta` 的整段快照和 `log` 里的计划正文重复算入，
+ *   口径见 `acceptance/v4-p0-flow-20261128/EVIDENCE.md` §7.1）：normal 草稿 `shell.exec` 8、
+ *   `proc.exec` 3、`fs.listDir` 1；simple 草稿 `fs.read` 9、`shell.exec` 4；真名 `fs.writeFile`
+ *   在 normal 草稿里也写了 3 次——写盘意图发出来了，但从未进被接受的计划（见本文件
+ *   `parsePlanWithMechanicalFixes` 上方那段「修正失败时报修正前的错」与 `normalizePlanShape`
+ *   的回声键清单：run4 的草稿死于协议外键，别名表接得住名字、接不住整份作废）。
+ *   1437 秒、四轮之后夹具里的 bug 一个字没改
+ *   （`acceptance/v4-p0-flow-20261128/run2-simple-normal/normal.events.json`、
+ *   `run2-simple-normal/simple.events.json`）。
+ *
+ * 边界：只修 zod 报在 `steps.*.tool` 上的判别值不匹配（且别名指向的真名确实在 TOOL_NAMES 里）与
+ * `steps.*.args.*` 上的 `too_big` / `too_small`，并且**一份计划里剩下的问题必须全是这两类**。
+ * 未知工具、未知键、缺必填、字符串越界（截断查询词等于换要搜的东西）照旧整份拒绝，否则这里就成了
+ * 悄悄放宽计划校验、甚至悄悄提权的后门。工具最终能不能跑仍由 `agent/policy.ts` 按权限档判——
+ * 这里只把名字改对，不发任何新能力。名字清单与数值上限的唯一定义处都是 contracts.ts。
+ * `normalizePlanShape` 里那几条「连 args 一起重写」的桥接（`git.status` → `shell.run`、
+ * `project.dependencies` → 读 package.json、绝对路径裁成相对路径）是换实现不是修格式，仍留在那儿，
+ * 不由本函数背书。
+ */
+type PlanIssue = {
+  path: (string | number)[];
+  code: string;
+  maximum?: unknown;
+  minimum?: unknown;
+  received?: unknown;
+};
+type ArgClamp = { stepIndex: number; stepId: string; key: string; from: number; to: number };
+type ToolRename = { stepIndex: number; stepId: string; from: string; to: string };
+
+/**
+ * 只收「同一个意思的另一种写法」：新增条目要能指出真机上模型确实这么写过，不拿猜测换能力。
+ * 前四条在 run2 的 `round.answer` 草稿里逐条指认得到（normal：shell.exec ×8、proc.exec ×3、
+ * fs.listDir ×1；simple：fs.read ×9）；后四条是从 `normalizePlanShape` 里搬进来的——
+ * 那里改完不留痕，审批的人看见的是一条模型没写过的工具名。
+ */
+const TOOL_ALIASES: Record<string, string> = {
+  'shell.exec': 'shell.run',
+  'proc.exec': 'shell.run',
+  'fs.listDir': 'fs.list',
+  'fs.read': 'fs.readFile',
+  'fs.readText': 'fs.readFile',
+  'fs.write': 'fs.writeFile',
+  'fs.writeText': 'fs.writeFile',
+  'project.read': 'fs.readFile'
+};
+
+function collectMechanicalFixes(
+  issues: readonly PlanIssue[],
+  steps: readonly unknown[]
+): { clamps: ArgClamp[]; renames: ToolRename[] } | null {
+  const clamps: ArgClamp[] = [];
+  const renames: ToolRename[] = [];
+  for (const issue of issues) {
+    const path = issue.path;
+    const stepIndex = path[1];
+    if (typeof stepIndex !== 'number' || path[0] !== 'steps' || !steps[stepIndex]) return null;
+    const step = steps[stepIndex] as { id?: unknown; args?: Record<string, unknown> };
+    const stepId = typeof step.id === 'string' ? step.id : `#${String(stepIndex + 1)}`;
+    // 工具字段走的是 discriminatedUnion：名字不在清单里报的是 invalid_union_discriminator，
+    // 且**不带 received**（zod 只念期望值）。写错的名字只能回到计划里按下标自己取。
+    if (
+      path.length === 3
+      && path[2] === 'tool'
+      && (issue.code === 'invalid_enum_value' || issue.code === 'invalid_union_discriminator')
+    ) {
+      const written = steps[stepIndex] as { tool?: unknown };
+      const from = typeof issue.received === 'string'
+        ? issue.received
+        : typeof written.tool === 'string' ? written.tool : '';
+      const to = TOOL_ALIASES[from];
+      if (!to || !(TOOL_NAMES as readonly string[]).includes(to)) return null;
+      renames.push({ stepIndex, stepId, from, to });
+      continue;
+    }
+    if (path.length === 4 && path[2] === 'args' && (issue.code === 'too_big' || issue.code === 'too_small')) {
+      const key = String(path[3]);
+      const raw = step.args?.[key];
+      // 只夹数值：字符串的 too_big 代表「内容被改短了」，那是换语义不是越界。
+      if (typeof raw !== 'number') return null;
+      const bound = issue.code === 'too_big' ? issue.maximum : issue.minimum;
+      if (typeof bound !== 'number') return null;
+      clamps.push({ stepIndex, stepId, key, from: raw, to: bound });
+      continue;
+    }
+    return null;
+  }
+  return clamps.length + renames.length > 0 ? { clamps, renames } : null;
+}
+
+function parsePlanWithMechanicalFixes(normalized: Record<string, unknown>): { plan: AgentPlan; planNotes: string[] } {
+  const first = PlanSchema.safeParse(normalized);
+  if (first.success) return { plan: first.data, planNotes: [] };
+  const steps = Array.isArray(normalized.steps) ? normalized.steps : [];
+  // zod 的 issue 是纯对象，这里只读 path/code/maximum/minimum/received 五个字段。
+  const fixes = collectMechanicalFixes(first.error.issues as unknown as PlanIssue[], steps);
+  if (!fixes) throw first.error;
+  const patched = JSON.parse(JSON.stringify(normalized)) as { steps: { tool?: unknown; args?: Record<string, unknown> }[] };
+  for (const rename of fixes.renames) patched.steps[rename.stepIndex].tool = rename.to;
+  for (const clamp of fixes.clamps) patched.steps[clamp.stepIndex].args![clamp.key] = clamp.to;
+  const second = PlanSchema.safeParse(patched);
+  // 修完还是过不了：说明越界/别名不是唯一原因，照旧整份拒绝，不拿机械修正当挡箭牌。
+  // 但报的必须是「还剩什么」，不能把修正前的错原样抛回——真机（run4 simple 第 604e0f8e 轮，
+  // 10 步坏名全在别名表里）收到的是只列那 9 个名字的文案，真正的拦点（未知键）一个字没有：
+  // 坏名让整个步骤在判别器处失败，第一遍 parse 根本走不到该步骤的未知键检查。模型照着
+  // 那份文案去改名字，下一轮撞上同一个没露过面的键，修复轮就这么白烧。已改掉的名字仍要提，
+  // 模型才能对上「是哪一步」。
+  if (!second.success) {
+    const receipt = [
+      ...fixes.renames.map(item => `步骤 ${item.stepId} 的工具名 ${item.from} 已按同义工具改为 ${item.to}`),
+      ...fixes.clamps.map(item => `步骤 ${item.stepId} 的 args.${item.key} 越界（${String(item.from)}）已夹到 ${String(item.to)}`)
+    ].join('、');
+    throw new Error(`计划经机械修正（${receipt}）后仍未通过校验，剩下不能自动改的问题：${describePlanIssues(second.error, steps)}`);
+  }
+  return {
+    plan: second.data,
+    planNotes: [
+      ...fixes.renames.map(item =>
+        `步骤 ${item.stepId} 的工具名 ${item.from} 不受支持，已按同义工具改为 ${item.to}`),
+      ...fixes.clamps.map(item =>
+        `步骤 ${item.stepId} 的 args.${item.key} 越界（模型写 ${String(item.from)}），已按工具上限改为 ${String(item.to)}`)
+    ]
+  };
 }
 
 export function parseAnswer(
@@ -457,16 +621,19 @@ export function parseAnswer(
       ? 'plan'
       : undefined;
 
+  let planSteps: readonly unknown[] = [];
   try {
     if (type === 'plan') {
-      const plan = PlanSchema.parse(normalizePlanShape(value));
+      const normalized = normalizePlanShape(value);
+      planSteps = Array.isArray(normalized.steps) ? normalized.steps : [];
+      const { plan, planNotes } = parsePlanWithMechanicalFixes(normalized);
       if (plan.taskId !== expected.taskId) {
         return { kind: 'invalid', error: `计划 taskId 不匹配（期望 ${expected.taskId}，实际 ${plan.taskId}）` };
       }
       if (plan.roundId !== expected.roundId) {
         return { kind: 'invalid', error: `计划 roundId 不匹配（期望 ${expected.roundId}，实际 ${plan.roundId}）` };
       }
-      return { kind: 'plan', plan };
+      return { kind: 'plan', plan, ...(planNotes.length > 0 ? { planNotes } : {}) };
     }
 
     if (type === 'clarification_required') {
@@ -502,7 +669,7 @@ export function parseAnswer(
 
     return { kind: 'invalid', error: `未知的协议 type：${String(type)}` };
   } catch (error) {
-    return { kind: 'invalid', error: describePlanIssues(error) };
+    return { kind: 'invalid', error: describePlanIssues(error, planSteps) };
   }
 }
 
@@ -513,9 +680,23 @@ export function parseAnswer(
  * 看到的是 `[{"validation":"regex","code":"invalid_string","path":["steps",1,"args","expectedHash"]}]`。
  * 那条消息说不清「该怎么做」，而这里恰好有一个明确的下一步：先读，再写。
  */
-export function describePlanIssues(error: unknown): string {
-  const issues = (error as { issues?: Array<{ path?: Array<string | number>; message?: string }> })?.issues;
+export function describePlanIssues(
+  error: unknown,
+  steps?: readonly unknown[]
+): string {
+  const issues = (error as {
+    issues?: Array<{
+      path?: Array<string | number>;
+      code?: string;
+      keys?: string[];
+      message?: string;
+      received?: unknown;
+    }>;
+  })?.issues;
   if (!Array.isArray(issues)) return error instanceof Error ? error.message : String(error);
+  // 同一个键经常在多个步骤上各犯一次（run6：category ×4），逐字重复的片段只留第一份——
+  // 重复不添信息，反而把真正不同的拦点淹没。
+  const seen = new Set<string>();
   return issues
     .map(issue => {
       const path = (issue.path ?? []).join('.');
@@ -523,10 +704,29 @@ export function describePlanIssues(error: unknown): string {
         return '修改已有文件必须带 64 位十六进制的 sha256。同一份计划里拿不到它：先只输出 fs.readFile，下一轮拿到 sha256 再改';
       }
       if (path.endsWith('overwrite')) return 'overwrite 只能是 true 或 false';
-      if (path.endsWith('tool')) return '计划里出现了不受支持的工具名';
+      // 未知键原来直接吐 zod 的英文原文「Unrecognized key(s) in object: 'optional'」，模型看得懂
+      // 字段名却不知道该把它想说的话放到哪儿，下一轮换个键再试一次。
+      if (issue.code === 'unrecognized_keys' && Array.isArray(issue.keys) && issue.keys.length > 0) {
+        return `步骤里多出的字段（${issue.keys.join('、')}）不在计划协议里：要补充说明就写进 note；`
+          + 'optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它';
+      }
+      // 真机上这条只报「计划里出现了不受支持的工具名」，一步一句、不给名字，模型无从改起。
+      // 把写错的那个念出来，并给出该用的真名所在的范围。判别值错误里 zod 不给 received，
+      // 所以按 steps 下标回到计划里取。
+      if (path.endsWith('tool')) {
+        const stepIndex = (issue.path ?? [])[1];
+        const written = (typeof stepIndex === 'number'
+          ? (steps?.[stepIndex] as { tool?: unknown } | undefined)?.tool
+          : undefined);
+        const bad = typeof issue.received === 'string'
+          ? `「${issue.received}」`
+          : typeof written === 'string' ? `「${written}」` : '（读不到具体名字）';
+        return `步骤的工具名${bad}不受支持，必须原样使用这些名字：fs.* / git.* / code.* / json.query / csv.summary / sqlite.query / archive.* / text.* / image.resize / project.* / env.read / port.list / app.list / window.list / dns.lookup / time.now / process.tree / fs.du / test.run / shell.run / ask.user`;
+      }
       if (path === 'steps') return '计划的步骤格式不对（每步要有 id / tool / args）';
       return `${path || '计划'}：${issue.message ?? '格式不正确'}`;
     })
+    .filter(fragment => (seen.has(fragment) ? false : (seen.add(fragment), true)))
     .join('；');
 }
 

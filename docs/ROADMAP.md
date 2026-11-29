@@ -20,7 +20,10 @@
 - 完成发布签名、公证、迁移与回滚等发布门禁。
 
 具体未完成项、优先级和证据链接统一见 [STATUS.md](implementation/STATUS.md)。
-目标契约证据闭环（GCE）的设计与批次见 [架构说明](architecture/V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md) 与 [任务书](implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)；当前为 DESIGN/NOT STARTED。
+目标契约证据闭环（GCE）的设计与批次见 [架构说明](architecture/V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md) 与
+[任务书](implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)；该轨道的 P1–P5 已按批次接线，
+剩余缺口（小时级长跑验收、token/模型调用计数不回报）以
+[STATUS.md 的 GCE 段](implementation/STATUS.md) 为准，本页不再重复声明其完成度。
 
 V3 全局生产闭环（P0–P5）的方向、阶段边界与验收口径见
 [总计划](implementation/plans/V3-PRODUCTION-CLOSURE-PLAN.md)，其 P0（版本一致性与长任务中断恢复）已合入 `main`。
@@ -29,7 +32,10 @@ V3 全局生产闭环（P0–P5）的方向、阶段边界与验收口径见
 
 ## 后续候选方向
 
-以下是候选，不代表已承诺排期或已实现：
+以下是候选，不代表已承诺排期或已实现；外部能力插件与后续扩展的阶段边界、
+接入验收与「当前不做」清单统一放在
+[architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md](architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md)，
+本页不复制其阶段表：
 
 - 可复用的 Workflow Definition / Plugin 执行定义；
 - Java 结构化 AST、类型绑定和调用图；

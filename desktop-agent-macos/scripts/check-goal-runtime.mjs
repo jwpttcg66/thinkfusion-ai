@@ -247,3 +247,64 @@ test('写了测试的标准不被一次编译通过冒充', () => {
   assert.notEqual(result.fit.fit, 'MET');
   assert.ok(result.criteria.some(item => item.status === 'UNVERIFIED'));
 });
+
+test('零改动的基线测试通过不再冒充验证：只读摸底轮停在 PARTIAL，开下一轮而不是完成', () => {
+  // 2026-11-29 run5 complex 真机假完成：第 1 轮只读摸底（改动 0 文件），基线 npm test
+  // 通过被当成 TEST_RESULT PASSED，把「摸底」标准判成 MET，决策走 COMPLETE
+  // 「执行、验证和目标标准均已满足」——真正写盘的第 2 轮根本没开。改动前的基线
+  // 通过对「工作完成」没有区分度，PASS 必须降级为 UNKNOWN（失败仍是真失败）。
+  const scoping = goalContractFromPlan({
+    taskId: 't9',
+    userPrompt: '给这个工程加一个 toKebabCase(str) 工具函数并在 README 登记，改完跑 npm test',
+    planTitle: 'toKebabCase 第 1 轮：只读摸底，取得目标文件内容与 sha256',
+    completionCondition: 'step-1 至 step-5 全部返回真实结果；step-6 的基线 npm test 退出码与输出已知。凭这些信息下一轮再写入三个文件',
+    at: 1
+  });
+  const baseline = report({
+    taskId: 't9',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: ['本轮没有写操作，无需验证'],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'passed', exitCode: 0 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: 'n/a'
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: scoping, report: baseline, at: 2 });
+  assert.ok(result.links.every(item => !(item.verificationStatus === 'PASSED')), '零改动轮不得产生 PASSED 证据');
+  assert.ok(result.criteria.every(item => item.status === 'UNVERIFIED'));
+  assert.equal(result.fit.fit, 'PARTIAL');
+  assert.notEqual(result.contract.status, 'ACHIEVED');
+});
+
+test('复验轮零改动重跑测试不冲掉早前写盘轮的 PASSED', () => {
+  // 修复/再验证轮常常不再写文件：写盘轮的 PASSED 仍在并集里，MET 保持；
+  // 复验轮自己的重跑证据按基线降级，但不回头改写已满足的标准。
+  const first = withChecks({}, { roundId: 'r1' });
+  const reverify = report({
+    roundId: 'r2',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'passed', exitCode: 0 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: 'n/a'
+      }
+    }
+  });
+  const result = assessReportsAgainstGoal({ contract: contract(), reports: [first, reverify], at: 3 });
+  assert.equal(result.fit.fit, 'MET');
+});

@@ -217,6 +217,10 @@ const ComputerExpect = z.object({
  */
 const stepNotes = {
   description: z.string().max(500).optional(),
+  // P0-D 真机第二轮（`acceptance/v4-p0-flow-20261128/run2-simple-normal/normal.events.json`）：
+  // 模型给步骤写的说明用的是单数 `note`（「运行全部测试以覆盖回归」这类），而这里只认复数，
+  // 于是 `.strict()` 把整份计划拒了。它和上面几条一样是注释，不是执行参数。
+  note: z.string().max(500).optional(),
   acceptance: z
     .union([z.string().max(1000), z.array(z.string().min(1).max(300)).max(8)])
     .optional(),
@@ -1493,7 +1497,8 @@ export interface AgentTask {
    *
    * 和会话里的 `debateMode` 是同一个开关，但在这里必须落一份：任务可能来自
    * 没有会话的执行入口，而且审批发生在计划生成之后，那时已经不该再去读会话。
-   * 老任务没有这个字段，读到时按 `auto` 处理（小计划不辩）。
+   * 老任务没有这个字段，读到时按 `auto` 处理（`auto` 由风险与复杂度决定是否评审，
+   * L0/L1 默认不评审；见 ADR 0012 与 `shouldReviewPlan`）。
    */
   planDebate?: 'auto' | 'on' | 'off';
   createdAt: number;
@@ -2042,6 +2047,13 @@ export type AgentEvent = AgentEventBase &
         issues: string[];
         issueDetails?: ReviewIssueDetail[];
         needsFix: boolean;
+        /**
+         * 这次模型审核调了没有、依据是什么（ADR 0012）。
+         * 「没审」和「审了说没问题」是两种事实，界面与复盘都要分得开（AGENTS.md §8）。
+         */
+        modelReview?: { model: boolean; reason: string; factors: string[] };
+        /** 跳过模型审核时的完整说明：必须点明五项不得关闭的检查仍然执行。 */
+        reviewSkippedReason?: string;
       }
     /**
      * 评审问题的处理决定（V3 U3 闭环）。

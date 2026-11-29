@@ -45,7 +45,7 @@ AgentOrchestrator、Collaboration Engine、Planner、Provider、TaskGrant、Deba
 
 | 已有 | DMOCA 用法 |
 | --- | --- |
-| CB（`assessCollaborationRisk` / `shouldDebatePlan` / `shouldModelReviewExecution`） | 风险与辩论/审核门禁的默认策略源 |
+| CB（`assessCollaborationRisk` / `shouldReviewPlan` / `shouldModelReviewExecution`） | 风险与评审/辩论/审核门禁的默认策略源（ADR 0012：`shouldDebatePlan` 已拆成评审与辩论两个独立判定） |
 | GDC | 阶段权威；DMOCA 按阶段选人，不另建循环 |
 | TDL WorkTask | 参与策略绑定子任务 |
 | `planLead` / `debateCandidates` | 候选与健康检查入口，扩展而非替换 |

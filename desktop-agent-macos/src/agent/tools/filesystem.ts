@@ -103,9 +103,23 @@ export const filesystemTools = {
     const target = await ensureSafeDirectory(grant, args.path);
     return { created: true, path: target };
   },
-  async writeFile(grant: TaskGrant, args: { path: string; content: string }) {
+  async writeFile(
+    grant: TaskGrant,
+    args: { path: string; content: string; overwrite?: boolean; expectedHash?: string }
+  ) {
     assertWritable(grant, '写入文件');
     if (typeof args.content !== 'string' || Buffer.byteLength(args.content, 'utf8') > 1_000_000) throw new Error('文件内容超过 1 MB 限制');
+    // schema 与协议工具表向模型承诺的语义：overwrite=true + expectedHash 改已有文件。
+    // 此前这两个参数被静默忽略，连守协议带上它们的模型也在下面的 O_EXCL 上吃裸
+    // EEXIST（2026-11-29 run5 normal 真机）。承诺了就要兑现：走 overwriteFile 的
+    // 哈希核对 + 同目录临时文件原子替换。
+    if (args.overwrite === true) {
+      return filesystemTools.overwriteFile(grant, {
+        path: args.path,
+        content: args.content,
+        expectedHash: args.expectedHash
+      });
+    }
     const target = await resolveGrantedPath(grant, args.path, true);
     let parent: string;
     if (grant.permissionPreset === 'danger-full-access') {
@@ -134,7 +148,14 @@ export const filesystemTools = {
       if (current === args.content) {
         return { created: false, path: finalPath, bytes: existing.size, unchanged: true };
       }
-      if (grant.permissionPreset !== 'danger-full-access') throw error;
+      if (grant.permissionPreset !== 'danger-full-access') {
+        // 裸 EEXIST 只会说「文件已存在」，模型下一轮还是不知道该怎么改。
+        // 把下一步直接写进错误文本：先读 sha256，带 overwrite+expectedHash 重发。
+        throw new Error(
+          `目标文件已存在且内容不同：fs.writeFile 只负责新建。要改已有文件，先 fs.readFile 取它当前的 sha256，`
+          + `再把这一步重发为 overwrite:true 并附上该 expectedHash；确实要新建请换一个不存在的路径`
+        );
+      }
       // 完全权限：同目录临时文件 + rename，原子替换（和 overwriteFile 同一套安全写法）。
       // 写完回读核对，不一致不算成功；失败清掉临时文件，不留半成品。
       const temp = path.join(parent, `.thinkfusion-${randomUUID()}.tmp`);

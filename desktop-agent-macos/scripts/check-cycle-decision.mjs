@@ -161,6 +161,41 @@ test('修复闸门已停：接受过风险就如实收尾，否则停下等人',
   assert.equal(accepted.nextAction, 'finish_completed');
 });
 
+test('PARTIAL 不是等人的理由：差的是下一轮的活，刹车交给空转与预算', () => {
+  // 原来错在哪：PARTIAL 一律 WAIT_USER。真机 P0-D 四类任务全部一样——模型按协议
+  // 「本轮先读盘拿 sha256、下一轮才改」，首轮收口时目标必然 PARTIAL，于是无人值守
+  // 每个写任务都停在待确认，必须人点一次才进得了改动轮；而当时拦住空转的轮数预算
+  // 与「未满足标准集合连续不变」判定本来就排在前面，从来没用上。
+  const partial = fit('PARTIAL', { unverified: 1, notes: ['1 条强制标准尚未满足或未验证'] });
+  const round2 = decideCycleAction(input({ goalFit: partial, diagnosis: 'analysis' }));
+  assert.equal(round2.decision, 'REANALYZE');
+  assert.equal(round2.nextAction, 'open_next_round');
+  assert.match(round2.reason, /1 项未验证/);
+  assert.equal(round2.requiresUser, false);
+
+  const impl = decideCycleAction(input({ goalFit: fit('PARTIAL', { partial: 1 }), diagnosis: 'implementation' }));
+  assert.equal(impl.decision, 'REPAIR');
+  assert.equal(impl.nextAction, 'open_next_round');
+
+  // 刹车一：轮数用到上限，同样的 PARTIAL 不再白开一轮，改落 pause_budget。
+  const spent = decideCycleAction(input({ goalFit: partial, diagnosis: 'analysis', budget: { atMaxRounds: true } }));
+  assert.equal(spent.decision, 'PAUSE');
+  assert.equal(spent.nextAction, 'pause_budget');
+
+  // 刹车二：未满足标准集合连续两轮没动、且重规划也没换来新事实 → 空转判定先拦，停下等人。
+  const stalled = decideCycleAction(input({
+    goalFit: partial,
+    diagnosis: 'analysis',
+    progress: { fingerprint: 'f2', repeated: 0, criterionStalled: true, criteriaStreak: 2, noProgressStreak: 2 }
+  }));
+  assert.equal(stalled.nextAction, 'stop_and_wait');
+
+  // 判不出来（没有可核对的标准/证据）仍等人补目标，不自作主张开轮。
+  const unknown = decideCycleAction(input({ goalFit: fit('UNKNOWN') }));
+  assert.equal(unknown.decision, 'WAIT_USER');
+  assert.equal(unknown.nextAction, 'stop_and_wait');
+});
+
 test('环境不满足停在人这里，不进修复轮', () => {
   const env = decideCycleAction(input({ diagnosis: 'environment', goalFit: fit('GAP', { unmet: 1 }) }));
   assert.equal(env.decision, 'WAIT_USER');
@@ -412,6 +447,29 @@ test('诊断从结构化事实推导，不读模型自述', () => {
     }),
     'analysis'
   );
+});
+
+test('TOOL_ERROR 兜底不再归为环境故障：EEXIST 修复轮开得出来', () => {
+  // 2026-11-29 run5 normal 真机：fs.writeFile 落在已有文件吃 EEXIST，errorCode() 的
+  // 未识别兜底 TOOL_ERROR 被当成「宿主/通道不满足」，决策连续 WAIT_USER「执行通道或
+  // 模型源不满足」——「继续修复」收下后第 3 轮开不出来，而且理由把可修复的参数问题
+  // 说成配置问题。未识别的工具失败应归实现层（换参数就能修）；真正的通道/源故障
+  // 各有专名 code（PLUGIN/ADAPTER/MODEL/SESSION_UNAVAILABLE），不受影响。
+  assert.equal(
+    deriveCycleDiagnosis({
+      goalFit: fit('MET'), uncoveredCriteria: 0, verification: null,
+      reportStatus: 'failed', failedSteps: 1, errorCodes: ['TOOL_ERROR'], reviewIssues: 0
+    }),
+    'implementation',
+    'TOOL_ERROR 是未识别兜底，落实现层修复，不落 environment'
+  );
+  const out = decideCycleAction(input({
+    diagnosis: 'implementation',
+    delivery: { ...DONE_DELIVERY, verification: 'FAILED' }
+  }));
+  assert.equal(out.decision, 'REPAIR');
+  assert.equal(out.nextAction, 'open_next_round');
+  assert.doesNotMatch(out.reason, /执行通道或模型源不满足/);
 });
 
 // --- 投影层：判定句是界面唯一可读的那份说法 ------------------------------------------

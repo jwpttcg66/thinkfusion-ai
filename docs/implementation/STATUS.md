@@ -1,9 +1,11 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。快照对应 `main` 于 2026-11-28 合入 V4 P1 M3-3（合并点 `bf03d1f`）之后、任务分支
-`v4/p1-m3-4-continuous-loop` 收口 M3-4 时的状态；此前记的 `e769af8`（M3-2 合并点）、`add2be9`（M2-3 合并点）、
+**唯一当前状态来源**。快照对应 `main` 于 2026-11-28 合入 V4 P1 M3-4（合并点 `783c604`）之后的状态；此前记的
+`bf03d1f`（M3-3 合并点）、`e769af8`（M3-2 合并点）、`add2be9`（M2-3 合并点）、
 `b39a587`（M2-2 合并点）、`5e72934`（M2-1 合并点）与 `b15ee56`（2026-11-27，目标卡鼠标交互与恢复契约核对）
-已随 M1/M2-1/M2-2/M2-3/M3-1/M3-2/M3-3 七次合并过期。代码、测试和真实验收变化时更新本页；
+已随 M1/M2-1/M2-2/M2-3/M3-1/M3-2/M3-3/M3-4 八次合并过期。正在进行的 P0 流程收敛在任务分支
+`v4/p0-flow-simplify`（[任务书](plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)）上，未合入 `main` 前不改变本页口径。
+代码、测试和真实验收变化时更新本页；
 不要在其他文档另建阶段完成度表。
 
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
@@ -118,6 +120,25 @@ B `464b50b0`、C `56f93127`，截图 01–05），卡片只读、数字全部来
 任务书 M3 的完成条件是 M3-1…M3-4 全部 `LIVE_TESTED` 且 P1 闸门（一次 ≥2 小时无人值守任务：多轮自动推进、≥1 次失败修复、≥1 次空转检测或预算暂停、≥1 次用户介入后继续、最终 GoalFit 结论）有真机证据。当前四条全部 `LIVE_TESTED`：M3-1（21/21）、M3-2（17/18，唯一未通过项 `b-resume-fired` 是产品缺口，本轮由 M3-4 的「换手段再来一轮」补上并真机通过）、M3-3（41/41）、M3-4（51 项判定 0 未通过 / 3 跳过）。闸门要素的对账：**≥1 次空转检测**由 M3-2 现场满足、**≥1 次预算暂停 + 介入后继续**由 M3-3 满足（前置条件由改盘制造）、**≥1 次用户介入后继续**由 M3-4 的 B 段满足（`report_pending`→轮数 1→2、原话与手段清单进请求）、**多轮自动推进**由 M3-4 的 E 段满足（缺省即开，0 次点击自动开出 `execution_report` 轮）并由 G 段证到反方向（关档时同一判定停在 `awaiting_next_round` 且不偷开轮）、**≥1 次失败修复**由 M3-1/M3-2 的 `REPAIR→open_next_round` 现场覆盖。**未采**：≥2 小时连续无人值守、跑满 20 轮默认预算、以及随之而来的最终 GoalFit 长任务结论——按用户 2026-11-28 指示暂缓，样本目前最多到 2 轮；`token`/模型调用计数维度仍不回报（M3-3 遗留）。**M3 判定：代码与既有取证口径完成，闸门时长项挂起**，P1 整体判定须等那次小时级长跑之后另写。
 
 
+## V4 P0 工程流程简化与执行效率治理（分支 `v4/p0-flow-simplify`，未合入 `main`）
+
+以 [P0 任务书](plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 为准；触发口径的裁决见
+[ADR 0012](../adr/0012-flow-trigger-governance.md)（对 `63ae383` 的修订），调用链事实见
+[流程触发审计](audits/V4-P0-FLOW-TRIGGER-AUDIT.md)。基线 `main@783c604`（M3-4 合并点）。
+一句话口径：**系统决定是否值得花费一次模型调用；模型决定调用之后的专业判断内容。**
+
+| 批次 | 状态 | 事实 |
+| --- | --- | --- |
+| P0-01 调用链审计 | `IMPLEMENTED`（文档批次） | 审计逐条判定 A01–A10，其中 A05「审核结论未并入统一决策」按代码实况**改判**：结论确实已并入，真实缺口是意见身份带时间戳导致跨轮无法去重（`review.ts` 的 `rules:${at}` / `model:${at}`）；A06 即本页快照过期，已随本批修正。 |
+| P0-A 方案评审按需触发 | `IMPLEMENTED / TESTED` | 评审与辩论解耦：`assessCollaborationRisk()` 判 L0–L3，`defaultPolicyForRisk()` 给出 `debate` / `modelReview` 策略（L0–L2 `on_demand`、L3 `required`）；跳过必须留痕——`plan.debated` 的 `skippedReason` 与 `review.ready` 的 `modelReview` 入事件。`off` 只关「问不问模型」，权限检查、必要安全检查、基本计划校验、关键验收条件、执行结果验证不受影响。测试见任务书 5.5（十条）。 |
+| P0-B 执行后审核按需触发 | `IMPLEMENTED / TESTED / VERIFIED` | 两级审核：`ruleReview()` 只写可验证事实（计划一致性、权限安全、变更规模），模型审核由 `shouldModelReviewExecution()` 按风险、变更范围、验证证据决定是否调用，跳过时把依据（`modelReview.model=false` + 原因 + factors）写进 `review.ready`。真机（[协作预算验收](acceptance/collaboration-budget/ACCEPTANCE.md)）：L0 只读任务 `review.ready backend=rules`、评审未调用模型、面板意见从 88 量级降到展示 1 条。测试见任务书 6.4。 |
+| P0-C 统一决策回归 | `IMPLEMENTED / TESTED` | 评审/审核处置回流唯一出口：新增 `reviewDecisionInput()` 作为「处置 → 决策入参」的唯一映射，`orchestrator` 的执行收尾与统一决策两处都取它，不再各自手抄 filter；`emitAcceptedDispositions` 只并入 `pending`，用户已判过的条目保持不变并写一条说明日志；`review.ready` 仍记录评审方自己的原始主张（口径收窄发生在决策入参，不在事件里改别人的话）；被暂缓/拒绝的风险通过 `riskOpen` 继续落 `accepted_with_risks`，不假装干净；老 journal 事件缺 `backend` 时面板投影为 `unknown` 而非猜测。测试 `test:unified-decision` 11 条 + `test:exec-review` 21 条，已并入 `verify`。 |
+| P0-D 四类任务真机对比 | 完成（含遗留边界） | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。六批采集（run1~run6，累计 16 场）：调用面收口与跳过留痕多批达标；run5 拍出执行/决策/证据侧四缺陷（#59~#62，`3e1a4c2` 修），run6 五场逐条真机复验——#61/#60/#62 通过、#59 修复文本兑现、复验中新拍 #63/#63b（`96f2a3b`/`3ff547a` 修）；A09 回「通过」，A02/A03/A08 判「部分」（「按指引重写→真完成」正向链缺口定性为对端模型能力方差，ADR 0012 补记第 7 条），A04/A07（辩论与 L3 独立审核正向样本）仍未采到，见 EVIDENCE §6。 |
+
+仍未闭合（归 P1 A08，不在本任务书范围）：≥2 小时自然长跑的生产验收；任务级模型调用/token
+记账（`BudgetUsage.modelCalls` 现网为 `null`，P0-D 的调用次数只能由事件推导并在证据里标口径）；
+设置里指定关闭的通道其真实落点是否被绕开尚未逐条核对。
+
 ## 目标契约证据闭环（GCE）
 
 | 项 | 状态 | 事实 |
@@ -170,6 +191,11 @@ B `464b50b0`、C `56f93127`，截图 01–05），卡片只读、数字全部来
     同事务里比对任务表），不按活动新旧猜。M2-2 真机实测：默认数据目录 `store.goals` **0 条**（M1 那 6 条
     已随启动扫描清掉），探针目标 `goal:36ea5531…`/`goal:9487adcf…` 在删任务后不再存在；
     `test:pause-checkpoint` 的「目标回收只认『最后一条绑定任务被删』」用例守住多任务共用同一目标时不误删。
+11. **模型调用与 Token 记账**（P0-D 复核确认，归 P1 A08）：任务级没有模型调用计数——
+    `BudgetUsage.modelCalls` 现网为 `null`，上限有值但记不了账，所以 P0-D 的「这次花了多少调用」
+    只能由事件流推导（`plan.ready` / `plan.review.progress` / `plan.debated` / `review.ready` 的
+    `backend` 与 `modelReview.model`）并在证据里标明是推导口径；`≥2 小时自然长跑`的生产验收
+    仍未采（M3 判定挂起项）；设置里指定关闭的通道其真实落点是否被绕开也还没逐条核对。
 
 这些缺口按计划排序见 [plans/README.md](plans/README.md)。某项代码变动关闭缺口时，应同步补测试、状态和对应验收证据。
 

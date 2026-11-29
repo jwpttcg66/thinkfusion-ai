@@ -499,14 +499,20 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
     return result('COMPLETE', '执行、验证和目标标准均已满足');
   }
 
-  if (goalFit.fit === 'PARTIAL' || goalFit.fit === 'UNKNOWN') {
-    if (input.diagnosis === 'implementation') return advance('REPAIR', '部分标准未满足，继续实现修复');
-    return result(
-      'WAIT_USER',
-      goalFit.fit === 'PARTIAL'
-        ? `目标仅部分达成（${String(goalFit.partial)} 项部分满足），需补充证据或调整范围${gateNote}`
-        : `目标符合度无法判定，需补充目标或证据${gateNote}`
+  if (goalFit.fit === 'PARTIAL') {
+    // 需要人拍板的东西在前面都已经返回了（环境、权限、预算、空转、修复闸门、契约未确认）。
+    // 走到这里只剩「目标还差实现或还差证据」——那是下一轮的活，不是等人的理由。真机上
+    // 「本轮先读盘拿 sha256、下一轮才改」是写任务的常态首轮形态（2026-11-28 P0-D 四类任务
+    // 全部如此），把 PARTIAL 一律停成等人，无人值守每个写任务都要人点一次才进得了改动轮。
+    // 刹车是空转判定（未满足标准集合连续 N 轮不变）与轮数预算，两条都在上面拦。
+    return advance(
+      diagnosisSplit(input.diagnosis, 'REPAIR'),
+      `目标还差证据：${String(goalFit.unverified)} 项未验证、${String(goalFit.partial)} 项部分满足，开下一轮补齐`
     );
+  }
+
+  if (goalFit.fit === 'UNKNOWN') {
+    return result('WAIT_USER', `目标符合度无法判定，需补充目标或证据${gateNote}`);
   }
 
   return result('CONTINUE', '继续当前阶段');
@@ -619,9 +625,14 @@ export function openCriteriaKey(contract: GoalContract | null | undefined): stri
  *
  * 只认冒号前的结构化 code，不解析中文文案：把失败归到 environment 会让决策
  * 去 REANALYZE/REPLAN，而真正该做的是停下来告诉用户源不可用（AGENTS.md §9.1）。
+ *
+ * `TOOL_ERROR` 不在这里：它是 `errorCode()` 认不出时的兜底。2026-11-29 run5 normal
+ * 真机上 fs.writeFile 落在已有文件的 EEXIST 兜底成 TOOL_ERROR，被当成「执行通道或
+ * 模型源不满足」连续 WAIT_USER，「继续修复」收下后第 3 轮永远开不出来。未识别的
+ * 工具失败归实现层（换参数就能修，空转判定兜住循环）；真正的通道/源故障各有专名
+ * code，不会落进兜底。
  */
 const ENVIRONMENT_ERROR_CODES = new Set([
-  'TOOL_ERROR',
   'PLUGIN_UNAVAILABLE',
   'UNAVAILABLE',
   'ADAPTER_UNAVAILABLE',

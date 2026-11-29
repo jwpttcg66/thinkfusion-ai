@@ -1,9 +1,11 @@
 /**
- * V2.1 D-03：方案评审辩论的判据。
+ * V2.1 D-03 + ADR 0012：方案评审辩论的判据。
  *
  * 这一组测的是产品决定，不是模型质量：什么计划值得辩、辩什么、辩完怎么读。
- * 一条底线要能被断言：辩论不改执行语义——辩出「应该写 3 个文件」也不会
- * 让只读授权变成可写。
+ * 两条底线要能被断言：
+ * 1. 辩论不改执行语义——辩出「应该写 3 个文件」也不会让只读授权变成可写。
+ * 2. 评审/辩论是可选开销——`off` 与 `auto` 的低风险档必须真的不花这次模型调用，
+ *    而权限检查、安全检查、计划校验、验收条件、执行结果验证不在可关闭范围内。
  *
  * Run with: npm run test:plan-review
  */
@@ -11,6 +13,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  assessPlanComplexity,
   checkPlanCapabilities,
   planDecompositionWarning,
   planDebateBriefFromSummary,
@@ -18,7 +21,7 @@ import {
   planReviewBudget,
   planReviewQuestion,
   planReviewRounds,
-  shouldDebatePlan,
+  shouldReviewPlan,
   summarizePlanDebate,
   topicsFromLeadSummary
 } from '../out-test/main/engineering/plan-review.js';
@@ -43,6 +46,68 @@ const writePlan = plan([
   { id: 's2', tool: 'fs.writeFile', args: { path: 'src/utils.ts', content: 'x', overwrite: true, expectedHash: 'a'.repeat(64) } },
   { id: 's3', tool: 'test.run', args: { command: 'npm test' } }
 ]);
+
+/** L2：写入面铺开了（≥3 处），影响范围需要评审。 */
+const multiWritePlan = plan([
+  { id: 's1', tool: 'fs.writeFile', args: { path: 'a.ts', content: 'x' } },
+  { id: 's2', tool: 'fs.writeFile', args: { path: 'b.ts', content: 'x' } },
+  { id: 's3', tool: 'fs.writeFile', args: { path: 'c.ts', content: 'x' } },
+  { id: 's4', tool: 'fs.writeFile', args: { path: 'd.ts', content: 'x' } },
+  { id: 's5', tool: 'test.run', args: { command: 'npm test' } }
+]);
+
+/** L3：删文件属高风险工具，即使只有一步。 */
+const dangerPlan = plan([
+  { id: 's1', tool: 'fs.remove', args: { path: 'src/legacy.ts' } },
+  { id: 's2', tool: 'fs.readFile', args: { path: 'src/legacy.ts' } }
+]);
+
+/** 复杂但不危险：12 步纯读取，风险仍是 L0——步数多只推复杂度轴，不推风险（≥9 的旧长度条款会在这份计划上误判 L2）。 */
+const longReadOnlyPlan = plan(
+  Array.from({ length: 12 }, (_, i) => ({ id: `s${String(i + 1)}`, tool: 'fs.readFile', args: { path: `src/f${String(i)}.ts` } }))
+);
+
+/** L2 长度条款的真样本：1 处写入 + 12 步，门禁齐全（带 test.run、写了完成条件）。 */
+const longSingleWritePlan = plan([
+  { id: 'w1', tool: 'fs.writeFile', args: { path: 'src/utils.ts', content: 'x' } },
+  ...Array.from({ length: 10 }, (_, i) => ({ id: `r${String(i + 1)}`, tool: 'fs.readFile', args: { path: `src/f${String(i)}.ts` } })),
+  { id: 't1', tool: 'test.run', args: { command: 'npm test' } }
+]);
+
+/** L1 兜底档的真样本（run5 complex 真机）：只读摸底 + 基线 test.run，写盘 0，
+ *  主族 test、6 步 → 落进「无写入但主族非 code.read」的 L1 分支。 */
+const readOnlyTestRunPlan = plan([
+  { id: 's1', tool: 'fs.tree', args: { path: '.', maxDepth: 3, maxEntries: 200 } },
+  { id: 's2', tool: 'fs.readFile', args: { path: 'package.json' } },
+  { id: 's3', tool: 'fs.readFile', args: { path: 'README.md' } },
+  { id: 's4', tool: 'fs.readFile', args: { path: 'test/str.test.js' } },
+  { id: 's5', tool: 'fs.readFile', args: { path: 'src/str.js' } },
+  { id: 's6', tool: 'test.run', args: { command: 'npm test' } }
+]);
+
+test('L1 兜底档（写盘 0、主族 test）的跳过理由不得谎称「小范围写入」', () => {
+  // 2026-11-29 run5 complex 真机：这份计划写盘 0，plan.debated 的 skippedReason
+  // 却是写死的「L1 小范围写入且验收条件已写明」——跳过留痕变成假陈述，
+  // 「因为什么跳过」不可核对（ADR 0012 第 3 条）。理由必须引用真实 risk.reasons。
+  const decision = shouldReviewPlan('auto', readOnlyTestRunPlan);
+  assert.equal(decision.riskLevel, 'L1');
+  assert.equal(decision.reviewRequired, false);
+  assert.equal(decision.debateRequired, false);
+  assert.match(decision.skippedReason ?? '', /主族 test/, '跳过理由要写出真实的定级依据');
+  assert.doesNotMatch(decision.skippedReason ?? '', /小范围写入/, '写盘 0 的计划不得被留痕成「有写入」');
+});
+
+/** L1 但说不清范围：数据类读取需要核对结果集。 */
+const dataPlan = plan([
+  { id: 's1', tool: 'sqlite.query', args: { path: 'db.sqlite', sql: 'SELECT * FROM users LIMIT 50' } },
+  ...Array.from({ length: 5 }, (_, i) => ({ id: `r${String(i)}`, tool: 'fs.readFile', args: { path: `src/f${String(i)}.ts` } }))
+]);
+
+/** L1 且验收条件空着：完成后无从判定，必须先看一眼。 */
+const unconditionedWritePlan = {
+  ...writePlan,
+  completion: { condition: '' }
+};
 
 test('门禁：改文件且没有任何能观察结果的动作，点名「不会标已验证」', () => {
   const gate = checkPlanCapabilities(plan([
@@ -95,21 +160,90 @@ test('门禁：只读计划不拦，主族是 code.read', () => {
   assert.deepEqual(gate.missing, []);
 });
 
-test('关闭辩论时不辩，并说得出是设置关的', () => {
-  const decision = shouldDebatePlan('off', writePlan);
-  assert.equal(decision.debate, false);
-  assert.match(decision.reason, /关闭/);
+test('off 关的是可选评审：说得出是设置关的，并点名哪些检查没被关掉', () => {
+  const decision = shouldReviewPlan('off', dangerPlan);
+  assert.equal(decision.reviewRequired, false);
+  assert.equal(decision.debateRequired, false);
+  assert.match(decision.skippedReason ?? '', /设置关闭/);
+  // 任务书 §5.1：关闭评审不得顺带关掉权限/安全/计划校验/验收条件/结果验证。
+  assert.match(decision.skippedReason ?? '', /权限检查/);
+  assert.match(decision.skippedReason ?? '', /执行结果验证/);
+  assert.equal(checkPlanCapabilities(dangerPlan).missing.length > 0, true, '门禁与评审模式无关，off 时照样报缺判据');
 });
 
-test('off 关闭；on/auto 都走五段，由模型定辩题；L0 只影响风险标注不硬跳', () => {
-  assert.equal(shouldDebatePlan('off', writePlan).debate, false);
-  assert.equal(shouldDebatePlan('on', readOnlyPlan).debate, true);
-  assert.equal(shouldDebatePlan('auto', readOnlyPlan).debate, true);
-  assert.match(shouldDebatePlan('auto', readOnlyPlan).reason ?? '', /L0|五段|辩题/);
-  assert.equal(shouldDebatePlan('auto', writePlan).debate, true);
-  assert.match(shouldDebatePlan('auto', writePlan).reason ?? '', /L1|五段|辩题/);
-  // 无五段原文时，绝不从计划结构编造议题。
+test('auto：简单只读 L0 不评审、不辩论，不再为一次形式化评审烧掉五段', () => {
+  const decision = shouldReviewPlan('auto', readOnlyPlan);
+  assert.equal(decision.riskLevel, 'L0');
+  assert.equal(decision.reviewRequired, false);
+  assert.equal(decision.debateRequired, false);
+  assert.match(decision.skippedReason ?? '', /L0/);
+});
+
+test('auto：单文件写入 L1 默认不评审；缺验收条件才升级，且升级只到评审不到辩论', () => {
+  const plain = shouldReviewPlan('auto', writePlan);
+  assert.equal(plain.riskLevel, 'L1');
+  assert.equal(plain.reviewRequired, false);
+  assert.equal(plain.debateRequired, false);
+
+  // 完成条件没写：完成后无从判定 → 评审看一眼，但不派辩手。
+  const noCondition = shouldReviewPlan('auto', unconditionedWritePlan);
+  assert.equal(noCondition.riskLevel, 'L1');
+  assert.equal(noCondition.reviewRequired, true);
+  assert.equal(noCondition.debateRequired, false);
+  assert.match(noCondition.reasons.join('；'), /完成条件未写明/);
+
+  // 数据类：结果集范围需要核对。
+  const data = shouldReviewPlan('auto', dataPlan);
+  assert.equal(data.reviewRequired, true);
+  assert.equal(data.debateRequired, false);
+});
+
+test('auto：多文件写入 L2 与高风险 L3 才进入评审并允许辩论', () => {
+  const multi = shouldReviewPlan('auto', multiWritePlan);
+  assert.equal(multi.riskLevel, 'L2');
+  assert.equal(multi.reviewRequired, true);
+  assert.equal(multi.debateRequired, true);
+
+  const danger = shouldReviewPlan('auto', dangerPlan);
+  assert.equal(danger.riskLevel, 'L3');
+  assert.equal(danger.reviewRequired, true);
+  assert.equal(danger.debateRequired, true);
+});
+
+test('on 是用户意图：只读计划也走五段，但辩题仍由模型定', () => {
+  const decision = shouldReviewPlan('on', readOnlyPlan);
+  assert.equal(decision.reviewRequired, true);
+  assert.equal(decision.debateRequired, true);
+  assert.match(decision.reasons.join('；'), /结论\/一致\/分歧\/存疑\/辩题/);
+  assert.match(decision.reasons.join('；'), /仍由模型/);
+  // 评审开不开由系统判，辩题是什么绝不从计划结构编造。
   assert.deepEqual(planDebateTopics(writePlan), []);
+});
+
+test('复杂度是另一根轴：长只读计划复杂度高、风险仍 L0，不因此评审', () => {
+  assert.equal(assessPlanComplexity(longReadOnlyPlan).level, 'medium');
+  const decision = shouldReviewPlan('auto', longReadOnlyPlan);
+  assert.equal(decision.complexityLevel, 'medium');
+  assert.equal(decision.riskLevel, 'L0');
+  assert.equal(decision.reviewRequired, false);
+});
+
+test('auto：长度条款只在确有写入时抬 L2——12 步只读不抬，1 写入 + 12 步才抬', () => {
+  // 先确认这份样本走的是长度条款而不是门禁条款：门禁齐全（test.run 在、完成条件写了）。
+  assert.deepEqual(checkPlanCapabilities(longSingleWritePlan).missing, []);
+  const longWrite = shouldReviewPlan('auto', longSingleWritePlan);
+  assert.equal(longWrite.riskLevel, 'L2');
+  assert.equal(longWrite.reviewRequired, true);
+  assert.match(longWrite.reasons.join('；'), /写入 1 \/ 共 12 步/);
+});
+
+test('判定依据要能被逐条回查：风险、复杂度、门禁、策略都进 evidenceRefs', () => {
+  const refs = shouldReviewPlan('auto', multiWritePlan).evidenceRefs;
+  assert.ok(refs.includes('risk=L2'));
+  assert.ok(refs.includes('complexity=high'));
+  assert.ok(refs.includes('plan.completion=written'));
+  assert.ok(refs.some(item => item.startsWith('policy.debate=')));
+  assert.ok(refs.some(item => item.startsWith('gate.family=')));
 });
 
 test('议题只从主导五段【辩题】解析，与知识问答一致', () => {

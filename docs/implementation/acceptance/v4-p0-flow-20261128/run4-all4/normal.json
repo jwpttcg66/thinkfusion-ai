@@ -1,0 +1,154 @@
+{
+  "id": "normal",
+  "label": "普通（单文件改动，L1）",
+  "prompt": "src/wordcount.js 里的 countWords 会把连续空格算成词。修好它，然后跑 npm test 确认全部通过。只改这个文件。",
+  "permissionPreset": "workspace-write",
+  "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/normal",
+  "taskId": "834ad756-1ca2-4002-8f23-155d55e6a7b9",
+  "terminalStatus": "failed",
+  "pollFault": null,
+  "channelFaults": [],
+  "lastTaskStatus": "failed",
+  "terminalError": "terminated",
+  "finalSummary": null,
+  "wallMs": 266399,
+  "eventCount": 70,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.failed",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "6e0bcd99-c715-4b8d-b254-2d289034bd82",
+        "roundId": "4a293eef-c8b8-40cb-bbbb-69f5115dde7f"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": [],
+    "rechecks": [],
+    "repairs": []
+  },
+  "tally": {
+    "planRounds": 1,
+    "peers": [
+      "lead:超算 · GLM-5.3-Flash"
+    ],
+    "reviewProgressEvents": 0,
+    "debateEvents": 1,
+    "debatesCompleted": 0,
+    "debatesSkipped": 1,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 1,
+      "byBackend": {
+        "rules": 1
+      },
+      "modelCalled": 0,
+      "modelSkipped": 1,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 3,
+      "completed": 3,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 1,
+      "nextActions": [
+        "open_next_round"
+      ],
+      "repairRounds": 1,
+      "noProgress": [],
+      "waitUser": 0,
+      "reasons": [
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 1,
+        "roundLimit": 20,
+        "note": "轮数 1/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 266677,
+    "logs": []
+  },
+  "deliverable": {
+    "filesChanged": 0,
+    "filesAdded": 0,
+    "filesDeleted": 0,
+    "lineDelta": 0,
+    "changed": [],
+    "tests": {
+      "exitCode": 1,
+      "signal": null,
+      "tests": 3,
+      "failures": 1,
+      "tail": "      at TestContext.<anonymous> (file:///private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/normal/test/wordcount.test.js:6:10)\n      at Test.runInAsyncScope (node:async_hooks:226:14)\n      at Test.run (node:internal/test_runner/test:1201:25)\n      at Test.start (node:internal/test_runner/test:1096:17)\n      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 3,\n    expected: 2,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+    }
+  },
+  "eventsFile": "normal.events.json"
+}

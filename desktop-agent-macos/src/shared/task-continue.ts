@@ -1,4 +1,5 @@
 import type { AgentTask, ExecutionReport, StepResult } from './contracts';
+import type { CriterionStatus, GoalContractFit } from './goal-contract';
 
 /**
  * 「换手段再来一轮」（V4 P1 M3-4b）。
@@ -74,6 +75,71 @@ export function continueExitText(status: AgentTask['status']): { headline: strin
  */
 export function autoContinueOf(task: Pick<AgentTask, 'autoContinue'> | null | undefined): boolean {
   return task?.autoContinue !== false;
+}
+
+/**
+ * 「按当前口径重新判定」这一次点击，到底算不算把任务收尾（P0-D 真机）。
+ *
+ * 输入只有两类已经算好的事实：本轮 `verifyExecution` 的结论 + 真正通过的检查项名称，
+ * 以及目标契约按同一批报告重算后的符合度。它不执行任何东西、也不改契约，只回答
+ * 「能不能按完成收尾」和「那句话必须怎么写」。
+ *
+ * 为什么要单独拿出来：真机上「修一个函数再跑测试」的任务，首轮只读盘（模型按协议
+ * 下一轮才改），本轮验证因为「没有写操作」判通过，旧的重判定就此宣布「执行完成，
+ * 验证通过」——文件一个字节没改、测试一次没跑，而统一决策出口当时说的是「停下等你
+ * 决定」。口径重算可以改验证结论，不能替用户认定目标已达成。
+ */
+export function decideRecheckClose(input: {
+  verificationReasons: readonly string[];
+  passedChecks: readonly string[];
+  goal: {
+    fit: GoalContractFit;
+    notes: readonly string[];
+    blockingMusts: readonly CriterionStatus[];
+  } | null;
+}): { canClose: boolean; summary: string; message: string; level: 'info' | 'warn' } {
+  const checkPart = input.passedChecks.length > 0
+    ? `通过的检查：${input.passedChecks.join('、')}`
+    : '本轮没有写操作，没有检查项需要跑';
+  if (!input.goal) {
+    return {
+      canClose: true,
+      summary: '执行完成，验证通过',
+      message: `按当前口径重新判定：本轮验证结论成立（${checkPart}）。该任务没有目标契约，按交付证据收尾。`,
+      level: 'info'
+    };
+  }
+  const blockingText = input.goal.blockingMusts
+    .map(status => (status === 'UNVERIFIED' ? '未验证' : status === 'PARTIAL' ? '部分满足' : '未满足'))
+    .join('、');
+  if (input.goal.fit === 'PARTIAL' || input.goal.fit === 'GAP' || input.goal.fit === 'UNKNOWN') {
+    const why = input.goal.fit === 'UNKNOWN'
+      ? '目标符合度还判不出来（没有可核对的成功标准或证据）'
+      : `目标契约仍有 ${String(input.goal.blockingMusts.length)} 条强制标准${
+          input.goal.fit === 'GAP' ? '未达成' : '未满足或未验证'}${blockingText ? `（${blockingText}）` : ''}`;
+    return {
+      canClose: false,
+      summary: '',
+      message: `本轮验证按新口径成立（${checkPart}），但${why}：不按「验证完成」收尾。`
+        + '要么「按当前环境继续修复」把活干完，要么「接受未验证」明确认下这个缺口——这两个出口都由你选，重判定不替你做这个决定。',
+      level: 'warn'
+    };
+  }
+  if (input.goal.fit === 'WITH_RISKS') {
+    const note = input.goal.notes.join('；');
+    return {
+      canClose: true,
+      summary: `执行完成（${note || '仍有标准未验证或已豁免'}，按重判定口径接受）`,
+      message: `按当前口径重新判定：本轮验证结论成立（${checkPart}），但目标${note || '仍有缺口'}——按你点下的重判定口径收尾，缺口保留在契约里。`,
+      level: 'warn'
+    };
+  }
+  return {
+    canClose: true,
+    summary: '执行完成，验证通过',
+    message: `按当前口径重新判定：本轮验证结论成立（${checkPart}），目标契约的强制标准也已满足，任务按完成收尾。`,
+    level: 'info'
+  };
 }
 
 /**
