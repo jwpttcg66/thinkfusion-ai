@@ -15,6 +15,29 @@ import {
 
 export { LEAD_SUMMARY_TIMEOUT_MS };
 
+/**
+ * 五段汇总的总时长上限。流式通道上 LEAD_SUMMARY_TIMEOUT_MS 只作「无输出」判定
+ * （真机 2026-11-29：模型思考 120 秒后仍在正常出delta，硬墙钟把它掐死成
+ * 「已取消」，Deep 设计路径整场必死）；总上限兜底病态的无限流。
+ */
+export const LEAD_SUMMARY_MAX_MS = 600_000;
+
+/**
+ * 审批窗：从「审批门打开」起算 10 分钟。计划在方案评审前落库，Deep 路径的
+ * 评审（五段 + 辩论等引擎收尾）本身要跑十几分钟；窗口若从落库时间起算，
+ * 门一开计划就已过期，人还没来得及看（2026-11-29 真机，任务 3de8a930）。
+ * `approvalOpenedAt` 在转 awaiting_approval 时写入；缺省回退 createdAt，
+ * 工作流等未经评审直接开门的路径行为不变。
+ */
+export const PLAN_APPROVAL_WINDOW_MS = 10 * 60 * 1000;
+
+export function approvalWindowExpired(
+  stored: { createdAt: number; approvalOpenedAt?: number },
+  now: number
+): boolean {
+  return now > (stored.approvalOpenedAt ?? stored.createdAt) + PLAN_APPROVAL_WINDOW_MS;
+}
+
 /** 会改动工作区的工具；与 PlanPreview 的 isWrite 保持同一口径。 */
 const WRITE_TOOLS = new Set([
   'fs.writeFile', 'fs.mkdir', 'fs.edit', 'fs.remove', 'fs.move', 'fs.copy'

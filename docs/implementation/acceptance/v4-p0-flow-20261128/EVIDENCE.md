@@ -2,11 +2,12 @@
 
 - 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md](../../plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第 9.2 / 10 章
 - 裁决依据：[ADR 0012](../../../adr/0012-flow-trigger-governance.md)（系统决定是否值得花这次模型调用）
-- 采样日期：2026-11-28 ~ 2026-11-29（跨零点，六批）
+- 采样日期：2026-11-28 ~ 2026-11-29（跨零点，六批 + P0-F 收尾批）
 - 整改后待测基线 HEAD：`0acd761`（run3a 起）→ run4 同 HEAD，App 重启后采集 → run5 在
   `0060e55`（计划侧三缺陷 #56~#58 修复 + 只读长计划 L2 缺陷修复）上采集 → run6 在
   `3e1a4c2`（执行/决策/证据侧四缺陷 #59~#62 修复）上采集，批内随新缺陷修复推进到
-  `96f2a3b`（#63）与 `3ff547a`（#63b），逐场对号见 [run6d README](run6d-fixproof/README.md)
+  `96f2a3b`（#63）与 `3ff547a`（#63b），逐场对号见 [run6d README](run6d-fixproof/README.md)；
+  P0-F3 在 `d1459c1`（源码与已合入 main 的 `634fcaa` 一致，其后仅文档差异）上采集
 - 数据目录：只用默认 `~/Library/Application Support/thinkfusion-ai`（AGENTS.md §10.2）；夹具落在系统临时目录
   `/var/folders/…/T/tf-v4-p0-compare/<场景>`，每场一份，跑完即做磁盘核对
 
@@ -32,6 +33,7 @@
 | `run4-all4` | 同 run3a，App 重启 + 探针容错 | 四场 | 见下表 | 目标：拿到「写盘轮真的出现」的那一场 |
 | [run5-writes](run5-writes/README.md) | `0060e55`（run4 三缺陷已修） | normal/complex/risky 三场各跑到底 | normal stalled、complex **假完成**、risky 通道故障 | **写盘轮首次真机出现**（normal 第 2 轮）；同时拍出执行/决策/证据侧四个新缺陷（§4.1 #59~#62）；模型审核真机首次真调用 |
 | [run6 修复复验](run6d-fixproof/README.md) | `3e1a4c2`→`96f2a3b`→`3ff547a`（批内随 #63/#63b 修复推进） | normal ×4 + complex ×1 | 全部探针侧停表（stalled/timeout），无一场假完成 | **#59/#60/#61/#62 真机复验通过**（§2.4）；反空转全梯子首次在写任务上走满；新拍计划侧尾巴 #63/#63b 并当场修掉；「模型按指引重写 → 真完成」缺口定性为对端模型侧（§6 第 12 条） |
+| [run-F3 成功交付正向链](run-f3-success/README.md) | `d1459c1`（源码=`634fcaa`，P0 收尾批） | 单场：夹具预置红测试 → 新建模块变绿 | **completed**（285.7 s，探针无停表） | **成功交付正向链首次真机闭合**（A02 尾段）：真实新增 `src/math.mjs` + 探针独立复跑红转绿（2 用例 0 失败）+ `goal.fit` MET + `task.completed`；不能证明既有文件编辑场景与 L2 多文件写盘（§6 第 12/13 条） |
 
 ### 计数口径（每份 `compare.json` 的 `countingNote` 同此）
 
@@ -318,8 +320,8 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
 | 编号 | 项目 | 自动化 | 真机 | 判定 |
 | --- | --- | --- | --- | --- |
 | P0-A01 | 简单任务不进无必要的完整评审 | `check-review-trigger` #1、`check-plan-review` #8、`check-collab-budget` #2 | run1/2/3a 全部 `reviewProgressEvents=0` 且跳过原因可读 | **通过** |
-| P0-A02 | 普通任务适度分析 + 必要验证 | `check-plan-review` #9、`check-exec-review` #1/#2 | run5/run6d normal 写盘计划两次被接受（`writeStepRounds=1`×2）；写失败后验证拒绝按完成收尾、修复轮真机开出来（run6d）；「写成功→验证通过→完成」正向链未闭合，缺口定性为对端模型侧（§6 第 12 条） | **部分**（系统侧各环真机兑现；正向完成样本缺） |
-| P0-A03 | 复杂任务保留深度分析与必要设计 | `check-plan-review` #10/#24、`check-collab-budget` #1 | run6d complex 只读摸底轮 6 步全成、决策正确 PARTIAL 开新轮（run5 同场假完成已不复现）；第 2 轮被 CDP 楔死截断，L2 多文件写盘样本仍缺 | **部分**（摸底轮行为已复验；写盘样本缺） |
+| P0-A02 | 普通任务适度分析 + 必要验证 | `check-plan-review` #9、`check-exec-review` #1/#2 | run5/run6d normal 写盘计划两次被接受（`writeStepRounds=1`×2）；写失败后验证拒绝按完成收尾、修复轮真机开出来（run6d）；runF3 正向链闭合——新文件一次写对、7 步全成 0 败、独立复跑红转绿、`goal.fit` MET、`completed`（[run-F3](run-f3-success/README.md)） | **通过**（失败修复侧与成功交付侧都有真机正向样本） |
+| P0-A03 | 复杂任务保留深度分析与必要设计 | `check-plan-review` #10/#24、`check-collab-budget` #1 | run6d complex 只读摸底轮 6 步全成、决策正确 PARTIAL 开新轮（run5 同场假完成已不复现）；runF3 补了带写盘的成功交付链（单模块 L1，`fs.mkdir+fs.writeFile+diagnostics+test.run`） | **部分**（摸底轮与写盘成功链已复验；L2 多文件写盘样本仍缺，归 P1 采集） |
 | P0-A04 | 真实分歧能触发辩论 | `check-plan-review` #14/#24、`check-plan-debate` #3、`check-review-trigger` #4 | **零样本**：run1~run5 全部归档 `debatesCompleted=0`；run5 risky 死在第 2 轮规划期 | **未验收**（§6） |
 | P0-A05 | 无真实分歧不触发辩论 | `check-plan-review` #15/#16/#22、`check-plan-debate` #4 | run2/3a 每场 `debatesSkipped` = 计划轮数，原因点名「未进入方案评审」；run5 全部跳过带 factors | **通过** |
 | P0-A06 | 低风险且验证通过不强制模型审核 | `check-exec-review` #1/#2、`check-collab-budget` #3 | run2 simple 3 次 / normal 4 次全 `modelSkipped`；run5 normal 写失败轮模型审核真调用、L0 轮照旧跳过——两侧都按风险走 | **通过** |
@@ -406,9 +408,16 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
     createDirs` + 数字 id）——每轮组合都不同，逐键打地鼠不可穷尽，`3ff547a` 的治理原则
     （删掉不改变任何一步会执行什么才删；执行意图键照旧拒绝）把这类拒绝的成本压回单轮。
     其二，run6d normal 里模型收到可执行报错与审核点名后**不再产出写盘计划**（指引不服从）；
-    同一对端在 run5/run6d 都能产出写盘计划，说明是能力方差不是能力缺失。「按指引重写 →
-    真完成」的正向链要在真机闭合，前提是换一个能稳定服从指引的对端模型再采——属 P1 采集范围，
-    不是本次系统整改的遗留缺陷。
+    同一对端在 run5/run6d 都能产出写盘计划，说明是能力方差不是能力缺失。
+    **2026-11-29 收尾批更新**：「写成功 → 验证通过 → 完成」的正向链已在
+    [run-F3](run-f3-success/README.md) 闭合——同对端模型在纯新文件场景一次写对走完全链；
+    本条的方差边界收窄为「既有文件编辑场景的指引服从」，不再覆盖成功交付链本身。
+
+13. **runF3 的三条现场观察**（详见 [run-F3 README](run-f3-success/README.md)）：完成收口走的是
+    探针的 `recheckVerification`（重判定路径按设计只重算本轮、不发周期决策事件），autoContinue 的
+    COMPLETE→finish_completed 自动收口仍未采样，归 P1-01 长跑；`approvePlan` 一次 CDP 回包丢失
+    （主进程已收到，`sendOnce` 设计覆盖）；模型审核在 L1 即真调用（与 A06 的 run5 normal 现场一致），
+    A07 要的「被接受的 L3 计划」独立审核正向样本仍归 F2 设计任务采集。
 
 ## 7. 复算方法
 

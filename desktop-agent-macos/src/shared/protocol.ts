@@ -1,6 +1,7 @@
 import {
   PROTOCOL,
   PlanSchema,
+  ContextRequestSchema,
   ClarificationSchema,
   TaskCompleteSchema,
   TOOL_NAMES,
@@ -464,7 +465,9 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
  *
  * 边界：只修 zod 报在 `steps.*.tool` 上的判别值不匹配（且别名指向的真名确实在 TOOL_NAMES 里）与
  * `steps.*.args.*` 上的 `too_big` / `too_small`，并且**一份计划里剩下的问题必须全是这两类**。
- * 未知工具、未知键、缺必填、字符串越界（截断查询词等于换要搜的东西）照旧整份拒绝，否则这里就成了
+ * `contextRequests` 的修正单独在 parse 之前做（见 `fixContextRequestsShape`）：这个字段只决定
+ * 「系统替模型去读哪些证据」，截断、丢弃、剥未知键都不动 steps、不发新能力，且逐条写进 planNotes。
+ * 其余（未知工具、未知键、缺必填、字符串越界——截断查询词等于换要搜的东西）照旧整份拒绝，否则这里就成了
  * 悄悄放宽计划校验、甚至悄悄提权的后门。工具最终能不能跑仍由 `agent/policy.ts` 按权限档判——
  * 这里只把名字改对，不发任何新能力。名字清单与数值上限的唯一定义处都是 contracts.ts。
  * `normalizePlanShape` 里那几条「连 args 一起重写」的桥接（`git.status` → `shell.run`、
@@ -541,9 +544,60 @@ function collectMechanicalFixes(
   return clamps.length + renames.length > 0 ? { clamps, renames } : null;
 }
 
+/**
+ * `contextRequests` 写歪的机械修正，在 PlanSchema 校验之前做。
+ *
+ * 真机（2026-11-29 设计任务 280eb6d3）连续三轮 plan.invalid 同类死法：>6 条、
+ * kind 写成工具名（'fs.tree'）、缺必填 reason、混入步骤才有的 tool/args——每轮
+ * 规划 ~9 分钟，整份判废就是纯白烧。这个字段只影响「系统替模型去读哪些证据」，
+ * 所以截断超量、丢弃条目级不合法的、剥掉未知键都不改任何会执行的步骤，修了什么
+ * 全部写进 planNotes 给审批的人看。判定口径就是 contracts.ts 的 ContextRequestSchema
+ * 本身，不在这里复写枚举与必填清单。
+ */
+function fixContextRequestsShape(normalized: Record<string, unknown>): string[] {
+  const raw = normalized.contextRequests;
+  if (!Array.isArray(raw)) return [];
+  const notes: string[] = [];
+  const kept: unknown[] = [];
+  const dropped: string[] = [];
+  raw.slice(0, 6).forEach((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      dropped.push(`第 ${index + 1} 条不是对象`);
+      return;
+    }
+    const entry = { ...(item as Record<string, unknown>) };
+    if (ContextRequestSchema.safeParse(entry).success) {
+      kept.push(entry);
+      return;
+    }
+    // 先剥未知键再试一次：strict() 的多余字段剥掉是纯机械动作。
+    const stripped = { ...entry };
+    for (const key of Object.keys(stripped)) {
+      if (!(key in ContextRequestSchema.shape)) delete stripped[key];
+    }
+    const second = ContextRequestSchema.safeParse(stripped);
+    if (second.success) {
+      const extra = Object.keys(entry).filter(key => !(key in ContextRequestSchema.shape));
+      notes.push(`contextRequests 第 ${index + 1} 条的多余字段（${extra.join('、')}）已剥离`);
+      kept.push(stripped);
+      return;
+    }
+    const why = second.error.issues
+      .map(issue => `${issue.path.join('.') || '条目'}：${issue.message}`)
+      .slice(0, 3)
+      .join('、');
+    dropped.push(`第 ${index + 1} 条（${why}）`);
+  });
+  if (raw.length > 6) notes.push(`contextRequests 写了 ${raw.length} 条超出上限 6，超出部分已截断`);
+  if (dropped.length) notes.push(`contextRequests 无法机械修正的 ${dropped.length} 条已丢弃：${dropped.join('；')}`);
+  normalized.contextRequests = kept;
+  return notes;
+}
+
 function parsePlanWithMechanicalFixes(normalized: Record<string, unknown>): { plan: AgentPlan; planNotes: string[] } {
+  const contextNotes = fixContextRequestsShape(normalized);
   const first = PlanSchema.safeParse(normalized);
-  if (first.success) return { plan: first.data, planNotes: [] };
+  if (first.success) return { plan: first.data, planNotes: contextNotes };
   const steps = Array.isArray(normalized.steps) ? normalized.steps : [];
   // zod 的 issue 是纯对象，这里只读 path/code/maximum/minimum/received 五个字段。
   const fixes = collectMechanicalFixes(first.error.issues as unknown as PlanIssue[], steps);
@@ -557,9 +611,10 @@ function parsePlanWithMechanicalFixes(normalized: Record<string, unknown>): { pl
   // 10 步坏名全在别名表里）收到的是只列那 9 个名字的文案，真正的拦点（未知键）一个字没有：
   // 坏名让整个步骤在判别器处失败，第一遍 parse 根本走不到该步骤的未知键检查。模型照着
   // 那份文案去改名字，下一轮撞上同一个没露过面的键，修复轮就这么白烧。已改掉的名字仍要提，
-  // 模型才能对上「是哪一步」。
+  // 模型才能对上「是哪一步」。contextRequests 已修正的条目同样要提。
   if (!second.success) {
     const receipt = [
+      ...contextNotes,
       ...fixes.renames.map(item => `步骤 ${item.stepId} 的工具名 ${item.from} 已按同义工具改为 ${item.to}`),
       ...fixes.clamps.map(item => `步骤 ${item.stepId} 的 args.${item.key} 越界（${String(item.from)}）已夹到 ${String(item.to)}`)
     ].join('、');
@@ -568,6 +623,7 @@ function parsePlanWithMechanicalFixes(normalized: Record<string, unknown>): { pl
   return {
     plan: second.data,
     planNotes: [
+      ...contextNotes,
       ...fixes.renames.map(item =>
         `步骤 ${item.stepId} 的工具名 ${item.from} 不受支持，已按同义工具改为 ${item.to}`),
       ...fixes.clamps.map(item =>

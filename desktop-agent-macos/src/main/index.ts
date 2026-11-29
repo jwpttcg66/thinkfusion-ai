@@ -235,6 +235,7 @@ import {
   filterDebateCandidates,
   buildPlanReviewLeadAsk,
   LEAD_SUMMARY_TIMEOUT_MS,
+  LEAD_SUMMARY_MAX_MS,
   planDebateBriefFromSummary,
   planReviewBudget,
   planReviewQuestion,
@@ -6401,16 +6402,37 @@ app.whenReady().then(async () => {
       });
       let leadSummary = '';
       let leadReasoning = '';
+      let leadStopNote: string | null = null;
       try {
+        // 流式通道上超时是「多久没有新输出」，不是「总共只能跑多久」；总上限单独兜底。
+        const leadController = new AbortController();
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const clearLeadTimers = () => {
+          if (idleTimer) clearTimeout(idleTimer);
+          clearTimeout(overallTimer);
+        };
+        const armIdle = () => {
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => {
+            leadStopNote = `连续 ${String(Math.round(LEAD_SUMMARY_TIMEOUT_MS / 1000))} 秒没有输出`;
+            leadController.abort();
+          }, LEAD_SUMMARY_TIMEOUT_MS);
+        };
+        const overallTimer = setTimeout(() => {
+          leadStopNote = `总时长超出 ${String(Math.round(LEAD_SUMMARY_MAX_MS / 1000))} 秒上限`;
+          leadController.abort();
+        }, LEAD_SUMMARY_MAX_MS);
+        armIdle();
         const task = {
           question: leadAsk.question,
           stage: 'challenge' as const,
-          timeoutMs: LEAD_SUMMARY_TIMEOUT_MS,
+          timeoutMs: LEAD_SUMMARY_MAX_MS,
           system: leadAsk.system,
-          signal: AbortSignal.timeout(LEAD_SUMMARY_TIMEOUT_MS)
+          signal: leadController.signal
         };
         let pulse = 0;
         const onDelta = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
+          armIdle();
           if (chunk.reset) {
             leadSummary = chunk.text ?? '';
             leadReasoning = chunk.reasoning ?? '';
@@ -6433,11 +6455,16 @@ app.whenReady().then(async () => {
             ...(leadReasoning ? { reasoning: leadReasoning } : {})
           });
         };
-        const answer = leadExtra?.askStream
-          ? await leadExtra.askStream(task, onDelta)
-          : leadExtra
-            ? await leadExtra.ask(task)
-            : await registry.ask(leadId, task);
+        let answer;
+        try {
+          answer = leadExtra?.askStream
+            ? await leadExtra.askStream(task, onDelta)
+            : leadExtra
+              ? await leadExtra.ask(task)
+              : await registry.ask(leadId, task);
+        } finally {
+          clearLeadTimers();
+        }
         leadSummary = (answer.text ?? leadSummary).trim();
         if (answer.reasoning) leadReasoning = answer.reasoning;
         emit({
@@ -6468,7 +6495,7 @@ app.whenReady().then(async () => {
         // 云端/本地主导模型超时或报错时不能「跳过评审继续执行」：那等于
         // 拿一份没被审过的计划去改工作区。带上 code 让编排器直接停任务，
         // 而不是降级成 skipped 后照常审批。
-        const failure = new Error(`主导模型五段汇总失败：${detail}`) as Error & { code?: string };
+        const failure = new Error(`主导模型五段汇总失败：${detail}${leadStopNote ? `（${leadStopNote}）` : ''}`) as Error & { code?: string };
         failure.code = 'LEAD_SUMMARY_FAILED';
         throw failure;
       }
@@ -6560,9 +6587,15 @@ app.whenReady().then(async () => {
       } finally {
         pendingReview = null;
       }
-      const done = await debates.waitFor(state.debateId, reviewBudget.waitMs).finally(() => {
-        planReviewScopes.delete(state.debateId);
-      });
+      // 引擎超预算后不弃赛：跑完在途轮再收尾（2026-11-29 真机：challenge 轮
+      // 249 秒，辩论在 waitFor 超时后又跑了 207 秒才完成）。等它收尾再出
+      // plan.debated，不许拿「运行中」的半场记录开审批门；封顶防意外挂死。
+      const debateHardDeadline = Date.now() + reviewBudget.waitMs + 900_000;
+      let done = await debates.waitFor(state.debateId, reviewBudget.waitMs);
+      while (done && done.status === 'running' && Date.now() < debateHardDeadline) {
+        done = await debates.waitFor(state.debateId, 30_000);
+      }
+      planReviewScopes.delete(state.debateId);
       if (!done) return null;
       const spoke = done.rounds.some(round => round.messages.length > 0);
       const result = compactPlanDebateResult(done);
