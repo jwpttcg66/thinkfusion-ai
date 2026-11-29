@@ -277,4 +277,35 @@ test('规划看门狗按「无输出」计时：持续吐字时不因总时长�
   assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
 });
 
+test('声明自管超时的非流式适配器不再套外层静默看门狗', async () => {
+  const lead = {
+    ...adapter('cli', 180, planFromPrompt),
+    streamIdleTimeout: true
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => lead,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 70
+  });
+  const task = await orchestrator.submit({
+    prompt: '非流式自管超时',
+    permissionPreset: 'read-only',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [{ id: 'cli', label: 'CLI', adapter: lead }]
+  });
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const status = tasks.get(task.taskId).status;
+    if (['plan_ready', 'awaiting_approval', 'failed', 'interrupted'].includes(status)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
+});
+
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+

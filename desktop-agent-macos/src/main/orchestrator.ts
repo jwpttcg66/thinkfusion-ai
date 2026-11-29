@@ -2137,31 +2137,39 @@ export class AgentOrchestrator {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let answer: string;
       // 规划看门狗只看「多久没有新输出」：模型一直在流正文/推理时，
-      // 每一块都重置计时；只有连续静默才中止。总时长不再作为硬上限。
-      const idleMs = this.deps.planningIdleMs ?? PLANNING_TIMEOUT_MS;
+      // 每一块都重置计时；只有连续静默才中止。声明自管超时的适配器
+      // （Provider 流式空闲 / CLI 非流式总时限）不再叠加外层静默看门狗。
+      const idleMs = this.adapterFor(taskId).streamIdleTimeout
+        ? 0
+        : this.deps.planningIdleMs ?? PLANNING_TIMEOUT_MS;
       this.touchPlanning(taskId);
       try {
-        answer = await Promise.race([
-          this.withPlanningSlot(taskId, async () => {
-            const queued = this.tasks.get(taskId);
-            if (queued.status === 'cancelled' || queued.status === 'failed') throw new Error('WAIT_CANCELLED');
-            return this.askRound(taskId, roundId, prompt);
-          }),
-          new Promise<string>((_, reject) => {
-            const check = () => {
-              const last = this.planningActivity.get(taskId) ?? Date.now();
-              const idle = Date.now() - last;
-              if (idle >= idleMs) {
-                this.adapterFor(taskId).cancelWait(this.tasks.getRound(roundId)?.requestId ?? '');
-                this.cancelPeers(taskId);
-                reject(new Error(`模型连续 ${String(Math.round(idleMs / 1000))} 秒没有输出，已停止。请重试或换模型。`));
-                return;
-              }
-              timer = setTimeout(check, Math.max(20, idleMs - idle));
-            };
-            timer = setTimeout(check, idleMs);
-          })
-        ]);
+        const work = this.withPlanningSlot(taskId, async () => {
+          const queued = this.tasks.get(taskId);
+          if (queued.status === 'cancelled' || queued.status === 'failed') throw new Error('WAIT_CANCELLED');
+          return this.askRound(taskId, roundId, prompt);
+        });
+        if (idleMs <= 0) {
+          answer = await work;
+        } else {
+          answer = await Promise.race([
+            work,
+            new Promise<string>((_, reject) => {
+              const check = () => {
+                const last = this.planningActivity.get(taskId) ?? Date.now();
+                const idle = Date.now() - last;
+                if (idle >= idleMs) {
+                  this.adapterFor(taskId).cancelWait(this.tasks.getRound(roundId)?.requestId ?? '');
+                  this.cancelPeers(taskId);
+                  reject(new Error(`模型连续 ${String(Math.round(idleMs / 1000))} 秒没有输出，已停止。请重试或换模型。`));
+                  return;
+                }
+                timer = setTimeout(check, Math.max(20, idleMs - idle));
+              };
+              timer = setTimeout(check, idleMs);
+            })
+          ]);
+        }
       } finally {
         if (timer) clearTimeout(timer);
         this.planningActivity.delete(taskId);
