@@ -133,16 +133,16 @@ B `464b50b0`、C `56f93127`，截图 01–05），卡片只读、数字全部来
 | P0-A 方案评审按需触发 | `IMPLEMENTED / TESTED` | 评审与辩论解耦：`assessCollaborationRisk()` 判 L0–L3，`defaultPolicyForRisk()` 给出 `debate` / `modelReview` 策略（L0–L2 `on_demand`、L3 `required`）；跳过必须留痕——`plan.debated` 的 `skippedReason` 与 `review.ready` 的 `modelReview` 入事件。`off` 只关「问不问模型」，权限检查、必要安全检查、基本计划校验、关键验收条件、执行结果验证不受影响。测试见任务书 5.5（十条）。 |
 | P0-B 执行后审核按需触发 | `IMPLEMENTED / TESTED / VERIFIED` | 两级审核：`ruleReview()` 只写可验证事实（计划一致性、权限安全、变更规模），模型审核由 `shouldModelReviewExecution()` 按风险、变更范围、验证证据决定是否调用，跳过时把依据（`modelReview.model=false` + 原因 + factors）写进 `review.ready`。真机（[协作预算验收](acceptance/collaboration-budget/ACCEPTANCE.md)）：L0 只读任务 `review.ready backend=rules`、评审未调用模型、面板意见从 88 量级降到展示 1 条。测试见任务书 6.4。 |
 | P0-C 统一决策回归 | `IMPLEMENTED / TESTED` | 评审/审核处置回流唯一出口：新增 `reviewDecisionInput()` 作为「处置 → 决策入参」的唯一映射，`orchestrator` 的执行收尾与统一决策两处都取它，不再各自手抄 filter；`emitAcceptedDispositions` 只并入 `pending`，用户已判过的条目保持不变并写一条说明日志；`review.ready` 仍记录评审方自己的原始主张（口径收窄发生在决策入参，不在事件里改别人的话）；被暂缓/拒绝的风险通过 `riskOpen` 继续落 `accepted_with_risks`，不假装干净；老 journal 事件缺 `backend` 时面板投影为 `unknown` 而非猜测。测试 `test:unified-decision` 11 条 + `test:exec-review` 21 条，已并入 `verify`。 |
-| P0-D 四类任务真机对比 | 完成（含遗留边界） | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。六批采集（run1~run6，累计 16 场）：调用面收口与跳过留痕多批达标；run5 拍出执行/决策/证据侧四缺陷（#59~#62，`3e1a4c2` 修），run6 五场逐条真机复验——#61/#60/#62 通过、#59 修复文本兑现、复验中新拍 #63/#63b（`96f2a3b`/`3ff547a` 修）；A09 回「通过」，A02/A03/A08 判「部分」（「按指引重写→真完成」正向链缺口定性为对端模型能力方差，ADR 0012 补记第 7 条），A04/A07（辩论与 L3 独立审核正向样本）仍未采到，见 EVIDENCE §6。 |
+| P0-D 四类任务真机对比 | 完成（含遗留边界） | 见 [验收目录](acceptance/v4-p0-flow-20261128/)。六批采集（run1~run6，累计 16 场）：调用面收口与跳过留痕多批达标；run5 拍出执行/决策/证据侧四缺陷（#59~#62，`3e1a4c2` 修），run6 五场逐条真机复验——#61/#60/#62 通过、#59 修复文本兑现、复验中新拍 #63/#63b（`96f2a3b`/`3ff547a` 修）；A09 回「通过」，A02/A03/A08 判「部分」（「按指引重写→真完成」正向链缺口定性为对端模型能力方差，ADR 0012 补记第 7 条），A04/A07（辩论与 L3 独立审核正向样本）仍未采到，见 EVIDENCE §6。F 收尾批（2026-11-29）：[run-F3](acceptance/v4-p0-flow-20261128/run-f3-success/README.md) 闭合「写成功→验证通过→完成」正向链（新文件一次写对、独立复跑红转绿、`goal.fit` MET、completed），A02 回「通过」；F1/F2（辩论与 L3 独立审核正向链）采集进行中。 |
 
-仍未闭合（2026-11-29 审计定版为收尾批次，不动 P0 代码，只补真机正向样本与文档）：P0-F1 Deep
-路径真机正向链——真实设计任务触发真辩题、辩论完成、结论进后续计划（补 A04，run1~run6 无正向样本）；
-P0-F2 高风险独立审核正向链——被接受的 L3 计划触发独立模型审核并进统一决策（补 A07，同上）；
-P0-F3 工程成功交付正向链——写任务从失败修复走到真实代码变更、测试通过、最终完成（补 A02/A03/A08
-残留）。三条正向链采齐后本段归档。其后转 P1：≥2 小时自然长跑（P1-01，M3 闸门唯一挂起项）；
-任务级模型调用/token 记账（P1-02，`BudgetUsage.modelCalls` 现网为 `null`，P0-D 的调用次数只能由
-事件推导并在证据里标口径）；通道选择门禁（P1-03，M3-4 落地校正 4：设置里指定关闭的通道其真实
-落点被上游提交门禁绕开）。
+仍未闭合（2026-11-29 审计定版为收尾批次，不动 P0 代码，只补真机正向样本与文档）：P0-F3 已于
+当日闭合（[run-F3](acceptance/v4-p0-flow-20261128/run-f3-success/README.md)，A02 回「通过」）。
+仍待采集：P0-F1 Deep 路径正向链——真实设计任务触发真辩题、辩论完成、结论进后续计划（补 A04，
+run1~run6 无正向样本）；P0-F2 高风险独立审核正向链——被接受的 L3 计划触发独立模型审核并进
+统一决策（补 A07，同上）。F1/F2 采齐后本段归档。其后转 P1：≥2 小时自然长跑（P1-01，M3 闸门
+唯一挂起项）；任务级模型调用/token 记账（P1-02，`BudgetUsage.modelCalls` 现网为 `null`，
+P0-D 的调用次数只能由事件推导并在证据里标口径）；通道选择门禁（P1-03，M3-4 落地校正 4：
+设置里指定关闭的通道其真实落点被上游提交门禁绕开）。
 
 ## 目标契约证据闭环（GCE）
 
