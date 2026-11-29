@@ -55,12 +55,18 @@
 
 复验见 §3。
 
-## 3. fresh-9：修后复验（进行中）
+## 3. fresh-9：修后复验（已中止，A07 仍为「部分」）
 
 App 以修后构建重启（`out/main/index.js` 含 `collectReviewStream`），第 8 轮计划由重启后的恢复链路自动续跑，
 12:31:05 `plan.ready` → 12:34:26 仍在写五段（>120 秒活跃流，再次印证 #76）。
-本目录 `fresh-9/` 由探针 `p0-f1f2-deep-live.mjs`（attach 同一任务）落盘，判据：
-`review.ready.backend=model` → `review.disposition` → `cycle.decision.created` 三者齐备。
+判据本是 `review.ready.backend=model` → `review.disposition` → `cycle.decision.created` 三者齐备。
+
+**这场复验的读数无效，且已按用户指示中止**，原因记录在此以免下次再踩：12:34:34 我为 #81 出的构建
+重写了 `out/main/index.js`，electron-vite 随即重启主进程，正在跑的五段流随之作废——事件停在一个 `waiting`
+心跳上，既不报错也不出结论。重启后第 8 轮的审批窗又因为 #80 的口径（`approvalOpenedAt` 缺省回退
+`createdAt`，12:31:05 + 10 分钟）在 12:41 关掉，任务无法合规续跑，只能取消。**结论：#81 的修复本身有
+单元测试背书（24/24），但它「在真机上不再掐死活跃流」这句话目前没有证据**，A07 因此保持「部分」。
+要采这个样本，必须等一次干净重启之后再提交新任务，而不是给在途任务热更新构建。
 
 ## 4. 已知边界与不是缺陷的说明
 
