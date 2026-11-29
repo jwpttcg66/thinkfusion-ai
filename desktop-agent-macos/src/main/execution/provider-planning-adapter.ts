@@ -14,8 +14,8 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
 
   constructor(
     private readonly agent: ProviderBackedSubAgent,
-    /** 规划阶段的硬上限：推理模型只输出 reasoning 时不能无限等待。 */
-    private readonly planTimeoutMs = 120_000,
+    /** 规划阶段总上限：默认与 AgentTask.timeoutMs 一致，避免长推理被 120s 误杀。 */
+    private readonly planTimeoutMs = 600_000,
     /** LT-P4-02：Engineering 规划上下文；Web/CLI 没有这条路径。 */
     private readonly planningContext: PlanningContext = {}
   ) {
