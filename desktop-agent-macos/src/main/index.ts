@@ -5965,10 +5965,10 @@ app.whenReady().then(async () => {
     id =>
       new CliAnswerAgent(id, {
         view: cliId => cliAnswerView(cliId),
-        run: async ({ cliId, task, requestId }) => {
+        run: async ({ cliId, task, requestId, timeoutMs }) => {
           const config = cliAnswerConfig(cliId);
           if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
-          return runCliAnswer(config, { task, requestId, timeoutMs: CLI_ANSWER_TIMEOUT_MS });
+          return runCliAnswer(config, { task, requestId, timeoutMs: timeoutMs ?? CLI_ANSWER_TIMEOUT_MS });
         },
         cancel: requestId => cancelCliAnswer(requestId)
       })
@@ -6006,6 +6006,11 @@ app.whenReady().then(async () => {
       const cli = cliAnswerAgents.find(agent => agent.id === agentId);
       if (cli) return cli.ask(task);
       return registry.askStream(agentId, task, onDelta);
+    },
+    canStream: agentId => {
+      if (cliAnswerAgents.some(agent => agent.id === agentId)) return false;
+      const extra = extraAgents.find(agent => agent.id === agentId);
+      return extra ? Boolean(extra.askStream) : true;
     },
     // 谁参与由 debate:start 里的 planLead 按 health() 决定，编排器不再
     // 维护第二套名单。网页成员在计划里被标成 webOnly，只第一轮发言。
@@ -6305,6 +6310,7 @@ app.whenReady().then(async () => {
     adapter: () => planningAdapter(),
     // 进程重启后按任务成员重建适配器，避免把报告发回未登录的网页。
     memberAdapter: memberId => {
+      if (memberId.startsWith('web:')) return adapterFor(memberId.slice('web:'.length));
       const cli = cliAnswerAgents.find(agent => agent.id === memberId);
       if (cli) return new SubAgentPlanningAdapter(cli);
       const extra = extraAgents.find(agent => agent.id === memberId);
@@ -6347,7 +6353,14 @@ app.whenReady().then(async () => {
               // CLI/非流式源没有增量可看，不能拿「连续静默 120 秒」误杀一个
               // 正在正常跑完整评审的进程；总上限仍由 reviewExecution 兜底。
               const askStream = reviewer.askStream;
-              if (!askStream) return reviewer.ask(reviewTask).then(answer => answer.text);
+              if (!askStream) {
+                const controller = new AbortController();
+                const requestId = `review:${plan.taskId}:${plan.roundId}:${reviewer.id}`;
+                const timer = setTimeout(() => controller.abort(), REVIEW_MAX_MS);
+                return reviewer.ask({ ...reviewTask, requestId, signal: controller.signal })
+                  .then(answer => answer.text)
+                  .finally(() => clearTimeout(timer));
+              }
               let pulse = 0;
               return collectReviewStream({
                 run: async (emitChunk, signal) => {
@@ -6392,7 +6405,16 @@ app.whenReady().then(async () => {
       const candidates = await debateCandidates({ excludeWeb: true, ids: allowedIds });
       // CLI 与 API 模型一样可以承担五段总结和辩手；只排除网页，不补未勾选源。
       const available = selectPlanReviewCandidates(candidates, allowedIds).filter(item => item.available);
-      if (available.length === 0) return null;
+      if (available.length === 0) {
+        const detail = candidates.length > 0
+          ? candidates.map(item => `${item.label ?? item.id}：${item.detail ?? '不可用'}`).join('；')
+          : allowedIds.length > 0
+            ? `已勾选但未注册：${allowedIds.join('、')}`
+            : '任务没有记录任何可用模型/CLI 成员';
+        const error = new Error(`方案评审没有可用成员：${detail}；计划未经评审，不自动批准。`) as Error & { code?: string };
+        error.code = 'LEAD_SUMMARY_FAILED';
+        throw error;
+      }
       const mode = available.some(item => item.type === 'local') ? 'local' : 'cloud';
       const selected = available.map(item => item.id);
       const leadPlan = planLead({
@@ -7125,13 +7147,15 @@ app.whenReady().then(async () => {
         leadId: leadMember.id
       });
       const members: PlannerMember[] = [leadMember, ...peers];
-      const debateAgentIds = members.length > 1
-        ? members.map(member => member.id)
-        : lead
-          ? [lead.id]
-          : input.selectedCloudModels && input.selectedCloudModels.length > 0
-            ? input.selectedCloudModels
-            : undefined;
+      // 评审/审核成员与规划旁听分开收集：网页主导时仍可用用户显式勾选的模型/CLI
+      // 兼任 reviewer/challenger，但不能把网页 id 塞进模型候选；web lead id 留作
+      // 重启后的规划源恢复。
+      const debateAgentIds = [...new Set([
+        leadMember.id,
+        ...members.map(member => member.id).filter(id => !id.startsWith('web:')),
+        ...(input.selectedCloudModels ?? []),
+        ...(executionConfig.selectedCliAgents ?? [])
+      ])];
       try {
         return await orchestrator.submit({
           prompt: input.prompt,

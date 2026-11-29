@@ -54,6 +54,34 @@ test('流式规划不把每个 chunk 的完整快照都推给界面', async () =
   assert.ok(deltas.length <= 2, `完整快照最多首包+收尾，实际 ${String(deltas.length)} 条`);
   assert.equal(deltas.at(-1)?.text, 'abcd');
 });
+test('Provider 规划把外层 requestId 传给流式与非流式调用，取消能落到真实请求', async () => {
+  for (const streaming of [false, true]) {
+    let seenTask = null;
+    let cancelledId = null;
+    const agent = {
+      id: 'cloud', label: 'Cloud', sourceType: 'cloud', provider: { id: 'cloud' },
+      health: async () => ({ available: true }),
+      ask: async task => {
+        seenTask = task;
+        return new Promise(() => {});
+      },
+      ...(streaming ? {
+        askStream: async task => {
+          seenTask = task;
+          return new Promise(() => {});
+        }
+      } : {}),
+      cancel: requestId => { cancelledId = requestId; }
+    };
+    const adapter = new ProviderPlanningAdapter(agent);
+    await adapter.sendMessage('plan', `outer-${String(streaming)}`, streaming ? () => {} : undefined);
+    await new Promise(resolve => setImmediate(resolve));
+    adapter.cancelWait(`outer-${String(streaming)}`);
+    assert.equal(seenTask?.requestId, `outer-${String(streaming)}`);
+    assert.equal(cancelledId, `outer-${String(streaming)}`);
+    if (streaming) assert.equal(seenTask?.signal?.aborted, true);
+  }
+});
 test('Provider 不可用时 status 明确', async () => {
   const adapter = new ProviderPlanningAdapter(agent(false));
   const status = await adapter.getStatus();

@@ -3069,7 +3069,10 @@ export class AgentOrchestrator {
 
     // 与知识问答一致：先让主导模型写五段，再按【辩题】决定是否辩论。
     // 议题在 debatePlan 内从五段解析，这里不预造 topics。
-    const plannedRounds = planReviewRounds(stored.plan, task.debateAgentIds?.length ?? 1);
+    const plannedRounds = planReviewRounds(
+      stored.plan,
+      Math.max(1, task.debateAgentIds?.filter(id => !id.startsWith('web:')).length ?? 1)
+    );
     const startedAt = Date.now();
     let progressTopics: string[] = [];
     let progressGoals: string[] = [];
@@ -3129,10 +3132,9 @@ export class AgentOrchestrator {
         }
       });
       if (!result) {
-        return {
-          status: 'skipped', topics: [], participants: [], summary: '',
-          skippedReason: '辩论没有可用成员，计划未经评审', at: Date.now()
-        };
+        const error = new Error('方案评审没有可用成员，计划未经评审；不自动批准。') as Error & { code?: string };
+        error.code = 'LEAD_SUMMARY_FAILED';
+        throw error;
       }
       progressTopics = result.topics;
       progressGoals = result.topicGoals ?? [];

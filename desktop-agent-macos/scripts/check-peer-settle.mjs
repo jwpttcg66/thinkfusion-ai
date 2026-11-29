@@ -276,3 +276,5 @@ test('规划看门狗按「无输出」计时：持续吐字时不因总时长�
   assert.notEqual(tasks.get(task.taskId).status, 'failed', '持续输出不应触发规划超时');
   assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
 });
+
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

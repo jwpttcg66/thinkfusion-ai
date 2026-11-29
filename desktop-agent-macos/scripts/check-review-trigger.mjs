@@ -174,6 +174,13 @@ test('未接入评审能力时不假装评审过：skippedReason 点名「未经
   assert.match(debate.skippedReason, /没有接入辩论能力/);
 });
 
+test('评审能力已接入但没有可用成员时必须失败关闭，不能跳过后续审批', async () => {
+  fresh();
+  await assert.rejects(
+    () => runReview(taskWith('auto'), PLANS.multiWrite, async () => null),
+    /没有可用成员|未经评审/
+  );
+});
 test('ECO 复用：上一轮的包没过期就沿用，不重读已核验的文件', async () => {
   fresh();
   const taskId = taskWith('auto');

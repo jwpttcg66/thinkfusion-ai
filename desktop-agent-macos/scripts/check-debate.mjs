@@ -340,7 +340,41 @@ test('流式输出持续时按「无输出」计时，不被总时长截断', as
   }
 });
 
-// 会话执行阶段的第一轮基准材料：回答可能来自网页、模型或 CLI，标题不能再写死网页。
+test('声明非流式的成员走固定时限，不套用流式静默看门狗', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-debate-nonstream-'));
+  const store = new DebateStore(dir);
+  let streamCalls = 0;
+  const orchestrator = new DebateOrchestrator(store, {
+    ask: async (agentId, task) => {
+      await sleep(100);
+      return {
+        agentId, text: `${agentId} 的非流式观点`, receivedAt: Date.now(),
+        attribution: { requestId: 'r', note: 'test' }, stage: task.stage
+      };
+    },
+    askStream: async () => {
+      streamCalls += 1;
+      throw new Error('非流式成员不该走 askStream');
+    },
+    canStream: () => false,
+    onStream: () => {}
+  });
+  try {
+    const started = orchestrator.start(QUESTION, config({
+      maxRounds: 1,
+      convergenceStop: false,
+      budget: { stageTimeoutMs: 200, maxConcurrency: 2 }
+    }));
+    const done = await orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(streamCalls, 0);
+    assert.equal(done.status, 'completed');
+    assert.equal(done.rounds[0].failures.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
 test('seed 基准材料用中性标题，来源由每段的【…】标签给出', () => {
   const context = seedContextText({
     positions: ['【Kimi】来自网页的回答', '【本地模型】来自模型的回答', '【CLI】来自命令行的回答'],

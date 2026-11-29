@@ -87,6 +87,8 @@ export interface DebateDeps {
     task: SubAgentTask,
     onDelta: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void
   ) => Promise<SubAgentAnswer>;
+  /** 该成员是否真有增量；CLI 等非流式源必须返回 false。 */
+  canStream?: (agentId: string) => boolean;
   /**
    * 成员发言的流式增量转发。引擎不落盘 delta——辩论的真相只有落盘的
    * DebateState 一份；这里只是把「字正在出」递给界面层，方案评审的
@@ -692,7 +694,7 @@ export class DebateOrchestrator {
     if (Number.isFinite(deadline) && remaining <= 0) {
       throw new Error('整场时间预算已用尽');
     }
-    if (onDelta && this.deps.askStream) {
+    if (onDelta && this.deps.askStream && this.deps.canStream?.(agentId) !== false) {
       const controller = new AbortController();
       const idleMs = Math.max(1, stageTimeoutMs);
       return await new Promise<SubAgentAnswer>((resolve, reject) => {

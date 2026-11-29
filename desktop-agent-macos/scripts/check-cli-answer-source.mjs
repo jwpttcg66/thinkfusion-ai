@@ -306,6 +306,38 @@ test('CLI 规划用外层 requestId 贯穿运行与取消，不能各生成一�
   assert.equal(cancelId, 'outer-request-1');
   await waiting;
 });
+test('CliAnswerAgent：审核调用保留 timeoutMs/requestId，并响应 AbortSignal', async () => {
+  let seen = null;
+  let cancelled = null;
+  let release;
+  const controller = new AbortController();
+  const agent = new CliAnswerAgent('qoder', {
+    view: () => ({ id: 'qoder', label: 'Qoder CLI', available: true }),
+    run: input => {
+      seen = input;
+      return new Promise(resolve => { release = resolve; });
+    },
+    cancel: requestId => {
+      cancelled = requestId;
+      release({
+        text: '', exitCode: null, timedOut: false, cancelled: true,
+        durationMs: 1, stderrTail: '', cliVersion: null, errorClassification: null
+      });
+      return true;
+    }
+  });
+  const pending = agent.ask({
+    question: '审核', stage: 'challenge', requestId: 'review-1',
+    timeoutMs: 1234, signal: controller.signal
+  }).catch(error => error);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(seen?.requestId, 'review-1');
+  assert.equal(seen?.timeoutMs, 1234);
+  controller.abort();
+  const error = await pending;
+  assert.equal(cancelled, 'review-1');
+  assert.match(String(error), /取消/);
+});
 test('CliAnswerAgent：可用性取注册表，关闭时给出原因', async () => {
   const closed = {
     id: 'claude',
@@ -449,9 +481,18 @@ test('CLI-only 任务可兼任评审与辩手，候选层不得按 cli 标记排
   assert.doesNotMatch(reviewSection, /!item\.cli/, 'CLI 是模型源，不能因非流式被踢出 reviewer');
   assert.doesNotMatch(debateSection, /!item\.cli/, 'CLI 是模型源，不能因非流式被踢出辩手');
   assert.match(reviewSection, /selectPlanReviewCandidates\(candidates, allowedIds\)/);
+  assert.match(reviewSection, /requestId = `review:/, 'CLI reviewer 必须有稳定请求 id');
+  assert.match(reviewSection, /signal: controller\.signal/, 'CLI reviewer 必须响应总上限取消');
   assert.match(debateSection, /selectPlanReviewCandidates\(candidates, allowedIds\)/);
   assert.match(debateSection, /cliAnswerAgents\.find\(agent => agent\.id === leadId\)/);
   assert.match(debateSection, /ids: allowedIds/, '显式空名单必须下传，不能被解释成全部候选');
+  assert.match(debateSection, /方案评审没有可用成员/, '必要评审没有候选时必须失败关闭');
+  assert.match(debateSection, /item\.detail/, '失败原因必须点名到源');
+});
+test('网页主导任务保留 web 规划源，并把显式勾选 CLI/模型留作审核候选', () => {
+  const source = readSource('src/main/index.ts');
+  assert.match(source, /leadMember\.id,[\s\S]*?selectedCloudModels[\s\S]*?selectedCliAgents/);
+  assert.match(source, /memberId\.startsWith\('web:'\)/, '重启后 web 规划源也要按记录重建');
 });
 test('规划主导规则由装配函数递出来，两条入口共用一份', () => {
   assert.match(mainIndex, /let planningLeadPicker/, '模块级 ref：网页 adapter 之外的那份规则');

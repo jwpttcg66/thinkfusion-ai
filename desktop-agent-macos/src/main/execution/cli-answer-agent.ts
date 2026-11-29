@@ -52,7 +52,7 @@ export interface CliAnswerDeps {
   /** 注册表此刻的状态；关掉、找不到可执行文件、能力降级都在这里体现。 */
   view(cliId: string): CliAgentView | undefined;
   /** 真的跑一次 CLI。`requestId` 同时是取消键。 */
-  run(input: { cliId: string; task: string; requestId: string }): Promise<CliAnswerOutcome>;
+  run(input: { cliId: string; task: string; requestId: string; timeoutMs?: number }): Promise<CliAnswerOutcome>;
   /** 终止一次正在跑的问答。 */
   cancel(requestId: string): boolean;
 }
@@ -290,7 +290,7 @@ export class CliAnswerAgent implements SubAgent {
     const prompt = material.length === 0 ? task.question : [...material, task.question].join('\n\n');
     let outcome: CliAnswerOutcome;
     try {
-      outcome = await this.deps.run({ cliId: this.cliId, task: prompt, requestId });
+      outcome = await this.deps.run({ cliId: this.cliId, task: prompt, requestId, timeoutMs: task.timeoutMs });
     } finally {
       this.pending.delete(requestId);
       task.signal?.removeEventListener('abort', onAbort);

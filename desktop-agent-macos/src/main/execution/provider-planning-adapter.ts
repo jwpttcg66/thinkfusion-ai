@@ -60,7 +60,9 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
         const answer = await this.agent.ask({
           question: text,
           stage: 'initial',
+          requestId,
           timeoutMs: 180_000,
+          signal: controller.signal,
           ...(this.planningContext.system && this.planningContext.system.length > 0
             ? { system: this.planningContext.system }
             : {}),
@@ -79,6 +81,7 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
         {
           question: text,
           stage: 'initial',
+          requestId,
           timeoutMs: 180_000,
           signal: controller.signal,
           ...(this.planningContext.system && this.planningContext.system.length > 0
