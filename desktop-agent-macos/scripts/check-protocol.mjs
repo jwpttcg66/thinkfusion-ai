@@ -698,6 +698,87 @@ test('别名不改路径也不提权：只把名字改对，能不能跑仍由�
     [['shell.run', 'rm -rf /tmp/x'], ['fs.readFile', 'src/a.ts']]);
 });
 
+// 真机 2026-11-29 设计任务 280eb6d3：连续三轮 plan.invalid 同类死法（>6 条、kind 写成
+// 工具名 'fs.tree'、缺必填 reason、混入步骤的 tool/args），每轮规划 ~9 分钟，最后
+// task.fault.stopped。contextRequests 只决定「系统替模型去读哪些证据」，条目级写歪
+// 按同一条 schema 机械修正（截断/丢弃/剥未知键）并留痕，不再作废整份计划。
+const goodRequest = paths => ({ kind: 'FILE_READ', reason: '核对工程事实', paths });
+
+test('contextRequests 超 6 条截断，不再作废整份计划', () => {
+  const result = parseAnswer(fenced(plan({
+    contextRequests: [1, 2, 3, 4, 5, 6, 7].map(n => goodRequest([`src/f${n}.ts`]))
+  })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.contextRequests?.length, 6);
+  assert.ok(result.planNotes?.some(note => /超出上限 6/.test(note)), JSON.stringify(result.planNotes));
+});
+
+test('kind 写成工具名或缺 reason 的条目丢弃留痕，合法条目保留', () => {
+  const result = parseAnswer(fenced(plan({
+    contextRequests: [
+      { kind: 'fs.tree', tool: 'fs.tree', args: { path: '.' } },
+      goodRequest(['src/a.ts'])
+    ]
+  })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.contextRequests?.length, 1, '只剩合法的那条');
+  assert.deepEqual(result.plan.contextRequests?.[0].paths, ['src/a.ts']);
+  const dropNote = result.planNotes?.find(note => /已丢弃/.test(note));
+  assert.ok(dropNote, JSON.stringify(result.planNotes));
+  assert.match(dropNote, /fs\.tree/, '丢弃原因要念出模型写的值');
+});
+
+test('混入步骤字段的条目剥掉未知键后保留', () => {
+  const result = parseAnswer(fenced(plan({
+    contextRequests: [
+      { ...goodRequest(['package.json']), tool: 'fs.readFile', args: { path: 'package.json' } }
+    ]
+  })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.contextRequests?.[0], goodRequest(['package.json']),
+    '剥完之后就是 schema 认的那条');
+  assert.ok(result.planNotes?.some(note => /多余字段（tool、args）已剥离/.test(note)),
+    JSON.stringify(result.planNotes));
+});
+
+test('全部条目都被丢弃时计划照常通过，contextRequests 收敛为空', () => {
+  const result = parseAnswer(fenced(plan({
+    contextRequests: [{ kind: 'fs.readFile', paths: ['src/a.ts'] }]
+  })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.contextRequests, []);
+  assert.ok(result.planNotes?.some(note => /已丢弃/.test(note)), JSON.stringify(result.planNotes));
+});
+
+test('截断、剥离、丢弃混合发生时逐条留痕', () => {
+  const result = parseAnswer(fenced(plan({
+    contextRequests: [
+      { kind: 'fs.tree', paths: ['x'] },
+      goodRequest(['a.ts']),
+      { ...goodRequest(['b.ts']), optional: true },
+      { kind: 'FILE_READ', paths: ['c.ts'] },
+      goodRequest(['d.ts']),
+      goodRequest(['e.ts']),
+      goodRequest(['f.ts']),
+      goodRequest(['g.ts'])
+    ]
+  })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.plan.contextRequests?.length, 4, '只有前 6 条被处理，其中 2 条被丢弃');
+  const notes = result.planNotes ?? [];
+  assert.ok(notes.some(note => /超出上限 6/.test(note)), JSON.stringify(notes));
+  assert.ok(notes.some(note => /已丢弃/.test(note)), JSON.stringify(notes));
+  assert.ok(notes.some(note => /已剥离/.test(note)), JSON.stringify(notes));
+});
+
+test('合法的 contextRequests 不产假警告', () => {
+  const result = parseAnswer(fenced(plan({
+    contextRequests: [goodRequest(['src/a.ts'])]
+  })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.equal(result.planNotes, undefined, JSON.stringify(result.planNotes));
+});
+
 // 真机 run4（v4-p0-flow-20261128）：14 份被拒草稿的步骤键统计里，模型最爱在步骤上回吐
 // 描述性键——expect ×14、dependsOn ×12、check ×8、checkType ×7、title ×6、expected ×6、
 // checkCategory ×5、note ×5、satisfiesCriteria ×4、dynamic ×2。其中 expect / dependsOn /

@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  approvalWindowExpired,
   assessPlanComplexity,
   checkPlanCapabilities,
   planDecompositionWarning,
@@ -499,4 +500,15 @@ test('多写入目标但没有 decomposition：可见提示，不是硬失败', 
     planDecompositionWarning({ ...base, steps: [{ id: 's1', tool: 'fs.writeFile', args: { path: 'a.txt', content: 'a' } }] }),
     null
   );
+});
+
+test('审批窗从审批门打开起算：评审跑十几分钟不再吃掉窗口（任务 3de8a930 教训）', () => {
+  const createdAt = 1_000_000;
+  // 未开门（工作流直接落库即开窗）：回退 createdAt，落库 9 分钟可批、11 分钟过期
+  assert.equal(approvalWindowExpired({ createdAt }, createdAt + 9 * 60_000), false);
+  assert.equal(approvalWindowExpired({ createdAt }, createdAt + 11 * 60_000), true);
+  // Deep 路径：落库后评审 15 分钟才转 awaiting_approval——窗口从开门时刻起算
+  const openedAt = createdAt + 15 * 60_000;
+  assert.equal(approvalWindowExpired({ createdAt, approvalOpenedAt: openedAt }, openedAt + 5 * 60_000), false);
+  assert.equal(approvalWindowExpired({ createdAt, approvalOpenedAt: openedAt }, openedAt + 11 * 60_000), true);
 });

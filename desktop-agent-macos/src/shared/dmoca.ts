@@ -474,6 +474,17 @@ export function decideParticipation(input: {
         : `${input.risk} 策略分配角色 ${roles.join('+')}：${item.label ?? item.id}`
     };
   });
+  // AGENTS.md §9.1（2026-11-29 用户裁决）：严格按用户给定的源做任务，不得为凑
+  // 角色补源；可用源少于策略角色数时，无人承担的角色由主导源兼任并如实标注。
+  if (participants.length > 0 && capped.length < policy.preferredRoles.length) {
+    const lead = participants[0];
+    const taken = new Set(participants.flatMap(item => item.roles));
+    const extra = policy.preferredRoles.filter(role => !taken.has(role));
+    if (extra.length > 0) {
+      lead.roles = [...lead.roles, ...extra];
+      lead.reason = `${lead.reason}；可用源少于角色数，同一源兼任 ${extra.join('+')}`;
+    }
+  }
 
   const reasons = [
     `阶段 ${input.stage}`,

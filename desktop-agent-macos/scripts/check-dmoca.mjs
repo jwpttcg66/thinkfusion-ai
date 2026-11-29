@@ -54,6 +54,45 @@ test('decideParticipation：用户指定不得擅自换人；超额排除有理�
   assert.equal(decision.debate, 'on_demand');
 });
 
+test('decideParticipation：源少于角色数时主导源兼任缺角色并如实标注（AGENTS.md §9.1）', () => {
+  // 单源 L3：缺的 architect/challenger/reviewer 并给 lead，不补源、不虚构第二人
+  const single = decideParticipation({
+    workId: 'w1',
+    stage: 'planning',
+    risk: 'L3',
+    candidates: [{ id: 'm1', available: true }],
+    now: 10
+  });
+  assert.equal(single.participants.length, 1);
+  assert.deepEqual(single.participants[0].roles, ['lead', 'architect', 'challenger', 'reviewer']);
+  assert.match(single.participants[0].reason, /同一源兼任/);
+  assert.ok(!single.excluded.some(item => item.reason.includes('补源')));
+
+  // 双源 L3：第一人仍只拿 lead？不——缺的角色仍并给主导；第二人拿自己的那一份
+  const duo = decideParticipation({
+    workId: 'w2',
+    stage: 'planning',
+    risk: 'L3',
+    candidates: [{ id: 'm1', available: true }, { id: 'm2', available: true }],
+    now: 10
+  });
+  assert.equal(duo.participants.length, 2);
+  assert.deepEqual(duo.participants[0].roles, ['lead', 'challenger', 'reviewer']);
+  assert.deepEqual(duo.participants[1].roles, ['architect']);
+
+  // 源齐角色数（L1 两个角色、两源）：各拿一个，无兼任标注
+  const full = decideParticipation({
+    workId: 'w3',
+    stage: 'planning',
+    risk: 'L1',
+    candidates: [{ id: 'm1', available: true }, { id: 'm2', available: true }],
+    now: 10
+  });
+  assert.deepEqual(full.participants[0].roles, ['lead']);
+  assert.deepEqual(full.participants[1].roles, ['reviewer']);
+  assert.ok(!full.participants.some(item => item.reason.includes('同一源兼任')));
+});
+
 test('riskFromPlanTools：只读 L0；写入 L1；设计 L3', () => {
   assert.equal(riskFromPlanTools({ steps: [{ id: '1', tool: 'fs.list', args: {} }] }), 'L0');
   assert.equal(riskFromPlanTools({

@@ -37,6 +37,7 @@ import { findWorkflow, selectWorkflow } from '../shared/workflow-registry';
 import { buildResumeVersionChainInput, checkVersionChain, versionConsistencyPrompt } from '../shared/version-consistency';
 import { approvalPolicyFor, planApprovalGate } from '../shared/approval';
 import {
+  approvalWindowExpired,
   assessCollaborationRisk,
   checkPlanCapabilities,
   planReviewRounds,
@@ -723,7 +724,7 @@ export class AgentOrchestrator {
     if (stored.taskId !== input.taskId || stored.roundId !== input.roundId) throw new Error('计划归属与任务/轮次不匹配');
     if (stored.approvalStatus !== 'pending') throw new Error(`计划状态为 ${stored.approvalStatus}，无法重复审批`);
     if (hashPlan(stored.plan) !== stored.contentHash) throw new Error('计划内容已变化，请重新审阅');
-    if (Date.now() > stored.createdAt + 10 * 60 * 1000) {
+    if (approvalWindowExpired(stored, Date.now())) {
       this.deps.store.updatePlan(stored.planId, { approvalStatus: 'expired' });
       throw new Error(`计划已过期，请让 ${this.adapterFor(input.taskId).siteLabel} 重新生成`);
     }
@@ -2695,6 +2696,9 @@ export class AgentOrchestrator {
 
     const debate = await this.reviewPlanWithDebate(taskId, roundId, stored);
     this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
+    // 审批窗从这一刻起算：评审可能跑十几分钟，若仍从落库时间起算，门一开
+    // 计划就已经「过期」，人还没来得及看（2026-11-29 真机）。
+    this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
     // 无条件留痕：跳过也是一条记录，界面上要看得见「这次没评审」以及为什么。
     this.deps.emit({
       type: 'plan.debated', at: debate.at, taskId, roundId, planId: stored.planId, debate

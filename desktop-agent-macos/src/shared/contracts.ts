@@ -1238,6 +1238,28 @@ export const StepSchema = z.discriminatedUnion('tool', [
   }).strict()
 ]);
 
+/**
+ * 模型主动请求的工程上下文条目（P1-01）。单独导出：协议解析层对写歪的条目做
+ * 机械修正（截断/丢弃/剥未知键）时按同一条 schema 判定，枚举与必填不在此处之外复写。
+ */
+export const ContextRequestSchema = z
+  .object({
+    kind: z.enum([
+      'FILE_READ',
+      'DIRECTORY_DISCOVERY',
+      'SYMBOL_LOOKUP',
+      'CALL_RELATION',
+      'TEST_DISCOVERY',
+      'DIFF_READ'
+    ]),
+    reason: z.string().min(1).max(500),
+    paths: z.array(RelativePath).min(1).max(12).optional(),
+    directory: RelativePath.optional(),
+    symbol: z.string().min(1).max(200).optional(),
+    baseRef: z.string().min(1).max(200).optional()
+  })
+  .strict();
+
 export const PlanSchema = z
   .object({
     protocol: z.literal(PROTOCOL),
@@ -1284,28 +1306,7 @@ export const PlanSchema = z
      * 目录结构、这次改动的 diff。系统会按类型去真实读取并回填到上下文包，
      * 读不到就如实标注。没有本字段就沿用「按计划路径补」的旧行为。
      */
-    contextRequests: z
-      .array(
-        z
-          .object({
-            kind: z.enum([
-              'FILE_READ',
-              'DIRECTORY_DISCOVERY',
-              'SYMBOL_LOOKUP',
-              'CALL_RELATION',
-              'TEST_DISCOVERY',
-              'DIFF_READ'
-            ]),
-            reason: z.string().min(1).max(500),
-            paths: z.array(RelativePath).min(1).max(12).optional(),
-            directory: RelativePath.optional(),
-            symbol: z.string().min(1).max(200).optional(),
-            baseRef: z.string().min(1).max(200).optional()
-          })
-          .strict()
-      )
-      .max(6)
-      .optional(),
+    contextRequests: z.array(ContextRequestSchema).max(6).optional(),
     /**
      * 主导模型自己提出的评审议题（可选）。
      * 系统不得按步数/工具名套模板编造辩论；没有本字段就不开方案辩论。
@@ -1559,6 +1560,13 @@ export interface StoredPlan {
   contentHash: string;
   approvalStatus: 'pending' | 'approved' | 'rejected' | 'expired';
   createdAt: number;
+  /**
+   * 审批窗起点：计划在方案评审前落库，评审本身要跑几分钟到十几分钟；
+   * 10 分钟过期窗若从落库时间起算，Deep 路径会在审批门打开前就过期
+   * （2026-11-29 真机）。评审结束转 awaiting_approval 时写入；缺省回退
+   * createdAt（工作流等未经评审直接开门的路径行为不变）。
+   */
+  approvalOpenedAt?: number;
 }
 
 /**
