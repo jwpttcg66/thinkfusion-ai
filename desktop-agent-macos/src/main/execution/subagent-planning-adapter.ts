@@ -18,12 +18,14 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
   readonly siteLabel: string;
   /** CLI 与 Provider 一样可以并发：它们各自是独立进程/HTTP 请求，不共享页面。 */
   readonly concurrent = true;
+  /** CLI 没有增量，按总时限等待，不能套「连续静默」看门狗。 */
+  readonly streamIdleTimeout = true;
 
   private readonly pending = new Map<string, Promise<string>>();
 
   constructor(
     private readonly agent: SubAgent,
-    private readonly timeoutMs = 180_000
+    private readonly timeoutMs = 600_000
   ) {
     this.siteLabel = agent.label;
   }
@@ -69,9 +71,19 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
   async waitForAnswer(requestId: string): Promise<string> {
     const promise = this.pending.get(requestId);
     if (!promise) throw new Error('没有找到这次规划请求');
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await promise;
+      return await Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            this.cancelWait(requestId);
+            reject(new Error(`等待模型响应超时（${String(Math.round(this.timeoutMs / 1000))} 秒）`));
+          }, this.timeoutMs);
+        })
+      ]);
     } finally {
+      if (timer) clearTimeout(timer);
       this.pending.delete(requestId);
     }
   }

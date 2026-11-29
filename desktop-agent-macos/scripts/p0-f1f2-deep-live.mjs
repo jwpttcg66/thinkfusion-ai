@@ -29,6 +29,7 @@ const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 2700000);
 const STALL_POLLS = Number(process.env.P0_STALL_POLLS ?? 300);
 const READ_TIMEOUT_MS = Number(process.env.P0_READ_TIMEOUT_MS ?? 90000);
 const ATTACH_TASK_ID = process.env.P0_F12_ATTACH ?? null;
+const CLI_ID = process.env.P0_F12_CLI_ID ?? null;
 const OUT_DIR = process.env.P0_F12_DIR
   ?? path.resolve('../docs/implementation/acceptance/v4-p0-flow-20261128/run-f1f2-deep');
 const ROOT = process.env.P0_F12_WS ?? path.join(os.tmpdir(), 'tf-v4-p0-f12');
@@ -182,7 +183,8 @@ const run = {
   executionDefaults: {
     executionMode: defaults?.executionMode,
     debateMode: defaults?.debateMode ?? null,
-    model: defaults?.model ?? defaults?.primaryModel ?? null
+    model: defaults?.model ?? defaults?.primaryModel ?? null,
+    selectedCliAgents: CLI_ID ? [`cli:${CLI_ID}`] : defaults?.selectedCliAgents ?? null
   },
   prompt: PROMPT,
   permissionPreset: 'workspace-write',
@@ -206,7 +208,9 @@ if (!taskId) {
     permissionPreset: 'workspace-write',
     workspaceRoot: workspace,
     workspaceMode: 'engineering',
-    executionConfig: defaults,
+    executionConfig: CLI_ID
+      ? { ...defaults, executionMode: 'cloud', leadAgentId: undefined, selectedCloudModels: [], selectedCliAgents: [`cli:${CLI_ID}`] }
+      : defaults,
     taskKindOverride: 'execution'
   })})`, null);
   taskId = submitted?.taskId;

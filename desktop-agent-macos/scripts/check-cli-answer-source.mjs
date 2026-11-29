@@ -338,6 +338,36 @@ test('CliAnswerAgent：审核调用保留 timeoutMs/requestId，并响应 AbortS
   assert.equal(cancelled, 'review-1');
   assert.match(String(error), /取消/);
 });
+test('CLI 规划声明非流式总时限，不套 120 秒静默看门狗', async () => {
+  const agent = {
+    id: 'cli:qoder', label: 'Qoder CLI', sourceType: 'cli',
+    health: async () => ({ available: true }),
+    ask: async () => {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      return { text: 'plan' };
+    },
+    cancel: () => {}
+  };
+  const adapter = new SubAgentPlanningAdapter(agent, 500);
+  assert.equal(adapter.streamIdleTimeout, true);
+  const sent = await adapter.sendMessage('plan', 'cli-plan');
+  assert.equal(await adapter.waitForAnswer('cli-plan'), 'plan');
+});
+
+test('CLI 规划总上限到点会取消真实请求', async () => {
+  let cancelledId = null;
+  const agent = {
+    id: 'cli:qoder', label: 'Qoder CLI', sourceType: 'cli',
+    health: async () => ({ available: true }),
+    ask: async () => new Promise(() => {}),
+    cancel: requestId => { cancelledId = requestId; }
+  };
+  const adapter = new SubAgentPlanningAdapter(agent, 30);
+  await adapter.sendMessage('plan', 'cli-timeout');
+  await assert.rejects(() => adapter.waitForAnswer('cli-timeout'), /超时/);
+  assert.equal(cancelledId, 'cli-timeout');
+});
+
 test('CliAnswerAgent：可用性取注册表，关闭时给出原因', async () => {
   const closed = {
     id: 'claude',
