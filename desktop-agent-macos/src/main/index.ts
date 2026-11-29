@@ -38,7 +38,7 @@ import {
 import { AgentStore } from './store';
 import { DefaultContextManager } from './context/manager';
 import type { ContextCheckpoint, ContextHistoryItem, ContextOwner } from '../shared/context';
-import type { SubAgentTask } from './agents/types';
+import type { SubAgent, SubAgentTask } from './agents/types';
 import { ContextCheckpointStore } from './context/checkpoint/store';
 import { ContextArchiveStore } from './context/checkpoint/archive';
 import { commitContextCheckpoint } from './context/checkpoint/commit';
@@ -232,7 +232,7 @@ import { runSearchTest, saveSearchSettings, viewSearchSettings } from './search-
 import { SEARCH_PROVIDERS, type SearchProvider } from '../shared/search';
 import { reviewExecution, collectReviewStream, REVIEW_MAX_MS } from './engineering/review';
 import {
-  filterDebateCandidates,
+  selectPlanReviewCandidates,
   buildPlanReviewLeadAsk,
   LEAD_SUMMARY_TIMEOUT_MS,
   LEAD_SUMMARY_MAX_MS,
@@ -1220,24 +1220,18 @@ async function routeEngineeringWithModel(input: {
     return fromProvider(provider, modelId, CLOUD_ROUTING_TIMEOUT_MS);
   };
 
-  /** 用户点名 / 勾选的云端成员，按顺序试；都没有就退到「每家第一个模型」。 */
+  /** 用户点名 / 勾选的云端成员，按顺序试；一个都没有就返回 null，不补未勾选模型。 */
   const tryCloud = async (): Promise<RoutingVerdict | null> => {
     const preferred: string[] = [];
     if (input.leadAgentId) preferred.push(input.leadAgentId);
     for (const id of input.selectedCloudModels ?? []) {
       if (!preferred.includes(id)) preferred.push(id);
     }
+    if (preferred.length === 0) return null;
     for (const id of preferred) {
       const parts = splitCloudMemberId(id);
       if (!parts) continue;
       const verdict = await tryCloudPair(parts.providerId, parts.modelId);
-      if (verdict) return verdict;
-    }
-    for (const provider of cloudProviders) {
-      if (!apiKeys?.has(provider.id)) continue;
-      const model = cloudCatalog.find(item => item.id === provider.id)?.models[0];
-      if (!model) continue;
-      const verdict = await tryCloudPair(provider.id, model);
       if (verdict) return verdict;
     }
     return null;
@@ -1290,7 +1284,7 @@ async function debateCandidates(filter?: {
     }))
   ];
   if (filter?.excludeWeb) entries = entries.filter(entry => entry.type !== 'web');
-  if (filter?.ids && filter.ids.length > 0) {
+  if (filter?.ids !== undefined) {
     const wanted = new Set(filter.ids);
     entries = entries.filter(entry => wanted.has(entry.id));
   }
@@ -4173,8 +4167,13 @@ function isMissingTerminal(error: unknown): boolean {
       attachments?: unknown;
     };
     if (typeof input.text !== 'string' || !input.text.trim()) throw new Error('先写一句你想研究或完成的事情。');
-    // 规划通道是在这一步挑的，所以探活必须发生在这一步之前。
-    await ensureChannelSnapshot();
+    // 只有网页/混合档才需要页面探活；云端/本地不得把网页当探活对象。
+    const normalized = normalizeExecutionConfig(
+      input.executionConfig && typeof input.executionConfig === 'object'
+        ? input.executionConfig as Record<string, unknown>
+        : undefined
+    );
+    if (normalized.executionMode === 'web' || normalized.executionMode === 'hybrid') await ensureChannelSnapshot();
     return conversations.start({
       text: input.text,
       workspaceRoot: typeof input.workspaceRoot === 'string' ? input.workspaceRoot : undefined,
@@ -6323,40 +6322,39 @@ app.whenReady().then(async () => {
     // 独立评审优先用本地/云端模型，不用刚才做规划的那个网页通道。
     // 一个可用模型都没有时 reviewExecution 会退回规则版并明写 backend。
     review: async (report, plan, task) => {
-      // 独立评审也必须尊重任务选定的模型：用户只选一个云端模型时，
-      // 不能偷偷换成本地 Ollama。
-      const chosen = filterDebateCandidates(extraAgents, task.debateAgentIds);
-      let reviewer: (typeof extraAgents)[number] | null = null;
-      for (const agent of chosen) {
-        try {
-          if ((await agent.health()).available) { reviewer = agent; break; }
-        } catch { /* 这一家没就绪就换下一家 */ }
+      // 独立评审只从任务实际勾选的源里选；CLI 与 API 模型同属模型源，
+      // 用户只选一个源时可以由它兼任 reviewer，不能补源或降级成「没审过」。
+      const allowedIds = task.debateAgentIds ?? [];
+      const candidates = await debateCandidates({ excludeWeb: true, ids: allowedIds });
+      const chosen = selectPlanReviewCandidates(candidates, allowedIds).filter(item => item.available);
+      let reviewer: SubAgent | null = null;
+      for (const candidate of chosen) {
+        const agent = extraAgents.find(item => item.id === candidate.id)
+          ?? cliAnswerAgents.find(item => item.id === candidate.id);
+        if (agent) { reviewer = agent; break; }
       }
       return reviewExecution(report, plan, reviewer
         ? {
             reviewer: reviewer.label,
             // 越界写入这条安全事实要有工作区才判得出；拿不到就不判，不拿猜测当真。
             workspaceRoot: task.workspaceRoot ?? '',
-            // 流还在动就继续等：连续静默满 REVIEW_IDLE_MS 或总量满 REVIEW_MAX_MS 才停。
-            // 原来这里是 90 秒总墙钟，慢模型写一份完整评审必然被掐死，审核层于是
-            // 每一轮都退回规则版（2026-11-29 真机 L3 设计任务，A07 采不到正向样本）。
             ask: material => {
+              const reviewTask = {
+                question: material,
+                stage: 'challenge' as const,
+                timeoutMs: REVIEW_MAX_MS
+              };
+              // CLI/非流式源没有增量可看，不能拿「连续静默 120 秒」误杀一个
+              // 正在正常跑完整评审的进程；总上限仍由 reviewExecution 兜底。
+              const askStream = reviewer.askStream;
+              if (!askStream) return reviewer.ask(reviewTask).then(answer => answer.text);
               let pulse = 0;
               return collectReviewStream({
                 run: async (emitChunk, signal) => {
-                  const reviewTask = {
-                    question: material,
-                    stage: 'challenge' as const,
-                    timeoutMs: REVIEW_MAX_MS,
-                    signal
-                  };
                   const onDelta = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
                     emitChunk({ text: chunk.text, reset: chunk.reset });
                   };
-                  const answer = reviewer.askStream
-                    ? await reviewer.askStream(reviewTask, onDelta)
-                    : await reviewer.ask(reviewTask);
-                  return answer;
+                  return askStream.call(reviewer, { ...reviewTask, signal }, onDelta);
                 },
                 // 撰写评审时也要看得见：否则界面只剩等待，像卡住（同五段结论）。
                 onActivity: text => {
@@ -6390,18 +6388,13 @@ app.whenReady().then(async () => {
       if (!debates) return null;
       // 只探本任务要用的模型，且跳过网页：全量探活（含 30 个 OpenCode 模型 + 网页）
       // 会在五段结论前再空等一轮。
-      const candidates = await debateCandidates({
-        excludeWeb: true,
-        ...(debateAgentIds && debateAgentIds.length > 0 ? { ids: debateAgentIds } : {})
-      });
-      // 方案评审只请模型：CLI 是命令行进程，评审一场要串行等它退出，
-      // 会拖住任务审批链路；它在这一类里不做评审，不代表别人不能用它辩论。
-      const available = candidates.filter(item => item.type !== 'web' && !item.cli && item.available);
-      // 只允许任务实际选定的模型；用户选一个就单模型自辩，不能静默拉全量模型。
-      const api = filterDebateCandidates(available, debateAgentIds);
-      if (api.length === 0) return null;
-      const mode = api.some(item => item.type === 'local') ? 'local' : 'cloud';
-      const selected = api.map(item => item.id);
+      const allowedIds = debateAgentIds ?? [];
+      const candidates = await debateCandidates({ excludeWeb: true, ids: allowedIds });
+      // CLI 与 API 模型一样可以承担五段总结和辩手；只排除网页，不补未勾选源。
+      const available = selectPlanReviewCandidates(candidates, allowedIds).filter(item => item.available);
+      if (available.length === 0) return null;
+      const mode = available.some(item => item.type === 'local') ? 'local' : 'cloud';
+      const selected = available.map(item => item.id);
       const leadPlan = planLead({
         mode,
         strategy: 'solution',
@@ -6415,7 +6408,9 @@ app.whenReady().then(async () => {
       // —— 与知识问答同一顺序：先五段汇总，再按【辩题】决定是否辩论 ————
       const leadId = leadPlan.participants[0];
       if (!leadId) return null;
-      const leadExtra = extraAgents.find(agent => agent.id === leadId);
+      const leadExtra: SubAgent | null = extraAgents.find(agent => agent.id === leadId)
+        ?? cliAnswerAgents.find(agent => agent.id === leadId)
+        ?? null;
       const leadAsk = buildPlanReviewLeadAsk(plan, userPrompt, ecoEvidence);
       const leadLabel = labels.get(leadId) ?? leadId;
       const leadMemberId = `lead-summary:${leadId}`;
@@ -6448,9 +6443,9 @@ app.whenReady().then(async () => {
         const armIdle = () => {
           if (idleTimer) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => {
-            leadStopNote = `连续 ${String(Math.round(LEAD_SUMMARY_TIMEOUT_MS / 1000))} 秒没有输出`;
+            leadStopNote = `连续 ${String(Math.round((leadExtra?.askStream ? LEAD_SUMMARY_TIMEOUT_MS : LEAD_SUMMARY_MAX_MS) / 1000))} 秒没有输出`;
             leadController.abort();
-          }, LEAD_SUMMARY_TIMEOUT_MS);
+          }, leadExtra?.askStream ? LEAD_SUMMARY_TIMEOUT_MS : LEAD_SUMMARY_MAX_MS);
         };
         const overallTimer = setTimeout(() => {
           leadStopNote = `总时长超出 ${String(Math.round(LEAD_SUMMARY_MAX_MS / 1000))} 秒上限`;

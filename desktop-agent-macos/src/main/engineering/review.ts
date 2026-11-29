@@ -771,11 +771,12 @@ export async function reviewExecution(
   const ask = options.ask;
   const gate = shouldModelReviewExecution(report, plan, base.issues, base.facts);
   if (!ask || !gate.model) {
-    const skippedModel = Boolean(ask) && !gate.model;
+    const unavailable = !ask && gate.model;
+    const skippedModel = !gate.model || unavailable;
     const verdict = base.issues.length > 0
       ? `执行结果有 ${String(base.issues.length)} 处待处理，建议修复后再验一次。${base.summary}`
       : skippedModel
-        ? `规则审核通过，未调用模型（${gate.reason}）。${base.summary}`
+        ? `规则审核通过，未调用模型（${unavailable ? `没有可用模型调用口；${gate.reason}` : gate.reason}）。${base.summary}`
         : `执行结果与计划一致，没有发现可核查的问题。${base.summary}`;
     const at = now();
     return {
@@ -786,8 +787,14 @@ export async function reviewExecution(
       issues: base.issues,
       issueDetails: structureReviewIssues(base.issues, 'rules'),
       needsFix: base.issues.length > 0,
-      modelReview: { model: gate.model, reason: gate.reason, factors: gate.factors },
-      ...(gate.skippedReason ? { reviewSkippedReason: gate.skippedReason } : {}),
+      modelReview: {
+        model: false,
+        reason: unavailable ? `没有可用模型调用口；${gate.reason}` : gate.reason,
+        factors: gate.factors
+      },
+      ...(unavailable
+        ? { reviewSkippedReason: `模型审核未调用：没有可用模型调用口；${gate.reason}` }
+        : gate.skippedReason ? { reviewSkippedReason: gate.skippedReason } : {}),
       at
     };
   }

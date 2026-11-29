@@ -397,6 +397,16 @@ export class AgentOrchestrator {
         this.planningAdapters.set(taskId, rebuilt);
         return rebuilt;
       }
+      // 任务已经记录了模型/CLI 成员时，重建失败只能点名报错；退回网页会
+      // 违反 AGENTS.md §9.1，也会把用户没选的源塞进任务。
+      try {
+        const memberId = this.tasks.get(taskId).debateAgentIds?.[0];
+        if (memberId) {
+          throw new Error(`Planner 不可用：任务记录的成员 ${memberId} 无法重建；不会改用网页或其他未勾选源。`);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Planner 不可用')) throw error;
+      }
     }
     return this.deps.adapter(taskId);
   }
@@ -2467,11 +2477,29 @@ export class AgentOrchestrator {
         this.deps.emit({ type: 'round.delta', at: Date.now(), taskId, roundId, streamId: requestId, modelCallId: requestId, ...(participantId ? { participantId } : {}), ...(chunk.text ? { text: chunk.text } : {}), ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}), ...(chunk.reset ? { reset: true } : {}), ...(chunk.mode ? { mode: chunk.mode } : {}), ...(chunk.providerId ? { providerId: chunk.providerId } : {}), ...(chunk.modelId ? { modelId: chunk.modelId } : {}) });
       });
       this.tasks.updateRound(roundId, { status: 'awaiting_answer' });
+      let lastPartialAt = 0;
+      let lastPartialText = '';
       return adapter.waitForAnswer(
         requestId,
         snapshotBefore,
         adapter.streamIdleTimeout ? 0 : this.tasks.get(taskId).timeoutMs,
-        prompt
+        prompt,
+        () => this.touchPlanning(taskId),
+        text => {
+          // 网页适配器只在 waitForAnswer 里能读到正在渲染的完整回答；必须把它
+          // 接回规划看门狗，否则健康的长回答会被误判成连续静默。
+          this.touchPlanning(taskId);
+          const now = Date.now();
+          if (text === lastPartialText || now - lastPartialAt < 150) return;
+          lastPartialAt = now;
+          lastPartialText = text;
+          this.deps.emit({
+            type: 'round.delta', at: now, taskId, roundId,
+            streamId: requestId, modelCallId: requestId,
+            ...(participantId ? { participantId } : {}),
+            text, mode: 'snapshot'
+          });
+        }
       );
     };
 

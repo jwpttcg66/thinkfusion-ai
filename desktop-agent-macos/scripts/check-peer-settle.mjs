@@ -128,7 +128,53 @@ test('旁听未收尾时不进入 plan.ready', async () => {
   assert.ok(planReady.at - task.createdAt >= 150, 'plan.ready 不能早于旁听收尾');
 });
 
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test('网页规划的 onPartial 能重置看门狗，活跃长回答不会被误判静默', async () => {
+  let partials = 0;
+  const lead = {
+    ...adapter('web', 0, planFromPrompt),
+    sendMessage: async () => ({
+      submitted: true,
+      snapshotBefore: snapshot(),
+      method: 'stub',
+      signals: [],
+      waitedMs: 0
+    }),
+    waitForAnswer: async (...args) => {
+      const sentText = args[3] ?? '';
+      const onPartial = args[5];
+      for (let index = 0; index < 6; index += 1) {
+        onPartial?.(`片段${String(index)}`);
+        partials += 1;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return planFromPrompt(sentText);
+    }
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => lead,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 70
+  });
+  const task = await orchestrator.submit({
+    prompt: '网页持续输出测试',
+    permissionPreset: 'read-only',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [{ id: 'web', label: '网页', adapter: lead }]
+  });
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const status = tasks.get(task.taskId).status;
+    if (['plan_ready', 'awaiting_approval', 'failed'].includes(status)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(partials > 0, '编排器必须把 onPartial 传给网页适配器');
+  assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
+});
+
 
 function streamingAdapter(label, totalMs, textOf) {
   return {

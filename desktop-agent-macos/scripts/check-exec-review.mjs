@@ -97,6 +97,15 @@ test('低风险且验证通过：规则审核即可，不调用模型（P0-A06�
   assert.match(verdict.verdict, /未调用模型/);
 });
 
+test('L3 要求模型审核但没有可用调用口时，不能谎称模型已调用', async () => {
+  const p = plan([{ id: '1', tool: 'fs.readFile', args: { path: 'src/a.ts' } }], { kind: 'design' });
+  const r = report([step('fs.readFile', { path: 'src/a.ts' })], { verification: passedChecks });
+  const verdict = await reviewExecution(r, p, {});
+  assert.equal(verdict.backend, 'rules');
+  assert.equal(verdict.modelReview?.model, false);
+  assert.match(verdict.reviewSkippedReason ?? '', /没有可用模型|未调用|不可用/);
+});
+
 test('跳过模型审核的依据要能逐条回查，不是一句「不需要」', () => {
   const p = plan([{ id: '1', tool: 'fs.readFile', args: { path: 'src/a.ts' } }]);
   const r = report([step('fs.readFile', { path: 'src/a.ts' })], { verification: passedChecks });

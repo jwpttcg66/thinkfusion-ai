@@ -19,6 +19,8 @@ import {
   parseRoutingVerdict,
   ROUTING_SYSTEM
 } from '../out-test/main/research/routing-classifier.js';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import { needsProjectEvidence, routeTask } from '../out-test/shared/workspace.js';
 
 // ---------------------------------------------------------------------------
@@ -278,6 +280,11 @@ test('云端主导会把主导人与参与模型交给分流判定', async () =>
   assert.equal(submitted.length, 0, '分析分流不交 Planner');
 });
 
+test('云端分流只试用户点名或勾选的模型，不遍历全部 Provider 兜底', () => {
+  const source = fs.readFileSync(fileURLToPath(new URL('../src/main/index.ts', import.meta.url)), 'utf8');
+  assert.doesNotMatch(source, /for \(const provider of cloudProviders\)/, '选中源失败后不能补用未勾选模型');
+  assert.match(source, /if \(preferred\.length === 0\) return null/, '没有勾选云端模型时必须直接返回 null');
+});
 test('网页主导不问模型：网页读不到别人的回答，还会污染用户账号', async () => {
   let called = 0;
   const runner = makeRunner({

@@ -55,6 +55,19 @@ function orchestrator(overrides = {}) {
   });
 }
 
+test('任务记录了模型成员但重建失败时，不得退回网页 adapter', () => {
+  const task = tasks.create({
+    prompt: '恢复源选择',
+    permissionPreset: 'workspace-write',
+    debateAgentIds: ['cloud:missing']
+  });
+  const web = { siteLabel: '网页', cancelWait: () => {} };
+  const orch = orchestrator({
+    adapter: () => web,
+    memberAdapter: () => null
+  });
+  assert.throws(() => orch.adapterFor(task.taskId), /Planner 不可用|无法重建/);
+});
 test('等待态暂停后继续：回到原状态，不重开一轮', async () => {
   const task = tasks.create({ prompt: '等待补充的任务', permissionPreset: 'workspace-write' });
   tasks.transition(task.taskId, 'planning');

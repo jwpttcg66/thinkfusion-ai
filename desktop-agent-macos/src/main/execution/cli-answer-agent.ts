@@ -271,7 +271,10 @@ export class CliAnswerAgent implements SubAgent {
   }
 
   async ask(task: SubAgentTask): Promise<SubAgentAnswer> {
-    const requestId = `${this.id}-${++this.seq}-${Date.now()}`;
+    const requestId = task.requestId ?? `${this.id}-${++this.seq}-${Date.now()}`;
+    if (task.signal?.aborted) throw new Error('这次提问被取消了');
+    const onAbort = () => this.deps.cancel(requestId);
+    task.signal?.addEventListener('abort', onAbort, { once: true });
     const started = Date.now();
     this.pending.add(requestId);
     /**
@@ -290,6 +293,7 @@ export class CliAnswerAgent implements SubAgent {
       outcome = await this.deps.run({ cliId: this.cliId, task: prompt, requestId });
     } finally {
       this.pending.delete(requestId);
+      task.signal?.removeEventListener('abort', onAbort);
     }
     const failure = failureOf(outcome);
     // 只报原因，不带自己的名字：上层显示时已经写了「Claude CLI：…」，

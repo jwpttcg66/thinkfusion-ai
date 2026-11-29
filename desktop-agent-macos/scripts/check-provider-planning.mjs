@@ -23,6 +23,37 @@ test('Provider 规划：status 可用；send/wait 返回计划文本', async () 
   assert.match(text, /plan/);
 });
 
+test('流式规划即使调用方关闭总超时，适配器自己的总上限仍然生效', { timeout: 1000 }, async () => {
+  const stuck = {
+    id: 'cloud', label: 'Cloud', sourceType: 'cloud', provider: { id: 'cloud' },
+    health: async () => ({ available: true }),
+    askStream: async () => new Promise(() => {})
+  };
+  const adapter = new ProviderPlanningAdapter(stuck, 30);
+  const sent = await adapter.sendMessage('plan', 'r1', () => {});
+  await assert.rejects(
+    () => adapter.waitForAnswer('r1', sent.snapshotBefore, 0),
+    /超时/
+  );
+});
+
+test('流式规划不把每个 chunk 的完整快照都推给界面', async () => {
+  const deltas = [];
+  const agent = {
+    id: 'cloud', label: 'Cloud', sourceType: 'cloud', provider: { id: 'cloud' },
+    health: async () => ({ available: true }),
+    askStream: async (_task, onDelta) => {
+      for (const text of ['a', 'b', 'c', 'd']) onDelta({ text });
+      return { text: 'abcd' };
+    }
+  };
+  const adapter = new ProviderPlanningAdapter(agent);
+  const sent = await adapter.sendMessage('plan', 'r1', chunk => deltas.push(chunk));
+  const text = await adapter.waitForAnswer('r1', sent.snapshotBefore, 1000);
+  assert.equal(text, 'abcd');
+  assert.ok(deltas.length <= 2, `完整快照最多首包+收尾，实际 ${String(deltas.length)} 条`);
+  assert.equal(deltas.at(-1)?.text, 'abcd');
+});
 test('Provider 不可用时 status 明确', async () => {
   const adapter = new ProviderPlanningAdapter(agent(false));
   const status = await adapter.getStatus();

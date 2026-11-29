@@ -72,6 +72,9 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
       }
       let accumulated = '';
       let reasoning = '';
+      let lastEmitAt = 0;
+      let lastEmittedText = '';
+      let lastEmittedReasoning = '';
       const answer = await this.agent.askStream(
         {
           question: text,
@@ -93,6 +96,11 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
           if (chunk.text) accumulated += chunk.text;
           if (chunk.reasoning) reasoning += chunk.reasoning;
           this.progress.set(requestId, { text: accumulated.length, reasoning: reasoning.length });
+          const now = Date.now();
+          if (now - lastEmitAt < 150) return;
+          lastEmitAt = now;
+          lastEmittedText = accumulated;
+          lastEmittedReasoning = reasoning;
           onDelta({
             text: accumulated,
             reasoning,
@@ -103,6 +111,16 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
           });
         }
       );
+      if (lastEmittedText !== accumulated || lastEmittedReasoning !== reasoning) {
+        onDelta({
+          text: accumulated,
+          reasoning,
+          reset: false,
+          mode: 'snapshot',
+          providerId: this.agent.provider.id,
+          ...(this.agent.modelId ? { modelId: this.agent.modelId } : {})
+        });
+      }
       return answer.text;
     })();
     this.pending.set(requestId, promise);
@@ -131,18 +149,9 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
   ): Promise<string> {
     const promise = this.pending.get(requestId);
     if (!promise) throw new Error('没有找到这次规划请求');
-    // 流式规划的超时由 Provider 按「多久没有新输出」处理；这里再加总时长
-    // 会再次出现「模型一直在输出却被判超时」。非流式调用仍保留固定上限。
-    if (timeoutMs <= 0) {
-      try {
-        return await promise;
-      } finally {
-        this.pending.delete(requestId);
-        this.progress.delete(requestId);
-        this.controllers.delete(requestId);
-      }
-    }
-    const effective = Math.min(timeoutMs, this.planTimeoutMs);
+    // 流式调用由 Provider 自己处理「连续静默」，但适配器仍必须保留总上限；
+    // 调用方传 0 只表示不再叠加一个 Orchestrator 总超时，不代表可以无限输出。
+    const effective = timeoutMs > 0 ? Math.min(timeoutMs, this.planTimeoutMs) : this.planTimeoutMs;
     try {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<never>((_, reject) => {

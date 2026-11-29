@@ -121,6 +121,7 @@ function tally(events) {
         return acc;
       }, {}),
       modelCalled: reviews.filter(e => e.modelReview?.model === true).length,
+      modelReturned: reviews.filter(e => e.backend === 'model').length,
       modelSkipped: reviews.filter(e => e.modelReview?.model === false).length,
       skipReasons: reviews.filter(e => !e.modelReview?.model).map(e => e.reviewSkippedReason ?? e.modelReview?.reason ?? ''),
       issues: reviews.flatMap(e => (e.issueDetails ?? e.issues ?? []).map(i => String(i?.title ?? i?.message ?? i).slice(0, 200))),
@@ -333,11 +334,12 @@ const f1 = {
 // F2：独立模型审核真调用 → 处置 → 统一决策。
 const f2 = {
   modelReviewCalled: stats.reviews.modelCalled > 0,
+  modelReviewReturned: stats.reviews.modelReturned > 0,
   dispositionsEmitted: stats.dispositions.length > 0,
   decisionAfterReview: stats.decisions.length > 0
 };
 const f1Pass = f1.designPlanProduced && f1.debateCompleted && f1.topicsFromModel;
-const f2Pass = f2.modelReviewCalled && f2.decisionAfterReview;
+const f2Pass = f2.modelReviewReturned && f2.decisionAfterReview;
 run.f1 = f1;
 run.f2 = f2;
 

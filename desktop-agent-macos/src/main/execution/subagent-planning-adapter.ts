@@ -48,7 +48,7 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string }) => void
   ): Promise<SendOutcome> {
     const promise = this.agent
-      .ask({ question: text, stage: 'initial', timeoutMs: this.timeoutMs })
+      .ask({ question: text, stage: 'initial', requestId, timeoutMs: this.timeoutMs })
       .then(answer => {
         // 一次性给全文：这个来源没有增量可透传，不能把一次全文拆成假 delta。
         onDelta?.({ text: answer.text, reset: true, mode: 'snapshot' });

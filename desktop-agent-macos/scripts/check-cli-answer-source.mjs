@@ -23,6 +23,7 @@ import { normalizeExecutionConfig } from '../out-test/shared/conversation.js';
 import { planLead } from '../out-test/main/debate/lead.js';
 import { ExecutionPool } from '../out-test/main/execution/execution-pool.js';
 import { CliAnswerAgent, runCliAnswer, cancelCliAnswer } from '../out-test/main/execution/cli-answer-agent.js';
+import { SubAgentPlanningAdapter } from '../out-test/main/execution/subagent-planning-adapter.js';
 
 const QUESTION = '这个项目 0.2.7 的 CLI 会不会被当成回答源？';
 
@@ -276,6 +277,35 @@ test('CliAnswerAgent：辩论材料随提示下发，第一轮仍是原话', asy
   assert.ok(seen[1].endsWith('请就以下分歧表态'), '问题在最后');
 });
 
+test('CLI 规划用外层 requestId 贯穿运行与取消，不能各生成一个 id', async () => {
+  let runId = null;
+  let cancelId = null;
+  let release;
+  const done = new Promise(resolve => { release = resolve; });
+  const agent = new CliAnswerAgent('qoder', {
+    view: () => ({ id: 'qoder', label: 'Qoder CLI', available: true }),
+    run: ({ requestId }) => {
+      runId = requestId;
+      return done;
+    },
+    cancel: requestId => {
+      cancelId = requestId;
+      release({
+        text: '', exitCode: null, timedOut: false, cancelled: true,
+        durationMs: 1, stderrTail: '', cliVersion: null, errorClassification: null
+      });
+      return true;
+    }
+  });
+  const adapter = new SubAgentPlanningAdapter(agent);
+  const sent = await adapter.sendMessage('规划', 'outer-request-1');
+  const waiting = adapter.waitForAnswer('outer-request-1', sent.snapshotBefore, 1000).catch(() => {});
+  await new Promise(resolve => setImmediate(resolve));
+  adapter.cancelWait('outer-request-1');
+  assert.equal(runId, 'outer-request-1');
+  assert.equal(cancelId, 'outer-request-1');
+  await waiting;
+});
 test('CliAnswerAgent：可用性取注册表，关闭时给出原因', async () => {
   const closed = {
     id: 'claude',
@@ -402,6 +432,27 @@ test('只有网页档/混合档才探页面；挑不出主导时明说，不悄�
   assert.match(handler, /不会改用网页/, '用户勾的是 CLI，就只能报 CLI 没探活成功');
 });
 
+test('会话提交也只有网页/混合档才探网页，云端/本地不碰页面', () => {
+  const source = readSource('src/main/index.ts');
+  const handler = source.slice(
+    source.indexOf("ipcMain.handle('conversation:submit'"),
+    source.indexOf("ipcMain.handle('conversation:classify'")
+  );
+  assert.match(handler, /normalizeExecutionConfig/);
+  assert.match(handler, /if \(normalized\.executionMode === 'web' \|\| normalized\.executionMode === 'hybrid'\) await ensureChannelSnapshot\(\)/);
+  assert.doesNotMatch(handler, /^\s*await ensureChannelSnapshot\(\);/m, '不能在全域探活后才让 runner 自己分流');
+});
+test('CLI-only 任务可兼任评审与辩手，候选层不得按 cli 标记排除', () => {
+  const source = readSource('src/main/index.ts');
+  const reviewSection = source.slice(source.indexOf('review: async'), source.indexOf('debatePlan: async'));
+  const debateSection = source.slice(source.indexOf('debatePlan: async'), source.indexOf('contextRecovery: async'));
+  assert.doesNotMatch(reviewSection, /!item\.cli/, 'CLI 是模型源，不能因非流式被踢出 reviewer');
+  assert.doesNotMatch(debateSection, /!item\.cli/, 'CLI 是模型源，不能因非流式被踢出辩手');
+  assert.match(reviewSection, /selectPlanReviewCandidates\(candidates, allowedIds\)/);
+  assert.match(debateSection, /selectPlanReviewCandidates\(candidates, allowedIds\)/);
+  assert.match(debateSection, /cliAnswerAgents\.find\(agent => agent\.id === leadId\)/);
+  assert.match(debateSection, /ids: allowedIds/, '显式空名单必须下传，不能被解释成全部候选');
+});
 test('规划主导规则由装配函数递出来，两条入口共用一份', () => {
   assert.match(mainIndex, /let planningLeadPicker/, '模块级 ref：网页 adapter 之外的那份规则');
   assert.match(mainIndex, /planningLeadPicker = pickPlanningAdapter;/, '会话转交与新建任务必须是同一个函数');

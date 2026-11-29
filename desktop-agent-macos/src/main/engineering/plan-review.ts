@@ -568,12 +568,25 @@ export function summarizePlanDebate(input: {
 }
 
 
-/** 方案评审只允许任务选定的模型；没传选择时才保留调用方候选。 */
+/** 方案评审只允许任务选定的模型；显式空名单表示不派任何模型。 */
 export function filterDebateCandidates<T extends { id: string }>(
   candidates: readonly T[],
   allowedIds?: readonly string[]
 ): T[] {
-  const allowed = new Set(allowedIds ?? []);
-  if (allowed.size === 0) return [...candidates];
+  if (allowedIds === undefined) return [...candidates];
+  const allowed = new Set(allowedIds);
   return candidates.filter(candidate => allowed.has(candidate.id));
+}
+
+/**
+ * 方案评审/执行审核的候选：排除网页，但保留用户勾选的 CLI。
+ *
+ * AGENTS.md §9.1：CLI 与本地/云端模型同属模型源，可以兼任 reviewer/challenger；
+ * 不得因为它是命令行进程就把它从角色里删掉，再让同一源的角色降级或补源。
+ */
+export function selectPlanReviewCandidates<T extends { id: string; type: string }>(
+  candidates: readonly T[],
+  allowedIds?: readonly string[]
+): T[] {
+  return filterDebateCandidates(candidates.filter(candidate => candidate.type !== 'web'), allowedIds);
 }
