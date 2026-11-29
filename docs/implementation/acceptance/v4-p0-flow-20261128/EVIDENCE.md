@@ -322,10 +322,10 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
 | P0-A01 | 简单任务不进无必要的完整评审 | `check-review-trigger` #1、`check-plan-review` #8、`check-collab-budget` #2 | run1/2/3a 全部 `reviewProgressEvents=0` 且跳过原因可读 | **通过** |
 | P0-A02 | 普通任务适度分析 + 必要验证 | `check-plan-review` #9、`check-exec-review` #1/#2 | run5/run6d normal 写盘计划两次被接受（`writeStepRounds=1`×2）；写失败后验证拒绝按完成收尾、修复轮真机开出来（run6d）；runF3 正向链闭合——新文件一次写对、7 步全成 0 败、独立复跑红转绿、`goal.fit` MET、`completed`（[run-F3](run-f3-success/README.md)） | **通过**（失败修复侧与成功交付侧都有真机正向样本） |
 | P0-A03 | 复杂任务保留深度分析与必要设计 | `check-plan-review` #10/#24、`check-collab-budget` #1 | run6d complex 只读摸底轮 6 步全成、决策正确 PARTIAL 开新轮（run5 同场假完成已不复现）；runF3 补了带写盘的成功交付链（单模块 L1，`fs.mkdir+fs.writeFile+diagnostics+test.run`） | **部分**（摸底轮与写盘成功链已复验；L2 多文件写盘样本仍缺，归 P1 采集） |
-| P0-A04 | 真实分歧能触发辩论 | `check-plan-review` #14/#24、`check-plan-debate` #3、`check-review-trigger` #4 | **零样本**：run1~run5 全部归档 `debatesCompleted=0`；run5 risky 死在第 2 轮规划期 | **未验收**（§6） |
+| P0-A04 | 真实分歧能触发辩论 | `check-plan-review` #14/#24、`check-plan-debate` #3、`check-review-trigger` #4 | **已有正向样本**：[run-f1f2-deep](run-f1f2-deep/README.md) 设计任务 `kind=design` → `risk=L3` → 主导模型五段给出 3 条真辩题（`config.seed.topics` 逐字一致）→ `plan.debated status=completed`（`rounds=1/maxRounds=3`，如实记「超出时间预算（300 秒）」）→ 结论以 `model.decision.snapshot` 进入本轮决策；run1~run5 的 `debatesCompleted=0` 已由 #76/#77/#78/#79/#80 批修打通 | **通过**（单源兼任四角色，未补模型；深度受 300 秒预算限制，见 run README §4） |
 | P0-A05 | 无真实分歧不触发辩论 | `check-plan-review` #15/#16/#22、`check-plan-debate` #4 | run2/3a 每场 `debatesSkipped` = 计划轮数，原因点名「未进入方案评审」；run5 全部跳过带 factors | **通过** |
 | P0-A06 | 低风险且验证通过不强制模型审核 | `check-exec-review` #1/#2、`check-collab-budget` #3 | run2 simple 3 次 / normal 4 次全 `modelSkipped`；run5 normal 写失败轮模型审核真调用、L0 轮照旧跳过——两侧都按风险走 | **通过** |
-| P0-A07 | 高风险必要独立审核仍在 | `check-exec-review` #4/#5/#7、`check-collab-budget` #3 | 未采到（run5 risky 的 L3 计划未面世） | **未验收**（待 L3 真机） |
+| P0-A07 | 高风险必要独立审核仍在 | `check-exec-review` #4/#5/#7 + 新增 3 例等待语义、`check-collab-budget` #3 | [run-f1f2-deep](run-f1f2-deep/README.md) L3 计划获批后执行，`review.ready` 落 `backend=rules`，原因写明「独立评审没有完成（评审超时）」，随后 `cycle.decision.created(REPAIR)` 与 `review.disposition(accepted, repairRoundId)` 齐备——触发与并入唯一决策已真机成立，缺的只是模型层真返回：`review.ts` 的 90 秒总墙钟把活跃评审掐死（同模型一份陈述跑约 4 分钟），已改「静默 120 秒 + 总量 420 秒」的流式等待（#81），修后复验记在本场 README §3 | **部分**（触发链与降级可解释已真机验证；`backend=model` 正向样本待 #81 修后复采） |
 | P0-A08 | 审核发现问题能形成可执行修复 | `check-exec-review` #10/#12、`check-repair-loop`、`check-review-closure` | run6d normal 模型审核第二次真机真调用、verdict「需修复」点名写失败；修复轮真机连开三轮（#60 复验通过）；「按审核意见修到完成」正向链未闭合（对端模型未按指引重写，§6 第 12 条） | **部分**（审核→修复轮已真机闭环；修到完成缺） |
 | P0-A09 | 验证失败不得直接判完成 | `check-unified-decision` #1/#9、`check-protocol` #38~#46、`check-task-fault` | run1 旁路由 `b029333` 收口；run5 complex 第二种假完成（#61）由 `3e1a4c2` 修复；run6d complex 同提示词复验：只读摸底轮判 PARTIAL 开新轮，五场无一假完成 | **通过**（两种假完成形态都已真机修复并复验） |
 | P0-A10 | 自动续轮服从统一 Cycle Decision | `check-unified-decision` #2/#3/#4/#8 | run3a 四步决策链逐条带 `reason`；run5 normal 暴露误分类拦死修复轮（#60，已修）；run5 risky REANALYZE 留痕正确 | **通过**（出口唯一性成立；#60 属输入误分类，不在本条范围） |
@@ -337,10 +337,13 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
 1. **十项任务集（§10.2）没跑全。** run1~run5 只覆盖 1 只读理解、2/3 单/多文件修改、6 高风险、
    以及部分 8 通道故障（run3a normal、run5 risky 两次 CDP 超时中断）。缺 5 架构方案比较、
    7 真实设计分歧、9 中途改目标、10 长任务暂停恢复。5 与 7 恰好是 Deep 路径的两个入口，
-   也就是 A04/A07 的缺口来源。
-2. **归档里不存在任何一场完成的辩论。** 整改前是「按设置关闭了辩论」，整改后是「L0/L1 不进评审」——
-   两种原因不同，但结果相同：`plan.debated` 一直是 skipped。所以 P0-A04 目前只有表驱动断言，
-   没有真机正向样本，不能宣布「必要辩论仍然有效」已通过真机验证。
+   也就是 A04/A07 此前的缺口来源——7 已在 2026-11-29 的 [run-f1f2-deep](run-f1f2-deep/README.md) 采到
+   （设计任务 → L3 → 真辩题 → 辩论完成），5 与 9、10 仍缺。
+2. **归档里现在有一场完成的辩论了。** 整改前是「按设置关闭了辩论」，中期是「L0/L1 不进评审」，
+   两者都让 `plan.debated` 一直是 skipped；2026-11-29 的 [run-f1f2-deep](run-f1f2-deep/README.md) 用
+   `kind=design` 的任务形状把 L3 逼出来，拿到 `status=completed` 与三条模型给出的辩题，A04 因此转「通过」。
+   仍要说清边界：那一场只跑到 1/3 轮（预算 300 秒 vs 单源一份陈述约 4 分钟），
+   「多轮真交锋」的深度样本还没有，归 P1 与无人值守长跑一起采。
 3. **模型调用次数与 token 没有任务级记账。** `BudgetUsage.modelCalls` 现网为 null（归 A08 待办），
    本文所有次数都由事件推导，能说明「谁被调了」，不能说明「花了多少 token」。
 4. **`plan.debated` 只有一个发射点**（orchestrator.ts 的 `plan.debated` emit），带的是
@@ -417,7 +420,10 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
     探针的 `recheckVerification`（重判定路径按设计只重算本轮、不发周期决策事件），autoContinue 的
     COMPLETE→finish_completed 自动收口仍未采样，归 P1-01 长跑；`approvePlan` 一次 CDP 回包丢失
     （主进程已收到，`sendOnce` 设计覆盖）；模型审核在 L1 即真调用（与 A06 的 run5 normal 现场一致），
-    A07 要的「被接受的 L3 计划」独立审核正向样本仍归 F2 设计任务采集。
+    A07 要的「被接受的 L3 计划」独立审核正向样本在 F2 设计任务上采到了**触发**、没采到**返回**：
+    审核层原来只有一个 90 秒总墙钟，慢模型的完整评审必然被掐死并降级为规则版（缺陷 #81，
+    已改「连续静默 120 秒 / 总量 420 秒」的流式等待），修后复验记在
+    [run-f1f2-deep README §3](run-f1f2-deep/README.md)。
 
 ## 7. 复算方法
 

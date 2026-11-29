@@ -89,11 +89,78 @@ export function structureReviewIssues(issues: readonly string[], reviewKey: stri
   });
 }
 
+/**
+ * 独立评审的等待上限。
+ *
+ * 原来只有 `timeoutMs` 一个总墙钟（缺省 90 秒），真机 2026-11-29 的 L3 设计任务上
+ * 每一轮都写成「独立评审没有完成（评审超时），已退回规则版」：同一个模型光写一份
+ * 辩方陈述就吐了 1.9 万 token、跑了约 4 分钟，90 秒总上限使它必然被掐死——A07 要
+ * 的「模型审核真调用」在这类任务上就永远采不到。语义与五段汇总（#76）对齐：
+ * 流还在动就继续等，连续静默到 `REVIEW_IDLE_MS` 或总量到 `REVIEW_MAX_MS` 才停。
+ */
+export const REVIEW_IDLE_MS = 120_000;
+export const REVIEW_MAX_MS = 420_000;
+
+/**
+ * 独立评审的等待语义：流还在动就继续等，连续静默或总量到顶才停。
+ *
+ * 五段汇总（#76）已经踩过一次同样的坑，这里是审核层的那一份：以前调用方只给一个
+ * 90 秒总墙钟，慢模型写完整份评审必然被掐死，审核层每一轮都退回规则版——A07 要的
+ * 「模型审核真调用」在 L3 设计任务上永远采不到。截断的半份评审不冒充完整结论：
+ * 到点/静默一律抛出原因，由 `reviewExecution` 按「本次没审成」降级并如实写明。
+ */
+export async function collectReviewStream(input: {
+  run: (
+    emit: (chunk: { text?: string; reset?: boolean }) => void,
+    signal: AbortSignal
+  ) => Promise<{ text?: string } | undefined>;
+  /** 连续多久没有新输出算通道停住。 */
+  idleMs?: number;
+  /** 总时长上限（兜底）。 */
+  maxMs?: number;
+  /** 每次有新内容时回调，供界面把「评审正在写」显示出来。 */
+  onActivity?: (accumulated: string) => void;
+}): Promise<string> {
+  const idleMs = input.idleMs ?? REVIEW_IDLE_MS;
+  const maxMs = input.maxMs ?? REVIEW_MAX_MS;
+  const secondsOf = (ms: number) => (ms >= 1000 ? String(Math.round(ms / 1000)) : (ms / 1000).toFixed(1));
+  const controller = new AbortController();
+  let stopNote: string | null = null;
+  let accumulated = '';
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const armIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      stopNote = `连续 ${secondsOf(idleMs)} 秒没有输出`;
+      controller.abort();
+    }, idleMs);
+  };
+  const overallTimer = setTimeout(() => {
+    stopNote = `总时长超出 ${secondsOf(maxMs)} 秒上限`;
+    controller.abort();
+  }, maxMs);
+  armIdle();
+  try {
+    const answer = await input.run(chunk => {
+      if (chunk.reset) accumulated = chunk.text ?? '';
+      else if (chunk.text) accumulated += chunk.text;
+      armIdle();
+      input.onActivity?.(accumulated);
+    }, controller.signal);
+    if (stopNote) throw new Error(stopNote);
+    return String(answer?.text ?? accumulated).trim();
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer);
+    clearTimeout(overallTimer);
+  }
+}
+
 export interface ReviewOptions {
   /** 独立评审模型的调用口；不给就用规则版。 */
   ask?: (material: string) => Promise<string>;
   reviewer?: string;
   now?: () => number;
+  /** 总墙钟兜底；活跃流的判停看的是静默时长（`REVIEW_IDLE_MS`），不在此处。 */
   timeoutMs?: number;
   /**
    * 工作区根目录。用来判断「写到工作区之外」这条安全事实；
@@ -734,8 +801,9 @@ export async function reviewExecution(
     const text = await Promise.race([
       ask(material),
       new Promise<string>((_, reject) => {
-        // 评审已经回来就撤掉定时器：否则每次成功评审还会挂着 90 秒的空转。
-        timeout = setTimeout(() => reject(new Error('评审超时')), options.timeoutMs ?? 90_000);
+        // 评审已经回来就撤掉定时器：否则每次成功评审还会挂着一段空转的定时器。
+        // 这条只是兜底——真正的判停在流式层（连续静默 / 总上限），它带着更准确的原因。
+        timeout = setTimeout(() => reject(new Error('评审超时')), options.timeoutMs ?? REVIEW_MAX_MS + 30_000);
       })
     ]);
     const verdict = text.trim();

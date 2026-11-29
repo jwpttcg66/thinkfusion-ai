@@ -1,0 +1,46 @@
+[
+  {
+    "type": "model.participation.selected",
+    "at": 1795954087681,
+    "taskId": "ef509c2f-efba-4cd6-9b87-d887d33b4c0f",
+    "decisionId": "pd:ef509c2f-efba-4cd6-9b87-d887d33b4c0f:planning:1795954087680",
+    "stage": "planning",
+    "risk": "L3",
+    "debate": "required",
+    "modelReview": "required",
+    "maxExtraModels": 2,
+    "ecoGate": {
+      "sufficiency": "sufficient",
+      "formalRolesBlocked": false,
+      "reason": "ECO sufficient",
+      "contextVersion": 3
+    },
+    "participants": [
+      {
+        "participantId": "user:超算:GLM-5.3-Flash",
+        "roles": [
+          "lead",
+          "architect",
+          "challenger",
+          "reviewer"
+        ],
+        "reason": "用户指定参与（L3 · lead）；可用源少于角色数，同一源兼任 architect+challenger+reviewer"
+      }
+    ],
+    "excluded": [],
+    "reasons": [
+      "阶段 planning",
+      "风险 L3",
+      "辩论=required",
+      "模型审核=required",
+      "遵守用户选定模型",
+      "ECO sufficient",
+      "ECO ctx v3"
+    ],
+    "userPinned": true,
+    "eventId": "6f1ad3c4-cf8a-49cb-b9c2-e12607b211b7",
+    "runId": "ef509c2f-efba-4cd6-9b87-d887d33b4c0f",
+    "sequence": 81114,
+    "phase": "execution"
+  }
+]

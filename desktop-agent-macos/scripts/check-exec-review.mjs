@@ -18,6 +18,7 @@ import test from 'node:test';
 import {
   applyReviewDispositions,
   collectExecutionFacts,
+  collectReviewStream,
   reviewDecisionInput,
   reviewExecution,
   ruleReview,
@@ -290,6 +291,57 @@ test('模型审核超时：按规则结果降级并明写审核未完成', async
   assert.match(verdict.verdict, /独立评审没有完成（评审超时）/);
   assert.equal(verdict.modelReview?.model, false);
   assert.match(verdict.reviewSkippedReason ?? '', /模型审核未完成/);
+});
+
+// A10b：评审等待语义（2026-11-29 真机：90 秒总墙钟把活跃评审掐死，A07 采不到正向样本）
+
+test('评审流一直有输出时不被静默看门狗掐断（总上限仍兜底）', async () => {
+  const started = Date.now();
+  const text = await collectReviewStream({
+    idleMs: 60,
+    maxMs: 2_000,
+    run: emit => new Promise(resolve => {
+      let ticks = 0;
+      const timer = setInterval(() => {
+        ticks += 1;
+        emit({ text: '段' });
+        if (ticks === 12) {
+          clearInterval(timer);
+          resolve({ text: '【结论】通过' });
+        }
+      }, 20);
+    })
+  });
+  assert.equal(text, '【结论】通过');
+  assert.ok(Date.now() - started > 60, '用例本身要跑过 idleMs，否则没测到看门狗');
+});
+
+test('评审流静默到点：按原因抛出，半份文本不冒充完整结论', async () => {
+  await assert.rejects(
+    () => collectReviewStream({
+      idleMs: 40,
+      maxMs: 2_000,
+      run: emit => new Promise(resolve => {
+        emit({ text: '【结论】这条评审还没写完' });
+        setTimeout(() => resolve({ text: '【结论】这条评审还没写完' }), 400);
+      })
+    }),
+    /秒没有输出/
+  );
+});
+
+test('评审总上限到点仍然停表：静默看门狗不会把等待变成无限', async () => {
+  await assert.rejects(
+    () => collectReviewStream({
+      idleMs: 5_000,
+      maxMs: 80,
+      run: emit => new Promise(resolve => {
+        const timer = setInterval(() => emit({ text: '段' }), 20);
+        setTimeout(() => { clearInterval(timer); resolve({ text: '没到终点' }); }, 1_000);
+      })
+    }),
+    /总时长超出/
+  );
 });
 
 test('模型审核抛错：退回规则结论，规则发现的问题仍然保留', async () => {
