@@ -61,6 +61,7 @@ git push -u origin main
 
 - **版权人**：`LICENSE` 现在是 `Copyright (c) 2026 ThinkFusion contributors`，
   要写个人或组织名就改这一行。
-- **版本标签**：`package.json` 是 `0.3.0`，仓库里的标签是辩论基线
-  `debate-v4.1-p0-baseline-20261116` / `debate-v4.1-p2-foundation`，没有 `v0.3.0`。
+- **版本标签**：`package.json` 是 `0.3.0`，仓库当前**没有任何标签**——2026-11-29 清理时把辩论基线
+  `debate-v4.1-p0-baseline-20261116` / `debate-v4.1-p2-foundation` 连同远端一并删掉了（它们指向的提交仍在
+  历史里，需要时按哈希重建即可，见 `git log --all --oneline | grep 14be42a`）。
   要对齐就打 `git tag -a v0.3.0 -m "ThinkFusion v0.3.0"`；标签推上去不方便改，不想发 Release 就先别打。
