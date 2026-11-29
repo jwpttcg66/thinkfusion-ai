@@ -120,11 +120,19 @@ export async function collectReviewStream(input: {
   maxMs?: number;
   /** 每次有新内容时回调，供界面把「评审正在写」显示出来。 */
   onActivity?: (accumulated: string) => void;
+  /** 任务取消/暂停信号；与本地静默/总上限任一触发都会停止等待。 */
+  signal?: AbortSignal;
 }): Promise<string> {
   const idleMs = input.idleMs ?? REVIEW_IDLE_MS;
   const maxMs = input.maxMs ?? REVIEW_MAX_MS;
   const secondsOf = (ms: number) => (ms >= 1000 ? String(Math.round(ms / 1000)) : (ms / 1000).toFixed(1));
   const controller = new AbortController();
+  const onAbort = () => {
+    stopNote = '任务已取消或暂停';
+    controller.abort();
+  };
+  input.signal?.addEventListener('abort', onAbort, { once: true });
+  if (input.signal?.aborted) onAbort();
   let stopNote: string | null = null;
   let accumulated = '';
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -152,6 +160,7 @@ export async function collectReviewStream(input: {
   } finally {
     if (idleTimer) clearTimeout(idleTimer);
     clearTimeout(overallTimer);
+    input.signal?.removeEventListener('abort', onAbort);
   }
 }
 

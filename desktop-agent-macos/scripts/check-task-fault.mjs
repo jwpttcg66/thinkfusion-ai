@@ -418,6 +418,57 @@ test('真跑 fail()：受阻/超预算遇上通道故障只留 fault，不发终
   assert.equal(events.filter(event => event.type === 'task.failed').length, 1);
 });
 
+test('用户取消执行后审核时，审核信号必须被 abort，不能继续跑独立评审', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'tf-fault-review-cancel-'));
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => {
+    events.push(event);
+    if (event.taskId) store.appendEvent({ ...event, eventId: `ev_${String(events.length)}`, runId: event.taskId });
+  };
+  const tasks = new TaskManager(store, emit);
+  let reviewSignal = null;
+  const orch = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => ({ cancelWait: () => {} }),
+    emit,
+    dbPath: () => path.join(dir, 'journal.json'),
+    review: async (_report, _plan, _task, signal) => {
+      reviewSignal = signal;
+      return new Promise(resolve => {
+        signal?.addEventListener('abort', () => resolve({
+          reviewer: '本机规则', backend: 'rules', verdict: '审核已取消', issues: [], needsFix: false,
+          modelReview: { model: false, reason: '任务已取消', factors: [] }, at: Date.now()
+        }), { once: true });
+      });
+    }
+  });
+  const task = tasks.create({ prompt: '取消审核', permissionPreset: 'read-only', workspaceRoot: dir });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'plan_ready');
+  tasks.transition(task.taskId, 'awaiting_approval');
+  tasks.transition(task.taskId, 'executing');
+  tasks.transition(task.taskId, 'verifying');
+  const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: 'x' });
+  const stored = {
+    planId: 'p1', taskId: task.taskId, roundId: round.roundId,
+    plan: plan([{ id: 's1', tool: 'fs.readFile', args: { path: 'a' } }], { taskId: task.taskId, roundId: round.roundId }),
+    contentHash: 'h', approvalStatus: 'approved', createdAt: Date.now()
+  };
+  store.insertPlan(stored);
+  const closing = orch.finishPlanExecution(tasks.get(task.taskId), stored, {
+    protocol: 'desktop-agent/v1', type: 'execution_report', taskId: task.taskId,
+    roundId: round.roundId, planId: 'p1', status: 'cancelled', nextAction: 'stop',
+    errors: [], createdAt: Date.now(), results: []
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await orch.cancel(task.taskId);
+  await closing;
+  assert.ok(reviewSignal, '编排器必须把取消信号传给审核依赖');
+  assert.equal(reviewSignal.aborted, true);
+  assert.equal(tasks.get(task.taskId).status, 'cancelled');
+});
 test('存储：解释停止原因的那几条事件不许被 800 条窗口挤掉', () => {
   const main = read('src/main/store.ts');
   const region = main.slice(main.indexOf('const KEEP_FOREVER'), main.indexOf(']);', main.indexOf('const KEEP_FOREVER')));

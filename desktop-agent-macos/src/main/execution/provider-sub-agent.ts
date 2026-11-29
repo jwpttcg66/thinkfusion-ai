@@ -76,7 +76,18 @@ export class ProviderBackedSubAgent implements SubAgent {
 
   async ask(task: SubAgentTask): Promise<SubAgentAnswer> {
     const { requestId, request } = this.requestOf(task);
-    const response = await this.provider.generate(request);
+    if (task.signal?.aborted) {
+      this.provider.cancel(requestId);
+      throw new Error('这次提问被取消了');
+    }
+    const onAbort = () => this.provider.cancel(requestId);
+    task.signal?.addEventListener('abort', onAbort, { once: true });
+    let response;
+    try {
+      response = await this.provider.generate(request);
+    } finally {
+      task.signal?.removeEventListener('abort', onAbort);
+    }
     const supportsSystemHash = this.provider.supportsSystemHash ?? false;
     const systemHash = response.systemHash ?? this.provider.systemHashFor?.(request);
     return {

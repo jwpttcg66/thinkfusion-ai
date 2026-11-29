@@ -375,6 +375,34 @@ test('声明非流式的成员走固定时限，不套用流式静默看门狗',
 });
 
 
+test('非流式辩论超时会 abort 调用，不能只记失败不停进程', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-debate-nonstream-timeout-'));
+  const store = new DebateStore(dir);
+  let signalAborted = false;
+  const orchestrator = new DebateOrchestrator(store, {
+    ask: async (_agentId, task) => new Promise((_resolve, reject) => {
+      task.signal?.addEventListener('abort', () => {
+        signalAborted = true;
+        reject(new Error('已取消'));
+      }, { once: true });
+    }),
+    canStream: () => false,
+    onStream: () => {}
+  });
+  try {
+    const started = orchestrator.start(QUESTION, config({
+      maxRounds: 1,
+      convergenceStop: false,
+      budget: { stageTimeoutMs: 60, maxConcurrency: 2 }
+    }));
+    const done = await orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(signalAborted, true);
+    assert.ok(done.rounds[0].failures.length > 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('seed 基准材料用中性标题，来源由每段的【…】标签给出', () => {
   const context = seedContextText({
     positions: ['【Kimi】来自网页的回答', '【本地模型】来自模型的回答', '【CLI】来自命令行的回答'],

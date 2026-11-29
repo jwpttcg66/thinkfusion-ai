@@ -733,13 +733,17 @@ export class DebateOrchestrator {
     }
 
     const timeoutMs = Math.max(1, Math.min(stageTimeoutMs, remaining));
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const call = this.deps.ask(agentId, task);
+    const call = this.deps.ask(agentId, { ...task, signal: controller.signal, timeoutMs });
     try {
       return await Promise.race([
         call,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`等待模型响应超时（${String(Math.round(timeoutMs / 1000))} 秒）`)), timeoutMs);
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error(`等待模型响应超时（${String(Math.round(timeoutMs / 1000))} 秒）`));
+          }, timeoutMs);
         })
       ]);
     } finally {

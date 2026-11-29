@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ProviderPlanningAdapter } from '../out-test/main/execution/provider-planning-adapter.js';
+import { ProviderBackedSubAgent } from '../out-test/main/execution/provider-sub-agent.js';
 
 function agent(available = true) {
   return {
@@ -81,6 +82,40 @@ test('Provider 规划把外层 requestId 传给流式与非流式调用，取消
     assert.equal(cancelledId, `outer-${String(streaming)}`);
     if (streaming) assert.equal(seenTask?.signal?.aborted, true);
   }
+});
+test('非流式规划超时也必须取消真实 Provider 请求', async () => {
+  let cancelledId = null;
+  const agent = {
+    id: 'cloud', label: 'Cloud', sourceType: 'cloud', provider: { id: 'cloud' },
+    health: async () => ({ available: true }),
+    ask: async () => new Promise(() => {}),
+    cancel: requestId => { cancelledId = requestId; }
+  };
+  const adapter = new ProviderPlanningAdapter(agent, 30);
+  const sent = await adapter.sendMessage('plan', 'timeout-request');
+  await assert.rejects(() => adapter.waitForAnswer('timeout-request', sent.snapshotBefore, 1000), /超时/);
+  assert.equal(cancelledId, 'timeout-request');
+});
+test('ProviderBackedSubAgent 非流式 ask 也响应 AbortSignal', async () => {
+  let cancelledId = null;
+  const provider = {
+    id: 'cloud', label: 'Cloud', type: 'cloud',
+    health: async () => ({ available: true }),
+    generate: () => new Promise((_resolve, reject) => {
+      provider.cancel = requestId => {
+        cancelledId = requestId;
+        reject(new Error('已取消'));
+      };
+    }),
+    cancel: () => {}
+  };
+  const agent = new ProviderBackedSubAgent(provider);
+  const controller = new AbortController();
+  const pending = agent.ask({ question: 'plan', stage: 'initial', requestId: 'signal-request', signal: controller.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(() => pending, /取消/);
+  assert.equal(cancelledId, 'signal-request');
 });
 test('Provider 不可用时 status 明确', async () => {
   const adapter = new ProviderPlanningAdapter(agent(false));

@@ -6327,7 +6327,7 @@ app.whenReady().then(async () => {
     onReport: (task, report) => recordExecutionReport(traceStore, task, report, emitConversation),
     // 独立评审优先用本地/云端模型，不用刚才做规划的那个网页通道。
     // 一个可用模型都没有时 reviewExecution 会退回规则版并明写 backend。
-    review: async (report, plan, task) => {
+    review: async (report, plan, task, taskSignal) => {
       // 独立评审只从任务实际勾选的源里选；CLI 与 API 模型同属模型源，
       // 用户只选一个源时可以由它兼任 reviewer，不能补源或降级成「没审过」。
       const allowedIds = task.debateAgentIds ?? [];
@@ -6355,11 +6355,17 @@ app.whenReady().then(async () => {
               const askStream = reviewer.askStream;
               if (!askStream) {
                 const controller = new AbortController();
+                const onTaskAbort = () => controller.abort();
+                taskSignal?.addEventListener('abort', onTaskAbort, { once: true });
+                if (taskSignal?.aborted) onTaskAbort();
                 const requestId = `review:${plan.taskId}:${plan.roundId}:${reviewer.id}`;
                 const timer = setTimeout(() => controller.abort(), REVIEW_MAX_MS);
                 return reviewer.ask({ ...reviewTask, requestId, signal: controller.signal })
                   .then(answer => answer.text)
-                  .finally(() => clearTimeout(timer));
+                  .finally(() => {
+                    clearTimeout(timer);
+                    taskSignal?.removeEventListener('abort', onTaskAbort);
+                  });
               }
               let pulse = 0;
               return collectReviewStream({
@@ -6369,6 +6375,7 @@ app.whenReady().then(async () => {
                   };
                   return askStream.call(reviewer, { ...reviewTask, signal }, onDelta);
                 },
+                signal: taskSignal,
                 // 撰写评审时也要看得见：否则界面只剩等待，像卡住（同五段结论）。
                 onActivity: text => {
                   const at = Date.now();

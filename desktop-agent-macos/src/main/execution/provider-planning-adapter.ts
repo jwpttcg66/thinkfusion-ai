@@ -160,6 +160,7 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           this.controllers.get(requestId)?.abort();
+          this.agent.cancel?.(requestId);
           const progress = this.progress.get(requestId);
           const detail = progress
             ? `模型只输出了 ${progress.reasoning} 字符推理，没有计划文本。请换一个非推理模型，或取消后重试。`

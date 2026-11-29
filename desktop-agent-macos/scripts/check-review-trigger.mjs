@@ -181,6 +181,18 @@ test('评审能力已接入但没有可用成员时必须失败关闭，不能�
     /没有可用成员|未经评审/
   );
 });
+test('web 规划源不占评审参与者名额，实际评审只记录模型/CLI', async () => {
+  fresh();
+  const taskId = tasks.create({
+    prompt: '网页主导的工程评审', permissionPreset: 'workspace-write', workspaceRoot: workspace,
+    planDebate: 'auto', debateAgentIds: ['web:chatgpt', 'm1']
+  }).taskId;
+  const { calls, fn } = calling(['m1']);
+  await runReview(taskId, PLANS.multiWrite, fn);
+  const selected = events.filter(event => event.type === 'model.participation.selected').at(-1);
+  assert.deepEqual(selected?.participants.map(item => item.participantId), ['m1']);
+  assert.deepEqual(calls[0].debateAgentIds, ['m1']);
+});
 test('ECO 复用：上一轮的包没过期就沿用，不重读已核验的文件', async () => {
   fresh();
   const taskId = taskWith('auto');

@@ -159,7 +159,7 @@ export interface OrchestratorDeps {
    * V2.1：执行后的独立 Review。可选——现有测试与「只跑 Runtime」的场景
    * 不提供它时，整条执行链路和以前一模一样。
    */
-  review?: (report: ExecutionReport, plan: AgentPlan, task: AgentTask) => Promise<ReviewVerdict>;
+  review?: (report: ExecutionReport, plan: AgentPlan, task: AgentTask, signal?: AbortSignal) => Promise<ReviewVerdict>;
   /**
    * 逐次审批的粒度。不传时按 `mutating`（只问有副作用的步骤）。
    *
@@ -956,8 +956,15 @@ export class AgentOrchestrator {
       reviewSkippedReason?: string;
     } | null = null;
     if (this.deps.review) {
+      const reviewController = new AbortController();
+      const reviewWatcher = setInterval(() => {
+        const status = this.tasks.get(task.taskId).status;
+        if (['cancel_requested', 'cancelling', 'cancelled', 'pause_requested', 'pausing', 'paused', 'interrupted', 'failed', 'completed'].includes(status)) {
+          reviewController.abort();
+        }
+      }, 200);
       try {
-        const verdict = await this.deps.review(report, plan, task);
+        const verdict = await this.deps.review(report, plan, task, reviewController.signal);
         // 用户在往轮点过的「拒绝/暂缓」必须先叠回来再喂统一决策，否则同一条
         // 问题每轮都是新 pending，修复轮关不掉（任务书 A05）。
         const issueDetails = applyReviewDispositions(
@@ -996,7 +1003,18 @@ export class AgentOrchestrator {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         this.deps.emit({ type: 'log', at: Date.now(), taskId: task.taskId, level: 'warn', message: `独立评审没有完成：${detail}` });
+      } finally {
+        clearInterval(reviewWatcher);
       }
+    }
+    // 审核期间用户可能暂停/取消/中断；评审可以降级返回，但不能把任务从用户
+    // 选定的落点重新拖回 verifying/report_pending。
+    if (['cancel_requested', 'cancelling', 'cancelled', 'pause_requested', 'pausing', 'paused', 'interrupted', 'failed', 'completed'].includes(this.tasks.get(task.taskId).status)) {
+      this.deps.emit({
+        type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
+        message: `任务已${this.tasks.get(task.taskId).status}，独立评审不再改变任务落点。`
+      });
+      return;
     }
     this.emitCycleStage(
       task.taskId,
@@ -3023,14 +3041,15 @@ export class AgentOrchestrator {
       taskId,
       package: ecoPackage
     });
+    const reviewMemberIds = (task.debateAgentIds ?? []).filter(id => !id.startsWith('web:'));
     const participation = applyEcoGateToDecision(
       decideParticipation({
         workId: taskId,
         stage: 'planning',
         risk,
-        candidates: (task.debateAgentIds ?? []).map(id => ({ id, available: true })),
-        selectedIds: task.debateAgentIds,
-        userPinned: Boolean(task.debateAgentIds && task.debateAgentIds.length > 0)
+        candidates: reviewMemberIds.map(id => ({ id, available: true })),
+        selectedIds: reviewMemberIds,
+        userPinned: reviewMemberIds.length > 0
       }),
       ecoPackage.sufficiency,
       { contextVersion: ecoPackage.contextVersion }
