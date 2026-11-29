@@ -1,0 +1,44 @@
+{
+  "note": "attempt5：L3 · debate=required · modelReview=required · 单参与者（修复前角色只有 lead）。",
+  "event": {
+    "type": "model.participation.selected",
+    "at": 1795920204276,
+    "taskId": "3de8a930-a593-4ffb-a90e-1fc40c5aadbc",
+    "decisionId": "pd:3de8a930-a593-4ffb-a90e-1fc40c5aadbc:planning:1795920204275",
+    "stage": "planning",
+    "risk": "L3",
+    "debate": "required",
+    "modelReview": "required",
+    "maxExtraModels": 2,
+    "ecoGate": {
+      "sufficiency": "sufficient",
+      "formalRolesBlocked": false,
+      "reason": "ECO sufficient",
+      "contextVersion": 3
+    },
+    "participants": [
+      {
+        "participantId": "user:超算:GLM-5.3-Flash",
+        "roles": [
+          "lead"
+        ],
+        "reason": "用户指定参与（L3 · lead）"
+      }
+    ],
+    "excluded": [],
+    "reasons": [
+      "阶段 planning",
+      "风险 L3",
+      "辩论=required",
+      "模型审核=required",
+      "遵守用户选定模型",
+      "ECO sufficient",
+      "ECO ctx v3"
+    ],
+    "userPinned": true,
+    "eventId": "f302bd6c-2133-428b-8c7b-2037fade6f70",
+    "runId": "3de8a930-a593-4ffb-a90e-1fc40c5aadbc",
+    "sequence": 35511,
+    "phase": "execution"
+  }
+}
