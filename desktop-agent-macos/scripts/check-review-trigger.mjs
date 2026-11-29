@@ -239,8 +239,11 @@ test('跳过也留痕：plan.debated 无条件发出，debateRequired 透传给�
   const source = readFileSync(join(root, 'src/main/orchestrator.ts'), 'utf8');
   const callAt = source.indexOf('const debate = await this.reviewPlanWithDebate(');
   assert.ok(callAt > 0, '计划轮收尾处应当调用 reviewPlanWithDebate');
-  const after = source.slice(callAt, callAt + 400);
+  // 窗口要罩住「transition → 审批窗起点 → emit」这三步：#80 把 approvalOpenedAt
+  // 插在中间，400 字节的窗刚好把它切在断言之外，锁的是错的东西。
+  const after = source.slice(callAt, callAt + 700);
   assert.match(after, /type: 'plan\.debated'/, '评审结果（含 skipped）必须落事件');
+  assert.match(after, /approvalOpenedAt: Date\.now\(\)/, '审批窗必须从门开那一刻起算，否则评审耗时吃掉窗口');
   assert.doesNotMatch(after, /if \(debate\)/, '返回类型已不是 null，不该再有条件留痕');
   assert.match(source, /debateRequired: decision\.debateRequired/, '评审/辩论解耦的判定要传到能力入口');
   // ECO 读取只能出现在评审门禁之后（reviewRequired 为假就先 return）。

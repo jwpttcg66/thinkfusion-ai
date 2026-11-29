@@ -230,7 +230,7 @@ import { WorkspaceStore } from './workspace-store';
 import { WorkspaceListStore } from './workspace-list-store';
 import { runSearchTest, saveSearchSettings, viewSearchSettings } from './search-settings';
 import { SEARCH_PROVIDERS, type SearchProvider } from '../shared/search';
-import { reviewExecution } from './engineering/review';
+import { reviewExecution, collectReviewStream, REVIEW_MAX_MS } from './engineering/review';
 import {
   filterDebateCandidates,
   buildPlanReviewLeadAsk,
@@ -6337,11 +6337,45 @@ app.whenReady().then(async () => {
             reviewer: reviewer.label,
             // 越界写入这条安全事实要有工作区才判得出；拿不到就不判，不拿猜测当真。
             workspaceRoot: task.workspaceRoot ?? '',
-            ask: async material => (await reviewer!.ask({
-              question: material,
-              stage: 'challenge',
-              timeoutMs: 90_000
-            })).text
+            // 流还在动就继续等：连续静默满 REVIEW_IDLE_MS 或总量满 REVIEW_MAX_MS 才停。
+            // 原来这里是 90 秒总墙钟，慢模型写一份完整评审必然被掐死，审核层于是
+            // 每一轮都退回规则版（2026-11-29 真机 L3 设计任务，A07 采不到正向样本）。
+            ask: material => {
+              let pulse = 0;
+              return collectReviewStream({
+                run: async (emitChunk, signal) => {
+                  const reviewTask = {
+                    question: material,
+                    stage: 'challenge' as const,
+                    timeoutMs: REVIEW_MAX_MS,
+                    signal
+                  };
+                  const onDelta = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
+                    emitChunk({ text: chunk.text, reset: chunk.reset });
+                  };
+                  const answer = reviewer.askStream
+                    ? await reviewer.askStream(reviewTask, onDelta)
+                    : await reviewer.ask(reviewTask);
+                  return answer;
+                },
+                // 撰写评审时也要看得见：否则界面只剩等待，像卡住（同五段结论）。
+                onActivity: text => {
+                  const at = Date.now();
+                  if (at - pulse < 150) return;
+                  pulse = at;
+                  emit({
+                    type: 'round.delta',
+                    at,
+                    taskId: plan.taskId,
+                    roundId: plan.roundId,
+                    streamId: `review-model:${reviewer.id}`,
+                    participantId: reviewer.id,
+                    mode: 'snapshot',
+                    ...(text ? { text } : {})
+                  });
+                }
+              });
+            }
           }
         : { workspaceRoot: task.workspaceRoot ?? '' });
     },
