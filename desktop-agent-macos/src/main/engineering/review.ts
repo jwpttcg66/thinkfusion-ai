@@ -127,13 +127,13 @@ export async function collectReviewStream(input: {
   const maxMs = input.maxMs ?? REVIEW_MAX_MS;
   const secondsOf = (ms: number) => (ms >= 1000 ? String(Math.round(ms / 1000)) : (ms / 1000).toFixed(1));
   const controller = new AbortController();
+  let stopNote: string | null = null;
   const onAbort = () => {
     stopNote = '任务已取消或暂停';
     controller.abort();
   };
   input.signal?.addEventListener('abort', onAbort, { once: true });
   if (input.signal?.aborted) onAbort();
-  let stopNote: string | null = null;
   let accumulated = '';
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const armIdle = () => {

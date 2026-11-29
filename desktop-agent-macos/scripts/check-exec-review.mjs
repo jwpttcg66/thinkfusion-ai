@@ -304,6 +304,14 @@ test('模型审核超时：按规则结果降级并明写审核未完成', async
 
 // A10b：评审等待语义（2026-11-29 真机：90 秒总墙钟把活跃评审掐死，A07 采不到正向样本）
 
+test('审核流收到已 abort 的信号时受控取消，不抛初始化顺序错误', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    () => collectReviewStream({ run: async () => ({ text: '不该执行' }), signal: controller.signal }),
+    /取消|暂停/
+  );
+});
 test('评审流一直有输出时不被静默看门狗掐断（总上限仍兜底）', async () => {
   const started = Date.now();
   const text = await collectReviewStream({
