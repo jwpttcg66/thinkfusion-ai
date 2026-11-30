@@ -7356,6 +7356,8 @@ app.whenReady().then(async () => {
         prompt: input.prompt,
         permissionPreset: input.permissionPreset as PermissionPreset,
         workspaceRoot: input.workspaceRoot,
+        ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+        ...(input.sourceFacts ? { sourceFacts: [...input.sourceFacts] } : {}),
         planDebate: input.planDebate,
         expertise: input.expertise,
         collaborationPlan: input.collaborationPlan,

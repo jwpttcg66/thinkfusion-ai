@@ -1642,6 +1642,32 @@ test('工程分析后再追问普通问答会清空旧工程证据卡', async ()
   assert.equal(started.engineeringFileStats, undefined);
 });
 
+test('追问转交把前序分析和会话 id 作为数据交给工程任务', async () => {
+  let handed = null;
+  const priorText = '前序结论：src/index.ts 缺少空值检查';
+  const { runner } = makeRunner([
+    fakeChannel('a', input => answer(input.question.includes('架构') ? priorText : '按前序分析修复'))
+  ], {
+    submitWorkspace: async input => { handed = input; return { taskId: 'task-prior-facts' }; }
+  });
+  const started = await runner.start({
+    text: '分析这个项目的架构',
+    workspaceMode: 'engineering', workspaceRoot: v21Root,
+    taskKindOverride: 'analysis',
+    executionConfig: { executionMode: 'web', selectedWebChannels: ['a'] }
+  });
+  await settle(runner, started.conversationId);
+  assert.ok(runner.messages(started.conversationId).some(message => message.text?.includes(priorText)), '前序分析要真实存在');
+
+  await runner.followup(started.conversationId, '按刚才的分析修复', {
+    executionMode: 'web', selectedWebChannels: ['a']
+  }, 'execution');
+  assert.ok(handed, '追问判实施必须转交');
+  assert.equal(handed.conversationId, started.conversationId, '任务要带回会话 id，trace/记忆桥接才找得到');
+  assert.ok(handed.sourceFacts?.some(fact => fact.includes(priorText)), '前序分析要作为数据随转交，不是写进 role/话术');
+  assert.ok(handed.sourceFacts?.some(fact => fact.includes('src/index.ts')), '工程证据路径要随转交');
+});
+
 test('V2.1：用户手动改判优先于规则', async () => {
   const { runner } = makeRunner(execChannels());
   const conversation = await runner.start({

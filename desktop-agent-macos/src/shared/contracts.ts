@@ -1491,6 +1491,8 @@ export interface AgentTask {
   /** 任务选定的模型；方案评审只能使用这些模型。 */
   debateAgentIds?: string[];
   conversationId?: string;
+  /** 会话转交时带来的前序事实（回答、证据路径），只作为规划数据。 */
+  sourceFacts?: string[];
   currentRoundId?: string;
   currentPlanId?: string;
   /**

@@ -476,6 +476,9 @@ export class AgentOrchestrator {
     prompt: string;
     permissionPreset: PermissionPreset;
     workspaceRoot?: string;
+    conversationId?: string;
+    /** 前序会话事实，只作为规划数据交给主导模型。 */
+    sourceFacts?: readonly string[];
     /** V2.1 D-03：这份计划要不要先做方案评审辩论（默认 auto）。 */
     planDebate?: 'auto' | 'on' | 'off';
     expertise?: readonly string[];
@@ -521,6 +524,8 @@ export class AgentOrchestrator {
       prompt: input.prompt,
       permissionPreset: input.permissionPreset,
       workspaceRoot: input.workspaceRoot,
+      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+      ...(input.sourceFacts ? { sourceFacts: input.sourceFacts } : {}),
       planDebate: input.planDebate,
       ...(input.debateAgentIds && input.debateAgentIds.length > 0 ? { debateAgentIds: [...input.debateAgentIds] } : {}),
       ...(boundGoalId ? { goalId: boundGoalId } : {}),
@@ -551,6 +556,7 @@ export class AgentOrchestrator {
       allowedTools: allowedToolsForPreset(input.permissionPreset),
       expertise: input.expertise,
       collaborationPlan: [input.collaborationPlan, collaborationEvidence].filter(Boolean).join('\n'),
+      ...(task.sourceFacts && task.sourceFacts.length > 0 ? { priorFacts: task.sourceFacts } : {}),
       maxSteps: task.maxSteps
     });
 
@@ -1096,7 +1102,6 @@ export class AgentOrchestrator {
             ? `未验证：${reason}。完全权限：自动进入下一轮修复，不把未验证报告标完成。`
             : `编码工作流停在 VERIFYING：${reason}`
         });
-        if (!autoRepair) return;
       }
     }
 
@@ -1157,6 +1162,27 @@ export class AgentOrchestrator {
    * 规划并执行。用于验证失败的原因是本机环境（例如 Go 缓存目录）而代码
    * 本身没问题的情况——用户点一下就能让任务自己跑完，而不是接受未验证。
    */
+  /** 从落库事件恢复上一轮审核意见，供用户推动的修复轮继续喂统一决策。 */
+  private lastReviewFor(taskId: string): {
+    reviewer: string;
+    verdict: string;
+    issues: string[];
+    needsFix: boolean;
+    issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
+  } | null {
+    const event = [...this.deps.store.listEvents(taskId)].reverse()
+      .find(item => item.type === 'review.ready');
+    if (!event) return null;
+    const raw = event as unknown as Record<string, unknown>;
+    return {
+      reviewer: typeof raw.reviewer === 'string' ? raw.reviewer : '',
+      verdict: typeof raw.verdict === 'string' ? raw.verdict : '',
+      issues: Array.isArray(raw.issues) ? raw.issues.filter((item): item is string => typeof item === 'string') : [],
+      needsFix: raw.needsFix === true,
+      ...(Array.isArray(raw.issueDetails) ? { issueDetails: raw.issueDetails as import('../shared/contracts').ReviewIssueDetail[] } : {})
+    };
+  }
+
   async resumeRepair(taskId: string): Promise<void> {
     const task = this.tasks.get(taskId);
     if (!isDeliveryCloseAllowed(task.status)) {
@@ -1174,7 +1200,7 @@ export class AgentOrchestrator {
       level: 'warn',
       message: '按当前环境继续修复：重新规划并执行未通过的验证。'
     });
-    await this.continueAfterReport(taskId, report, null);
+    await this.continueAfterReport(taskId, report, this.lastReviewFor(taskId));
   }
 
   /**
