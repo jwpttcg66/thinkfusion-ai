@@ -17,12 +17,17 @@ export interface TaskEventEnvelope {
   payload: Record<string, unknown>;
 }
 
+export function isPlanningCall(purpose: import('./contracts').ModelCallPurpose): boolean {
+  return purpose === 'goal_analysis' || purpose === 'planning' || purpose === 'plan_repair'
+    || purpose === 'planning_selection' || purpose === 'planning_consultation';
+}
+
 export function phaseOfEvent(event: AgentEvent['type'] | AgentEvent): TaskEventPhase {
   const type = typeof event === 'string' ? event : event.type;
   if (typeof event !== 'string' &&
       (event.type === 'task.model.call.started' || event.type === 'task.model.call.finished')) {
     if (event.purpose === 'goal_analysis') return 'understanding';
-    return event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' : 'review';
+    return isPlanningCall(event.purpose) ? 'planning' : 'review';
   }
   if (typeof event !== 'string' && 'purpose' in event && event.purpose === 'goal_analysis') return 'understanding';
   switch (type) {

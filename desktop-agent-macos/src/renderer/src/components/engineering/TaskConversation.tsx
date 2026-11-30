@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentEvent, AgentTask, DiffFileStat } from '../../../../shared/contracts';
 import type { StepCard } from '../../../../shared/execution-timeline';
 import { duration, statusText, target, toolLabel } from '../../../../shared/execution-timeline';
+import { TASK_MODEL_PURPOSE_LABEL } from '../../../../shared/task-stream';
 import { MarkdownBody } from '../MarkdownBody';
 import {
   agentRoleLabel,
@@ -363,6 +364,7 @@ function MemberStreamNote(props: {
 }) {
   const { entry } = props;
   const emphasis = props.emphasis ?? 'focus';
+  const purpose = entry.purpose ? TASK_MODEL_PURPOSE_LABEL[entry.purpose] : undefined;
   const live = entry.status === 'streaming';
   const elapsed = entry.durationMs ?? (live && entry.at ? props.now - entry.at : null);
   const view = memberBodyView({ ...entry, waitMs: elapsed });
@@ -382,6 +384,7 @@ function MemberStreamNote(props: {
         {emphasis === 'focus' && <span className="chat-stream-badge">重点</span>}
         <span className="chat-note-text">
           {entry.label}
+          {purpose ? ` · ${purpose}` : ''}
           {entry.roundNumber ? ` · 第 ${String(entry.roundNumber)} 轮` : ''}
           {' · '}{timeText(entry.at)}
           {elapsed !== null ? ` · ${elapsedText(elapsed)}` : ''}

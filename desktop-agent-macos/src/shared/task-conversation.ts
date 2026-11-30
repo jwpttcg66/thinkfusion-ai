@@ -858,6 +858,7 @@ export function buildTaskConversation(
       const roundId = event.roundId ?? currentRoundId;
       if (!roundId) continue;
       const memberId = event.memberId;
+      const existing = members.get(memberKey(roundId, memberId, event.purpose));
       if (event.status === 'started') {
         upsertMember(roundId, memberId, {
           label: event.label || event.modelId || event.providerId || memberId,
@@ -871,8 +872,8 @@ export function buildTaskConversation(
           text: event.text ?? '',
           // 方案评审成员与第一轮回答共用这张卡：推理也要带过来，否则用户只能
           // 看到结论，看不到它为什么这么评。
-          reasoning: event.reasoning ?? '',
-          reasoningSupported: Boolean(event.reasoning),
+          reasoning: event.reasoning ?? existing?.reasoning ?? '',
+          reasoningSupported: Boolean(event.reasoning) || existing?.reasoningSupported === true,
           durationMs: event.durationMs ?? null
         }, event.purpose);
       } else {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentEvent, AgentTask, ModelCallPurpose } from '../../../../shared/contracts';
+import type { AgentEvent, AgentTask } from '../../../../shared/contracts';
 import type { ObservabilityEvent } from '../../../../shared/observability';
-import { TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '../../../../shared/task-stream';
+import { TASK_MODEL_PURPOSE_LABEL, TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '../../../../shared/task-stream';
 import { BUDGET_DIMENSION_TEXT } from '../../../../shared/task-budget';
 import type { TaskBudgetView } from '../../../../shared/task-budget-api';
 import { autoContinueOf } from '../../../../shared/task-continue';
@@ -14,11 +14,7 @@ import { autoContinueOf } from '../../../../shared/task-continue';
  * 一个 0 会被读成「这个模型没花 token」，那是假话。
  */
 
-const PURPOSE_LABEL: Partial<Record<ModelCallPurpose, string>> = {
-  goal_analysis: '目标理解',
-  planning: '计划生成',
-  plan_repair: '计划修正'
-};
+
 
 const STATUS_LABEL: Record<AgentTask['status'], string> = {
   created: '已创建',
@@ -331,7 +327,7 @@ export function TaskStats(props: {
               {members.map(member => (
                 <tr key={taskMemberKey(member)}>
                   <td title={member.memberId}>
-                    {member.purpose && PURPOSE_LABEL[member.purpose] ? `${PURPOSE_LABEL[member.purpose]} · ` : ''}{member.label}
+                    {member.purpose && TASK_MODEL_PURPOSE_LABEL[member.purpose] ? `${TASK_MODEL_PURPOSE_LABEL[member.purpose]} · ` : ''}{member.label}
                   </td>
                   <td>{TASK_MEMBER_STATUS_LABEL[member.status]}</td>
                   <td>{member.durationMs === null ? '未提供' : formatDuration(member.durationMs)}</td>

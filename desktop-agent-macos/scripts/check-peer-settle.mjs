@@ -20,6 +20,7 @@ import { AgentOrchestrator } from '../out-test/main/orchestrator.js';
 import { ContextLimitError } from '../out-test/main/adapters/browser/page-driver.js';
 import { SubAgentPlanningAdapter } from '../out-test/main/execution/subagent-planning-adapter.js';
 import { isLive, projectTaskMembers } from '../out-test/shared/task-stream.js';
+import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 import { projectTaskView } from '../out-test/shared/task-view.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-peer-settle-'));
@@ -810,6 +811,20 @@ for (const candidateId of [null, 'peer', 'unselected']) {
     assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
     assert.deepEqual(calls[0], ['lead', question]);
     assert.equal(JSON.parse(calls[1][1]).operation, 'select_planning_consultant');
+    const taskEvents = events.filter(event => event.taskId === task.taskId);
+    const planningStarted = taskEvents.findIndex(event =>
+      event.type === 'task.model.call.started' && event.purpose === 'planning');
+    assert.ok(planningStarted > 0);
+    const duringPlanning = taskEvents.slice(0, planningStarted + 1);
+    for (const entries of [buildTaskConversation(duringPlanning), projectTaskMembers(duringPlanning)]) {
+      const selection = entries.find(entry => entry.purpose === 'planning_selection');
+      const plan = entries.find(entry => entry.purpose === 'planning');
+      assert.equal(selection?.status, 'completed');
+      assert.equal(JSON.parse(selection.text).candidateId, candidateId);
+      assert.ok(plan && ['streaming', 'preparing'].includes(plan.status));
+      assert.equal(plan.text, '', '计划生成刚开始时不得沿用协作选择的 JSON');
+    }
+
     if (candidateId === 'peer') {
       assert.deepEqual(calls.map(([id]) => id), ['lead', 'lead', 'peer', 'lead']);
       assert.deepEqual(calls[2], ['peer', '工程入口在哪？']);

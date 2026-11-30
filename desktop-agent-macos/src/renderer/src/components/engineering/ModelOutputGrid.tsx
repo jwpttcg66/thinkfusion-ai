@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import type { ModelCallPurpose } from '../../../../shared/contracts';
-import { TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '../../../../shared/task-stream';
+import { TASK_MODEL_PURPOSE_LABEL, TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '../../../../shared/task-stream';
 
 /**
  * 每个成员的每次真实调用一张卡；同一轮目标理解与计划生成不互相覆盖。
@@ -11,11 +10,7 @@ import { TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '
  */
 
 const STATUS_LABEL = TASK_MEMBER_STATUS_LABEL;
-const PURPOSE_LABEL: Partial<Record<ModelCallPurpose, string>> = {
-  goal_analysis: '目标理解',
-  planning: '计划生成',
-  plan_repair: '计划修正'
-};
+
 
 export type MemberLayout = 'one' | 'two' | 'three';
 
@@ -64,7 +59,7 @@ function MemberCard(props: {
       <header className="member-card-head">
         <div className="member-card-title">
           <b title={member.memberId}>{member.label}</b>
-          {member.purpose && PURPOSE_LABEL[member.purpose] && <span className="muted">{PURPOSE_LABEL[member.purpose]}</span>}
+          {member.purpose && TASK_MODEL_PURPOSE_LABEL[member.purpose] && <span className="muted">{TASK_MODEL_PURPOSE_LABEL[member.purpose]}</span>}
           {member.modelId && member.modelId !== member.label && <span className="muted">{member.modelId}</span>}
         </div>
         <span className={`member-pill is-${member.status}`}>
