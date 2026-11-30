@@ -57,6 +57,7 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 | P0-04 定向验收 | `PARTIAL` | **已通过**：路由五场景 27/27（`acceptance/v4-p0-routing-20261130/live.json`）、普通问答 9/9（`v4-simple-answer-fix-20261130`）、追问回链 10/10（`v4-p0-main-chain-20261130/live.json`，F1/F2 同场复验）。**未完成**：simple/normal/complex/risky 工程矩阵；simple 只读场景在 Qoder CLI 反复产出含写入的计划后被权限门禁拒绝并持续重规划，约 15 分钟后渲染进程对 CDP `Runtime.evaluate`（连 `1+1`）超时，探针被终止。结果记 `acceptance/v4-p0-04-20261130/live.json`，状态 `incomplete`，不冒充通过。Fast/Standard/Deep、真实辩论、高风险审核、写成功交付、暂停/取消/恢复的定向真机仍待稳定 CDP 会话。 |
 | P0 文档收口 | `IMPLEMENTED` | 新任务书、计划索引、V4 阶段重排、P0 任务书与 STATUS 基线已同步；审计与验收记录随实施结果继续补齐。 |
 | P1 终验脚本与夹具 | `IMPLEMENTED / TESTED / VERIFIED（smoke）` | 真实 Git 夹具 + 分阶段 CDP 入口 + 纯判定器；`test:p1-final-acceptance` 6/6、`verify` 981/981。smoke 真机 `p1Accepted=false`（`exit=1`），只验证接线与清理，不冒充 ≥2 小时终验。见 `acceptance/v4-p1-final-acceptance-harness/README.md`。 |
+| P1-06 自主选规划主导 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 决策见 [ADR 0013](../../adr/0013-autonomous-planning-lead-assignment.md)。用户点名 → 执行档/勾选名单/探活合法池 → 来源类别能力 + 任务信号排序 → `selectionReason` 随两条提交入口落 `log` 事件。排序不扩池、不跨类、不改用户原话；CLI 点名不再被模型池排序覆盖；云端勾选模型探活失败仍失败关闭。`test:lead-assignment` 10/10，默认数据目录真机 8/8，见 `acceptance/v4-p1-06-lead-assignment/README.md`。 |
 
 ### F1–F15 处置清单（2026-11-30 代码核验）
 
