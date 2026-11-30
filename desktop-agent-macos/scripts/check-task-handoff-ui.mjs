@@ -46,11 +46,16 @@ test('历史里更新的任务可以覆盖本地更旧的缓存', () => {
   assert.equal(merged[0].title, 'fresh');
 });
 
-test('工程转交保留会话，直到目标任务和历史已就绪', () => {
+test('工程转交在同一对话持续追加，任务就绪后也保留原消息和页签', () => {
   const src = readFileSync(APP, 'utf8');
   assert.match(src, /mergeTaskLists/);
   assert.match(src, /handoffPending/);
-  assert.match(src, /!activeConversation.taskId \|\| handoffPending/);
+  assert.match(src, /const showingConversation = activeConversation !== null;/);
+  assert.match(src, /showingConversation && activeConversation && conversationTab === 'chat' && \(\s*<ConversationView/);
+  assert.match(src, /showPrompt=\{!linkedTask\}/);
+  assert.ok(src.indexOf('<ConversationView') < src.indexOf('<TaskConversation'));
+  assert.match(src, /const workbenchTab = linkedTask \? \(conversationTab === 'chat'/);
+  assert.match(src, /if \(!scrollEl \|\| activeConversation\?\.taskId\) return;/);
   assert.match(src, /const \[task, history\] = await Promise.all/);
   assert.match(src, /setDerived\(projectTaskView\(merged\)\);\s*setLoadedTaskId\(taskId\)/);
   assert.match(src, /getTask\(taskId\)/);
@@ -72,7 +77,7 @@ test('转交工程前必须先落系统提示，不能先跑 shadow plan 再让�
   const handoffStart = src.indexOf('const handoff = async');
   assert.ok(handoffStart >= 0);
   const slice = src.slice(handoffStart, handoffStart + 2500);
-  const msgAt = slice.indexOf('已判定为工程任务，正在生成计划并转入工程工作空间');
+  const msgAt = slice.indexOf('已判定为工程任务，正在准备计划');
   const shadowAt = slice.indexOf('await buildShadowPlan');
   assert.ok(msgAt >= 0, '必须有转交提示');
   assert.ok(shadowAt >= 0, '仍会跑 shadow plan');

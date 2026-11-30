@@ -663,6 +663,7 @@ function StepClusterMessage(props: {
 
 export function TaskConversation(props: {
   task: AgentTask;
+  showPrompt?: boolean;
   events: readonly AgentEvent[];
   live: {
     roundId: string | null;
@@ -674,12 +675,12 @@ export function TaskConversation(props: {
 }) {
   const entries = useMemo(
     () => buildTaskConversation(props.events, {
-      prompt: props.task.userPrompt,
+      prompt: props.showPrompt === false ? undefined : props.task.userPrompt,
       summary: props.task.summary,
       status: props.task.status,
       live: props.live
     }),
-    [props.events, props.task, props.live]
+    [props.events, props.task, props.live, props.showPrompt]
   );
   // 有流式成员、或有步骤在跑，都要每秒重画：只盯成员会让执行中的秒数停住。
   const hasLive = needsLiveTimer(entries);

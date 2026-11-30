@@ -95,6 +95,7 @@ export function ConversationView(props: {
    * U7：上方已有 CollaborationResultPanel 时，综合卡只保留交锋原文与过程，
    * 不再重复结论 / 结构化分歧 / 辩后裁决条。
    */
+  preserveScroll?: boolean;
   suppressStructuredResult?: boolean;
 }) {
   const { conversation, messages } = props;
@@ -174,6 +175,7 @@ export function ConversationView(props: {
   const liveRun = props.busy || liveStatus.includes(conversation.status);
 
   function scrollPaneToBottom(behavior: ScrollBehavior = 'auto') {
+    if (props.preserveScroll) return;
     const container = rootRef.current?.closest('.scroll') as HTMLElement | null;
     if (!container) {
       bottomRef.current?.scrollIntoView({ block: 'end', behavior });
@@ -249,6 +251,7 @@ export function ConversationView(props: {
 
   // 正文变高（综合卡/结果卡/流式字）时也要贴底，不能停在半截。
   useEffect(() => {
+    if (props.preserveScroll) return;
     const container = rootRef.current?.closest('.scroll') as HTMLElement | null;
     const root = rootRef.current;
     if (!container || !root) return;
@@ -276,11 +279,11 @@ export function ConversationView(props: {
       resizeObserver.disconnect();
       mutationObserver.disconnect();
     };
-  }, [conversation.conversationId]);
+  }, [conversation.conversationId, props.preserveScroll]);
 
   // 进行中用短间隔兜底贴底：增量/布局偶发漏事件时仍自动下拉。
   useEffect(() => {
-    if (!liveRun) return;
+    if (!liveRun || props.preserveScroll) return;
     stickToBottom.current = true;
     const timer = window.setInterval(() => {
       if (!stickToBottom.current) return;
@@ -296,7 +299,7 @@ export function ConversationView(props: {
       }
     }, 200);
     return () => window.clearInterval(timer);
-  }, [liveRun, conversation.conversationId]);
+  }, [liveRun, conversation.conversationId, props.preserveScroll]);
 
   const lifecycleLabel: Record<RunView['phase'], string> = {
     understanding: '理解任务', planning: '规划', approval: '等待审批',
