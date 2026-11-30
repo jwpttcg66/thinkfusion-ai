@@ -774,3 +774,49 @@ test('主导第一跳取消时不发起计划调用，并结算为 cancelled', a
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 
+
+for (const candidateId of [null, 'peer', 'unselected']) {
+  test(`主导选择协作后才派发：${candidateId}`, async () => {
+    const calls = [];
+    const question = '检查这个项目';
+    const evidence = '独立证据：入口在 src/index.ts';
+    const leadReply = prompt => {
+      calls.push(['lead', prompt]);
+      if (prompt === question) return '先判断是否需要额外的项目入口证据。';
+      if (prompt.startsWith('{"operation":"select_planning_consultant"')) {
+        return JSON.stringify({ candidateId, question: '工程入口在哪？', reason: '核对入口证据' });
+      }
+      return planFromPrompt(prompt);
+    };
+    const peerReply = prompt => {
+      calls.push(['peer', prompt]);
+      return evidence;
+    };
+    const lead = { ...adapter('lead', 0, leadReply), waitForAnswer: async (...args) => leadReply(args[3]) };
+    const peer = { ...adapter('peer', 0, peerReply), waitForAnswer: async (...args) => peerReply(args[3]) };
+    const orchestrator = new AgentOrchestrator({
+      tasks, store, adapter: () => lead, emit: event => events.push(event),
+      dbPath: () => path.join(dir, 'journal.json')
+    });
+    const task = await orchestrator.submit({
+      prompt: question, permissionPreset: 'read-only', workspaceRoot: workspace, planDebate: 'off',
+      planners: [{ id: 'lead', label: '主导', adapter: lead }],
+      collaborationCandidates: [{ id: 'peer', label: '候选', adapter: peer }]
+    });
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && !['plan_ready', 'awaiting_approval', 'failed'].includes(tasks.get(task.taskId).status)) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
+    assert.deepEqual(calls[0], ['lead', question]);
+    assert.equal(JSON.parse(calls[1][1]).operation, 'select_planning_consultant');
+    if (candidateId === 'peer') {
+      assert.deepEqual(calls.map(([id]) => id), ['lead', 'lead', 'peer', 'lead']);
+      assert.deepEqual(calls[2], ['peer', '工程入口在哪？']);
+      assert.ok(calls[3][1].includes(evidence));
+    } else {
+      assert.deepEqual(calls.map(([id]) => id), ['lead', 'lead', 'lead']);
+      assert.ok(!calls[2][1].includes(evidence));
+    }
+  });
+}

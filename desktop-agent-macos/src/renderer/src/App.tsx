@@ -550,7 +550,12 @@ export default function App() {
    */
   const [focusRequest, setFocusRequest] = useState(0);
 
-  const activeTask = useMemo(() => tasks.find(task => task.taskId === activeId) ?? null, [tasks, activeId]);
+  const [loadedTaskId, setLoadedTaskId] = useState<string | null>(null);
+  const openingTask = useRef<{ id: string; token: symbol; events: AgentEvent[] } | null>(null);
+  const activeTask = useMemo(
+    () => loadedTaskId === activeId ? tasks.find(task => task.taskId === activeId) ?? null : null,
+    [tasks, activeId, loadedTaskId]
+  );
   /** 交付卡的最终结论与时间线最后一条同源；进行中的任务没有结论。 */
   const finalConclusion = useMemo(
     () => buildConclusion(events, { summary: activeTask?.summary, status: activeTask?.status }),
@@ -651,9 +656,10 @@ export default function App() {
    * task. From then on the task view owns the screen — showing a conversation
    * pane with one system line next to a plan would be two half-answers.
    */
-  const showingConversation = activeConversation !== null && !activeConversation.taskId;
-  /** 会话已挂上 taskId，但任务本体还没进列表 / 还没选中 → 不能闪回空白首页。 */
-  const handoffPending = Boolean(activeConversation?.taskId && !activeTask);
+  const handoffPending = Boolean(activeConversation?.taskId && (
+    activeConversation.taskId !== activeTask?.taskId
+  ));
+  const showingConversation = activeConversation !== null && (!activeConversation.taskId || handoffPending);
   /**
    * 路由预览：纯函数算出来，不产生任何副作用（不发问、不建会话）。
    * 输入框里显示「这句话会怎么走」，用户就能在发送前改判。
@@ -789,6 +795,7 @@ export default function App() {
       }
       if (!('taskId' in event) || event.taskId !== activeRef.current) return;
 
+      if (openingTask.current?.id === event.taskId) openingTask.current.events.push(event);
       setEvents(prev => mergeTaskEvent(prev, event));
       setDerived(prev => applyTaskViewEvent(prev, event));
       if (event.type === 'task.failed') setError(event.error);
@@ -826,6 +833,7 @@ export default function App() {
         const pendingId = pending && event.conversation.title === pending.title ? pending.id : null;
         if (pendingId) {
           pendingSubmit.current = null;
+          activeConversationRef.current = event.conversation.conversationId;
           setActiveConversationId(event.conversation.conversationId);
           setMessages(prev => prev.map(item =>
             item.conversationId === pendingId ? { ...item, conversationId: event.conversation.conversationId } : item
@@ -842,13 +850,11 @@ export default function App() {
         const attachedTaskId = event.conversation.taskId;
         const watchingThisConversation =
           activeConversationRef.current === event.conversation.conversationId ||
-          pending?.id === pendingId ||
-          activeConversationRef.current === pendingId;
+          pendingId !== null;
         if (attachedTaskId && watchingThisConversation) {
           // 同步占住 activeId，避免 React 先渲染「无会话无任务」空白首页；
           // selectTask 再补任务本体与事件（列表可能尚未有这条）。
-          setActiveId(attachedTaskId);
-          void selectTask(attachedTaskId);
+          if (activeRef.current !== attachedTaskId) void selectTask(attachedTaskId);
         }
         return;
       }
@@ -1133,7 +1139,14 @@ export default function App() {
   }
 
   async function selectTask(taskId: string) {
+    if (openingTask.current?.id === taskId) return;
+    const token = Symbol(taskId);
+    openingTask.current = { id: taskId, token, events: [] };
+    activeRef.current = taskId;
     setActiveId(taskId);
+    setLoadedTaskId(null);
+    setEvents([]);
+    setDerived(EMPTY_TASK_VIEW);
     setError('');
     setClarifyText('');
     // 指令框跟问题框一样是「上一条任务的话」：不清的话，在 A 上写了一半的换手段指令
@@ -1141,15 +1154,22 @@ export default function App() {
     // 还会把它当成 B 的验收范围重写一遍）。
     setContinueText('');
     try {
-      // 会话转交工程任务时，tasks 列表可能还没有这条（或被晚到的 history 冲掉）。
-      // 先把任务本体挂进列表，主区才不会从会话页直接掉进空白首页。
-      const task = await window.agentAPI.getTask(taskId).catch(() => null);
-      if (task) setTasks(prev => upsert(prev, task));
-      const history = await window.agentAPI.getTaskEvents(taskId);
-      setEvents(history.reduce((list, item) => mergeTaskEvent(list, item), [] as AgentEvent[]));
-      setDerived(projectTaskView(history));
+      const [task, history] = await Promise.all([
+        window.agentAPI.getTask(taskId),
+        window.agentAPI.getTaskEvents(taskId)
+      ]);
+      if (openingTask.current?.token !== token || activeRef.current !== taskId) return;
+      if (!task) throw new Error('任务尚不可用，请重试。');
+      setTasks(prev => mergeTaskLists([task], prev));
+      const merged = [...history, ...openingTask.current.events]
+        .reduce((list, event) => mergeTaskEvent(list, event), [] as AgentEvent[]);
+      setEvents(merged);
+      setDerived(projectTaskView(merged));
+      setLoadedTaskId(taskId);
     } catch (e) {
-      setError(errorText(e));
+      if (activeRef.current === taskId) setError(errorText(e));
+    } finally {
+      if (openingTask.current?.token === token) openingTask.current = null;
     }
   }
 
@@ -1492,17 +1512,7 @@ export default function App() {
           ? { ...item, conversationId: conversation.conversationId }
           : item
       ));
-      setPhases({});
-      // 保留工程判定增量：后面 getConversationMessages 会带回落盘的思考卡，
-      // 这里清空会让转交前最后几秒又变回「没有思考」。
-      setAnswerDeltas(prev => {
-        const routing = prev['__routing__'];
-        return routing ? { __routing__: routing } : ({} as typeof prev);
-      });
-      setDebateLive(null);
-      setPrompt('');
-      setAttachments([]);
-      setActiveId(conversation.taskId ?? null);
+      if (!conversation.taskId) setActiveId(null);
       // 读一遍已经落库的消息，而不是只等事件。
       //
       // 主进程是先写「你问的这句」再返回的，那一条的 message.added 往往在
@@ -1510,8 +1520,12 @@ export default function App() {
       // 不会出现，而第二轮的会出现——界面上看起来就像「第一问没问过」。
       // 事件里按 messageId 去重，随后到的同一批消息不会重复渲染。
       const seeded = await window.agentAPI.getConversationMessages(conversation.conversationId).catch(() => []);
-      setMessages(seeded);
-      if (conversation.taskId) await selectTask(conversation.taskId);
+      if (seeded.length > 0 && activeConversationRef.current === conversation.conversationId) {
+        setMessages(prev => prev
+          .filter(item => !item.messageId.startsWith('pending-'))
+          .reduce(mergeConversationMessage, seeded));
+      }
+      if (conversation.taskId && activeRef.current !== conversation.taskId) await selectTask(conversation.taskId);
     } catch (e) {
       // 没发出去就当没发过：撤掉占位、回到原来的会话，原话留给用户输入。
       const pending = pendingSubmit.current;
@@ -2564,23 +2578,14 @@ export default function App() {
             )}
 
             {handoffPending && (
-              <section className="chat-feed-layout" aria-label="转入工程工作空间">
-                <div className="chat-stream-placeholder" aria-live="polite">
-                  <b>正在转入工程工作空间</b>
-                  <p className="muted">
-                    已判定为工程任务，正在挂载计划与时间线；布局与对话流同壳，不会闪回空白首页。
-                  </p>
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => {
-                      if (activeConversation?.taskId) void selectTask(activeConversation.taskId);
-                    }}
-                  >
-                    立即打开任务
-                  </button>
-                </div>
-              </section>
+              <div className="muted" role="status">
+                正在载入工程任务
+                <button type="button" className="btn ghost" onClick={() => {
+                  if (activeConversation?.taskId) void selectTask(activeConversation.taskId);
+                }}>
+                  打开任务
+                </button>
+              </div>
             )}
 
             {!activeTask && !showingConversation && !handoffPending && (

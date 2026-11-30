@@ -738,7 +738,7 @@ export class ConversationRunner {
       // 工作区归属对两个空间都成立：知识会话也挂在工作区下，只是不读目录。
       ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
       ...(workspaceMode === 'engineering'
-        ? { workspaceMode, workspaceRoot: input.workspaceRoot }
+        ? { workspaceMode, workspaceRoot: input.workspaceRoot, permissionPreset: input.permissionPreset }
         : {})
     };
 
@@ -1646,7 +1646,7 @@ export class ConversationRunner {
           this.save(conversation);
           const task = await this.deps.submitWorkspace({
             prompt: outgoing,
-            permissionPreset: 'workspace-write',
+            permissionPreset: conversation.permissionPreset ?? 'read-only',
             workspaceRoot: conversation.workspaceRoot,
             planDebate: followConfig.debateMode ?? 'auto',
             executionConfig: followConfig,
