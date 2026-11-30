@@ -533,8 +533,8 @@ test('规划主导规则由装配函数递出来，两条入口共用一份', ()
   assert.match(mainIndex, /planningLeadPicker = pickPlanningAdapter;/, '会话转交与新建任务必须是同一个函数');
   // AGENTS.md §9.1 说这条链在 verify 里，就得真的在——否则守卫等于没跑。
   const pkg = JSON.parse(readSource('package.json'));
-  assert.match(pkg.scripts.verify, /npm run test:cli-answer/, '源归属守卫必须进 verify 链，不然会被静默跳过');
-  assert.match(pkg.scripts.verify, /npm run test:planning-source-gate/, '网页选择行为测试也必须进 verify 链');
+  assert.match(pkg.scripts.verify, /npm run test:cli-answer|scripts\/check-cli-answer-source\.mjs/, '源归属守卫必须进 verify 链，不然会被静默跳过');
+  assert.match(pkg.scripts.verify, /npm run test:planning-source-gate|scripts\/check-planning-source-gate\.mjs/, '网页选择行为测试也必须进 verify 链');
 });
 
 test('网页规划按本轮勾选源过门禁，两条入口都不再默认 adapter 兜底', () => {
