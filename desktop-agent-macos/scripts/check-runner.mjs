@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { ConversationRunner } from '../out-test/main/conversation-runner.js';
 import { PageBusyError } from '../out-test/main/adapters/browser/types.js';
 import { buildLeadSummaryQuestion, hasDebateTopicsSection, inlineLeadInstructions, parseDoubts, parseTopics, rewriteSourceRefs, sourceTags } from '../out-test/main/synthesis/lead-stage.js';
+import { projectIdFor } from '../out-test/shared/project-id.js';
 
 const RUNNER_SRC = join(dirname(fileURLToPath(import.meta.url)), '../src/main/conversation-runner.ts');
 
@@ -1146,14 +1147,14 @@ test('混合主导：先综合决定采用哪种方式，不借本地模型做�
 test('主导人指定辩题：辩前汇总与辩后意见分开存，前者不被覆盖', async () => {
   const channels = execChannels();
   const debateInputs = [];
-  const localReplies = [];
+  const localTasks = [];
   const { runner, store } = execRunner(channels, {
     fusionEnabled: true,
     poolFor: () => execPool(channels, {
       local: task => {
-        localReplies.push(task.question);
+        localTasks.push(task);
         // 第一次是汇总 + 定辩题，第二次是读辩论记录给最终意见。
-        return localReplies.length === 1
+        return localTasks.length === 1
           ? '【结论】两家结论不一致\n【分歧】a 说涨、b 说跌\n【辩题】价格到底会涨还是会跌？'
           : '【最终意见】按证据看，涨的概率更高。';
       }
@@ -1186,7 +1187,10 @@ test('主导人指定辩题：辩前汇总与辩后意见分开存，前者不�
   assert.equal(debateInputs[0].mode, 'local');
   assert.equal(debateInputs[0].effectiveMode, 'local');
   assert.equal(debateInputs[0].seeds.length, 2, '网页回答作为辩论的基准观点');
-  assert.equal(localReplies.length, 2, '主导人先汇总、再读辩论记录');
+  assert.equal(localTasks.length, 2, '主导人先汇总、再读辩论记录');
+  assert.ok(localTasks.every(task => task.memory?.conversationId === conversation.conversationId),
+    '汇总与最终意见都必须带同一记忆范围');
+  assert.ok(localTasks.every(task => task.memory?.injectionPoint === 'master-agent'));
 
   const synthesis = store.listMessages(conversation.conversationId).find(message => message.synthesis)?.synthesis;
   // 汇总里有【分歧】【辩题】，最终意见里有对质疑的裁定。以前用最终意见覆盖
@@ -1201,6 +1205,32 @@ test('主导人指定辩题：辩前汇总与辩后意见分开存，前者不�
   assert.deepEqual(synthesis?.fusion?.debateTopics, ['价格到底会涨还是会跌？']);
   assert.match(synthesis?.fusion?.confidence?.why ?? '', /辩论跑了 1 轮/);
   assert.match(synthesis?.fusion?.confidence?.why ?? '', /最终意见/);
+});
+
+test('追加研究的问题与更新汇总继续携带同一记忆范围', async () => {
+  const aTasks = [];
+  const channels = [
+    fakeChannel('a', input => {
+      aTasks.push(input);
+      if (aTasks.length === 2) {
+        return answer('【结论】初版结论\n【待补】具体版本号是什么？\n【辩题】无');
+      }
+      if (aTasks.length === 4) return answer('【结论】更新版结论：版本号 1.2.3\n【辩题】无');
+      return answer(aTasks.length === 3 ? '版本号是 1.2.3' : 'a 的第一手回答');
+    }),
+    fakeChannel('b', () => answer('b 的回答'))
+  ];
+  const { runner } = execRunner(channels, { fusionEnabled: true });
+  const conversation = await runner.start({
+    text: '这个项目当前版本是什么',
+    executionConfig: { executionMode: 'web', leadAgentId: 'a', followUpRounds: 1 }
+  });
+  await settle(runner, conversation.conversationId);
+
+  assert.equal(aTasks.length, 4, '首答、汇总、追加问题、更新汇总都要真实发生');
+  assert.ok(aTasks.every(task => task.memory?.conversationId === conversation.conversationId),
+    '追加研究链路每一步都带同一记忆范围');
+  assert.ok(aTasks.every(task => task.memory?.injectionPoint === 'master-agent'));
 });
 
 test('辩题解析：一行里挤了多条编号辩题也能拆开，且不吞掉「8杯水」的数字', () => {
@@ -1354,9 +1384,10 @@ test('V2.1：工程空间没选项目，停下来问，不触发任何模型调�
 
 test('V2.1：工程分析真的读文件，第一手网页提问仍是用户原话', async () => {
   const questions = [];
+  const asked = [];
   const channels = [
-    fakeChannel('a', async input => { questions.push(input.question); return answer('a 的回答'); }),
-    fakeChannel('b', async input => { questions.push(input.question); return answer('b 的回答'); })
+    fakeChannel('a', async input => { asked.push(input); questions.push(input.question); return answer('a 的回答'); }),
+    fakeChannel('b', async input => { asked.push(input); questions.push(input.question); return answer('b 的回答'); })
   ];
   const { runner, store } = execRunner(channels);
   const text = '分析当前项目结构里的 virtualThread';
@@ -1368,15 +1399,11 @@ test('V2.1：工程分析真的读文件，第一手网页提问仍是用户原�
   assert.equal(conversation.routing?.taskKind, 'engineering_analysis');
   assert.ok((conversation.engineeringEvidence?.length ?? 0) > 0, '证据要落到会话上');
   assert.ok(conversation.engineeringEvidence?.some(item => item.path === 'src/index.ts'));
-  // 前两句是发给两个网页通道的第一手问题：问题原样，不套角色行、不塞工程材料。
-  assert.equal(questions[0], text);
-  assert.equal(questions[1], text);
-  assert.ok(questions.slice(0, 2).every(item => !item.includes('【工程证据')));
-  // 工程证据只允许出现在「回答之后」的主导人汇总里（这次主导人是网页通道）。
-  assert.ok(
-    questions.slice(2).some(item => item.includes('【工程证据')),
-    '工程证据要真的进主导人汇总材料，否则分析还是凭模型猜'
-  );
+  assert.equal(questions.length, 1, '工程分析只选一个回答源，不进多模型编排');
+  assert.ok(questions[0].includes(text), '分析问题保留用户原话');
+  assert.ok(questions[0].includes('【工程证据'), '按需读取的工程证据直接进入分析问答');
+  assert.equal(asked[0].memory?.projectId, projectIdFor(v21Root),
+    '真正读工程的分析才带项目记忆范围');
   const system = store.listMessages(conversation.conversationId)
     .filter(message => message.role === 'system').map(message => message.text).join('\n');
   assert.doesNotMatch(system, /已读取工程目录/, '证据由证据卡展示，不再每轮贴扫描摘要');
@@ -1400,13 +1427,9 @@ test('V2.1：结构关系跟着证据一起进主导人材料，不是算完就�
 
   assert.ok(conversation.engineeringAnalysis, '结构分析要落到会话上，汇总才能引用');
   assert.match(conversation.engineeringAnalysis, /【结构概览】/);
-  assert.ok(
-    questions.slice(2).some(item => item.includes('【结构概览】')),
-    '结构分析必须进主导人材料'
-  );
-  // 第一手提问仍然只有原话：结构分析也不能塞进那一问。
-  assert.equal(questions[0], '分析当前项目结构，并说明谁调用了 virtualThread');
-  assert.ok(questions.slice(0, 2).every(item => !item.includes('【结构概览】')));
+  assert.equal(questions.length, 1, '工程分析直接回答，不再额外汇总');
+  assert.ok(questions[0].includes('分析当前项目结构，并说明谁调用了 virtualThread'));
+  assert.ok(questions[0].includes('【结构概览】'), '结构关系直接进入分析问答');
 });
 
 test('工程空间即使 collaborationMode=active 也不走另一条协作执行链', async () => {
@@ -1469,8 +1492,153 @@ test('V2.1：没有动词的普通问题自己驱动成只读问答，不默认�
     text: '嗯……这个怎么说', workspaceMode: 'engineering', workspaceRoot: v21Root
   });
   assert.equal(conversation.status, 'thinking');
-  assert.equal(conversation.routing?.taskKind, 'engineering_analysis');
+  assert.equal(conversation.routing?.taskKind, 'answer');
   assert.notEqual(conversation.routing?.engineeringKind, 'execution');
+});
+
+test('工程普通问答按日常问答，首轮与追问回答都不挂项目记忆', async () => {
+  const asked = [];
+  let routed = 0;
+  const channels = [
+    fakeChannel('a', async input => { asked.push(input); return answer('a 的回答'); }),
+    fakeChannel('b', async input => { asked.push(input); return answer('b 的回答'); })
+  ];
+  const { runner } = makeRunner(channels, {
+    deps: {
+      routeWithModel: async () => { routed += 1; return { kind: 'analysis', reason: 'x' }; },
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
+    }
+  });
+  const started = await runner.start({
+    text: '帮我写一首唐诗', workspaceMode: 'engineering', workspaceRoot: v21Root,
+    executionConfig: { executionMode: 'cloud' }
+  });
+  await settle(runner, started.conversationId);
+  assert.equal(started.routing?.taskKind, 'answer');
+  assert.equal(started.taskId, undefined, '普通问答不创建工程任务');
+  assert.equal(routed, 0, '普通问答不再额外调用路由模型');
+  assert.equal(asked.length, 1, '普通问答只选一个回答源，不进多模型编排');
+  assert.deepEqual(started.modelRoute?.answerers, ['a'], '界面只能记录实际选中的回答源');
+  assert.equal(started.modelRoute?.estimatedCalls, 1);
+  assert.match(started.modelRoute?.reason ?? '', /单源直答/);
+  assert.doesNotMatch(started.modelRoute?.reason ?? '', /2 位|各自回答/);
+  assert.ok(asked.every(item => item.memory?.projectId === undefined), '普通问答不应召回项目记忆');
+
+  asked.length = 0;
+  await runner.followup(started.conversationId, '再写一首', { executionMode: 'cloud' });
+  await waitFor(() => asked.length === 1);
+  await settle(runner, started.conversationId);
+  assert.equal(routed, 0, '追问普通问答也不调用路由模型');
+  assert.equal(asked.length, 1, '追问仍只选一个回答源');
+  assert.ok(asked.every(item => item.memory?.projectId === undefined), '追问普通问答仍不应挂项目记忆');
+  assert.ok(asked.some(item => item.memory?.injectionPoint === 'master-agent'), '追问回答也要带记忆范围');
+});
+
+test('工程空间普通问答不需要项目目录，也不出现路由判定卡', async () => {
+  const asked = [];
+  const { runner, store } = makeRunner([
+    fakeChannel('a', async input => { asked.push(input); return answer('普通回答'); })
+  ], {
+    deps: {
+      routeWithModel: async () => { throw new Error('普通问答不应调用路由模型'); },
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
+    }
+  });
+  const started = await runner.start({
+    text: '帮我写一首唐诗', workspaceMode: 'engineering',
+    executionConfig: { executionMode: 'cloud' }
+  });
+  await settle(runner, started.conversationId);
+  assert.equal(started.routing?.taskKind, 'answer');
+  assert.equal(started.routing?.needsProject, false);
+  assert.equal(started.status, 'answered');
+  assert.equal(asked.length, 1);
+  assert.ok(!store.listMessages(started.conversationId).some(message => message.channelId === '__routing__'),
+    '普通问答不再展示误导性的工程判定卡');
+});
+
+test('工程普通问答网页首轮开新会话，追问回原会话且不重置', async () => {
+  const asked = [];
+  const restored = [];
+  let prepared = 0;
+  const { runner, registry } = makeRunner([
+    fakeChannel('a', input => {
+      asked.push(input.stage);
+      return { ...answer('网页回答'), threadUrl: 'https://chatgpt.com/c/engineering-poem' };
+    })
+  ], {
+    deps: {
+      prepareWebViews: async () => { prepared += 1; },
+      restoreThreads: async threads => {
+        restored.push(threads);
+        return { restored: Object.keys(threads), failed: [] };
+      }
+    }
+  });
+  const started = await runner.start({
+    text: '帮我写一首唐诗', workspaceMode: 'engineering',
+    executionConfig: { executionMode: 'web', selectedWebChannels: ['a'] }
+  });
+  await settle(runner, started.conversationId);
+  assert.equal(prepared, 1, '网页直达前必须准备视图');
+  assert.deepEqual(registry.resets, ['a'], '首轮不能把问题发进网页原有无关会话');
+  assert.deepEqual(asked, ['initial']);
+
+  await runner.followup(started.conversationId, '再写一首', {
+    executionMode: 'web', selectedWebChannels: ['a']
+  });
+  await waitFor(() => asked.length === 2);
+  await settle(runner, started.conversationId);
+  assert.equal(prepared, 2);
+  assert.deepEqual(registry.resets, ['a'], '追问回到原会话后不能再次重置');
+  assert.deepEqual(asked, ['initial', 'followup']);
+  assert.deepEqual(restored, [{ a: 'https://chatgpt.com/c/engineering-poem' }]);
+});
+
+test('工程普通问答显式清空网页勾选时不得回退到全部网页', async () => {
+  let prepared = 0;
+  const asked = [];
+  const { runner, registry } = makeRunner([
+    fakeChannel('a', input => { asked.push(input); return answer('不应该被问'); })
+  ], {
+    deps: { prepareWebViews: async () => { prepared += 1; } }
+  });
+  const started = await runner.start({
+    text: '帮我写一首唐诗', workspaceMode: 'engineering',
+    executionConfig: { executionMode: 'web', selectedWebChannels: [] }
+  });
+  const done = await settle(runner, started.conversationId);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error ?? '', /没有可用的回答源/);
+  assert.equal(asked.length, 0);
+  assert.equal(registry.resets.length, 0);
+  assert.equal(prepared, 0, '明确一个网页都不选时不应准备视图');
+});
+
+test('工程分析后再追问普通问答会清空旧工程证据卡', async () => {
+  const asked = [];
+  const { runner } = makeRunner([
+    fakeChannel('a', async input => { asked.push(input); return answer('分析回答'); })
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
+    }
+  });
+  const started = await runner.start({
+    text: '分析这个项目的架构', workspaceMode: 'engineering', workspaceRoot: v21Root,
+    taskKindOverride: 'analysis', executionConfig: { executionMode: 'cloud' }
+  });
+  await settle(runner, started.conversationId);
+  assert.ok((started.engineeringEvidence?.length ?? 0) > 0);
+
+  asked.length = 0;
+  await runner.followup(started.conversationId, '再写一首唐诗', { executionMode: 'cloud' });
+  await waitFor(() => asked.length === 1);
+  await settle(runner, started.conversationId);
+  assert.equal(started.routing?.taskKind, 'answer');
+  assert.equal(started.engineeringEvidence, undefined);
+  assert.equal(started.engineeringAnalysis, undefined);
+  assert.equal(started.engineeringFileStats, undefined);
 });
 
 test('V2.1：用户手动改判优先于规则', async () => {
@@ -1506,6 +1674,113 @@ test('旧 off 不再关闭辩论：仍发起交锋', async () => {
   const system = store.listMessages(conversation.conversationId)
     .filter(message => message.role === 'system').map(message => message.text).join('\n');
   assert.doesNotMatch(system, /关闭了辩论/);
+});
+
+test('工程普通问答网页档只借用显式勾选的 CLI，不碰未选网页', async () => {
+  const asked = [];
+  let prepared = 0;
+  const { runner, registry } = makeRunner([
+    fakeChannel('web', () => { throw new Error('未选中的网页不能被问'); }),
+    fakeChannel('cli:qoder', input => {
+      asked.push(input.stage);
+      return answer('CLI 回答');
+    })
+  ], {
+    deps: {
+      modelMembers: async () => [
+        { agentId: 'cli:qoder', label: 'Qoder', kind: 'cloud', available: true, cli: true },
+        { agentId: 'api:unused', label: '未勾选', kind: 'cloud', available: true }
+      ],
+      prepareWebViews: async () => { prepared += 1; }
+    }
+  });
+  const started = await runner.start({
+    text: '帮我写一首唐诗', workspaceMode: 'engineering',
+    executionConfig: {
+      executionMode: 'web', selectedWebChannels: [], selectedCliAgents: ['cli:qoder']
+    }
+  });
+  await settle(runner, started.conversationId);
+  assert.equal(started.status, 'answered');
+  assert.deepEqual(asked, ['initial']);
+  assert.equal(registry.resets.length, 0);
+  assert.equal(prepared, 0, '网页没参与时不应准备视图');
+  assert.deepEqual(started.modelRoute?.answerers, ['cli:qoder']);
+  assert.match(started.modelRoute?.reason ?? '', /CLI/);
+});
+
+test('工程空间显式网页提取在直达回答前抓正文，并把正文作为数据交给模型', async () => {
+  const url = 'https://example.com/article';
+  const asked = [];
+  let fetched = 0;
+  const { runner } = makeRunner([
+    fakeChannel('a', input => { asked.push(input); return answer('提取回答'); })
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
+      fetchPage: async target => {
+        fetched += 1;
+        assert.equal(target, url);
+        return {
+          url,
+          title: '页面标题',
+          text: '页面正文证据',
+          chars: 6,
+          sha256: 'abc123',
+          fetchedAt: Date.now(),
+          status: 200,
+          notes: []
+        };
+      }
+    }
+  });
+  const started = await runner.start({
+    text: `总结这个网页 ${url}`, workspaceMode: 'engineering',
+    executionConfig: { executionMode: 'cloud', selectedCloudModels: ['a'] }
+  });
+  const done = await settle(runner, started.conversationId);
+  assert.equal(done.intent, 'extract');
+  assert.equal(done.extractUrl, url);
+  assert.equal(fetched, 1, '直达分支前必须真的抓取正文');
+  assert.ok(done.pageEvidence, '正文必须真的抓到');
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].question.includes(`总结这个网页 ${url}`), '用户原话保留');
+  assert.ok(asked[0].question.includes('【网页正文】页面标题'));
+  assert.ok(asked[0].question.includes('页面正文证据'));
+});
+
+test('工程分析叠加网页提取时，工程证据与页面正文同时到达单源', async () => {
+  const url = 'https://example.com/design';
+  const asked = [];
+  const { runner } = makeRunner([
+    fakeChannel('a', input => { asked.push(input); return answer('合并分析回答'); })
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
+      fetchPage: async target => ({
+        url: target,
+        title: '设计说明',
+        text: '页面正文里的设计约束',
+        chars: 10,
+        sha256: 'def456',
+        fetchedAt: Date.now(),
+        status: 200,
+        notes: []
+      })
+    }
+  });
+  const started = await runner.start({
+    text: `总结这个网页 ${url}，并分析当前项目的架构`,
+    workspaceMode: 'engineering', workspaceRoot: v21Root,
+    taskKindOverride: 'analysis',
+    executionConfig: { executionMode: 'cloud' }
+  });
+  await settle(runner, started.conversationId);
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].question.includes(`总结这个网页 ${url}`));
+  assert.ok(asked[0].question.includes('【网页正文】设计说明'));
+  assert.ok(asked[0].question.includes('页面正文里的设计约束'));
+  assert.ok(asked[0].question.includes('【工程证据'));
 });
 
 test('shadow 模式：旧路径照常回答，同时记录一份计划', async () => {
@@ -1644,8 +1919,9 @@ test('云端工程：模型判分析则不交 Planner', async () => {
       deps: {
         routeWithModel: async () => {
           routed += 1;
-          return { kind: 'analysis', reason: '只要解释', readsProject: false };
+          return { kind: 'analysis', reason: '项目架构分析', readsProject: true };
         },
+        modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
         submitWorkspace: async () => {
           submitted += 1;
           return { taskId: 'nope' };
@@ -1654,9 +1930,9 @@ test('云端工程：模型判分析则不交 Planner', async () => {
     }
   );
   const started = await runner.start({
-    text: 'java和go谁更适合做游戏',
+    text: '分析这个项目的架构',
     workspaceMode: 'engineering',
-    workspaceRoot: '/tmp/project',
+    workspaceRoot: v21Root,
     executionConfig: { executionMode: 'cloud' }
   });
   await settle(runner, started.conversationId);

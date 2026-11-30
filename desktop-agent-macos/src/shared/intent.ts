@@ -42,9 +42,16 @@ const RESEARCH_HINTS = /(研究|调研|分析|排查|原因|方案|为什么|为
 /** A bare http(s) URL, used to decide `extract` vs `research`. */
 const URL_PATTERN = /\bhttps?:\/\/[^\s<>"'）)]+/i;
 
-export function classifyIntent(text: string): Intent {
+/** 只判网页提取，供工程空间复用而不必再跑一遍完整意图分类。 */
+export function extractIntent(text: string): Intent | null {
   const input = text.trim();
   const url = URL_PATTERN.exec(input)?.[0];
+  if (!url || !EXTRACT_HINTS.test(input)) return null;
+  return { kind: 'extract', reason: '带链接 + 整理/总结类动词', url };
+}
+
+export function classifyIntent(text: string): Intent {
+  const input = text.trim();
 
   // 1. Explicit intent to change local state. Checked first: if someone says
   //    "改一下这个文件并分析一下", the execution part must not be lost.
@@ -54,9 +61,8 @@ export function classifyIntent(text: string): Intent {
 
   // 2. A URL plus a request to digest it. A URL on its own is a research
   //    question about that page, not an instruction to scrape it.
-  if (url && EXTRACT_HINTS.test(input)) {
-    return { kind: 'extract', reason: '带链接 + 整理/总结类动词', url };
-  }
+  const extracted = extractIntent(input);
+  if (extracted) return extracted;
 
   // 3. Comparison is a distinct output shape: it needs the same question asked
   //    of several channels, then a side-by-side answer.

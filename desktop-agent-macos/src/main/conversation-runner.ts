@@ -4,7 +4,7 @@ import type { AgentTask } from '../shared/contracts';
 import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ExecutionMode, Synthesis } from '../shared/conversation';
 import { describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
 import { conversationRiskFromDebate, conversationDecisionSnapshot, decideParticipation, dispatchedParticipantIds } from '../shared/dmoca';
-import { classifyIntent } from '../shared/intent';
+import { classifyIntent, extractIntent, type Intent } from '../shared/intent';
 import { toRouteTaskKind, type ModelRoute, type RouteTaskKind } from '../shared/model-route';
 import {
   needsProjectEvidence,
@@ -214,6 +214,8 @@ export interface ConversationDeps {
   }) => Promise<RoutingVerdict | null>;
   /** 当前工程 READY generation；搜索开始时固定，避免一轮内跨代。 */
   generationFor?: (root: string) => Promise<number | null>;
+  /** 显式网页提取的抓取口；缺省走真实 fetch，测试可注入假正文。 */
+  fetchPage?: typeof fetchPageText;
   /**
    * Test seam for the turn budget. Five minutes is a product number, not a
    * behaviour — a test that has to wait five minutes to see what happens when
@@ -703,11 +705,21 @@ export class ConversationRunner {
     const workspaceMode = normalizeWorkspaceMode(input.workspaceMode);
     const executionConfig = normalizeExecutionConfig(input.executionConfig);
     /**
-     * 工程空间必须先做预判分流（AGENTS.md §9）：
-     * 云端/本地/混合 → 问云端或本地模型（ROUTING_SYSTEM）；网页 → 本机词表兜底。
-     * 禁止跳过分流直接交 Planner。用户显式「按分析/实施」仍优先于模型。
+     * 工程空间只跑一次规则分类：普通问答在这里直接收敛，其余请求再按需问模型分流。
+     * 知识空间仍走原 classifyIntent，老行为不变。
      */
-    const intent = classifyIntent(text);
+    const engineeringRule = workspaceMode === 'engineering'
+      ? routeTask({
+          text,
+          workspaceMode,
+          override: input.taskKindOverride,
+          hasProject: !!input.workspaceRoot,
+          attachmentCount: attachments.length
+        })
+      : undefined;
+    const intent: Intent = engineeringRule
+      ? this.engineeringIntentFor(engineeringRule, text)
+      : classifyIntent(text);
     // 先建会话再问模型判定：云端判定可到 15 秒，建晚了界面只能空等，还误写成「没有推理」。
     const now = Date.now();
     const conversation: Conversation = {
@@ -753,89 +765,106 @@ export class ConversationRunner {
     const routingChannelId = '__routing__';
     let routing: TaskRouting | undefined;
     if (workspaceMode === 'engineering') {
-      const routingTarget =
-        executionConfig.leadAgentId
-        ?? executionConfig.selectedCloudModels?.[0]
-        ?? (executionConfig.executionMode === 'local' ? '本地模型' : '已选云端模型');
-      this.addMessage(conversation, {
-        role: 'system',
-        text: executionConfig.executionMode === 'web'
-          ? '正在按规则判定是否转入工程工作空间…'
-          : `正在请 ${routingTarget} 判定是否转入工程工作空间；下方「工程判定」卡会先显示连通进度，再流出思考与结论。`
-      });
-      // 先挂卡再 await：即使模型还在握手，界面也立刻有「工程判定」可读。
-      this.deps.emit({
-        type: 'answer.delta',
-        at: Date.now(),
-        conversationId: conversation.conversationId,
-        channelId: routingChannelId,
-        text: '',
-        reasoning: `准备询问 ${routingTarget}…`,
-        reset: true
-      });
-      let routingText = '';
-      let routingReasoning = '';
-      routing = await this.engineeringRouting({
-        text,
-        attachments,
-        override: input.taskKindOverride,
-        hasProject: !!input.workspaceRoot,
-        executionMode: executionConfig.executionMode,
-        ...(executionConfig.leadAgentId ? { leadAgentId: executionConfig.leadAgentId } : {}),
-        ...(executionConfig.selectedCloudModels
-          ? { selectedCloudModels: executionConfig.selectedCloudModels }
-          : {}),
-        onDelta: chunk => {
-          if (chunk.reset) {
-            routingText = chunk.text ?? '';
-            routingReasoning = chunk.reasoning ?? '';
-          } else {
-            if (chunk.text) routingText += chunk.text;
-            if (chunk.reasoning) routingReasoning += chunk.reasoning;
+      const directRule = engineeringRule!;
+      if (!input.taskKindOverride && directRule.taskKind === 'answer') {
+        routing = directRule;
+        conversation.routing = routing;
+        conversation.updatedAt = Date.now();
+        this.applyModelRoute(conversation, toRouteTaskKind(routing.taskKind));
+        this.save(conversation);
+        trace?.event({
+          stage: 'route',
+          group: 'prepare',
+          status: 'ok',
+          reason: routing.reason,
+          meta: { code: routing.taskKind, readsProject: false }
+        });
+      } else {
+        const routingTarget =
+          executionConfig.leadAgentId
+          ?? executionConfig.selectedCloudModels?.[0]
+          ?? (executionConfig.executionMode === 'local' ? '本地模型' : '已选云端模型');
+        this.addMessage(conversation, {
+          role: 'system',
+          text: executionConfig.executionMode === 'web'
+            ? '正在按规则判定是否转入工程工作空间…'
+            : `正在请 ${routingTarget} 判定是否转入工程工作空间；下方「工程判定」卡会先显示连通进度，再流出思考与结论。`
+        });
+        // 先挂卡再 await：即使模型还在握手，界面也立刻有「工程判定」可读。
+        this.deps.emit({
+          type: 'answer.delta',
+          at: Date.now(),
+          conversationId: conversation.conversationId,
+          channelId: routingChannelId,
+          text: '',
+          reasoning: `准备询问 ${routingTarget}…`,
+          reset: true
+        });
+        let routingText = '';
+        let routingReasoning = '';
+        routing = await this.engineeringRouting({
+          text,
+          attachments,
+          override: input.taskKindOverride,
+          hasProject: !!input.workspaceRoot,
+          rule: directRule,
+          executionMode: executionConfig.executionMode,
+          ...(executionConfig.leadAgentId ? { leadAgentId: executionConfig.leadAgentId } : {}),
+          ...(executionConfig.selectedCloudModels
+            ? { selectedCloudModels: executionConfig.selectedCloudModels }
+            : {}),
+          onDelta: chunk => {
+            if (chunk.reset) {
+              routingText = chunk.text ?? '';
+              routingReasoning = chunk.reasoning ?? '';
+            } else {
+              if (chunk.text) routingText += chunk.text;
+              if (chunk.reasoning) routingReasoning += chunk.reasoning;
+            }
+            this.deps.emit({
+              type: 'answer.delta',
+              at: Date.now(),
+              conversationId: conversation.conversationId,
+              channelId: routingChannelId,
+              text: routingText,
+              reasoning: routingReasoning,
+              reset: true
+            });
           }
-          this.deps.emit({
-            type: 'answer.delta',
-            at: Date.now(),
-            conversationId: conversation.conversationId,
-            channelId: routingChannelId,
-            text: routingText,
-            reasoning: routingReasoning,
-            reset: true
-          });
-        }
-      });
-      conversation.routing = routing;
-      conversation.updatedAt = Date.now();
-      this.applyModelRoute(conversation, toRouteTaskKind(routing.taskKind));
-      // 判定思考必须落盘：仅靠 answer.delta 会在 IPC 返回时被清空，界面又变回空等。
-      this.addMessage(conversation, {
-        role: 'channel',
-        channelId: routingChannelId,
-        text: [
-          `判定：${routingLabel(routing)}（${routing.reason}）`,
-          routingText.trim() ? `模型输出：\n${routingText.trim()}` : ''
-        ].filter(Boolean).join('\n\n'),
-        ...(routingReasoning.trim() ? { reasoning: routingReasoning.trim() } : {})
-      });
-      this.save(conversation);
-      this.deps.emit({ type: 'conversation.updated', at: Date.now(), conversation });
-      this.deps.emit({
-        type: 'answer.delta',
-        at: Date.now(),
-        conversationId: conversation.conversationId,
-        channelId: routingChannelId,
-        text: routingText,
-        reasoning: routingReasoning,
-        reset: true,
-        done: true
-      });
-      trace?.event({
-        stage: 'route',
-        group: 'prepare',
-        status: 'ok',
-        reason: routing.reason,
-        meta: { code: routing.taskKind, ...(routing.readsProject === undefined ? {} : { readsProject: routing.readsProject }) }
-      });
+        });
+        conversation.routing = routing;
+        conversation.updatedAt = Date.now();
+        this.applyModelRoute(conversation, toRouteTaskKind(routing.taskKind));
+        // 判定思考必须落盘：仅靠 answer.delta 会在 IPC 返回时被清空，界面又变回空等。
+        this.addMessage(conversation, {
+          role: 'channel',
+          channelId: routingChannelId,
+          text: [
+            `判定：${routingLabel(routing)}（${routing.reason}）`,
+            routingText.trim() ? `模型输出：\n${routingText.trim()}` : ''
+          ].filter(Boolean).join('\n\n'),
+          ...(routingReasoning.trim() ? { reasoning: routingReasoning.trim() } : {})
+        });
+        this.save(conversation);
+        this.deps.emit({ type: 'conversation.updated', at: Date.now(), conversation });
+        this.deps.emit({
+          type: 'answer.delta',
+          at: Date.now(),
+          conversationId: conversation.conversationId,
+          channelId: routingChannelId,
+          text: routingText,
+          reasoning: routingReasoning,
+          reset: true,
+          done: true
+        });
+        trace?.event({
+          stage: 'route',
+          group: 'prepare',
+          status: 'ok',
+          reason: routing.reason,
+          meta: { code: routing.taskKind, ...(routing.readsProject === undefined ? {} : { readsProject: routing.readsProject }) }
+        });
+      }
     }
     if (conversation.modelRoute) {
       trace?.event({
@@ -1042,31 +1071,30 @@ export class ConversationRunner {
   }
 
   /**
-   * 工程空间的路由：模型主导时交给模型判，其余按规则。
+   * 工程空间的路由：普通问答直接返回；其余工程请求才由模型辅助分流。
    *
-   * 2026-11-09 用户裁决：「模型的时候模型判定，混合模式模型自己判断」。所以
-   * 本地 / 云端 / 混合三档都先问模型；网页主导不问——网页通道读不到别人的
-   * 回答，把分类问题发进去还会在用户账号里留下一条无意义会话。
-   *
-   * 四道闸门，按顺序：
+   * 闸门顺序：
    * 1. 用户明确选了「本次按分析/实施」→ 直接用，不问模型；
-   * 2. 还没选工程目录 → 先让用户选，判了也跑不了；
-   * 3. 网页主导或没接线 → 规则；
-   * 4. 模型超时 / 报错 / 回不合法的 JSON → 规则（`routeTask` 的结论）。
+   * 2. 规则已确认普通问答 → 直接返回，不调用路由模型；
+   * 3. 还没选工程目录 → 先让用户选，判了也跑不了；
+   * 4. 网页主导或没接线 → 规则；
+   * 5. 模型超时 / 报错 / 回不合法的 JSON → 规则兜底。
    *
-   * 规则在这里不是「主判」，而是**兜底**：模型永远不给 null 之外的惊喜。
+   * 首问传入已算好的 `rule`，避免同一条消息先通用分类再工程分类。
    */
   private async engineeringRouting(input: {
     text: string;
     attachments: readonly AttachmentText[];
     override?: EngineeringTaskKind;
     hasProject: boolean;
+    /** 首问已算过一次规则；复用结果，避免普通消息重复分类。 */
+    rule?: TaskRouting;
     executionMode: ExecutionMode;
     leadAgentId?: string;
     selectedCloudModels?: string[];
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
   }): Promise<TaskRouting> {
-    const rule = routeTask({
+    const rule = input.rule ?? routeTask({
       text: input.text,
       workspaceMode: 'engineering',
       override: input.override,
@@ -1074,6 +1102,8 @@ export class ConversationRunner {
       attachmentCount: input.attachments.length
     });
     if (input.override || rule.needsProject) return rule;
+    // P0 流程简化：已经明确是普通问答时不再额外调用路由模型，也不进工程编排。
+    if (rule.taskKind === 'answer') return rule;
     if (input.executionMode === 'web' || !this.deps.routeWithModel) return rule;
     try {
       // 云端/本地判定一开始就推空壳：界面立刻挂「工程判定」卡，
@@ -1091,7 +1121,23 @@ export class ConversationRunner {
         ...(input.selectedCloudModels ? { selectedCloudModels: input.selectedCloudModels } : {}),
         ...(input.onDelta ? { onDelta: input.onDelta } : {})
       });
-      return verdict ? applyRoutingVerdict(rule, verdict) : rule;
+      const routed = verdict ? applyRoutingVerdict(rule, verdict) : rule;
+      if (routed.taskKind === 'engineering_analysis') {
+        const need = needsProjectEvidence({
+          text: input.text,
+          attachmentCount: input.attachments.length,
+          modelReadsProject: routed.readsProject
+        });
+        if (!need.read) {
+          return {
+            ...routed,
+            taskKind: 'answer',
+            reason: `普通问答：${need.reason}`,
+            readsProject: false
+          };
+        }
+      }
+      return routed;
     } catch {
       // 判定失败不能把提问拦下来：退回规则，用户顶多看到「待确认」。
       return rule;
@@ -1383,6 +1429,42 @@ export class ConversationRunner {
     }
   }
 
+  /** 显式网页提取在直达分支之前完成；抓不到仍继续，并把缺口写进会话。 */
+  private async ensurePageEvidence(conversation: Conversation, trace?: TraceRecorder): Promise<void> {
+    if (conversation.intent !== 'extract' || !conversation.extractUrl || conversation.pageEvidence) return;
+    const extractStep = trace?.beginStep({
+      stage: 'extract',
+      group: 'prepare',
+      actorId: 'system',
+      actorLabel: '网页正文',
+      sourceType: 'system',
+      reason: conversation.extractUrl,
+      refs: [{ kind: 'url', id: conversation.extractUrl }]
+    });
+    try {
+      const page = await (this.deps.fetchPage ?? fetchPageText)(conversation.extractUrl);
+      conversation.pageEvidence = page;
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      trace?.endStep(extractStep, {
+        status: 'ok',
+        outputPreview: page.title,
+        refs: [{ kind: 'url', id: page.url, label: page.title }],
+        meta: { code: 'page-extract' }
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      trace?.endStep(extractStep, {
+        status: 'failed',
+        error: { code: 'unknown', detail }
+      });
+      this.addMessage(conversation, {
+        role: 'system',
+        text: `没能抓取网页正文（${detail}）；这一轮只依据问题与通道回答，没有页面正文作为依据。`
+      });
+    }
+  }
+
   /**
    * 把抓回来的网页正文拼成主导人材料。
    *
@@ -1394,6 +1476,20 @@ export class ConversationRunner {
     const page = conversation.pageEvidence;
     if (!page) return null;
     return extractMaterial(page);
+  }
+
+  /** 工程空间复用窄提取判断，其余仍按工程路由映射，不重复跑完整通用分类。 */
+  private engineeringIntentFor(routing: TaskRouting, text: string): Intent {
+    const extracted = extractIntent(text);
+    if (extracted) return extracted;
+    return {
+      kind: routing.taskKind === 'engineering_execution'
+        ? 'workspace'
+        : routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify'
+          ? 'research'
+          : 'answer',
+      reason: routing.reason
+    };
   }
 
   /** 需要用户补信息/改判的一轮：留一行说明，不触发任何模型调用。 */
@@ -1511,6 +1607,21 @@ export class ConversationRunner {
           : {})
       });
       conversation.routing = routing;
+      const turnIntent = this.engineeringIntentFor(routing, question);
+      conversation.intent = turnIntent.kind;
+      if (turnIntent.kind === 'extract') {
+        if (conversation.extractUrl !== turnIntent.url) conversation.pageEvidence = undefined;
+        conversation.extractUrl = turnIntent.url;
+      } else {
+        conversation.extractUrl = undefined;
+        conversation.pageEvidence = undefined;
+      }
+      if (routing.taskKind === 'answer') {
+        // 普通追问不再展示上一轮工程证据卡，也不能把旧项目范围带进记忆。
+        conversation.engineeringEvidence = undefined;
+        conversation.engineeringAnalysis = undefined;
+        conversation.engineeringFileStats = undefined;
+      }
       conversation.updatedAt = Date.now();
       this.save(conversation);
       trace?.event({
@@ -2105,13 +2216,7 @@ export class ConversationRunner {
       const isWeb = target.kind === 'web';
       // 工程入口：记忆只是背景，不是证据；overrideLine 让「只依据这些证据回答」
       // 不会把记忆一并当作可忽略的噪声。网页成员仍由池层判 skipped。
-      const memoryScope: MemoryTaskScope = {
-        conversationId: conversation.conversationId,
-        ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
-        ...(scope.root ? { projectId: projectIdFor(scope.root) } : {}),
-        injectionPoint: 'engineering',
-        overrideLine: true
-      };
+      const memoryScope = this.memoryScopeFor(conversation, 'engineering', needsLocalRead);
       sink.phase(target.agentId, 'asking', needsLocalRead ? '读工程证据后回答' : '回答');
       try {
         const answer = isWeb
@@ -2195,6 +2300,311 @@ export class ConversationRunner {
 
     const outcome: ResearchOutcome = { answers, synthesis: null, failures, channels, messageIds };
     return { outcome, orchestration };
+  }
+
+  private memoryScopeFor(
+    conversation: Conversation,
+    injectionPoint: string,
+    includeProject: boolean
+  ): MemoryTaskScope {
+    return {
+      conversationId: conversation.conversationId,
+      injectionPoint,
+      ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
+      ...(includeProject && conversation.workspaceRoot
+        ? { projectId: projectIdFor(conversation.workspaceRoot) }
+        : {}),
+      ...(includeProject ? { overrideLine: true } : {})
+    };
+  }
+
+  private async pickDirectAnswerTarget(
+    config: ConversationExecutionConfig,
+    question: string,
+    trace?: TraceRecorder
+  ): Promise<{ agentId: string; label: string; kind: 'web' | 'local' | 'cloud'; reason: string } | null> {
+    const models = (await this.deps.modelMembers?.(config)) ?? [];
+    if (config.executionMode !== 'web') {
+      const orchestration = planEngineeringOrchestration({
+        mode: config.executionMode,
+        leadAgentId: config.leadAgentId,
+        models,
+        webChannels: [],
+        question,
+        webSecondOpinion: 'off',
+        selectedWebChannels: config.selectedWebChannels
+      });
+      if (orchestration.lead) {
+        const pickedBy = config.leadAgentId === orchestration.lead.agentId
+          ? '用户点名'
+          : '按执行档与可用性';
+        const sourceKind = orchestration.lead.kind === 'local' ? '本地模型' : '云端来源';
+        return {
+          ...orchestration.lead,
+          reason: `${pickedBy}选中 ${orchestration.lead.label}（${sourceKind}）；单源直答，其余候选本轮不调用`
+        };
+      }
+    }
+
+    // 网页档只允许网页或本轮显式勾选的 CLI；不能借用未勾选的 API / 本地模型。
+    if (config.executionMode === 'web') {
+      const wanted = new Set((config.selectedCliAgents ?? []).flatMap(id => [
+        id,
+        id.startsWith('cli:') ? id.slice(4) : `cli:${id}`
+      ]));
+      const cli = models.find(member =>
+        member.available && member.cli &&
+        (config.selectedCliAgents === undefined || wanted.has(member.agentId)));
+      if (cli) {
+        return {
+          agentId: cli.agentId,
+          label: cli.label,
+          kind: 'cloud',
+          reason: `网页档按本轮勾选使用 CLI ${cli.label}；未调用网页通道`
+        };
+      }
+    }
+
+    if (config.executionMode === 'web' || config.executionMode === 'hybrid') {
+      // undefined = 按现有可用通道；[] = 用户明确一个都不选，不能解释成全部。
+      const selected = config.selectedWebChannels === undefined
+        ? null
+        : new Set(config.selectedWebChannels);
+      if (selected?.size === 0) return null;
+
+      const prepareStep = trace?.beginStep({
+        stage: 'prepare',
+        group: 'prepare',
+        actorId: 'system',
+        actorLabel: '网页视图',
+        sourceType: 'system',
+        reason: 'prepare-web-views'
+      });
+      try {
+        await this.deps.prepareWebViews?.();
+        trace?.endStep(prepareStep, { status: 'ok' });
+      } catch (error) {
+        trace?.endStep(prepareStep, {
+          status: 'failed',
+          error: {
+            code: 'unknown',
+            detail: error instanceof Error ? error.message : String(error)
+          }
+        });
+      }
+      const web = (await this.deps.registry.available()).find(agent =>
+        (!selected || selected.has(agent.id)));
+      if (web) {
+        return {
+          agentId: web.id,
+          label: web.label,
+          kind: 'web',
+          reason: `${config.executionMode === 'web' ? '网页主导' : '混合档无可用模型'}：按本轮勾选单源回答 ${web.label}`
+        };
+      }
+    }
+    return null;
+  }
+
+  /** 直达回答只记录实际选中的那个源，不再把候选名单冒充成调用计划。 */
+  private recordDirectRoute(
+    conversation: Conversation,
+    target: { agentId: string; label: string; kind: 'web' | 'local' | 'cloud'; reason: string }
+  ): void {
+    const config = normalizeExecutionConfig(conversation.executionConfig);
+    const route: ModelRoute = {
+      answerers: [target.agentId],
+      synthesizers: [],
+      executors: [],
+      mode: config.executionMode,
+      reason: `单源直答：${target.label}。${target.reason}`,
+      estimatedCalls: 1
+    };
+    conversation.modelRoute = route;
+    conversation.updatedAt = Date.now();
+    this.save(conversation);
+    this.traceFor(conversation.conversationId)?.event({
+      stage: 'route',
+      group: 'prepare',
+      status: 'ok',
+      reason: route.reason,
+      meta: { code: conversation.routing?.taskKind, answerers: 1, estimatedCalls: 1 }
+    });
+  }
+
+  /** 网页直达也要复用首轮开新会话、追问回原会话的生命周期。 */
+  private async prepareDirectWebSession(
+    conversation: Conversation,
+    target: { agentId: string; label: string; kind: 'web' | 'local' | 'cloud' },
+    options: RunOptions,
+    pool: SubAgentPool,
+    sink: ResearchSink
+  ): Promise<void> {
+    if (target.kind !== 'web') return;
+    let continuing = options.followup && (conversation.answered?.includes(target.agentId) ?? false);
+    const threadUrl = conversation.threads?.[target.agentId];
+    if (options.followup && threadUrl) {
+      try {
+        const result = await this.deps.restoreThreads?.({ [target.agentId]: threadUrl });
+        if (result?.restored.includes(target.agentId)) continuing = true;
+        for (const item of result?.failed ?? []) {
+          this.addMessage(conversation, {
+            role: 'system',
+            text: `没能回到 ${item.agentId} 上一次的网页会话（${item.detail}）；这一轮可能在新会话里继续。`
+          });
+        }
+        if (result?.restored.includes(target.agentId) && this.deps.channelStatuses) {
+          const deadline = Date.now() + 12_000;
+          while (Date.now() < deadline) {
+            const statuses = await this.deps.channelStatuses();
+            if (statuses.find(item => item.id === target.agentId)?.available) break;
+            await new Promise(resolve => setTimeout(resolve, 700));
+          }
+        }
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.addMessage(conversation, {
+          role: 'system',
+          text: `恢复原来的网页会话失败：${detail}；这一轮可能在新会话里继续。`
+        });
+      }
+    }
+
+    if (!continuing) {
+      sink.phase(target.agentId, 'resetting');
+      const reset = await pool.newConversation(target.agentId);
+      if (!reset.ok) {
+        this.addMessage(conversation, {
+          role: 'system',
+          text: `没能为 ${target.label} 打开新网页会话（${reset.detail ?? '未知原因'}）；仍在当前页面尝试提问。`
+        });
+      }
+    }
+  }
+
+  private async answerOrdinary(
+    conversation: Conversation,
+    question: string,
+    options: RunOptions,
+    pool: SubAgentPool,
+    sink: ResearchSink
+  ): Promise<void> {
+    const config = normalizeExecutionConfig(conversation.executionConfig);
+    const target = await this.pickDirectAnswerTarget(config, question, this.traceFor(conversation.conversationId) ?? undefined);
+    if (!target) {
+      throw new Error('普通问答没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。');
+    }
+
+    this.recordDirectRoute(conversation, target);
+    await this.prepareDirectWebSession(conversation, target, options, pool, sink);
+    // 网页自己会打开链接；模型 / CLI 看不到页面，必须把抓到的正文作为数据附上。
+    const pageMaterial = target.kind === 'web' || conversation.intent !== 'extract'
+      ? null
+      : this.pageMaterialFor(conversation);
+    const directQuestion = pageMaterial ? `${question}\n\n${pageMaterial}` : question;
+    sink.join(target.agentId);
+    sink.phase(target.agentId, 'asking', '直接回答');
+    try {
+      const answer = await this.askStreaming(pool, target.agentId, {
+        question: directQuestion,
+        stage: options.followup ? 'followup' : 'initial',
+        timeoutMs: 180_000,
+        memory: this.memoryScopeFor(conversation, 'master-agent', false)
+      }, conversation);
+      if (sink.cancelled()) return;
+      sink.record(answer);
+      sink.phase(target.agentId, 'answered', '已回答');
+      conversation.status = 'answered';
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      sink.phase(target.agentId, 'failed', detail);
+      throw error;
+    }
+  }
+
+  private async answerProjectAnalysis(
+    conversation: Conversation,
+    question: string,
+    options: RunOptions,
+    pool: SubAgentPool,
+    sink: ResearchSink
+  ): Promise<void> {
+    const material = this.engineeringMaterialFor(conversation);
+    if (!material) {
+      await this.answerOrdinary(conversation, question, options, pool, sink);
+      return;
+    }
+    const config = normalizeExecutionConfig(conversation.executionConfig);
+    const target = await this.pickDirectAnswerTarget(config, question, this.traceFor(conversation.conversationId) ?? undefined);
+    if (!target) {
+      throw new Error('工程分析没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。');
+    }
+
+    this.recordDirectRoute(conversation, target);
+    await this.prepareDirectWebSession(conversation, target, options, pool, sink);
+    const attachments = conversation.attachments ?? [];
+    const expertise = target.kind === 'web'
+      ? { system: [], note: '', loaded: [] }
+      : this.deps.expertiseFor?.({
+          workspaceMode: conversation.workspaceMode,
+          question
+        }) ?? { system: [], note: '', loaded: [] };
+    const pageMaterial = target.kind === 'web' || conversation.intent !== 'extract'
+      ? null
+      : this.pageMaterialFor(conversation);
+    const sourceQuestion = pageMaterial ? `${question}\n\n${pageMaterial}` : question;
+    const engineered = target.kind === 'web'
+      ? buildWebOrchestrationQuestion(question, material)
+      : buildEngineeringAnswerQuestion(sourceQuestion, material);
+    const scope = {
+      root: conversation.workspaceRoot ?? '',
+      extraFiles: attachments.map(item => item.path)
+    };
+    const memory = this.memoryScopeFor(conversation, 'engineering', true);
+    const generation = await this.deps.generationFor?.(scope.root).catch(() => null) ?? null;
+    const search = createSearchContext({
+      model: 'engineering',
+      budget: { ...DEFAULT_SEARCH_BUDGET, maxRounds: MAX_TOOL_ROUNDS + 1 },
+      ...(generation !== null ? { generation } : {})
+    });
+
+    sink.join(target.agentId);
+    sink.phase(target.agentId, 'asking', '读取工程证据后回答');
+    try {
+      const answer = target.kind === 'web'
+        ? await this.askStreaming(pool, target.agentId, {
+            question: engineered,
+            stage: options.followup ? 'followup' : 'initial',
+            timeoutMs: 180_000,
+            memory
+          }, conversation)
+        : await this.askWithReadTool(target, {
+            pool,
+            question: engineered,
+            system: [...engineeringAnswerSystem({ attachments: attachments.length }), ...expertise.system, ...engineeringToolSystem()],
+            scope,
+            sink,
+            conversation,
+            search,
+            memory,
+            announce: text => this.addMessage(conversation, { role: 'system', text }),
+            ...(this.traceFor(conversation.conversationId)
+              ? { trace: this.traceFor(conversation.conversationId)! }
+              : {})
+          });
+      if (sink.cancelled()) return;
+      sink.record(answer);
+      sink.phase(target.agentId, 'answered', '工程分析完成');
+      conversation.status = 'answered';
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      sink.phase(target.agentId, 'failed', detail);
+      throw error;
+    }
   }
 
   private async conduct(
@@ -2291,6 +2701,19 @@ export class ConversationRunner {
       cancelled: () => this.cancelled.has(conversationId)
     };
 
+    // 显式网页提取不能被普通问答直达分支跳过。
+    await this.ensurePageEvidence(conversation, trace ?? undefined);
+
+    // P0：普通问答直接选一个回答源，不进工程编排、方案评审或多模型汇总。
+    if (conversation.routing?.taskKind === 'answer') {
+      await this.answerOrdinary(conversation, question, options, pool, sink);
+      return;
+    }
+    if (conversation.routing?.taskKind === 'engineering_analysis') {
+      await this.answerProjectAnalysis(conversation, question, options, pool, sink);
+      return;
+    }
+
     // 只有网页主导 / 混合才建网页视图。
     // 云端 / 本地主导即使在知识空间也不碰页面——真机曾在云端问答里跑
     // prepare-web-views 卡 75 秒，轨迹却标成「网页视图」（2026-11-25）。
@@ -2359,45 +2782,6 @@ export class ConversationRunner {
       }
     }
 
-    // V2.1 extract：先把用户点名的网页正文抓回来。
-    //
-    // 不做这件事时，extract 只是给网页通道贴了个标签——它们各自决定要不要打开
-    // 那个链接，打不开就回一句「我无法访问」，所谓「提取」根本没有发生。
-    // 抓不到也继续：网页通道自己的回答仍有价值，但要如实说没有正文可依。
-    if (conversation.intent === 'extract' && conversation.extractUrl && !conversation.pageEvidence) {
-      const extractStep = trace?.beginStep({
-        stage: 'extract',
-        group: 'prepare',
-        actorId: 'system',
-        actorLabel: '网页正文',
-        sourceType: 'system',
-        reason: conversation.extractUrl,
-        refs: [{ kind: 'url', id: conversation.extractUrl }]
-      });
-      try {
-        const page = await fetchPageText(conversation.extractUrl);
-        conversation.pageEvidence = page;
-        conversation.updatedAt = Date.now();
-        this.save(conversation);
-        trace?.endStep(extractStep, {
-          status: 'ok',
-          outputPreview: page.title,
-          refs: [{ kind: 'url', id: page.url, label: page.title }],
-          meta: { outputChars: page.chars, code: 'page-extract' }
-        });
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        trace?.endStep(extractStep, {
-          status: 'failed',
-          error: { code: 'unknown', detail }
-        });
-        this.addMessage(conversation, {
-          role: 'system',
-          text: `没能抓取网页正文（${detail}）；这一轮只依据各网页回答整理，没有页面正文作为依据。`
-        });
-      }
-    }
-
     // 工程空间：多 agent 编排（本地+云端模型，混合档再加网页）读证据。
     // 2026-11-08 用户裁决，覆盖了同一天更早的「一个模型第一意见 + 一个网页
     // 第二意见、两份并列不汇总」。没有可用模型时返回 null，下面照旧走网页
@@ -2421,11 +2805,11 @@ export class ConversationRunner {
           // whatever unrelated history the page was left on.
           continuing,
           // 记忆作用域由会话决定；池层按成员来源决定注入或 skipped（网页不改原话）。
-          memory: {
-            conversationId,
-            ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
-            injectionPoint: 'master-agent'
-          }
+          memory: this.memoryScopeFor(
+            conversation,
+            'master-agent',
+            Boolean(conversation.engineeringEvidence?.length)
+          )
         },
         sink
       ));
@@ -2690,6 +3074,11 @@ export class ConversationRunner {
   ): Promise<ExecutionStageResult | null> {
     const config = normalizeExecutionConfig(conversation.executionConfig);
     const trace = this.traceFor(conversation.conversationId);
+    const memoryScope = this.memoryScopeFor(
+      conversation,
+      orchestration ? 'engineering' : 'master-agent',
+      Boolean(engineering)
+    );
     trace?.beginGroup('lead', question);
     const labels = new Map(outcome.channels.map(item => [item.agentId, item.label] as const));
     const answers = outcome.answers.map(answer => ({
@@ -2865,7 +3254,8 @@ export class ConversationRunner {
           // 网页主导要把一整段重新键入并等它写完，和第一次回答一样慢，给足时间。
           timeoutMs: isPage ? 180_000 : LEAD_SUMMARY_TIMEOUT_MS,
           // 只有 API 主导用得上 system；网页通道会忽略它。
-          system: isPage ? undefined : [...leadSummarySystem(taskKind, followUp), ...materialInstructions]
+          system: isPage ? undefined : [...leadSummarySystem(taskKind, followUp), ...materialInstructions],
+          memory: memoryScope
         };
         const answer = isPage
           ? await pool.ask(lead.agentId, leadTask)
@@ -3080,7 +3470,8 @@ export class ConversationRunner {
           question: buildVerdictQuestion(question, summaryText, transcript),
           stage: 'challenge' as const,
           timeoutMs: isPage ? 180_000 : LEAD_SUMMARY_TIMEOUT_MS,
-          system: isPage ? undefined : LEAD_VERDICT_SYSTEM
+          system: isPage ? undefined : LEAD_VERDICT_SYSTEM,
+          memory: memoryScope
         };
         // 最终意见也要流式：辩论结束后这一段同样可能写很久，整段等会让界面
         // 看起来又卡住了。
@@ -3220,6 +3611,11 @@ export class ConversationRunner {
     let rounds = 0;
     let current = execution.summaryText;
     const isPage = execution.lead.kind === 'web';
+    const memoryScope = this.memoryScopeFor(
+      conversation,
+      conversation.workspaceMode === 'engineering' ? 'engineering' : 'master-agent',
+      Boolean(conversation.engineeringEvidence?.length)
+    );
 
     for (let round = 1; round <= budget; round += 1) {
       const found = parseFollowUps(current);
@@ -3264,11 +3660,7 @@ export class ConversationRunner {
             followup: true,
             // 第一轮答过的通道，页面里正拿着这条会话；不重置才能接着上一轮说。
             continuing: new Set(outcome.answers.map(answer => answer.agentId)),
-            memory: {
-              conversationId: conversation.conversationId,
-              ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
-              injectionPoint: 'master-agent'
-            }
+            memory: memoryScope
           },
           sink
         );
@@ -3352,7 +3744,8 @@ export class ConversationRunner {
             : [
                 ...leadSummarySystem(undefined, round < budget),
                 '这是追加研究之后的汇总更新：把新回答并进去，已经成立的部分不要重写；新回答推翻了什么，要明说。'
-              ]
+              ],
+          memory: memoryScope
         };
         const answer = isPage
           ? await pool.ask(execution.lead.agentId, followUpTask)

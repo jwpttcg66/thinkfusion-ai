@@ -242,8 +242,8 @@ test('知识空间完全不变：仍然问所有网页通道，模型不参与�
   );
 });
 
-test('网页主导且没有可用模型：退回网页，并写明网页读不到本地文件', async () => {
-  const model = fakeModel('ollama:qwen', 'Ollama Qwen', 'local', { available: false });
+test('网页主导工程分析只把冻结证据交给网页，不额外调用模型', async () => {
+  const model = fakeModel('ollama:qwen', 'Ollama Qwen', 'local');
   const { runner, log } = makeRunner({ web: ['chatgpt'], models: [model] });
 
   const started = await runner.start({
@@ -253,19 +253,13 @@ test('网页主导且没有可用模型：退回网页，并写明网页读不�
   const done = await settle(runner, started.conversationId);
 
   assert.equal(done.status, 'answered');
-  assert.ok(log.web.length >= 1, '没有模型时退回网页');
-  const messages = runner.messages(started.conversationId);
-  assert.ok(
-    messages.some(message => message.role === 'system' && message.text.includes('退回网页通道')),
-    '退回网页要写明原因'
-  );
-  assert.ok(
-    messages.some(message => message.role === 'system' && message.text.includes('没有可用的本地/云端模型')),
-    '要说清是本机没有模型，不是没读到证据'
-  );
+  assert.equal(model.asks.length, 0, '网页主导不借用模型源');
+  assert.equal(log.web.length, 1);
+  assert.ok(log.web[0].question.includes('【工程证据'));
+  assert.ok(log.web[0].question.includes('log.txt'));
 });
 
-test('网页主导且模型报错：不假装答过，退回网页并写明是谁没成', async () => {
+test('网页主导工程分析不伪装成模型失败后的网页兜底', async () => {
   const model = fakeModel('ollama:qwen', 'Ollama Qwen', 'local', {
     fail: '连不上 http://127.0.0.1:11434'
   });
@@ -278,14 +272,8 @@ test('网页主导且模型报错：不假装答过，退回网页并写明是�
   const done = await settle(runner, started.conversationId);
 
   assert.equal(done.status, 'answered');
-  assert.ok(log.web.length >= 1);
+  assert.equal(model.asks.length, 0, '未调用模型就不能伪装成模型失败');
+  assert.equal(log.web.length, 1);
   const messages = runner.messages(started.conversationId);
-  assert.ok(
-    messages.some(message => message.role === 'system' && message.text.includes('本机模型没有给出回答')),
-    '模型失败要如实说，而不是当成「没有证据」'
-  );
-  assert.ok(
-    messages.some(message => message.role === 'system' && message.text.includes('连不上 http://127.0.0.1:11434')),
-    '把失败原因原样写进会话'
-  );
+  assert.ok(!messages.some(message => /本机模型没有给出回答|连不上 http:\/\/127\.0\.0\.1:11434/.test(message.text ?? '')));
 });

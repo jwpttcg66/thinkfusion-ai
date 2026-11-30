@@ -253,6 +253,53 @@ export function normalizeDebateMode(value: unknown): DebateMode {
 const EXECUTION_VERBS =
   /(修改|改成|改一下|改这个|编辑|写入|写到|覆盖|替换|实现|新增|添加|加上|补上|创建|新建|制作|生成|搭建|初始化|脚手架|删除|删掉|移除|重命名|移动|重构|重写|修复|修好|解决这个\s?bug|接入|集成|升级|安装|提交|回滚|跑一下测试|执行测试|跑测试|执行命令|执行(?:这个|以下)?命令|跑命令|跑(?:这个)?命令|截屏|截图|打开(?:应用|软件|程序)|启动(?:应用|软件|程序)|搜索文件|查找文件|找文件|列出文件|抓取|抓一下网页|发(?:一)?条[^。；]{0,6}通知|发送[^。；]{0,6}通知|列出[^。；]{0,20}进程|结束进程|搜索(?:一下|下)?|搜一下|搜搜|联网搜|检索|查资料|查找资料|最新消息|官网地址|跑(?:一段|这个|一下)?代码|运行代码|执行代码|跑(?:一段|这个)?脚本|试一下这段代码)/;
 
+/**
+ * “写/编写/开发/测试”只看动词后面的直接宾语：
+ * 「写一个 Python 脚本 / 开发一个游戏 / 测试这个项目」是实施；
+ * 「编写一首唐诗 / 写一篇 Go 入门文章 / 写一个关于 Python 的段子」是普通写作。
+ * 不维护第二套意图引擎，只在已有动词规则里加一层宾语判据。
+ */
+const ENGINEERING_WRITE_PATTERN = /(编写|写一下|写一个|写个|开发|测试)/g;
+const ENGINEERING_ARTIFACT_HINTS =
+  /(代码|脚本|程序|软件|系统|模块|接口|函数|方法|组件|页面|服务|应用|网站|项目|工程|功能|文件|游戏|爬虫|插件|工具|库|包|平台|客户端|服务端|API|demo|hello\s*world)/i;
+const ENGINEERING_TARGET_HINTS =
+  /(代码|脚本|程序|软件|系统|模块|接口|函数|方法|组件|页面|服务|应用|网站|项目|工程|功能|文件|游戏|爬虫|插件|工具|库|包|平台|客户端|服务端|API|demo|hello\s*world|python|go|java|typescript|javascript|rust|c\+\+|sql)/i;
+const ORDINARY_WRITING_HINTS =
+  /(文章|诗文|诗歌|唐诗|宋词|诗词|段子|故事|小说|散文|随笔|邮件|信件|文案|总结|报告|教程|指南|手册|演讲稿|致辞|祝福|朋友圈|微博)/;
+/** 产物词与普通写作词之间的用途动词：说明产物才是直接宾语，写作词只是内容。 */
+const PURPOSE_CONNECTORS =
+  /(展示|记录|收集|读取|输出|包含|生成|讲解|介绍|实现|完成|处理|下载|上传|解析|搜索|计算|统计|验证|测试|爬取|抓取)/;
+
+function engineeringWriteHit(input: string): string | undefined {
+  const targetAtEnd = new RegExp(`${ENGINEERING_TARGET_HINTS.source}$`, 'i');
+  for (const match of input.matchAll(ENGINEERING_WRITE_PATTERN)) {
+    const tail = input
+      .slice((match.index ?? 0) + match[0].length)
+      .split(/[，,。；;\n]|并|且|同时|然后|再/)[0]
+      .trim();
+    if (!tail) continue;
+    // 工程对象作宾语结尾：「文章推荐插件」「Python 脚本」都是实施。
+    if (targetAtEnd.test(tail)) return match[0];
+    const ordinaryAt = tail.search(ORDINARY_WRITING_HINTS);
+    const artifactAt = tail.search(ENGINEERING_ARTIFACT_HINTS);
+    const targetAt = tail.search(ENGINEERING_TARGET_HINTS);
+    if (ordinaryAt >= 0) {
+      // 产物词后面若没有「的」，它就是直接工程宾语，末尾唐诗/小说只是用途宾语，仍是实施。
+      if (artifactAt >= 0 && artifactAt < ordinaryAt) {
+        const artifactWord = ENGINEERING_ARTIFACT_HINTS.exec(tail.slice(artifactAt))?.[0] ?? '';
+        const between = tail.slice(artifactAt + artifactWord.length, ordinaryAt);
+        // 产物词后面若跟着用途动词，产物才是直接宾语（脚本展示唐诗、爬虫收集小说）；
+        // 其余情况（「爬虫指南」「脚本入门教程」「关于 Python 脚本的文章」）写作词才是宾语。
+        if (PURPOSE_CONNECTORS.test(between)) return match[0];
+      }
+      // 「关于 Python 脚本的文章」「介绍爬虫的故事」里产物词在修饰从句中，宾语仍是文章/故事。
+      continue;
+    }
+    if (targetAt >= 0) return match[0];
+  }
+  return undefined;
+}
+
 /** 明确只读的动词。先判这类，避免「分析一下怎么改」被误判成实施。 */
 const ANALYSIS_VERBS =
   /(分析|解释|说明|看一下|看看|读一下|梳理|理解|定位|排查|追查|评审|评估|审阅|review|为什么|为何|原因|原理|机制|调用链|调用关系|依赖|架构|结构|影响范围|性能瓶颈|代码走查)/i;
@@ -281,7 +328,7 @@ export function classifyEngineeringIntent(text: string): EngineeringIntent {
   const input = text.trim();
   if (!input) return { kind: 'clarify', reason: '没有可识别的内容', signals: [] };
 
-  const execHit = EXECUTION_VERBS.exec(input)?.[0];
+  const execHit = EXECUTION_VERBS.exec(input)?.[0] ?? engineeringWriteHit(input);
   const analysisHit = ANALYSIS_VERBS.exec(input)?.[0];
   const twoStage = TWO_STAGE.test(input);
 
@@ -380,12 +427,12 @@ export function routeTask(input: RouteInput): TaskRouting {
   if (classified.kind === 'clarify' && classified.signals.length === 0 && attachmentCount > 0) {
     return {
       workspaceMode,
-      taskKind: 'engineering_analysis',
-      reason: `随这一问附了 ${attachmentCount} 个文件，按只读分析处理`,
+      taskKind: 'answer',
+      reason: `随这一问附了 ${attachmentCount} 个文件，按普通问答处理`,
       source: 'rule',
       engineeringKind: 'analysis',
       signals: [],
-      needsProject
+      needsProject: false
     };
   }
 
@@ -400,6 +447,21 @@ export function routeTask(input: RouteInput): TaskRouting {
       needsClarification: true,
       needsProject
     };
+  }
+
+  if (classified.kind === 'analysis' && !classified.stages) {
+    const need = needsProjectEvidence({ text, attachmentCount });
+    if (!need.read) {
+      return {
+        workspaceMode,
+        taskKind: 'answer',
+        reason: `普通问答：${need.reason}`,
+        source: 'rule',
+        engineeringKind: 'analysis',
+        signals: classified.signals,
+        needsProject: false
+      };
+    }
   }
 
   return {
