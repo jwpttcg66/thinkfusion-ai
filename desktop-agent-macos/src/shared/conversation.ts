@@ -163,6 +163,7 @@ export interface ConversationTeamTask {
 }
 
 export interface Conversation {
+  permissionPreset?: string;
   conversationId: string;
   /**
    * 一次连续执行过程的身份；新用户请求启动新 runId，暂停/恢复复用。

@@ -513,7 +513,6 @@ let traceStore: TraceStore;
 let tasks: TaskManager;
 let orchestrator: AgentOrchestrator;
 /** 当前这次执行规划用哪个适配器；conversation submit 串行设置。 */
-let planningOverride: PlanningAdapter | null = null;
 let conversations: ConversationRunner;
 /** P1-08：协作模式与 shadow 计划落点；默认 legacy。 */
 let collaborationModeStore: CollaborationModeStore | null = null;
@@ -616,6 +615,12 @@ let planningLeadPicker: ((input: {
   selectedCliAgents?: string[];
   selectedWebChannels?: string[];
 }) => Promise<PlannerMember | null>) | null = null;
+
+let planningCandidatePicker: ((input: {
+  mode: ConversationExecutionConfig['executionMode'];
+  config: ConversationExecutionConfig;
+  leadId: string;
+}) => PlannerMember[]) | undefined;
 
 /**
  * 这次规划用哪条通道的页面。
@@ -3616,11 +3621,13 @@ function registerIpc() {
           '：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。'
       );
     }
+    const candidates = config ? (planningCandidatePicker?.({ mode, config, leadId: lead.id }) ?? []) : [];
     return orchestrator.submit({
       ...input,
-      planningAdapter: lead.adapter,
+      planners: [lead],
+      collaborationCandidates: mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
       // 记成员 id：进程重启后编排器靠它用 memberAdapter 重建，不会再退回网页。
-      debateAgentIds: [lead.id],
+      debateAgentIds: [lead.id, ...candidates.map(candidate => candidate.id)],
       // 评审开关只有一处解释：设置里的「评审与辩论」。新建工程任务此前从不读它，
       // 于是界面上选了「关闭」也照样强制评审——同一个开关不能两条入口各判一套。
       planDebate: config?.debateMode ?? 'auto'
@@ -4198,7 +4205,8 @@ function isMissingTerminal(error: unknown): boolean {
     return conversations.start({
       text: input.text,
       workspaceRoot: typeof input.workspaceRoot === 'string' ? input.workspaceRoot : undefined,
-      permissionPreset: typeof input.permissionPreset === 'string' ? input.permissionPreset : undefined,
+      permissionPreset: input.permissionPreset === 'read-only' || input.permissionPreset === 'workspace-write'
+        || input.permissionPreset === 'danger-full-access' ? input.permissionPreset : permissionPreset,
       // 原样交给 runner 里的 normalizeExecutionConfig 收敛：IPC 输入不可信，
       // 非法模式一律退回默认 web，local-only 的硬约束也在那里生效。
       executionConfig:
@@ -6329,81 +6337,36 @@ app.whenReady().then(async () => {
   // 这一步只负责暴露，不重新挑一次。
   planningLeadPicker = pickPlanningAdapter;
 
-  /**
-   * 这一轮除主导外还问谁（V2.1 多模型独立输出）。
-   *
-   * 三条硬边界：
-   * 1. 网页主导不问模型——「网页主导就完全使用网页」是用户裁决过的归属规则，
-   *    旁听也不能把它绕过去；
-   * 2. 本地档只加本地，云端档只加云端 + CLI（CLI 属云端一类），混合档才全上；
-   * 3. 只编入此刻真的可用的成员，且最多 3 个旁听。把没配 Key 的模型全编进来
-   *    只会得到一排失败卡片；探活超过 3 秒没回的也不等，按不可用处理。
-   *
-   * 网页通道不作为旁听：同一张页面既当主导又当旁听会把两次提问搅进一条会话，
-   * 这个问题在页面驱动那一层无解，只能从编排名单里排除。
-   */
-  async function parallelPlannerPeers(input: {
+  /** 枚举执行档允许的候选，实际调用由主导选择。候选枚举不探活。 */
+  function planningCandidates(input: {
     mode: ConversationExecutionConfig['executionMode'] | undefined;
     config: ConversationExecutionConfig;
     leadId: string;
-  }): Promise<PlannerMember[]> {
+  }): PlannerMember[] {
     const mode = input.mode ?? 'web';
-    if (mode === 'web') return [];
     const selection = selectParticipants(input.config, registry.list(), extraAgents, cliAnswerAgents);
     const allowed = (kind: 'local' | 'cloud' | 'cli'): boolean =>
       mode === 'local'
         ? kind === 'local'
-        : mode === 'cloud'
+        : mode === 'cloud' || mode === 'web'
           ? kind === 'cloud' || kind === 'cli'
           : true;
 
-    type Candidate = {
-      id: string;
-      label: string;
-      kind: 'local' | 'cloud' | 'cli';
-      health: () => Promise<{ available: boolean }>;
-      adapter: () => PlannerMember['adapter'];
-    };
-    const candidates: Candidate[] = [];
+    const candidates: PlannerMember[] = [];
     for (const agent of extraAgents) {
       if (agent.id === input.leadId || !selection.executorIds.has(agent.id)) continue;
-      const kind = agent.sourceType === 'local' ? 'local' : 'cloud';
-      if (!allowed(kind)) continue;
-      candidates.push({
-        id: agent.id,
-        label: agent.label,
-        kind,
-        health: () => agent.health(),
-        adapter: () => new ProviderPlanningAdapter(agent)
-      });
+      if (mode === 'web' && !input.config.selectedCloudModels?.includes(agent.id)) continue;
+      if (!allowed(agent.sourceType === 'local' ? 'local' : 'cloud')) continue;
+      candidates.push({ id: agent.id, label: agent.label, adapter: new ProviderPlanningAdapter(agent) });
     }
     for (const agent of cliAnswerAgents) {
-      if (agent.id === input.leadId || !selection.executorIds.has(agent.id)) continue;
-      if (!allowed('cli')) continue;
-      candidates.push({
-        id: agent.id,
-        label: agent.label,
-        kind: 'cli',
-        health: () => agent.health(),
-        adapter: () => new SubAgentPlanningAdapter(agent)
-      });
+      if (agent.id === input.leadId || !selection.executorIds.has(agent.id) || !allowed('cli')) continue;
+      if (mode === 'web' && !input.config.selectedCliAgents?.includes(agent.id)) continue;
+      candidates.push({ id: agent.id, label: agent.label, adapter: new SubAgentPlanningAdapter(agent) });
     }
-    if (candidates.length === 0) return [];
-
-    const usable = await Promise.all(
-      candidates.slice(0, 6).map(async candidate => {
-        const available = await Promise.race([
-          candidate.health().then(status => status.available).catch(() => false),
-          new Promise<boolean>(resolve => setTimeout(() => resolve(false), 3000))
-        ]);
-        return available ? candidate : null;
-      })
-    );
-    return usable
-      .filter((candidate): candidate is Candidate => candidate !== null)
-      .slice(0, 3)
-      .map(candidate => ({ id: candidate.id, label: candidate.label, adapter: candidate.adapter() }));
+    return candidates;
   }
+  planningCandidatePicker = planningCandidates;
 
   orchestrator = new AgentOrchestrator({
     tasks,
@@ -7388,40 +7351,18 @@ app.whenReady().then(async () => {
             '：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。'
         );
       }
-      planningOverride = lead.adapter;
-      // 主导之后，再按这一轮的配置挑并行旁听成员。旁听失败不影响主导，
-      // 但它们的回答必须真的被问过——所以名单在这里定，不在界面拼。
-      const leadMember: PlannerMember = lead;
-      const peers = await parallelPlannerPeers({
-        mode: executionConfig.executionMode,
-        config: executionConfig,
-        leadId: leadMember.id
+      const candidates = planningCandidates({ mode, config: executionConfig, leadId: lead.id });
+      return orchestrator.submit({
+        prompt: input.prompt,
+        permissionPreset: input.permissionPreset as PermissionPreset,
+        workspaceRoot: input.workspaceRoot,
+        planDebate: input.planDebate,
+        expertise: input.expertise,
+        collaborationPlan: input.collaborationPlan,
+        planners: [lead],
+        collaborationCandidates: mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
+        debateAgentIds: [lead.id, ...candidates.map(candidate => candidate.id)]
       });
-      const members: PlannerMember[] = [leadMember, ...peers];
-      // 评审/审核成员与规划旁听分开收集：网页主导时仍可用用户显式勾选的模型/CLI
-      // 兼任 reviewer/challenger，但不能把网页 id 塞进模型候选；web lead id 留作
-      // 重启后的规划源恢复。
-      const debateAgentIds = [...new Set([
-        leadMember.id,
-        ...members.map(member => member.id).filter(id => !id.startsWith('web:')),
-        ...(input.selectedCloudModels ?? []),
-        ...(executionConfig.selectedCliAgents ?? [])
-      ])];
-      try {
-        return await orchestrator.submit({
-          prompt: input.prompt,
-          permissionPreset: input.permissionPreset as PermissionPreset,
-          workspaceRoot: input.workspaceRoot,
-          planDebate: input.planDebate,
-          expertise: input.expertise,
-          ...(debateAgentIds ? { debateAgentIds } : {}),
-          ...(input.collaborationPlan ? { collaborationPlan: input.collaborationPlan } : {}),
-          ...(planningOverride ? { planningAdapter: planningOverride } : {}),
-          ...(members.length > 1 ? { planners: members } : {})
-        });
-      } finally {
-        planningOverride = null;
-      }
     }
   });
 

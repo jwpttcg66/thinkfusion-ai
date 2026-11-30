@@ -478,7 +478,7 @@ export function ConversationView(props: {
           return (
             <section
               className="turn"
-              key={turn.key}
+              key={turnIndex === 0 && turn.user ? 'initial-user-turn' : turn.key}
               ref={turnIndex === turns.length - 1 ? lastTurnRef : undefined}
             >
               {turn.user && (

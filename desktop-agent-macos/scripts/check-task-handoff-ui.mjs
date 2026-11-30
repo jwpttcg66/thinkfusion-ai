@@ -46,14 +46,15 @@ test('历史里更新的任务可以覆盖本地更旧的缓存', () => {
   assert.equal(merged[0].title, 'fresh');
 });
 
-test('App 在会话挂上 taskId 时选中任务并展示转入桥，而不是空白首页', () => {
+test('工程转交保留会话，直到目标任务和历史已就绪', () => {
   const src = readFileSync(APP, 'utf8');
   assert.match(src, /mergeTaskLists/);
   assert.match(src, /handoffPending/);
-  assert.match(src, /正在转入工程工作空间/);
+  assert.match(src, /!activeConversation.taskId \|\| handoffPending/);
+  assert.match(src, /const \[task, history\] = await Promise.all/);
+  assert.match(src, /setDerived\(projectTaskView\(merged\)\);\s*setLoadedTaskId\(taskId\)/);
   assert.match(src, /getTask\(taskId\)/);
   assert.match(src, /void selectTask\(attachedTaskId\)/);
-  assert.match(src, /setActiveId\(attachedTaskId\)/);
   assert.match(src, /!activeTask && !showingConversation && !handoffPending/);
 });
 
@@ -96,11 +97,12 @@ test('工程判定前先建会话，并把模型思考推到 __routing__ 增量'
   assert.match(view, /工程判定/);
   // 实时进度改挂 dock 胶囊；正文只保留用户消息锚点，不再插 conv-live-bottom。
   assert.match(view, /data-user-msg/);
+  assert.match(view, /key=\{turnIndex === 0 && turn.user \? 'initial-user-turn'/);
   assert.doesNotMatch(view, /conv-live-bottom/);
   assert.doesNotMatch(view, /尚未开始向模型要思考内容/);
   const app = readFileSync(join(ROOT, 'src/renderer/src/App.tsx'), 'utf8');
   assert.match(app, /pending && active === pending\.id/);
-  assert.match(app, /__routing__/);
+  assert.match(app, /event.type === 'answer.delta'/);
   assert.match(app, /TaskPlanCapsule/);
   const capsule = readFileSync(join(ROOT, 'src/renderer/src/components/TaskPlanCapsule.tsx'), 'utf8');
   assert.match(capsule, /task-plan-capsule/);

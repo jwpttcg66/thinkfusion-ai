@@ -476,8 +476,8 @@ test('task:submit 按执行档挑规划主导，不再写死网页通道', () =>
   );
   assert.match(handler, /planningLeadPicker/, '要复用装配函数那份选人规则，不在这里另写一套');
   assert.match(handler, /executionMode: mode/, '按设置里的执行档挑，不是按通道列表猜');
-  assert.match(handler, /planningAdapter: lead\.adapter/, '挑中的源要真的传给编排器当规划 adapter');
-  assert.match(handler, /debateAgentIds: \[lead\.id\]/, '记下成员 id，重启后才不会退回网页重建');
+  assert.match(handler, /planners: \[lead\]/, '挑中的源要真的传给编排器当规划 adapter');
+  assert.match(handler, /debateAgentIds: \[lead\.id,/, '记下成员 id，重启后才不会退回网页重建');
 });
 
 test('只有网页档/混合档才探页面；挑不出主导时明说，不悄悄改用网页', () => {
@@ -521,7 +521,11 @@ test('CLI-only 任务可兼任评审与辩手，候选层不得按 cli 标记排
 });
 test('网页主导任务保留 web 规划源，并把显式勾选 CLI/模型留作审核候选', () => {
   const source = readSource('src/main/index.ts');
-  assert.match(source, /leadMember\.id,[\s\S]*?selectedCloudModels[\s\S]*?selectedCliAgents/);
+  const candidates = source.slice(source.indexOf('function planningCandidates('), source.indexOf('planningCandidatePicker = planningCandidates'));
+  assert.match(candidates, /mode === 'web' && !input.config.selectedCloudModels\?\.includes/);
+  assert.match(candidates, /mode === 'web' && !input.config.selectedCliAgents\?\.includes/);
+  assert.match(source, /collaborationCandidates: mode === 'web' \|\| lead.id.startsWith\('web:'\) \? \[\] : candidates/);
+  assert.match(source, /debateAgentIds: \[lead.id, \.\.\.candidates.map/);
   assert.match(source, /memberId\.startsWith\('web:'\)/, '重启后 web 规划源也要按记录重建');
 });
 test('规划主导规则由装配函数递出来，两条入口共用一份', () => {

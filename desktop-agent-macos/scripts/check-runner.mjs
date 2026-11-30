@@ -1471,7 +1471,7 @@ test('工程追问转交保留本轮网页勾选，不能丢回默认规划源',
   });
   const started = await runner.start({
     text: '分析当前项目结构', workspaceMode: 'engineering', workspaceRoot: v21Root,
-    taskKindOverride: 'analysis',
+    taskKindOverride: 'analysis', permissionPreset: 'read-only',
     executionConfig: { executionMode: 'web', leadAgentId: 'a', selectedWebChannels: ['a'], selectedCloudModels: [], selectedCliAgents: [] }
   });
   await settle(runner, started.conversationId);
@@ -1479,6 +1479,7 @@ test('工程追问转交保留本轮网页勾选，不能丢回默认规划源',
     executionMode: 'web', leadAgentId: 'a', selectedWebChannels: ['a'], selectedCloudModels: [], selectedCliAgents: []
   }, 'execution');
   assert.ok(handed, '追问判实施后必须转交');
+  assert.equal(handed.permissionPreset, 'read-only');
   assert.deepEqual(handed.executionConfig?.selectedWebChannels, ['a']);
   assert.deepEqual(handed.executionConfig?.selectedCliAgents, []);
 });

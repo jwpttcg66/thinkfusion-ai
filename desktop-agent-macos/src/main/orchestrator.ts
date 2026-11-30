@@ -386,7 +386,7 @@ export class AgentOrchestrator {
    */
   private readonly plannerMembers = new Map<string, PlannerMember[]>();
   /** 在途的旁听请求（`taskId:requestId`），取消时按它掐断。 */
-  private readonly peerRequests = new Set<string>();
+  private readonly peerRequests = new Map<string, PlanningAdapter>();
   /** 已发出 started、尚未 finished 的规划调用；外层停止原因优先于迟到回答。 */
   private readonly planningRequests = new Set<string>();
   private readonly planningStops = new Map<string, { status: ModelCallStatus; error: string }>();
@@ -492,6 +492,7 @@ export class AgentOrchestrator {
      * 生成计划，其余成员的回答作为独立输出落事件，绝不混进计划文本。
      */
     planners?: readonly PlannerMember[];
+    collaborationCandidates?: readonly PlannerMember[];
     /**
      * V4 M1-2：把这条新任务挂到既有目标下。
      *
@@ -540,7 +541,7 @@ export class AgentOrchestrator {
     // V4：第一跳只发用户原话，让主导模型先理解目标并回复；拿到真实回复后才
     // 组装 desktop-agent/v1 计划契约。计划 prompt 不再是用户消息本身。
     const round = this.tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: input.prompt });
-    const buildPlan = (leadResponse: string) => buildInitialPrompt({
+    const buildPlan = (leadResponse: string, collaborationEvidence?: string) => buildInitialPrompt({
       prompt: input.prompt,
       leadResponse,
       taskId: task.taskId,
@@ -549,11 +550,11 @@ export class AgentOrchestrator {
       workspaceRoot: input.workspaceRoot ?? '(未指定工作区)',
       allowedTools: allowedToolsForPreset(input.permissionPreset),
       expertise: input.expertise,
-      collaborationPlan: input.collaborationPlan,
+      collaborationPlan: [input.collaborationPlan, collaborationEvidence].filter(Boolean).join('\n'),
       maxSteps: task.maxSteps
     });
 
-    void this.driveRound(task.taskId, round.roundId, input.prompt, buildPlan).catch(error => this.fail(task.taskId, error));
+    void this.driveRound(task.taskId, round.roundId, input.prompt, buildPlan, input.collaborationCandidates).catch(error => this.fail(task.taskId, error));
     return this.tasks.get(task.taskId);
   }
 
@@ -2289,7 +2290,8 @@ export class AgentOrchestrator {
     taskId: string,
     roundId: string,
     prompt: string,
-    buildPlan?: (leadResponse: string) => string
+    buildPlan?: (leadResponse: string, collaborationEvidence?: string) => string,
+    collaborationCandidates: readonly PlannerMember[] = []
   ): Promise<void> {
     const task = this.tasks.get(taskId);
     if (task.status === 'cancelled' || task.status === 'failed') return;
@@ -2351,7 +2353,10 @@ export class AgentOrchestrator {
           });
           this.emitCycleStage(taskId, 'GOAL_REASONING', 'completed');
 
-          const planPrompt = buildPlan(response);
+          const evidence = lead && collaborationCandidates.length > 0
+            ? await this.consultPlanningPeer(taskId, roundId, prompt, response, lead, collaborationCandidates, planningRun)
+            : undefined;
+          const planPrompt = buildPlan(response, evidence);
           this.tasks.updateRound(roundId, { requestText: planPrompt, requestId: randomUUID(), status: 'sending' });
           return this.askRound(
             taskId,
@@ -2453,6 +2458,51 @@ export class AgentOrchestrator {
     const echo = this.tasks.getRound(roundId)?.requestText;
     const result = parseAnswer(text, { taskId, roundId }, { ignoreEcho: echo });
     return result.kind !== 'none' && result.kind !== 'invalid' && result.kind !== 'conflict';
+  }
+
+  private async consultPlanningPeer(
+    taskId: string,
+    roundId: string,
+    question: string,
+    leadResponse: string,
+    lead: PlannerMember,
+    candidates: readonly PlannerMember[],
+    run: PlanningRun
+  ): Promise<string | undefined> {
+    const request = JSON.stringify({
+      operation: 'select_planning_consultant',
+      input: { question, leadResponse, candidates: candidates.map(({ id, label }) => ({ id, label })) },
+      policy: 'Select at most one candidate when independent evidence is necessary. Use null for a task the lead can handle alone.',
+      output: { candidateId: 'listed candidate id or null', question: 'specific evidence to obtain', reason: 'why consultation is needed' }
+    });
+    const selection = await this.askPeer(taskId, roundId, request, lead, run, 'planning');
+    if (run.signal.aborted) throw run.error ?? new Error('WAIT_CANCELLED');
+    const log = (message: string) => this.deps.emit({
+      type: 'log', at: Date.now(), taskId, level: 'info', message
+    });
+    let decision: { candidateId?: unknown; question?: unknown; reason?: unknown } | null = null;
+    if (selection.ok) {
+      try {
+        const parsed: unknown = JSON.parse(selection.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+        if (parsed && typeof parsed === 'object') decision = parsed;
+      } catch { /* A malformed decision does not authorize any peer call. */ }
+    }
+    const candidate = candidates.find(member => member.id === decision?.candidateId);
+    if (!candidate || typeof decision?.question !== 'string' || !decision.question.trim()
+      || typeof decision.reason !== 'string' || !decision.reason.trim()) {
+      const reason = typeof decision?.reason === 'string' ? decision.reason.trim() : '';
+      const skipped = candidates.map(member => member.label).join('、');
+      log(decision?.candidateId === null
+        ? `主导选择独立规划${reason ? `（${reason}）` : ''}，未调用 ${skipped}`
+        : `未收到有效的协作选择，由主导继续规划，未调用 ${skipped}`);
+      return undefined;
+    }
+    const skipped = candidates.filter(member => member !== candidate).map(member => member.label).join('、');
+    log(`主导请求 ${candidate.label} 提供规划证据：${decision.reason}${skipped ? `。其他候选未被请求：${skipped}` : ''}`);
+    const result = await this.askPeer(taskId, roundId, decision.question, candidate, run, 'planning');
+    if (run.signal.aborted) throw run.error ?? new Error('WAIT_CANCELLED');
+    if (!result.ok) return undefined;
+    return JSON.stringify({ source: candidate.id, question: decision.question, evidence: result.text });
   }
 
   private async askRound(
@@ -2577,7 +2627,7 @@ export class AgentOrchestrator {
     if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
     const requestId = randomUUID();
     const startedAt = Date.now();
-    this.peerRequests.add(`${taskId}:${requestId}`);
+    this.peerRequests.set(`${taskId}:${requestId}`, peer.adapter);
     this.planningRequests.add(`${taskId}:${requestId}`);
     try {
       this.deps.emit({
@@ -2670,12 +2720,8 @@ export class AgentOrchestrator {
 
   /** 取消时连旁听成员一起掐断；它们的 adapter 各自有自己的 AbortController。 */
   private cancelPeers(taskId: string): void {
-    const members = this.plannerMembers.get(taskId) ?? [];
-    for (const peer of members.slice(1)) {
-      for (const key of [...this.peerRequests]) {
-        if (!key.startsWith(`${taskId}:`)) continue;
-        peer.adapter.cancelWait(key.slice(taskId.length + 1));
-      }
+    for (const [key, adapter] of this.peerRequests) {
+      if (key.startsWith(`${taskId}:`)) adapter.cancelWait(key.slice(taskId.length + 1));
     }
   }
 
