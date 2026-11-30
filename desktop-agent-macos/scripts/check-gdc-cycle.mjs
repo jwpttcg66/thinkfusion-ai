@@ -169,16 +169,29 @@ test('预算：roundCount 来自 round.started；接近上限时 nextAction 提�
   assert.match(cycle.nextAction, /接近迭代预算/);
 });
 
-test('General：不强制八阶段实现/审核', () => {
+test('General：只回答而没有结论文本时不谎称已通过', () => {
   const view = projectConversationGoalWorkbench({
     conversationId: 'c1',
     originalRequest: '1+1等于几？',
-    status: 'answered'
+    status: 'answered',
+    hasConclusion: false
   });
   assert.ok(view.cycle.stages.every(item =>
     item.stage !== 'implementation' || item.status === 'skipped'));
   assert.ok(view.cycle.stages.some(item => item.stage === 'planning' && item.status === 'skipped'));
+  assert.notEqual(view.cycle.conclusionType, 'accepted');
+  assert.equal(view.cycle.conclusionSummary, '');
+});
+
+test('General：有真实结论文本才标记会话已通过', () => {
+  const view = projectConversationGoalWorkbench({
+    conversationId: 'c2',
+    originalRequest: '1+1等于几？',
+    status: 'answered',
+    hasConclusion: true
+  });
   assert.equal(view.cycle.conclusionType, 'accepted');
+  assert.equal(view.cycle.conclusionSummary, '已形成会话结论');
 });
 
 // V4 P1 M3-1：编排决策的用例已并入 `scripts/check-cycle-decision.mjs`（场景 → decideCycleAction

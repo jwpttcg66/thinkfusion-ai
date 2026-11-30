@@ -946,22 +946,25 @@ export function projectConversationGoalWorkbench(input: {
   originalRequest: string;
   conversationGoal?: ConversationGoal | null;
   status?: string;
+  /** 只有真的有综合结论文本时才能标记会话结论已形成。 */
+  hasConclusion?: boolean;
 }): GoalDrivenWorkbenchView {
+  const concluded = input.status === 'answered' && input.hasConclusion === true;
   const goal = projectEngineeringGoal({
     workId: input.conversationId,
     originalRequest: input.originalRequest,
     conversationGoal: input.conversationGoal,
-    fit: input.status === 'answered' ? 'pending' : 'unknown',
-    fitNotes: input.status === 'answered'
+    fit: concluded ? 'pending' : 'unknown',
+    fitNotes: concluded
       ? ['问答场景：目标符合度由用户对照结论判断']
-      : ['会话进行中']
+      : ['会话进行中；没有综合结论文本时不判断符合度']
   });
   const cycle: WorkCycleView = {
     cycleId: `cycle:${input.conversationId}:qa`,
     workId: input.conversationId,
     cycleNumber: 1,
-    status: input.status === 'answered' ? 'completed' : 'running',
-    currentStage: input.status === 'answered' ? 'conclusion' : 'analysis',
+    status: concluded ? 'completed' : 'running',
+    currentStage: concluded ? 'conclusion' : 'analysis',
     stages: [
       { stage: 'goal_reasoning', status: 'done' },
       { stage: 'analysis', status: input.status === 'answered' ? 'done' : 'active' },
@@ -969,12 +972,16 @@ export function projectConversationGoalWorkbench(input: {
       { stage: 'planning', status: 'skipped', reason: '非工程执行' },
       { stage: 'implementation', status: 'skipped', reason: '非工程执行' },
       { stage: 'review', status: 'skipped', reason: '非工程执行' },
-      { stage: 'conclusion', status: input.status === 'answered' ? 'active' : 'pending' }
+      {
+        stage: 'conclusion',
+        status: concluded ? 'active' : 'pending',
+        ...(concluded ? {} : { reason: '没有综合结论文本，不标记会话结论已形成' })
+      }
     ],
     entryReason: 'General/Knowledge 轻量循环',
-    conclusionType: input.status === 'answered' ? 'accepted' : 'in_progress',
-    conclusionSummary: input.status === 'answered' ? '已形成会话结论' : '',
-    nextAction: input.status === 'answered' ? '可继续追问或转入工程' : '继续分析与综合',
+    conclusionType: concluded ? 'accepted' : 'in_progress',
+    conclusionSummary: concluded ? '已形成会话结论' : '',
+    nextAction: concluded ? '可继续追问或转入工程' : '查看对话中的回答',
     debateSkipped: true,
     reviewDebateSkipped: true,
     budget: {

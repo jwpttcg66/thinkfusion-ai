@@ -13,11 +13,30 @@ import test from 'node:test';
 
 import {
   disputeFromPlanDebate,
+  isConversationResultDisplayable,
   projectConversationCollaborationResult,
   projectEngineeringCollaborationResult
 } from '../out-test/shared/collaboration-result.js';
 
 const taskId = 'task-u1';
+
+test('普通问答没有综合文本时不显示协作结果卡', () => {
+  const conversation = {
+    conversationId: 'c-plain',
+    title: '3+3',
+    status: 'answered',
+    channels: ['a', 'b'],
+    workspaceMode: 'knowledge'
+  };
+  const messages = [
+    { role: 'user', text: '3+3' },
+    { role: 'channel', channelId: 'a', text: '6' },
+    { role: 'channel', channelId: 'b', text: '6' }
+  ];
+  const view = projectConversationCollaborationResult({ conversation, messages });
+  assert.equal(view.conclusion, undefined);
+  assert.equal(isConversationResultDisplayable(view), false, '只有回答气泡、没有综合时不能弹结果卡');
+});
 
 test('Engineering：review.ready 投影出可追溯问题，默认未决定处理', () => {
   const view = projectEngineeringCollaborationResult({

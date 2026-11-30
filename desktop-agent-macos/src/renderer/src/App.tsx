@@ -14,7 +14,7 @@ import type {
 import { EMPTY_TASK_VIEW, applyTaskViewEvent, projectTaskView, verificationIsComplete, type TaskView } from '../../shared/task-view';
 import { buildConclusion } from '../../shared/task-conversation';
 import { continueExitText, isDeliveryCloseAllowed } from '../../shared/task-continue';
-import { projectConversationCollaborationResult } from '../../shared/collaboration-result';
+import { isConversationResultDisplayable, projectConversationCollaborationResult } from '../../shared/collaboration-result';
 import {
   isGoalRevisionPendingEvent,
   projectConversationGoalWorkbench,
@@ -588,7 +588,7 @@ export default function App() {
   const conversationResult = useMemo(() => {
     if (!activeConversation) return null;
     if (!['answered', 'failed', 'cancelled'].includes(activeConversation.status)) return null;
-    return projectConversationCollaborationResult({
+    const projected = projectConversationCollaborationResult({
       conversation: activeConversation,
       messages,
       scene: activeConversation.workspaceMode === 'engineering' ? 'general' : (
@@ -596,6 +596,8 @@ export default function App() {
       ),
       debate: debateLive
     });
+    // 普通问答的答案在对话气泡里；没有综合结论文本就不要投影成“已通过”的结果卡。
+    return isConversationResultDisplayable(projected) ? projected : null;
   }, [activeConversation, messages, debateLive]);
   const conversationWorkbench = useMemo(() => {
     if (!activeConversation || !conversationResult) return null;
@@ -604,7 +606,8 @@ export default function App() {
       conversationId: activeConversation.conversationId,
       originalRequest: firstUser?.text ?? activeConversation.title,
       conversationGoal: activeConversation.goal ?? null,
-      status: activeConversation.status
+      status: activeConversation.status,
+      hasConclusion: Boolean(conversationResult?.conclusion?.text?.trim())
     });
   }, [activeConversation, conversationResult, messages]);
   const planUserTicks = useMemo(() => userTicksFromMessages(messages), [messages]);
