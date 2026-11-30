@@ -482,6 +482,15 @@ for (const scenario of SCENARIOS.filter(item => only.length === 0 || only.includ
         const repaired = await sendOnce('resumeRepair', `(async () => { try { await window.agentAPI.resumeRepair(${JSON.stringify(taskId)}); return true } catch (e) { return String(e) } })()`);
         human.repairs.push(repaired);
         console.log(`   继续修复 → ${repaired === true ? '已开轮' : String(repaired).slice(0, 200)}`);
+        // M3-4 起「验证已跑全但目标未满足」走的是「换手段再来一轮」，不是 resumeRepair。
+        // 探针此前只叫后者，于是重判定 verified=false 后卡在同一格反复空转。
+        if (typeof repaired === 'string' && repaired.includes('不需要继续修复') && human.roundNudges.length < 3) {
+          const pushed = await sendOnce('continueWithUserInstruction', `window.agentAPI.continueWithUserInstruction(${JSON.stringify({
+            taskId, instruction: '验证已跑全但目标仍有缺口，请按验收条件换个做法再推进一轮；需要人来定的点在结论里写清楚。'
+          })})`);
+          human.roundNudges.push({ roundNumber: pushed?.roundNumber ?? null, gate: pushed?.gate ?? null, via: 'repair-fallback' });
+          console.log(`   继续修复不可用，换手段开第 ${pushed?.roundNumber ?? '?'} 轮 gate=${pushed?.gate?.ok}`);
+        }
       }
     }
     if (['completed', 'failed', 'cancelled'].includes(task.status)) {
