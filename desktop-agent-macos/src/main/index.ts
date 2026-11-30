@@ -1437,9 +1437,10 @@ async function summarizeContextHistory(input: {
   // 网页通道不参与：它没有 system/JSON 契约，摘要必须可校验。
   const agent = extraAgents.find(item =>
     item.sourceType !== 'web' && (item.modelId === input.modelId || item.id === input.modelId)
-  ) ?? extraAgents.find(item => item.sourceType === 'cloud')
-    ?? extraAgents.find(item => item.sourceType === 'local');
-  if (!agent) throw new Error('没有可用的摘要模型（本地/云端 Provider 均未就绪）');
+  );
+  if (!agent) {
+    throw new Error(`本轮模型 ${input.modelId} 没有可用的 Provider 摘要口，不改用其他未勾选来源`);
+  }
   return summarizeHistory(input, {
     ask: async ({ prompt, timeoutMs, signal }) => {
       const answer = await agent.ask({
@@ -1565,7 +1566,7 @@ function contextManagerFor(): DefaultContextManager | null {
  * 只在开关开启且任务带 memory scope 时给 SubAgentTask 挂 contextState。
  * 历史取最近 20 条会话消息；任务事件暂不重复拼，避免与工程报告重复。
  */
-function contextStateFor(task: SubAgentTask): SubAgentTask['contextState'] | undefined {
+function contextStateFor(task: SubAgentTask, sourceType: string): SubAgentTask['contextState'] | undefined {
   const manager = contextManagerFor();
   if (!manager) return undefined;
   const memory = task.memory;
@@ -1576,9 +1577,11 @@ function contextStateFor(task: SubAgentTask): SubAgentTask['contextState'] | und
       ? { ownerType: 'conversation', ownerId: memory.conversationId, conversationId: memory.conversationId, runId: memory.conversationId }
       : null;
   if (!owner) return undefined;
-  const entry: ContextEntry = memory.taskId
-    ? 'engineering'
-    : task.stage === 'challenge' ? 'debate' : 'master';
+  const entry: ContextEntry = sourceType === 'cli' || sourceType === 'web'
+    ? sourceType
+    : memory.taskId
+      ? 'engineering'
+      : task.stage === 'challenge' ? 'debate' : 'master';
   const scope = contextScopeFor(entry);
   const allHistory: ContextHistoryItem[] = memory.conversationId && store
     ? store.listMessages(memory.conversationId).map(message => ({

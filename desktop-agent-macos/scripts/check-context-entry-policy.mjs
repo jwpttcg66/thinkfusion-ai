@@ -9,7 +9,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readFileSync } from 'node:fs';
 import { contextScopeFor, scopeHistory } from '../out-test/main/context/entry-policy.js';
+
+const read = relative => readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const history = Array.from({ length: 80 }, (_, index) => ({
   eventId: `e${index}`,
@@ -25,6 +28,21 @@ test('Web/CLI：不注入任何历史，不注入 system', () => {
     assert.equal(scope.systemAllowed, false);
     assert.deepEqual(scopeHistory(entry, history), []);
   }
+});
+
+test('CLI 来源不拿历史：contextStateFor 按 sourceType 选 cli 入口', () => {
+  const runner = read('../src/main/index.ts');
+  const region = runner.slice(runner.indexOf('function contextStateFor('), runner.indexOf('function emit('));
+  assert.match(region, /sourceType/, '入口选择必须看 sourceType，不能只看 stage');
+  assert.match(region, /cli/, '必须存在 cli 入口分支，不能让 CLI 走 master 的历史范围');
+});
+
+test('摘要模型不能回退到未勾选来源', () => {
+  const runner = read('../src/main/index.ts');
+  const region = runner.slice(runner.indexOf('async function summarizeContextHistory('), runner.indexOf('function contextStateFor('));
+  assert.equal(/extraAgents\.find\(item => item\.sourceType === 'cloud'\)/.test(region), false,
+    '找不到本轮模型时必须失败关闭，不能任意选一个云端模型');
+  assert.match(region, /input\.modelId/, '摘要只认本轮实际使用的模型，不按任意候选回退');
 });
 
 test('Debate/Reviewer：只取最近 20 条，evidenceOnly', () => {
