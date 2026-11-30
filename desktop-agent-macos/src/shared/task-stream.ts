@@ -423,3 +423,11 @@ export function projectTaskMembers(events: readonly TaskMemberEvent[]): TaskMemb
   for (const event of events) members = reduceTaskMembers(members, event);
   return ordered(members);
 }
+
+export const TASK_MODEL_PURPOSE_LABEL: Partial<Record<ModelCallPurpose, string>> = {
+  goal_analysis: '目标理解',
+  planning_selection: '判断是否需要协作',
+  planning_consultation: '补充规划证据',
+  planning: '计划生成',
+  plan_repair: '计划修正'
+};

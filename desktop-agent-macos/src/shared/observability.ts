@@ -1,3 +1,4 @@
+import { isPlanningCall } from './task-events';
 /** 工程工作台的统一可观测事件：只做展示投影，不替代业务存储。 */
 import type { AgentEvent } from './contracts';
 import type { ConversationEvent } from './conversation';
@@ -68,7 +69,7 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
   const model = 'modelId' in event ? event.modelId : undefined;
   const isModelCall = event.type === 'task.model.call.started' || event.type === 'task.model.call.finished';
   const category = isModelCall
-    ? event.purpose === 'goal_analysis' || event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' as const : 'review' as const
+    ? isPlanningCall(event.purpose) ? 'planning' as const : 'review' as const
     : inferCategory(event.type);
   const isTool = category === 'tool';
   // 成员身份：round.peer 自带 label；其它事件只有 participantId。两者都要能

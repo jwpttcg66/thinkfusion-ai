@@ -2475,7 +2475,7 @@ export class AgentOrchestrator {
       policy: 'Select at most one candidate when independent evidence is necessary. Use null for a task the lead can handle alone.',
       output: { candidateId: 'listed candidate id or null', question: 'specific evidence to obtain', reason: 'why consultation is needed' }
     });
-    const selection = await this.askPeer(taskId, roundId, request, lead, run, 'planning');
+    const selection = await this.askPeer(taskId, roundId, request, lead, run, 'planning_selection');
     if (run.signal.aborted) throw run.error ?? new Error('WAIT_CANCELLED');
     const log = (message: string) => this.deps.emit({
       type: 'log', at: Date.now(), taskId, level: 'info', message
@@ -2499,7 +2499,7 @@ export class AgentOrchestrator {
     }
     const skipped = candidates.filter(member => member !== candidate).map(member => member.label).join('、');
     log(`主导请求 ${candidate.label} 提供规划证据：${decision.reason}${skipped ? `。其他候选未被请求：${skipped}` : ''}`);
-    const result = await this.askPeer(taskId, roundId, decision.question, candidate, run, 'planning');
+    const result = await this.askPeer(taskId, roundId, decision.question, candidate, run, 'planning_consultation');
     if (run.signal.aborted) throw run.error ?? new Error('WAIT_CANCELLED');
     if (!result.ok) return undefined;
     return JSON.stringify({ source: candidate.id, question: decision.question, evidence: result.text });

@@ -1895,6 +1895,8 @@ export interface OrphanCleanup {
 
 export type ModelCallPurpose =
   | 'goal_analysis'
+  | 'planning_selection'
+  | 'planning_consultation'
   | 'planning'
   | 'plan_repair'
   | 'plan_review_lead'
