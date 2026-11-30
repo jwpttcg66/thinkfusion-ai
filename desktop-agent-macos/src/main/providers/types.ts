@@ -18,6 +18,11 @@
 
 export type ProviderType = 'web' | 'local' | 'cloud';
 
+/** 不同网关对“输出因长度停止”的写法；没有结束原因时不能推断为 false。 */
+export function isLengthFinishReason(reason: string | null | undefined): boolean {
+  return reason === 'length' || reason === 'max_tokens' || reason === 'max_completion_tokens';
+}
+
 /**
  * 取消的三种语义。
  *
@@ -131,6 +136,10 @@ export interface ModelStreamChunk {
   text?: string;
   reasoning?: string;
   usage?: ModelUsage;
+  /** Provider 实际解析/使用的模型；默认模型也能留身份。 */
+  modelId?: string;
+  finishReason?: string;
+  truncated?: boolean;
 }
 
 export interface ModelResponse {
@@ -141,6 +150,10 @@ export interface ModelResponse {
   modelId: string;
   usage: ModelUsage;
   latencyMs: number;
+  /** Provider 明确回报的停止原因；缺失表示未知。 */
+  finishReason?: string;
+  /** Provider 明确回报输出因长度停止时为 true；缺失表示未判定。 */
+  truncated?: boolean;
   /**
    * L3 送达指纹：Provider 从**自己拼好的 messages** 反抽 system 段算出。
    * 不是把入参哈希回显；不支持的通道不填（`undefined`）。

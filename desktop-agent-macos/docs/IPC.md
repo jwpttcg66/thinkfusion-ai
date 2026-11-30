@@ -50,6 +50,7 @@
 | `task:get` | `taskId` | `AgentTask \| null` | |
 | `task:history` | — | `AgentTask[]` | 按 `updatedAt` 倒序 |
 | `task:events` | `taskId` | `AgentEvent[]` | 已持久化事件的回放，用于切换任务时重建界面 |
+| `task:budget:get` | `taskId` | `{ budget, state, gate }` | 只读任务预算权威读数（P1-02）：调用 `TaskManager.budgetView()`，模型调用/Token 从持久化调用事件归并；渲染层不自行估算 |
 | `task:executions` | `taskId` | `ExecutionRecord[]` | 只读投影（V4 M1-1）：一次执行＝一轮，取 store 而非界面事件流 |
 | `task:context` | `taskId` | `ContextStateView` | 只读投影（V4 P1 M2-3）：当前 contextId、检查点存档、副作用核对、上次重建时间与原因，全部来自既有 `context.*` 事件 |
 | `task:set-budget` | `{ taskId, maxRounds?, maxModelCalls?, maxTokens? }` | `{ budget, gate, status, state }` | 追加任务预算（V4 P1 M3-3）：只收正整数、只增不减；写 `task.budget.updated`，门禁放行且任务停在 `budget_exhausted` 时走常规 `resume` 接回循环。回执的 `status` 取 **resume 之后**重读的那一份（M3-4 修）：`tasks.get()` 是那一刻的快照，先取后跑就会把「已接回」报成「仍用尽」，界面那颗按钮跟着显示错的下一步 |
@@ -68,6 +69,7 @@ M3-4 加的三条「为什么停」事件都只有一份来源（主进程 `fail
 - `task.auto_continue.updated`：`{ taskId, autoContinue, previous, source }`（`source` 恒为 `user`，这个字段没有自动改的路径）。`previous` 同样是生效值，与 `task:set-auto-continue` 的回执一致，否则刷新前后会显示成两个状态。
 - `task.round.await_user`：无人值守关掉后判定仍说要开下一轮时的停痕，带 `purpose`（GDC 原话）、`reason`（判定理由）、`gate`（M3-3 门禁读数）。没有这条事件时，界面只看得出轮数不涨。
 - `task.fault.stopped`：`{ taskId, roundId?, kind, error, landedStatus, headline, howBack }`。`kind` 取 `classifyFault()` 的六类（`src/shared/task-fault.ts`），`landedStatus` 是这条故障把任务停在哪儿——通道故障 `interrupted`、计划不合规或网页源没打开 `blocked`，两者都能 `task:resume`；只有确实是任务本身的错才 `failed`。用户已在暂停/取消过程中时改由 `stopIntent()` 保住用户选的结局，此时 `headline` 说的是「按已取消/已暂停收口」而不是通道那句故障。
+- `task.model.call.started/finished`：任务级逻辑模型调用账本（P1-02）。同一 `callId/requestId` 配成一对，带 `purpose/sourceType/participantId/providerId/modelId`；finished 另带 `status/usage/finishReason/truncated/outputChars/reasoningChars/error`。事件永不裁剪；Provider 内部重试仍是一个逻辑调用。CLI/Web 没有 Token 时写 `usage: null`，不拿字符数换算。
 
 ## 环境
 

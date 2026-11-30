@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { features, jaccard } from '../../shared/synthesizer';
+import type { ModelCallPurpose, ModelCallStatus } from '../../shared/contracts';
 import type { MemoryTaskScope, SubAgentAnswer, SubAgentTask } from '../agents/types';
 import { buildGraph } from './argument-graph';
 import { analyseRound } from './claims';
@@ -36,6 +37,22 @@ import {
   type DebateRound,
   type DebateState
 } from './types';
+
+/** 一次真实发言调用的稳定身份；callId 与 requestId 始终同值。 */
+export interface DebateModelCall {
+  debateId: string;
+  roundIndex: number;
+  agentId: string;
+  requestId: string;
+  callId: string;
+  purpose: ModelCallPurpose;
+}
+
+export interface DebateModelCallCompletion extends DebateModelCall {
+  status: ModelCallStatus;
+  answer?: SubAgentAnswer;
+  error?: string;
+}
 
 /**
  * 多轮辩论的调度器。决策 2：独立子系统，不进 MasterAgent 或 Synthesis。
@@ -77,6 +94,13 @@ export interface DebateDeps {
    * 「输出中」卡要等 50-60 秒发言落盘才冒出来——用户看到的就是干等。
    */
   onStart?: (state: DebateState) => void;
+  /**
+   * 一次真实发言调用的开始/结束。只在 askWithin 通过 deadline 预检、即将调用
+   * ask/askStream 时通知；观察者异常不能改变辩论结果。调用方按 scope 决定是否
+   * 转成任务事件，手动/知识/会话辩论没有 scope 时保持原行为。
+   */
+  onModelCallStarted?: (call: DebateModelCall) => void;
+  onModelCallFinished?: (call: DebateModelCallCompletion) => void;
   /**
    * 流式发问：与 `ask` 同参，多一个增量回调。成员发言动辄 50-60 秒，
    * 只在整条落盘后才能看见，界面上就是一分钟干等；能流式的通道
@@ -414,6 +438,8 @@ export class DebateOrchestrator {
         detail: state.stopReason
       });
       this.store.save(state);
+      // 终态也要通知观察者；方案评审据此收尾记账 scope，不能只在正常完成时清理。
+      try { this.deps.onProgress?.(state); } catch { /* 观察者不能打断辩论 */ }
     }
   }
 
@@ -553,7 +579,7 @@ export class DebateOrchestrator {
           ? (chunk: { text?: string; reasoning?: string; reset?: boolean }) =>
               this.deps.onStream!(state.debateId, index, agentId, chunk)
           : undefined;
-        const answer = await this.askWithin(agentId, task, budget.stageTimeoutMs, deadline, onDelta);
+        const answer = await this.askWithin(agentId, task, state.debateId, index, budget.stageTimeoutMs, deadline, onDelta);
         round.pending = round.pending?.filter(id => id !== agentId);
         const endedAt = this.now();
         const message: DebateMessage = {
@@ -686,6 +712,8 @@ export class DebateOrchestrator {
   private async askWithin(
     agentId: string,
     task: SubAgentTask,
+    debateId: string,
+    roundIndex: number,
     stageTimeoutMs: number,
     deadline: number,
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void
@@ -694,60 +722,103 @@ export class DebateOrchestrator {
     if (Number.isFinite(deadline) && remaining <= 0) {
       throw new Error('整场时间预算已用尽');
     }
-    if (onDelta && this.deps.askStream && this.deps.canStream?.(agentId) !== false) {
-      const controller = new AbortController();
-      const idleMs = Math.max(1, stageTimeoutMs);
-      return await new Promise<SubAgentAnswer>((resolve, reject) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let done = false;
-        const finish = (fn: (value: never) => void, value: never) => {
-          if (done) return;
-          done = true;
-          if (timer) clearTimeout(timer);
-          fn(value);
-        };
-        const arm = () => {
-          if (done) return;
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(() => {
-            controller.abort();
-            finish(
-              reject as (value: never) => void,
-              new Error(`模型连续 ${String(Math.max(1, Math.round(idleMs / 1000)))} 秒没有输出，已停止`) as never
-            );
-          }, idleMs);
-        };
-        arm();
-        this.deps.askStream!(
-          agentId,
-          { ...task, signal: controller.signal },
-          chunk => {
-            arm();
-            onDelta(chunk);
-          }
-        ).then(
-          answer => finish(resolve as (value: never) => void, answer as never),
-          error => finish(reject as (value: never) => void, error as never)
-        );
-      });
-    }
 
-    const timeoutMs = Math.max(1, Math.min(stageTimeoutMs, remaining));
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const call = this.deps.ask(agentId, { ...task, signal: controller.signal, timeoutMs });
+    // 预检之后才创建身份：没真正发问的发言不能留下 started/finished 账单。
+    const requestId = randomUUID();
+    const call: DebateModelCall = {
+      debateId,
+      roundIndex,
+      agentId,
+      requestId,
+      callId: requestId,
+      purpose: modelCallPurposeFor(roundIndex)
+    };
+    let timedOut = false;
+    let nonStreamTimer: ReturnType<typeof setTimeout> | undefined;
+    const notifyStarted = () => {
+      try { this.deps.onModelCallStarted?.(call); } catch { /* 观察者不能打断辩论 */ }
+    };
+    const notifyFinished = (status: ModelCallStatus, answer?: SubAgentAnswer, error?: unknown) => {
+      try {
+        this.deps.onModelCallFinished?.({
+          ...call,
+          status,
+          ...(answer ? { answer } : {}),
+          ...(error !== undefined ? { error: errorDetail(error) } : {})
+        });
+      } catch { /* 观察者不能打断辩论 */ }
+    };
+
     try {
-      return await Promise.race([
-        call,
+      if (onDelta && this.deps.askStream && this.deps.canStream?.(agentId) !== false) {
+        const controller = new AbortController();
+        const idleMs = Math.max(1, stageTimeoutMs);
+        const answer = await new Promise<SubAgentAnswer>((resolve, reject) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          let done = false;
+          const finish = (fn: (value: never) => void, value: never) => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            fn(value);
+          };
+          const arm = () => {
+            if (done) return;
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+              // 必须先记 timeout：abort 会让 Provider 同步以「已取消」拒绝。
+              timedOut = true;
+              controller.abort();
+              finish(
+                reject as (value: never) => void,
+                new Error(`模型连续 ${String(Math.max(1, Math.round(idleMs / 1000)))} 秒没有输出，已停止`) as never
+              );
+            }, idleMs);
+          };
+          arm();
+          notifyStarted();
+          try {
+            this.deps.askStream!(
+              agentId,
+              { ...task, requestId, signal: controller.signal },
+              chunk => {
+                arm();
+                onDelta(chunk);
+              }
+            ).then(
+              answer => finish(resolve as (value: never) => void, answer as never),
+              error => finish(reject as (value: never) => void, error as never)
+            );
+          } catch (error) {
+            finish(reject as (value: never) => void, error as never);
+          }
+        });
+        notifyFinished('completed', answer);
+        return answer;
+      }
+
+      const timeoutMs = Math.max(1, Math.min(stageTimeoutMs, remaining));
+      const controller = new AbortController();
+      notifyStarted();
+      const pending = this.deps.ask(agentId, { ...task, requestId, signal: controller.signal, timeoutMs });
+      const answer = await Promise.race([
+        pending,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
+          nonStreamTimer = setTimeout(() => {
+            // 必须先记 timeout：abort 会让 Provider 同步以「已取消」拒绝。
+            timedOut = true;
             controller.abort();
             reject(new Error(`等待模型响应超时（${String(Math.round(timeoutMs / 1000))} 秒）`));
           }, timeoutMs);
         })
       ]);
+      notifyFinished('completed', answer);
+      return answer;
+    } catch (error) {
+      notifyFinished(timedOut ? 'timeout' : modelCallStatusOf(error), undefined, error);
+      throw error;
     } finally {
-      if (timer) clearTimeout(timer);
+      if (nonStreamTimer) clearTimeout(nonStreamTimer);
     }
   }
 }
@@ -755,6 +826,23 @@ export class DebateOrchestrator {
 /** 轮次 → 步骤：第一轮独立表态，第二轮质疑，第三轮之后都是回应。 */
 function phaseFor(index: number): DebatePhase {
   return index === 0 ? 'analysis' : index === 1 ? 'challenge' : 'response';
+}
+
+function modelCallPurposeFor(index: number): ModelCallPurpose {
+  return index === 0 ? 'debate_analysis' : index === 1 ? 'debate_challenge' : 'debate_response';
+}
+
+function modelCallStatusOf(error: unknown): ModelCallStatus {
+  if (error instanceof Error && error.name === 'AbortError') return 'cancelled';
+  const detail = errorDetail(error);
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+  if (code === 'cancelled' || /取消|暂停|aborted|aborterror/i.test(detail)) return 'cancelled';
+  if (code === 'timeout' || /超时|没有输出|总时长|timeout|timed out/i.test(detail)) return 'timeout';
+  return 'failed';
+}
+
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** 云端真实模型长回答会超过 60 秒；默认 180 秒，仍可由 config.budget 覆盖。 */

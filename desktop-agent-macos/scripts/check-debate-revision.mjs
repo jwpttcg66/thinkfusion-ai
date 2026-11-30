@@ -224,7 +224,7 @@ test('单次调用超时算这一位失败，不拖住整轮', async () => {
   assert.equal(state.rounds.length, 1);
   assert.equal(state.rounds[0].messages.length, 0);
   assert.equal(state.rounds[0].failures.length, 2);
-  assert.match(state.rounds[0].failures[0].detail, /超过单次调用时限/);
+  assert.match(state.rounds[0].failures[0].detail, /超时/);
   h.cleanup();
 });
 
@@ -238,6 +238,87 @@ test('整场时间预算用完就停，已完成的轮保留', async () => {
   assert.ok(state.rounds.length >= 1, '第一轮已经跑完的话要留下');
   assert.match(state.stopReason ?? '', /时间预算/);
   h.cleanup();
+});
+
+test('每轮实际发言各记一对，purpose 按零基轮次映射且规则裁判不额外记账', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-revision-accounting-'));
+  const store = new DebateStore(dir);
+  const modelCalls = [];
+  const tasks = [];
+  const orchestrator = new DebateOrchestrator(store, {
+    ask: async (agentId, task) => {
+      tasks.push(task);
+      return {
+        agentId,
+        text: `第 ${task.stage} 轮的观点：需要看具体版本。`,
+        requestId: task.requestId,
+        receivedAt: Date.now(),
+        attribution: { requestId: task.requestId ?? 'r', note: 'test' },
+        stage: task.stage
+      };
+    },
+    onModelCallStarted: call => modelCalls.push({ type: 'started', ...call }),
+    onModelCallFinished: call => modelCalls.push({ type: 'finished', ...call })
+  });
+  try {
+    const started = orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 4 }));
+    const state = await orchestrator.waitFor(started.debateId, 8000);
+    assert.equal(state.status, 'completed');
+    assert.equal(state.rounds.length, 4);
+    const startedCalls = modelCalls.filter(call => call.type === 'started');
+    const finishedCalls = modelCalls.filter(call => call.type === 'finished');
+    assert.equal(startedCalls.length, 4);
+    assert.equal(finishedCalls.length, 4);
+    assert.deepEqual(
+      startedCalls.map(call => call.purpose),
+      ['debate_analysis', 'debate_challenge', 'debate_response', 'debate_response']
+    );
+    assert.equal(new Set(startedCalls.map(call => call.requestId)).size, 4, '每次实际调用都用新 requestId');
+    for (let index = 0; index < tasks.length; index += 1) {
+      assert.equal(tasks[index].requestId, startedCalls[index].callId);
+      const finish = finishedCalls.find(call => call.callId === startedCalls[index].callId);
+      assert.equal(finish?.requestId, tasks[index].requestId);
+      assert.equal(finish?.purpose, startedCalls[index].purpose);
+      assert.equal(finish?.status, 'completed');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('整场 deadline 预检失败时没有实际调用，也不发模型调用事件', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-revision-deadline-'));
+  const store = new DebateStore(dir);
+  const modelCalls = [];
+  let clock = 1000;
+  let askCalls = 0;
+  const orchestrator = new DebateOrchestrator(store, {
+    now: () => clock,
+    ask: async (agentId, task) => {
+      askCalls += 1;
+      return {
+        agentId, text: '不该调用', requestId: task.requestId, receivedAt: clock,
+        attribution: { requestId: task.requestId ?? 'r', note: 'test' }, stage: task.stage
+      };
+    },
+    // 首次落盘后把时钟推过 deadline；askWithin 必须先拒绝，不能创建 requestId/事件。
+    onProgress: () => { clock += 20; },
+    onModelCallStarted: call => modelCalls.push({ type: 'started', ...call }),
+    onModelCallFinished: call => modelCalls.push({ type: 'finished', ...call })
+  });
+  try {
+    const started = orchestrator.start(QUESTION, config({
+      maxRounds: 1,
+      budget: { totalMs: 10 }
+    }));
+    const state = await orchestrator.waitFor(started.debateId, 8000);
+    assert.equal(askCalls, 0);
+    assert.deepEqual(modelCalls, []);
+    assert.equal(state.rounds[0].messages.length, 0);
+    assert.ok(state.rounds[0].failures.every(failure => /时间预算/.test(failure.detail)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('并发上限真的限住了', async () => {

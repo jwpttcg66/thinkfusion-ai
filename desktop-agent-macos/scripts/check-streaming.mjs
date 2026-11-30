@@ -49,6 +49,33 @@ test('流式：正文与推理分开回调，返回完整文本与真实用量',
   assert.deepEqual(seen.filter(item => item.text).map(item => item.text), ['你好', '，世界']);
 });
 
+test('流式结束原因与截断事实透传到 SubAgentAnswer', async () => {
+  const streamChunks = async function* () {
+    yield { text: '半份' };
+    yield { finishReason: 'length', truncated: true };
+    yield { usage: { inputTokens: 11, outputTokens: 7 } };
+  };
+  const agent = new ProviderBackedSubAgent(provider({ streamChunks }), 'm1');
+  const answer = await agent.askStream({ question: '问', stage: 'initial' }, () => {});
+  assert.equal(answer.finishReason, 'length');
+  assert.equal(answer.truncated, true);
+  assert.equal(answer.providerId, 'p1');
+  assert.equal(answer.modelId, 'm1');
+});
+
+test('流式未指定模型时保留 Provider 实际解析的默认模型身份', async () => {
+  const streamChunks = async function* () {
+    yield { text: 'answer' };
+    yield { modelId: 'resolved-default' };
+    yield { usage: { inputTokens: 3, outputTokens: 4 } };
+  };
+  const agent = new ProviderBackedSubAgent(provider({ streamChunks }));
+  const answer = await agent.askStream({ question: '问', stage: 'initial' }, () => {});
+  assert.equal(answer.modelId, 'resolved-default');
+  assert.equal(answer.providerId, 'p1');
+  assert.match(answer.attribution.note, /resolved-default/);
+});
+
 test('没有流式能力就退回整段 ask，不假装在流', async () => {
   const agent = new ProviderBackedSubAgent(provider(), 'm1');
   const seen = [];

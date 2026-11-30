@@ -10,9 +10,9 @@
  * 这里不伪造流式：SubAgent 没有 `askStream` 时只在拿到全文后发一次 snapshot
  * 增量。卡片会显示「未提供 reasoning / Token」，这是事实，不是缺陷。
  */
-import type { DeepSeekStatus } from '../../shared/contracts';
-import type { MessageSnapshot, PlanningAdapter, SendOutcome } from '../adapters/browser/page-driver';
-import type { SubAgent } from '../agents/types';
+import type { DeepSeekStatus, ModelCallSourceType } from '../../shared/contracts';
+import type { MessageSnapshot, PlanningAdapter, PlanningCallMeta, SendOutcome } from '../adapters/browser/page-driver';
+import type { SubAgent, SubAgentAnswer } from '../agents/types';
 
 export class SubAgentPlanningAdapter implements PlanningAdapter {
   readonly siteLabel: string;
@@ -22,12 +22,34 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
   readonly streamIdleTimeout = true;
 
   private readonly pending = new Map<string, Promise<string>>();
+  private readonly callMetas = new Map<string, PlanningCallMeta>();
 
   constructor(
     private readonly agent: SubAgent,
     private readonly timeoutMs = 600_000
   ) {
     this.siteLabel = agent.label;
+  }
+
+  get sourceType(): ModelCallSourceType {
+    return this.agent.sourceType ?? 'web';
+  }
+
+  callMeta(requestId: string): PlanningCallMeta | undefined {
+    const meta = this.callMetas.get(requestId);
+    this.callMetas.delete(requestId);
+    return meta;
+  }
+
+  private metaOf(answer: SubAgentAnswer): PlanningCallMeta {
+    return {
+      usage: answer.usage ?? null,
+      ...(answer.reasoning ? { reasoning: answer.reasoning } : {}),
+      ...(answer.providerId ? { providerId: answer.providerId } : {}),
+      ...(answer.modelId ? { modelId: answer.modelId } : {}),
+      ...(answer.finishReason ? { finishReason: answer.finishReason } : {}),
+      ...(answer.truncated !== undefined ? { truncated: answer.truncated } : {})
+    };
   }
 
   async getStatus(): Promise<DeepSeekStatus> {
@@ -49,9 +71,12 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
     requestId: string,
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string }) => void
   ): Promise<SendOutcome> {
+    this.callMetas.delete(requestId);
     const promise = this.agent
       .ask({ question: text, stage: 'initial', requestId, timeoutMs: this.timeoutMs })
       .then(answer => {
+        if (!this.pending.has(requestId)) return '';
+        this.callMetas.set(requestId, this.metaOf(answer));
         // 一次性给全文：这个来源没有增量可透传，不能把一次全文拆成假 delta。
         onDelta?.({ text: answer.text, reset: true, mode: 'snapshot' });
         return answer.text;
@@ -94,6 +119,7 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
 
   cancelWait(requestId: string): void {
     this.pending.delete(requestId);
+    this.callMetas.delete(requestId);
     // SubAgent 的取消签名是 requestId；CLI 代理按它掐进程。
     (this.agent as { cancel?: (id: string) => void }).cancel?.(requestId);
   }

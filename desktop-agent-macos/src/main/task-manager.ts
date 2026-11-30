@@ -10,6 +10,7 @@ import { AgentStore } from './store';
 import { codingStateFor } from '../shared/coding-workflow';
 import { DEFAULT_TASK_BUDGET, budgetStateOf, canOpenRound, extendTaskBudget, normalizeTaskBudget } from '../shared/task-budget';
 import { autoContinueOf } from '../shared/task-continue';
+import { aggregateModelCallUsage } from '../shared/model-call-accounting';
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
 
 /** Transitions the spec allows. Anything else is a bug, not a warning. */
@@ -105,6 +106,7 @@ export class TaskManager {
       // 预算从建立那天就落盘：`maxRounds` 只作显示别名，判定读的是 `budget`（M3-3 单点）。
       maxRounds: DEFAULT_TASK_BUDGET.maxRounds,
       budget: normalizeTaskBudget(),
+      modelCallAccountingVersion: 1,
       maxSteps: 30,
       timeoutMs: 600_000
     };
@@ -204,9 +206,10 @@ export class TaskManager {
     const task = this.patch(taskId, { budget, maxRounds: budget.maxRounds ?? DEFAULT_TASK_BUDGET.maxRounds });
     const gate = canOpenRound({
       budget,
-      // 模型调用与 token 现网没有任务级账本（主进程不回填每轮 usage），如实记 null：
-      // 设了这两条上限也不会误判超限，界面会显示「未记账」而不是「没用完」。
-      usage: { rounds: this.store.listRounds(taskId).length, modelCalls: null, tokens: null }
+      usage: {
+        rounds: this.store.listRounds(taskId).length,
+        ...this.modelCallUsage(taskId)
+      }
     });
     this.emit({
       type: 'task.budget.updated',
@@ -242,11 +245,21 @@ export class TaskManager {
     return { task, previous };
   }
 
+  /** 预算核算读数（详情面板与门禁共用）：轮数从轮次表现算，模型用量从原始调用事件归并。 */
+  private modelCallUsage(taskId: string): { modelCalls: number | null; tokens: number | null } {
+    const task = this.get(taskId);
+    const usage = aggregateModelCallUsage(this.store.listEvents(taskId), task.modelCallAccountingVersion);
+    return { modelCalls: usage.modelCalls, tokens: usage.tokens };
+  }
+
   /** 预算核算读数（详情面板与门禁共用）：轮数从轮次表现算，token 拿不到就记未知。 */
   budgetView(taskId: string): { budget: TaskBudget; state: BudgetState; gate: ReturnType<typeof canOpenRound> } {
     const task = this.get(taskId);
     const budget = task.budget ?? normalizeTaskBudget({ maxRounds: task.maxRounds });
-    const usage = { rounds: this.store.listRounds(taskId).length, modelCalls: null, tokens: null };
+    const usage = {
+      rounds: this.store.listRounds(taskId).length,
+      ...this.modelCallUsage(taskId)
+    };
     return {
       budget,
       state: budgetStateOf({ budget, usage }),

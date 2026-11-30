@@ -1,5 +1,6 @@
 import { LocalAdmission } from './local-admission';
 import {
+  isLengthFinishReason,
   ProviderError,
   type ModelMetadata,
   type ModelProvider,
@@ -317,6 +318,7 @@ export class OllamaProvider implements ModelProvider {
             inputTokens: data.prompt_eval_count ?? null,
             outputTokens: data.eval_count ?? null
           },
+          ...(data.done_reason ? { finishReason: data.done_reason, truncated: isLengthFinishReason(data.done_reason) } : {}),
           latencyMs: this.now() - started,
           ...(systemHash ? { systemHash } : {})
         };
@@ -365,6 +367,7 @@ export class OllamaProvider implements ModelProvider {
       );
 
       let usage: ModelStreamChunk['usage'] | undefined;
+      let finishReason: string | undefined;
       for await (const chunk of this.readChunks(res, controller, reason)) {
         const text = chunk.message?.content;
         const thinking = (chunk.message as { thinking?: unknown } | undefined)?.thinking;
@@ -375,11 +378,16 @@ export class OllamaProvider implements ModelProvider {
             inputTokens: chunk.prompt_eval_count ?? null,
             outputTokens: chunk.eval_count ?? null
           };
+          finishReason = chunk.done_reason ?? undefined;
           break;
         }
       }
       // 和云端同一个约定：最后一块只带用量，轨迹才有 token 可记。
-      yield { usage: usage ?? { inputTokens: null, outputTokens: null } };
+      yield {
+        usage: usage ?? { inputTokens: null, outputTokens: null },
+        modelId: model,
+        ...(finishReason ? { finishReason, truncated: isLengthFinishReason(finishReason) } : {})
+      };
     } catch (error) {
       throw this.mapError(error, reason, controller.signal.aborted, model);
     } finally {

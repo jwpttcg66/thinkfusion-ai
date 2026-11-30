@@ -46,6 +46,45 @@ const config = (overrides = {}) => ({
   ...overrides
 });
 
+function modelCallHarness(options = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-debate-accounting-'));
+  const store = new DebateStore(dir);
+  const modelCalls = [];
+  const tasks = [];
+  const ask = async (agentId, task) => {
+    tasks.push(task);
+    if (options.ask) return options.ask(agentId, task);
+    return {
+      agentId,
+      text: `${agentId} 的观点`,
+      requestId: task.requestId,
+      receivedAt: Date.now(),
+      attribution: { requestId: task.requestId ?? 'r', note: 'test' },
+      stage: task.stage
+    };
+  };
+  const orchestrator = new DebateOrchestrator(store, {
+    ask,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.askStream ? { askStream: options.askStream } : {}),
+    ...(options.canStream ? { canStream: options.canStream } : {}),
+    ...(options.onStream ? { onStream: options.onStream } : {}),
+    ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+    onModelCallStarted: call => {
+      modelCalls.push({ type: 'started', ...call });
+      options.onModelCallStarted?.(call);
+    },
+    onModelCallFinished: call => {
+      modelCalls.push({ type: 'finished', ...call });
+      options.onModelCallFinished?.(call);
+    }
+  });
+  return {
+    dir, store, tasks, modelCalls, orchestrator,
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
+  };
+}
+
 // ---------------------------------------------------------------------------
 
 test('配置收敛：非法策略/轮数退回默认，参与成员过滤非字符串', () => {
@@ -379,6 +418,7 @@ test('非流式辩论超时会 abort 调用，不能只记失败不停进程', a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-debate-nonstream-timeout-'));
   const store = new DebateStore(dir);
   let signalAborted = false;
+  const modelCalls = [];
   const orchestrator = new DebateOrchestrator(store, {
     ask: async (_agentId, task) => new Promise((_resolve, reject) => {
       task.signal?.addEventListener('abort', () => {
@@ -387,7 +427,9 @@ test('非流式辩论超时会 abort 调用，不能只记失败不停进程', a
       }, { once: true });
     }),
     canStream: () => false,
-    onStream: () => {}
+    onStream: () => {},
+    onModelCallStarted: call => modelCalls.push({ type: 'started', ...call }),
+    onModelCallFinished: call => modelCalls.push({ type: 'finished', ...call })
   });
   try {
     const started = orchestrator.start(QUESTION, config({
@@ -398,8 +440,158 @@ test('非流式辩论超时会 abort 调用，不能只记失败不停进程', a
     const done = await orchestrator.waitFor(started.debateId, 4000);
     assert.equal(signalAborted, true);
     assert.ok(done.rounds[0].failures.length > 0);
+    const startedCalls = modelCalls.filter(call => call.type === 'started');
+    const finished = modelCalls.filter(call => call.type === 'finished');
+    assert.equal(startedCalls.length, 2, '两位实际发问者各记一次 started');
+    assert.equal(finished.length, 2, '两位实际发问者各记一次 finished');
+    assert.deepEqual(new Set(finished.map(call => call.callId)), new Set(startedCalls.map(call => call.callId)));
+    assert.ok(finished.every(call => call.status === 'timeout'), '先标记 timeout，abort 引发的取消错误不能改写分类');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI 自带 typed timeout 时，辩论账本也记 timeout 而不是普通失败', async () => {
+  const h = modelCallHarness({
+    ask: async () => {
+      throw Object.assign(new Error('超过 240 秒没有答完，已终止'), { code: 'timeout' });
+    }
+  });
+  try {
+    const started = h.orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 1, convergenceStop: false }));
+    await h.orchestrator.waitFor(started.debateId, 4000);
+    const finished = h.modelCalls.filter(call => call.type === 'finished');
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0].status, 'timeout');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('成功发言只记一对调用，并保留 SubAgentAnswer 的完整元数据', async () => {
+  let returnedAnswer;
+  const h = modelCallHarness({
+    ask: async (agentId, task) => {
+      returnedAnswer = {
+        agentId,
+        text: '模型回答',
+        reasoning: '推理过程',
+        requestId: task.requestId,
+        receivedAt: Date.now(),
+        attribution: { requestId: task.requestId ?? 'r', note: 'test' },
+        stage: task.stage,
+        usage: { inputTokens: 11, outputTokens: 7, totalTokens: 18, cacheReadTokens: 3, cacheWriteTokens: 2 },
+        providerId: 'provider-x',
+        modelId: 'model-x',
+        finishReason: 'stop',
+        truncated: false
+      };
+      return returnedAnswer;
+    }
+  });
+  try {
+    const started = h.orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 1, convergenceStop: false }));
+    const done = await h.orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(done.status, 'completed');
+    assert.equal(h.modelCalls.length, 2);
+    const [start, finish] = h.modelCalls;
+    assert.equal(start.type, 'started');
+    assert.equal(finish.type, 'finished');
+    assert.equal(finish.callId, start.callId);
+    assert.equal(finish.requestId, start.requestId);
+    assert.equal(finish.purpose, 'debate_analysis');
+    assert.equal(finish.status, 'completed');
+    assert.equal(finish.answer, returnedAnswer, '完成事件必须携带原始回答，不能从 DebateMessage 反推');
+    assert.equal(h.tasks[0].requestId, start.callId, '实际 SubAgentTask 复用同一个 requestId');
+    assert.deepEqual(finish.answer.usage, {
+      inputTokens: 11, outputTokens: 7, totalTokens: 18, cacheReadTokens: 3, cacheWriteTokens: 2
+    });
+    assert.equal(finish.answer.providerId, 'provider-x');
+    assert.equal(finish.answer.modelId, 'model-x');
+    assert.equal(finish.answer.finishReason, 'stop');
+    assert.equal(finish.answer.truncated, false);
+    assert.equal(finish.answer.text.length, 4);
+    assert.equal(finish.answer.reasoning.length, 4);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('失败发言也恰好记一对，状态为 failed 并保留错误', async () => {
+  const h = modelCallHarness({ ask: async () => { throw new Error('provider failed'); } });
+  try {
+    const started = h.orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 1, convergenceStop: false }));
+    await h.orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(h.modelCalls.length, 2);
+    const [start, finish] = h.modelCalls;
+    assert.equal(start.type, 'started');
+    assert.equal(finish.type, 'finished');
+    assert.equal(finish.callId, start.callId);
+    assert.equal(finish.requestId, start.requestId);
+    assert.equal(finish.status, 'failed');
+    assert.equal(finish.error, 'provider failed');
+    assert.equal(finish.answer, undefined);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Provider 自身中止也收口为一对 cancelled 调用', async () => {
+  const h = modelCallHarness({
+    ask: async () => {
+      const error = new Error('request aborted');
+      error.name = 'AbortError';
+      throw error;
+    }
+  });
+  try {
+    const started = h.orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 1, convergenceStop: false }));
+    await h.orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(h.modelCalls.length, 2);
+    assert.equal(h.modelCalls[1].status, 'cancelled');
+    assert.equal(h.modelCalls[1].error, 'request aborted');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('记账观察者抛异常不能打断实际辩论', async () => {
+  const h = modelCallHarness({
+    onModelCallStarted: () => { throw new Error('started observer failed'); },
+    onModelCallFinished: () => { throw new Error('finished observer failed'); }
+  });
+  try {
+    const started = h.orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 1, convergenceStop: false }));
+    const done = await h.orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(done.status, 'completed');
+    assert.equal(done.rounds[0].messages.length, 1);
+    assert.equal(h.modelCalls.length, 2);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('声明非流式、回退到 ask 时只记一对，不把未发生的 askStream 算进去', async () => {
+  let streamCalls = 0;
+  const h = modelCallHarness({
+    askStream: async () => {
+      streamCalls += 1;
+      throw new Error('非流式成员不该走 askStream');
+    },
+    canStream: () => false,
+    onStream: () => {}
+  });
+  try {
+    const started = h.orchestrator.start(QUESTION, config({ participants: ['a'], maxRounds: 1, convergenceStop: false }));
+    const done = await h.orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(done.status, 'completed');
+    assert.equal(streamCalls, 0);
+    assert.equal(h.tasks.length, 1);
+    assert.equal(h.modelCalls.length, 2);
+    assert.deepEqual(h.modelCalls.map(call => call.type), ['started', 'finished']);
+    assert.equal(h.modelCalls[1].status, 'completed');
+  } finally {
+    h.cleanup();
   }
 });
 

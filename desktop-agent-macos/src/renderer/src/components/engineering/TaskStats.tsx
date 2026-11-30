@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentEvent, AgentTask } from '../../../../shared/contracts';
 import type { ObservabilityEvent } from '../../../../shared/observability';
 import { TASK_MEMBER_STATUS_LABEL, type TaskMemberStream } from '../../../../shared/task-stream';
-import { BUDGET_DIMENSION_TEXT, budgetStateOf, normalizeTaskBudget } from '../../../../shared/task-budget';
+import { BUDGET_DIMENSION_TEXT } from '../../../../shared/task-budget';
+import type { TaskBudgetView } from '../../../../shared/task-budget-api';
 import { autoContinueOf } from '../../../../shared/task-continue';
 
 /**
@@ -113,8 +114,8 @@ export function TaskStats(props: {
   const tokenKnown = members.some(item => typeof item.usage?.totalTokens === 'number');
 
   /**
-   * 预算（M3-3）：读主进程判定当时用的那份数，界面不再自己比轮数。
-   * 这里再算一遍就是第五处记账——超限提示会和判定结论对不上。
+   * 预算（P1）：主进程 TaskManager.budgetView 是唯一核算入口。
+   * 只在任务切换或账本相关事件变化时重读；流式 delta 不触发 IPC，后台刷新保留上一份读数。
    */
   const budgetEvents = props.events ?? [];
   const lastBudget = [...budgetEvents].reverse()
@@ -123,15 +124,45 @@ export function TaskStats(props: {
   const exhaustedAt = [...budgetEvents].reverse()
     .filter((event): event is Extract<AgentEvent, { type: 'task.budget.exhausted' }> => event.type === 'task.budget.exhausted')
     .at(-1) ?? null;
-  const budget = task.budget ?? normalizeTaskBudget({ maxRounds: task.maxRounds });
-  const budgetState = budgetStateOf({
-    budget,
-    // 模型调用没有任务级账本、成员 token 只覆盖辩论模型（不等于整轮消耗），
-    // 所以两条都如实传 null：显示「未记账」，不拿 0 装作还有余量。
-    usage: { rounds: rounds > 0 ? rounds : (lastBudget?.roundUsed ?? 0), modelCalls: null, tokens: null }
-  });
-  const limitText = (used: number | null, limit: number | null) =>
-    limit === null ? '未设限' : used === null ? '未记账' : `${String(used)}/${String(limit)}`;
+  const budgetRevision = budgetEvents
+    .filter(event => event.type === 'round.started' || event.type === 'task.model.call.started'
+      || event.type === 'task.model.call.finished' || event.type === 'task.budget.updated')
+    .map(event => `${String(event.sequence ?? event.at)}:${event.eventId ?? event.type}`)
+    .join('|');
+  const budgetTaskId = useRef(task.taskId);
+  const [budgetView, setBudgetView] = useState<TaskBudgetView | null>(null);
+  const [budgetLoading, setBudgetLoading] = useState(true);
+  const [budgetError, setBudgetError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (budgetTaskId.current !== task.taskId) {
+      budgetTaskId.current = task.taskId;
+      setBudgetView(null);
+    }
+    setBudgetError('');
+    setBudgetLoading(true);
+    void window.agentAPI.getTaskBudget(task.taskId)
+      .then(view => {
+        if (active) setBudgetView(view);
+      })
+      .catch(cause => {
+        if (active) setBudgetError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (active) setBudgetLoading(false);
+      });
+    return () => { active = false; };
+  }, [task.taskId, budgetRevision]);
+
+  const budget = budgetView?.budget ?? task.budget ?? null;
+  const budgetState = budgetView?.state ?? null;
+  const limitText = (used: number | null, limit: number | null | 'unknown') => {
+    const measured = used === null ? '未记账' : String(used);
+    if (limit === null) return measured;
+    if (limit === 'unknown') return `${measured} / 上限未知`;
+    return `${measured}/${String(limit)}`;
+  };
   const [extraRounds, setExtraRounds] = useState('');
   const [budgetMsg, setBudgetMsg] = useState('');
   const [budgetBusy, setBudgetBusy] = useState(false);
@@ -154,6 +185,10 @@ export function TaskStats(props: {
     }
   };
   const addRounds = async () => {
+    if (!budgetView) {
+      setBudgetMsg('预算读取完成后再追加');
+      return;
+    }
     const add = Number.parseInt(extraRounds, 10);
     if (!Number.isInteger(add) || add <= 0) {
       setBudgetMsg('要追加的轮数得是正整数');
@@ -163,8 +198,9 @@ export function TaskStats(props: {
     try {
       const result = await window.agentAPI.setTaskBudget({
         taskId: task.taskId,
-        maxRounds: (budget.maxRounds ?? budgetState.limits.maxRounds) + add
+        maxRounds: (budgetView.budget.maxRounds ?? budgetView.state.limits.maxRounds) + add
       });
+      setBudgetView({ budget: result.budget, state: result.state, gate: result.gate });
       setBudgetMsg(
         result.gate.ok
           ? `轮数上限已调到 ${String(result.budget.maxRounds)}：${result.gate.reason}；任务状态 ${STATUS_LABEL[result.status]}`
@@ -215,21 +251,31 @@ export function TaskStats(props: {
         <div className="card-head">
           <h2>预算</h2>
           <span className="muted">
-            {budgetState.exceeded.length > 0
-              ? `已用尽：${budgetState.exceeded.map(dim => BUDGET_DIMENSION_TEXT[dim]).join('、')}`
-              : '仍可开新一轮'}
+            {budgetLoading && !budgetView
+              ? '读取中…'
+              : budgetError
+                ? '读取失败'
+                : budgetView
+                  ? budgetView.state.exceeded.length > 0
+                    ? `已用尽：${budgetView.state.exceeded.map(dim => BUDGET_DIMENSION_TEXT[dim]).join('、')}`
+                    : '仍可开新一轮'
+                  : '未读取'}
           </span>
         </div>
-        <div className="stats-grid">
-          <div><span className="task-progress-key">轮数</span><b>{limitText(budgetState.usage.rounds, budgetState.limits.maxRounds)}</b></div>
-          <div><span className="task-progress-key">模型调用</span><b>{limitText(budgetState.usage.modelCalls, budgetState.limits.maxModelCalls)}</b></div>
-          <div><span className="task-progress-key">Token</span><b>{limitText(budgetState.usage.tokens, typeof budgetState.limits.maxTokens === 'number' ? budgetState.limits.maxTokens : null)}</b></div>
-          <div><span className="task-progress-key">判定用的数</span><b>{lastBudget?.note ?? '本轮还没有判定'}</b></div>
-        </div>
-        {(budget.dirty?.length ?? 0) > 0 && (
-          <p className="muted">预算里写错的字段已回落默认：{budget.dirty!.join('、')}。</p>
+        {budgetLoading && !budgetView && <p className="muted">预算读取中…</p>}
+        {budgetError && <p role="alert" className="settings-error">预算读取失败：{budgetError}。未使用本地估算。</p>}
+        {budgetState && (
+          <div className="stats-grid">
+            <div><span className="task-progress-key">轮数</span><b>{limitText(budgetState.usage.rounds, budgetState.limits.maxRounds)}</b></div>
+            <div><span className="task-progress-key">模型调用</span><b>{limitText(budgetState.usage.modelCalls, budgetState.limits.maxModelCalls)}</b></div>
+            <div><span className="task-progress-key">Token</span><b>{limitText(budgetState.usage.tokens, budgetState.limits.maxTokens)}</b></div>
+            <div><span className="task-progress-key">判定用的数</span><b>{lastBudget?.note ?? '本轮还没有判定'}</b></div>
+          </div>
         )}
-        {exhaustedAt && (
+        {budget?.dirty && budget.dirty.length > 0 && (
+          <p className="muted">预算里写错的字段已回落默认：{budget.dirty.join('、')}。</p>
+        )}
+        {exhaustedAt && budget && (
           <div className="stats-grid">
             <div>
               <span className="task-progress-key">追加轮数</span>
@@ -240,7 +286,7 @@ export function TaskStats(props: {
                 disabled={budgetBusy}
                 onChange={e => setExtraRounds(e.target.value)}
               />
-              <button type="button" disabled={budgetBusy} onClick={() => void addRounds()}>
+              <button type="button" disabled={budgetBusy || !budgetView} onClick={() => void addRounds()}>
                 {budgetBusy ? '提交中…' : '追加并继续'}
               </button>
             </div>

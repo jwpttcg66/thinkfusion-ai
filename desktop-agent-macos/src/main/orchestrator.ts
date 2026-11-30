@@ -9,6 +9,9 @@ import type {
   ApprovePlanInput,
   ExecutionReport,
   PermissionPreset,
+  ModelCallPurpose,
+  ModelCallSourceType,
+  ModelCallStatus,
   PlanDebate,
   PlanPreview,
   OrphanCleanup,
@@ -116,7 +119,8 @@ import {
 import { desktopActionStillOpen } from '../shared/computer-use-view';
 import { AgentStore } from './store';
 import { TaskManager, TERMINAL } from './task-manager';
-import { ContextLimitError, type PlanningAdapter } from './adapters/browser/page-driver';
+import { ContextLimitError, type PlanningAdapter, type PlanningCallMeta } from './adapters/browser/page-driver';
+import { modelCallFinished, modelCallStarted, safeEmit } from './model-call-accounting';
 import { runPlan, decideStepApproval, answerStepQuestion, cancelPlan } from './agent-manager';
 import { ensureTaskWorktree } from './task-worktree';
 
@@ -134,6 +138,14 @@ export interface PlannerMember {
   id: string;
   label: string;
   adapter: PlanningAdapter;
+}
+
+interface PlanningRun {
+  controller: AbortController;
+  signal: AbortSignal;
+  stopped: Promise<never>;
+  error?: Error;
+  stop: (status: ModelCallStatus, error: string) => void;
 }
 
 export interface OrchestratorDeps {
@@ -176,6 +188,8 @@ export interface OrchestratorDeps {
   debatePlan?: (input: {
     taskId: string;
     roundId: string;
+    /** 任务暂停/取消时真正中止当前评审调用；恢复后由编排器重建。 */
+    signal?: AbortSignal;
     planId: string;
     plan: AgentPlan;
     /** 用户原话：五段汇总的「问题」侧，与知识问答一致。 */
@@ -373,6 +387,12 @@ export class AgentOrchestrator {
   private readonly plannerMembers = new Map<string, PlannerMember[]>();
   /** 在途的旁听请求（`taskId:requestId`），取消时按它掐断。 */
   private readonly peerRequests = new Set<string>();
+  /** 已发出 started、尚未 finished 的规划调用；外层停止原因优先于迟到回答。 */
+  private readonly planningRequests = new Set<string>();
+  private readonly planningStops = new Map<string, { status: ModelCallStatus; error: string }>();
+  private readonly planningRuns = new Map<string, PlanningRun>();
+  /** 方案评审/执行审核共用的任务停止信号；恢复时按需重建。 */
+  private readonly taskAbortControllers = new Map<string, AbortController>();
   private readonly debateAgents = new Map<string, readonly string[]>();
 
   constructor(private readonly deps: OrchestratorDeps) {}
@@ -1369,6 +1389,7 @@ export class AgentOrchestrator {
     this.tasks.transition(taskId, 'pause_requested', {
       resumeStatus: originalStatus, error: undefined
     });
+    this.abortTaskSignal(taskId);
     this.deps.emit({
       type: 'log', at: Date.now(), taskId, level: 'info',
       message: inFlight
@@ -1377,6 +1398,7 @@ export class AgentOrchestrator {
     });
 
     if (inFlight) {
+      this.stopPlanningRun(taskId, 'cancelled', '任务已暂停');
       const round = task.currentRoundId ? this.tasks.getRound(task.currentRoundId) : null;
       if (round) this.adapterFor(taskId).cancelWait(round.requestId);
       this.cancelPeers(taskId);
@@ -1953,11 +1975,13 @@ export class AgentOrchestrator {
     this.tasks.transition(taskId, 'cancel_requested', {
       resumeStatus: originalStatus, error: undefined
     });
+    this.abortTaskSignal(taskId);
     this.deps.emit({
       type: 'log', at: Date.now(), taskId, level: 'info',
       message: '已收到取消请求：正在等待在途模型与工具停止。'
     });
 
+    this.stopPlanningRun(taskId, 'cancelled', '任务已取消');
     const round = task.currentRoundId ? this.tasks.getRound(task.currentRoundId) : null;
     if (round) this.adapterFor(taskId).cancelWait(round.requestId);
     this.cancelPeers(taskId);
@@ -2124,10 +2148,146 @@ export class AgentOrchestrator {
     this.planningActivity.set(taskId, Date.now());
   }
 
+  private taskIsStopping(status: AgentTask['status']): boolean {
+    return stopIntent(status) !== null || ['interrupted', 'failed', 'cancelled', 'completed'].includes(status);
+  }
+
+  private taskSignal(taskId: string): AbortSignal {
+    let status: AgentTask['status'] | undefined;
+    try { status = this.tasks.get(taskId).status; } catch { /* 任务可能已删除 */ }
+    if (status && this.taskIsStopping(status)) {
+      const stopped = new AbortController();
+      stopped.abort();
+      return stopped.signal;
+    }
+    const current = this.taskAbortControllers.get(taskId);
+    if (current && !current.signal.aborted) return current.signal;
+    const controller = new AbortController();
+    this.taskAbortControllers.set(taskId, controller);
+    return controller.signal;
+  }
+
+  private releaseTaskSignal(taskId: string, signal: AbortSignal): void {
+    const current = this.taskAbortControllers.get(taskId);
+    if (current?.signal === signal) this.taskAbortControllers.delete(taskId);
+  }
+
+  private abortTaskSignal(taskId: string): void {
+    const controller = this.taskAbortControllers.get(taskId);
+    controller?.abort();
+    this.taskAbortControllers.delete(taskId);
+  }
+
+  private createPlanningRun(taskId: string): PlanningRun {
+    const controller = new AbortController();
+    let rejectStop: (error: Error) => void = () => {};
+    const stopped = new Promise<never>((_resolve, reject) => { rejectStop = reject; });
+    const run: PlanningRun = {
+      controller,
+      signal: controller.signal,
+      stopped,
+      stop: (status, message) => {
+        if (controller.signal.aborted) return;
+        const error = new Error(message) as Error & { code?: string };
+        error.code = status === 'timeout' ? 'timeout' : status === 'cancelled' ? 'cancelled' : 'failed';
+        run.error = error;
+        this.markPlanningCalls(taskId, status, message);
+        controller.abort();
+        rejectStop(error);
+      }
+    };
+    this.planningRuns.set(taskId, run);
+    return run;
+  }
+
+  private stopPlanningRun(taskId: string, status: ModelCallStatus, error: string): void {
+    this.planningRuns.get(taskId)?.stop(status, error);
+  }
+
+  private markPlanningCalls(taskId: string, status: ModelCallStatus, error: string): void {
+    for (const key of this.planningRequests) {
+      if (key.startsWith(`${taskId}:`) && !this.planningStops.has(key)) {
+        this.planningStops.set(key, { status, error });
+      }
+    }
+  }
+
+  private planningPurpose(roundId: string): ModelCallPurpose {
+    return this.tasks.getRound(roundId)?.inputType === 'plan_repair' ? 'plan_repair' : 'planning';
+  }
+
+  private planningCallIdentity(
+    taskId: string,
+    roundId: string,
+    requestId: string,
+    adapter: PlanningAdapter,
+    participantId?: string
+  ) {
+    return {
+      taskId,
+      roundId,
+      callId: requestId,
+      requestId,
+      purpose: this.planningPurpose(roundId),
+      sourceType: adapter.sourceType ?? 'web' as ModelCallSourceType,
+      ...(participantId ? { participantId } : {}),
+      ...(adapter.contextMeta?.providerId ? { providerId: adapter.contextMeta.providerId } : {}),
+      ...(adapter.contextMeta?.modelId && adapter.contextMeta.modelId !== 'unknown' ? { modelId: adapter.contextMeta.modelId } : {})
+    };
+  }
+
+  private planningCallStatus(taskId: string, error?: unknown): ModelCallStatus {
+    if (error === undefined) return 'completed';
+    let taskStatus = '';
+    try { taskStatus = this.tasks.get(taskId).status; } catch { /* 任务可能已删除 */ }
+    if (['cancelled', 'cancel_requested', 'cancelling', 'paused', 'pause_requested', 'pausing'].includes(taskStatus)) {
+      return 'cancelled';
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+    if (code === 'cancelled' || /取消|aborted|aborterror/i.test(detail)) return 'cancelled';
+    if (code === 'timeout' || /超时|没有输出|timeout|timed out/i.test(detail)) return 'timeout';
+    return 'failed';
+  }
+
+  private finishPlanningCall(input: {
+    taskId: string;
+    roundId: string;
+    requestId: string;
+    adapter: PlanningAdapter;
+    participantId?: string;
+    text: string;
+    error?: unknown;
+  }): void {
+    const key = `${input.taskId}:${input.requestId}`;
+    const stopped = this.planningStops.get(key);
+    this.planningStops.delete(key);
+    this.planningRequests.delete(key);
+    try {
+      let meta: PlanningCallMeta | undefined;
+      try { meta = input.adapter.callMeta?.(input.requestId); } catch { /* 记账不能打断任务 */ }
+      const identity = this.planningCallIdentity(input.taskId, input.roundId, input.requestId, input.adapter, input.participantId);
+      const detail = stopped?.error ?? (input.error instanceof Error ? input.error.message : input.error === undefined ? undefined : String(input.error));
+      safeEmit(event => this.deps.emit(event), modelCallFinished({
+        ...identity,
+        ...(meta?.providerId ? { providerId: meta.providerId } : {}),
+        ...(meta?.modelId ? { modelId: meta.modelId } : {}),
+        status: stopped?.status ?? this.planningCallStatus(input.taskId, input.error),
+        usage: meta?.usage ?? null,
+        ...(meta?.finishReason ? { finishReason: meta.finishReason } : {}),
+        ...(meta?.truncated !== undefined ? { truncated: meta.truncated } : {}),
+        ...(!stopped && input.error === undefined ? { outputChars: input.text.length } : {}),
+        ...(meta?.reasoning !== undefined ? { reasoningChars: meta.reasoning.length } : {}),
+        ...(detail ? { error: detail } : {})
+      }));
+    } catch { /* 身份/事件构造失败也不能改变模型调用结果 */ }
+  }
+
   private async driveRound(taskId: string, roundId: string, prompt: string): Promise<void> {
     const task = this.tasks.get(taskId);
     if (task.status === 'cancelled' || task.status === 'failed') return;
     this.busy.add(taskId);
+    const planningRun = this.createPlanningRun(taskId);
 
     try {
       const round = this.tasks.getRound(roundId);
@@ -2146,22 +2306,31 @@ export class AgentOrchestrator {
       try {
         const work = this.withPlanningSlot(taskId, async () => {
           const queued = this.tasks.get(taskId);
-          if (queued.status === 'cancelled' || queued.status === 'failed') throw new Error('WAIT_CANCELLED');
-          return this.askRound(taskId, roundId, prompt);
+          if (planningRun.signal.aborted || this.taskIsStopping(queued.status)) {
+            throw planningRun.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
+          }
+          return this.askRound(taskId, roundId, prompt, planningRun);
         });
         if (idleMs <= 0) {
-          answer = await work;
+          answer = await Promise.race([work, planningRun.stopped]);
         } else {
           answer = await Promise.race([
             work,
+            planningRun.stopped,
             new Promise<string>((_, reject) => {
               const check = () => {
                 const last = this.planningActivity.get(taskId) ?? Date.now();
                 const idle = Date.now() - last;
                 if (idle >= idleMs) {
-                  this.adapterFor(taskId).cancelWait(this.tasks.getRound(roundId)?.requestId ?? '');
-                  this.cancelPeers(taskId);
-                  reject(new Error(`模型连续 ${String(Math.round(idleMs / 1000))} 秒没有输出，已停止。请重试或换模型。`));
+                  const detail = `模型连续 ${String(Math.round(idleMs / 1000))} 秒没有输出，已停止。请重试或换模型。`;
+                  this.stopPlanningRun(taskId, 'timeout', detail);
+                  try {
+                    this.adapterFor(taskId).cancelWait(this.tasks.getRound(roundId)?.requestId ?? '');
+                    this.cancelPeers(taskId);
+                  } catch { /* 取消失败不能阻止 timeout 拒绝与记账清理 */ }
+                  const error = new Error(detail) as Error & { code?: string };
+                  error.code = 'timeout';
+                  reject(error);
                   return;
                 }
                 timer = setTimeout(check, Math.max(20, idleMs - idle));
@@ -2175,7 +2344,7 @@ export class AgentOrchestrator {
         this.planningActivity.delete(taskId);
       }
       const afterAnswer = this.tasks.get(taskId);
-      if (['paused', 'interrupted', 'cancelled', 'failed'].includes(afterAnswer.status)) {
+      if (this.taskIsStopping(afterAnswer.status)) {
         // 暂停/中断后到达的回答不再进入计划流程：新一轮会重新规划。
         this.deps.emit({
           type: 'log', at: Date.now(), taskId, level: 'info',
@@ -2193,6 +2362,7 @@ export class AgentOrchestrator {
       await this.handleAnswer(taskId, roundId, answer);
     } finally {
       this.busy.delete(taskId);
+      if (this.planningRuns.get(taskId) === planningRun) this.planningRuns.delete(taskId);
     }
   }
 
@@ -2229,10 +2399,10 @@ export class AgentOrchestrator {
     return result.kind !== 'none' && result.kind !== 'invalid' && result.kind !== 'conflict';
   }
 
-  private async askRound(taskId: string, roundId: string, prompt: string): Promise<string> {
+  private async askRound(taskId: string, roundId: string, prompt: string, run: PlanningRun): Promise<string> {
     const members = this.plannerMembers.get(taskId) ?? [];
     const [lead, ...peers] = members;
-    if (!lead) return this.askPage(taskId, roundId, prompt);
+    if (!lead) return this.askPage(taskId, roundId, prompt, run);
     // 主导先报「开始」：无论有没有旁听，工作台都要有它这张卡片。
     this.deps.emit({
       type: 'round.peer',
@@ -2244,8 +2414,8 @@ export class AgentOrchestrator {
       status: 'started',
       participantId: lead.id
     });
-    if (peers.length === 0) return this.askPage(taskId, roundId, prompt, lead.id);
-    return this.askWithPeers(taskId, roundId, prompt, lead, peers);
+    if (peers.length === 0) return this.askPage(taskId, roundId, prompt, run, lead.id);
+    return this.askWithPeers(taskId, roundId, prompt, lead, peers, run);
   }
 
   private async askWithPeers(
@@ -2253,12 +2423,13 @@ export class AgentOrchestrator {
     roundId: string,
     prompt: string,
     lead: PlannerMember,
-    peers: readonly PlannerMember[]
+    peers: readonly PlannerMember[],
+    run: PlanningRun
   ): Promise<string> {
     // 主导的「开始」已经在 askRound 里报过；这里只发旁听。
     // 旁听者与主导并行发；它们的回答不影响主线，失败也只落到自己卡片上。
-    const peerRuns = peers.map(peer => this.askPeer(taskId, roundId, prompt, peer));
-    const leadOutcome = this.askPage(taskId, roundId, prompt, lead.id).then(
+    const peerRuns = peers.map(peer => this.askPeer(taskId, roundId, prompt, peer, run));
+    const leadOutcome = this.askPage(taskId, roundId, prompt, run, lead.id).then(
       text => ({ ok: true as const, text }),
       (error: unknown) => ({ ok: false as const, error })
     );
@@ -2331,46 +2502,63 @@ export class AgentOrchestrator {
     taskId: string,
     roundId: string,
     prompt: string,
-    peer: PlannerMember
+    peer: PlannerMember,
+    run: PlanningRun
   ): Promise<{ ok: boolean; text: string; error?: string }> {
+    if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
     const requestId = randomUUID();
     const startedAt = Date.now();
     this.peerRequests.add(`${taskId}:${requestId}`);
-    this.deps.emit({
-      type: 'round.peer',
-      at: startedAt,
-      taskId,
-      roundId,
-      memberId: peer.id,
-      label: peer.label,
-      status: 'started',
-      participantId: peer.id
-    });
+    this.planningRequests.add(`${taskId}:${requestId}`);
     try {
-      const { snapshotBefore } = await peer.adapter.sendMessage(prompt, requestId, chunk => {
-        this.touchPlanning(taskId);
-        this.deps.emit({
-          type: 'round.delta',
-          at: Date.now(),
-          taskId,
-          roundId,
-          streamId: requestId,
-          modelCallId: requestId,
-          participantId: peer.id,
-          ...(chunk.text ? { text: chunk.text } : {}),
-          ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}),
-          ...(chunk.reset ? { reset: true } : {}),
-          ...(chunk.mode ? { mode: chunk.mode } : {}),
-          ...(chunk.providerId ? { providerId: chunk.providerId } : {}),
-          ...(chunk.modelId ? { modelId: chunk.modelId } : {})
-        });
+      this.deps.emit({
+        type: 'round.peer',
+        at: startedAt,
+        taskId,
+        roundId,
+        memberId: peer.id,
+        label: peer.label,
+        status: 'started',
+        participantId: peer.id
       });
-      const text = await peer.adapter.waitForAnswer(
-        requestId,
-        snapshotBefore,
-        peer.adapter.streamIdleTimeout ? 0 : Math.min(this.tasks.get(taskId).timeoutMs, PLANNING_TIMEOUT_MS),
-        prompt
-      );
+      safeEmit(event => this.deps.emit(event), modelCallStarted(this.planningCallIdentity(taskId, roundId, requestId, peer.adapter, peer.id)));
+      let text = '';
+      let callError: unknown;
+      try {
+        const operation = (async () => {
+          const { snapshotBefore } = await peer.adapter.sendMessage(prompt, requestId, chunk => {
+            if (run.signal.aborted) return;
+            this.touchPlanning(taskId);
+            this.deps.emit({
+              type: 'round.delta',
+              at: Date.now(),
+              taskId,
+              roundId,
+              streamId: requestId,
+              modelCallId: requestId,
+              participantId: peer.id,
+              ...(chunk.text ? { text: chunk.text } : {}),
+              ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}),
+              ...(chunk.reset ? { reset: true } : {}),
+              ...(chunk.mode ? { mode: chunk.mode } : {}),
+              ...(chunk.providerId ? { providerId: chunk.providerId } : {}),
+              ...(chunk.modelId ? { modelId: chunk.modelId } : {})
+            });
+          });
+          return await peer.adapter.waitForAnswer(
+            requestId,
+            snapshotBefore,
+            peer.adapter.streamIdleTimeout ? 0 : Math.min(this.tasks.get(taskId).timeoutMs, PLANNING_TIMEOUT_MS),
+            prompt
+          );
+        })();
+        text = await Promise.race([operation, run.stopped]);
+      } catch (error) {
+        callError = error;
+        throw error;
+      } finally {
+        this.finishPlanningCall({ taskId, roundId, requestId, adapter: peer.adapter, participantId: peer.id, text, ...(callError !== undefined ? { error: callError } : {}) });
+      }
       this.deps.emit({
         type: 'round.peer',
         at: Date.now(),
@@ -2386,7 +2574,7 @@ export class AgentOrchestrator {
       return { ok: true, text };
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      const cancelled = this.tasks.get(taskId).status === 'cancelled';
+      const cancelled = this.taskIsStopping(this.tasks.get(taskId).status);
       this.deps.emit({
         type: 'round.peer',
         at: Date.now(),
@@ -2402,6 +2590,8 @@ export class AgentOrchestrator {
       return { ok: false, text: '', error: detail };
     } finally {
       this.peerRequests.delete(`${taskId}:${requestId}`);
+      this.planningRequests.delete(`${taskId}:${requestId}`);
+      this.planningStops.delete(`${taskId}:${requestId}`);
     }
   }
 
@@ -2495,39 +2685,59 @@ export class AgentOrchestrator {
     }
   }
 
-  private async askPage(taskId: string, roundId: string, prompt: string, participantId?: string): Promise<string> {
+  private async askPage(taskId: string, roundId: string, prompt: string, run: PlanningRun, participantId?: string): Promise<string> {
     const attempt = async (requestId: string) => {
+      if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
       const adapter = await this.adapterWithContext(taskId, prompt);
-      const { snapshotBefore } = await adapter.sendMessage(prompt, requestId, chunk => {
-        this.touchPlanning(taskId);
-        this.deps.emit({ type: 'round.delta', at: Date.now(), taskId, roundId, streamId: requestId, modelCallId: requestId, ...(participantId ? { participantId } : {}), ...(chunk.text ? { text: chunk.text } : {}), ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}), ...(chunk.reset ? { reset: true } : {}), ...(chunk.mode ? { mode: chunk.mode } : {}), ...(chunk.providerId ? { providerId: chunk.providerId } : {}), ...(chunk.modelId ? { modelId: chunk.modelId } : {}) });
-      });
-      this.tasks.updateRound(roundId, { status: 'awaiting_answer' });
-      let lastPartialAt = 0;
-      let lastPartialText = '';
-      return adapter.waitForAnswer(
-        requestId,
-        snapshotBefore,
-        adapter.streamIdleTimeout ? 0 : this.tasks.get(taskId).timeoutMs,
-        prompt,
-        () => this.touchPlanning(taskId),
-        text => {
-          // 网页适配器只在 waitForAnswer 里能读到正在渲染的完整回答；必须把它
-          // 接回规划看门狗，否则健康的长回答会被误判成连续静默。
-          if (text === lastPartialText) return;
-          this.touchPlanning(taskId);
-          const now = Date.now();
-          if (now - lastPartialAt < 150) return;
-          lastPartialAt = now;
-          lastPartialText = text;
-          this.deps.emit({
-            type: 'round.delta', at: now, taskId, roundId,
-            streamId: requestId, modelCallId: requestId,
-            ...(participantId ? { participantId } : {}),
-            text, mode: 'snapshot'
+      if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
+      this.planningRequests.add(`${taskId}:${requestId}`);
+      let text = '';
+      let callError: unknown;
+      try {
+        safeEmit(event => this.deps.emit(event), modelCallStarted(this.planningCallIdentity(taskId, roundId, requestId, adapter, participantId)));
+        const operation = (async () => {
+          const { snapshotBefore } = await adapter.sendMessage(prompt, requestId, chunk => {
+            if (run.signal.aborted) return;
+            this.touchPlanning(taskId);
+            this.deps.emit({ type: 'round.delta', at: Date.now(), taskId, roundId, streamId: requestId, modelCallId: requestId, ...(participantId ? { participantId } : {}), ...(chunk.text ? { text: chunk.text } : {}), ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}), ...(chunk.reset ? { reset: true } : {}), ...(chunk.mode ? { mode: chunk.mode } : {}), ...(chunk.providerId ? { providerId: chunk.providerId } : {}), ...(chunk.modelId ? { modelId: chunk.modelId } : {}) });
           });
-        }
-      );
+          this.tasks.updateRound(roundId, { status: 'awaiting_answer' });
+          let lastPartialAt = 0;
+          let lastPartialText = '';
+          return await adapter.waitForAnswer(
+            requestId,
+            snapshotBefore,
+            adapter.streamIdleTimeout ? 0 : this.tasks.get(taskId).timeoutMs,
+            prompt,
+            () => { if (!run.signal.aborted) this.touchPlanning(taskId); },
+            partial => {
+              if (run.signal.aborted || partial === lastPartialText) return;
+              // 网页适配器只在 waitForAnswer 里能读到正在渲染的完整回答；必须把它
+              // 接回规划看门狗，否则健康的长回答会被误判成连续静默。
+              this.touchPlanning(taskId);
+              const now = Date.now();
+              if (now - lastPartialAt < 150) return;
+              lastPartialAt = now;
+              lastPartialText = partial;
+              this.deps.emit({
+                type: 'round.delta', at: now, taskId, roundId,
+                streamId: requestId, modelCallId: requestId,
+                ...(participantId ? { participantId } : {}),
+                text: partial, mode: 'snapshot'
+              });
+            }
+          );
+        })();
+        text = await Promise.race([operation, run.stopped]);
+        return text;
+      } catch (error) {
+        callError = error;
+        throw error;
+      } finally {
+        this.finishPlanningCall({ taskId, roundId, requestId, adapter, ...(participantId ? { participantId } : {}), text, ...(callError !== undefined ? { error: callError } : {}) });
+        this.planningRequests.delete(`${taskId}:${requestId}`);
+        this.planningStops.delete(`${taskId}:${requestId}`);
+      }
     };
 
     const current = this.tasks.getRound(roundId)?.requestId;
@@ -2537,7 +2747,10 @@ export class AgentOrchestrator {
     } catch (error) {
       if (!(error instanceof ContextLimitError)) throw error;
 
-      const reset = await this.adapterFor(taskId).newConversation();
+      const reset = await Promise.race([
+        this.adapterFor(taskId).newConversation(),
+        run.stopped
+      ]);
       if (!reset.ok) {
         throw new Error(
           `${this.adapterFor(taskId).siteLabel} 这条会话的上下文已满，自动开新会话也没成功（${reset.detail ?? '原因未知'}）。` +
@@ -2874,6 +3087,12 @@ export class AgentOrchestrator {
     stored: StoredPlan
   ): Promise<PlanDebate> {
     const task = this.tasks.get(taskId);
+    if (this.taskIsStopping(task.status)) {
+      return {
+        status: 'stopped', topics: [], participants: [], summary: '',
+        skippedReason: `任务已${task.status === 'paused' ? '暂停' : '停止'}，未开始方案评审`, at: Date.now()
+      };
+    }
     const decision = shouldReviewPlan(task.planDebate, stored.plan);
     // 不评审就整段跳过，ECO 也不跑：简单任务不再为一次形式化评审读取大量工程上下文
     // （任务书 §5.4）。跳过返回 skipped 而不是 null——方案评审卡要答得出「为什么没评审」，
@@ -3137,8 +3356,10 @@ export class AgentOrchestrator {
       const live = this.tasks.get(taskId);
       // DMOCA 决策驱动派发：只请决策里留下的人；用户钉住的不裁。
       const dispatchedIds = dispatchedParticipantIds(participation, live.debateAgentIds);
+      const reviewSignal = this.taskSignal(taskId);
       const result = await this.deps.debatePlan({
         taskId, roundId, planId: stored.planId, plan: stored.plan,
+        signal: reviewSignal,
         userPrompt: live.userPrompt,
         ecoEvidence: engineeringEvidenceOf(ecoPackage),
         // 评审 ≠ 辩论：L1 升级出来的评审只看五段，不派辩手。辩题有没有、值不值得辩仍由模型定。
@@ -3157,7 +3378,7 @@ export class AgentOrchestrator {
               : '五段结论已出，主导模型未指定辩题，跳过辩论'
           );
         }
-      });
+      }).finally(() => this.releaseTaskSignal(taskId, reviewSignal));
       if (!result) {
         const error = new Error('方案评审没有可用成员，计划未经评审；不自动批准。') as Error & { code?: string };
         error.code = 'LEAD_SUMMARY_FAILED';
@@ -4055,7 +4276,9 @@ export class AgentOrchestrator {
    */
   private fail(taskId: string, error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
+    this.abortTaskSignal(taskId);
     // 失败或超时后旁听者不能继续占着页面：它们的结果已经没有主线可回。
+    this.stopPlanningRun(taskId, this.planningCallStatus(taskId, error), message);
     try { this.cancelPeers(taskId); } catch { /* 取消失败不影响失败收敛 */ }
     const fault = classifyFault(error);
     try {

@@ -168,6 +168,34 @@ test('generate：真实结构的 usage 与费用都能读出来', async () => {
   assert.equal(p.usageSummary().calls, 1);
 });
 
+test('云端明确回报 length 时保留结束原因与截断事实，不新增输出上限', async () => {
+  const fetchImpl = makeFetch({
+    '/chat/completions': (_n, init) => init.body && JSON.parse(init.body).stream
+      ? textResponse([
+          'data: {"choices":[{"delta":{"content":"半份"},"finish_reason":"length"}]}',
+          '',
+          'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":2,"total_tokens":14}}',
+          '',
+          'data: [DONE]',
+          '',
+          ''
+        ].join('\n'))
+      : json({ choices: [{ message: { content: '半份' }, finish_reason: 'length' }], usage: completion.usage })
+  });
+  const p = provider({ fetchImpl });
+  const response = await p.generate({ question: 'hi' });
+  assert.equal(response.finishReason, 'length');
+  assert.equal(response.truncated, true);
+  const chunks = [];
+  for await (const chunk of p.streamChunks({ question: 'hi' })) chunks.push(chunk);
+  assert.ok(chunks.some(chunk => chunk.finishReason === 'length' && chunk.truncated === true));
+  assert.ok(chunks.some(chunk => chunk.modelId === 'gpt-4o-mini'));
+  for (const call of fetchImpl.calls.filter(item => item.path === '/chat/completions')) {
+    assert.equal(call.body.max_tokens, undefined);
+    assert.equal(call.body.max_completion_tokens, undefined);
+  }
+});
+
 test('没有单价配置时费用是 null，不是 0', async () => {
   const p = provider({ pricing: {} });
   const r = await p.generate({ question: 'hi' });

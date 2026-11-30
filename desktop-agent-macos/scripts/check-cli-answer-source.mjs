@@ -511,7 +511,7 @@ test('CLI-only 任务可兼任评审与辩手，候选层不得按 cli 标记排
   assert.doesNotMatch(reviewSection, /!item\.cli/, 'CLI 是模型源，不能因非流式被踢出 reviewer');
   assert.doesNotMatch(debateSection, /!item\.cli/, 'CLI 是模型源，不能因非流式被踢出辩手');
   assert.match(reviewSection, /selectPlanReviewCandidates\(candidates, allowedIds\)/);
-  assert.match(reviewSection, /requestId = `review:/, 'CLI reviewer 必须有稳定请求 id');
+  assert.match(reviewSection, /const requestId = randomUUID\(\);/, 'CLI reviewer 必须为每次实际调用生成稳定请求 id');
   assert.match(reviewSection, /signal: controller\.signal/, 'CLI reviewer 必须响应总上限取消');
   assert.match(debateSection, /selectPlanReviewCandidates\(candidates, allowedIds\)/);
   assert.match(debateSection, /cliAnswerAgents\.find\(agent => agent\.id === leadId\)/);
@@ -530,4 +530,61 @@ test('规划主导规则由装配函数递出来，两条入口共用一份', ()
   // AGENTS.md §9.1 说这条链在 verify 里，就得真的在——否则守卫等于没跑。
   const pkg = JSON.parse(readSource('package.json'));
   assert.match(pkg.scripts.verify, /npm run test:cli-answer/, '源归属守卫必须进 verify 链，不然会被静默跳过');
+});
+
+test('辩论任务记账只挂 plan-review scope，手动/知识/会话辩论不发任务事件', () => {
+  const construction = mainIndex.slice(
+    mainIndex.indexOf('debates = new DebateOrchestrator'),
+    mainIndex.indexOf('tasks = new TaskManager')
+  );
+  const onStart = construction.slice(
+    construction.indexOf('onStart: state =>'),
+    construction.indexOf('onModelCallStarted:')
+  );
+  assert.match(
+    onStart,
+    /if \(!pendingReview \|\| state\.origin !== 'plan-review'\) return;/,
+    'onStart 必须同时确认 pendingReview 与来源，不能把普通辩论挂到任务'
+  );
+  assert.match(onStart, /debateAccountingScopes\.set\(state\.debateId/, '只有方案评审登记独立记账 scope');
+
+  const accounting = construction.slice(
+    construction.indexOf('onModelCallStarted:'),
+    construction.indexOf('onProgress: state =>')
+  );
+  assert.match(accounting, /onModelCallFinished:/);
+  assert.equal((accounting.match(/if \(!scope\) return;/g) ?? []).length, 2, 'started/finished 都必须在没有 scope 时静默跳过');
+  assert.match(accounting, /taskId: scope\.taskId/, '任务 id 只能来自方案评审 scope');
+  assert.match(accounting, /roundId: scope\.roundId/, '轮次 id 用 scope.roundId，不能改用 reviewRoundIdOf');
+  assert.doesNotMatch(accounting, /reviewRoundIdOf/, '模型调用事件不能借用网页流转的 roundId');
+  assert.match(accounting, /callId: call\.requestId/, 'callId 与编排器实际请求 id 同源');
+  assert.match(accounting, /requestId: call\.requestId/);
+  assert.match(accounting, /modelCallStarted\(/);
+  assert.match(accounting, /modelCallFinished\(/);
+  assert.match(accounting, /usage: answer\?\.usage \?\? null/, '成功回答的真实 usage 必须进入 finished');
+  assert.match(accounting, /providerId: answer\.providerId/);
+  assert.match(accounting, /modelId: answer\.modelId/);
+  assert.match(accounting, /finishReason: answer\.finishReason/);
+  assert.match(accounting, /truncated: answer\.truncated/);
+  assert.match(accounting, /outputChars: answer\.text\.length/);
+  assert.match(accounting, /reasoningChars: answer\.reasoning\.length/);
+});
+
+test('方案评审辩论记账如实区分 CLI，并在硬等待后保留未结算调用', () => {
+  assert.match(
+    mainIndex,
+    /sourceTypes: new Map\(candidates\.map\(candidate => \[candidate\.id, candidate\.cli \? 'cli' : candidate\.type\]\)\)/,
+    'CLI 候选虽然归属 cloud，账本 sourceType 仍必须是 cli'
+  );
+  assert.match(mainIndex, /const debateAccountingScopes = new Map<string, \{/, '硬等待删除展示 scope 时仍需独立记账 scope');
+  assert.match(mainIndex, /activeCalls: 0/);
+  assert.match(mainIndex, /terminal: false/);
+
+  const waitSection = mainIndex.slice(
+    mainIndex.indexOf('const debateHardDeadline ='),
+    mainIndex.indexOf('if (!done) return null;')
+  );
+  assert.equal((waitSection.match(/debateAccountingScopes\.delete\(state\.debateId\)/g) ?? []).length, 1, '只允许终态且无在途调用时清理一次');
+  assert.match(waitSection, /done && done\.status !== 'running'/, '只有实际终态才可标记结算');
+  assert.match(waitSection, /if \(accountingScope\.activeCalls === 0\) debateAccountingScopes\.delete\(state\.debateId\)/, '终态后仍要等最后一个 finished 才清理');
 });

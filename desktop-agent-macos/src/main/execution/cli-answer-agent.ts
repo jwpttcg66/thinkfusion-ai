@@ -298,7 +298,12 @@ export class CliAnswerAgent implements SubAgent {
     const failure = failureOf(outcome);
     // 只报原因，不带自己的名字：上层显示时已经写了「Claude CLI：…」，
     // 这里再加一次会变成「Claude CLI：Claude CLI：RATE_LIMITED」。
-    if (failure) throw new Error(failure);
+    if (failure) {
+      const error = new Error(failure) as Error & { code?: 'timeout' | 'cancelled' };
+      if (outcome.timedOut) error.code = 'timeout';
+      else if (outcome.cancelled) error.code = 'cancelled';
+      throw error;
+    }
     return {
       agentId: this.id,
       text: outcome.text,
@@ -308,6 +313,7 @@ export class CliAnswerAgent implements SubAgent {
         note: `cli:${this.cliId}${outcome.cliVersion ? `@${outcome.cliVersion}` : ''}`
       },
       stage: task.stage,
+      requestId,
       // 进程输出里没有 token 用量；null 不是 0。
       usage: null,
       latencyMs: outcome.durationMs > 0 ? outcome.durationMs : Date.now() - started

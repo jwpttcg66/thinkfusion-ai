@@ -125,6 +125,10 @@ export interface SubAgentAnswer extends AdapterAnswer {
   /** Provider / 实际模型；网页通道不填。 */
   providerId?: string;
   modelId?: string;
+  /** Provider 明确回报的停止原因；没有回报就不填，不拿 stop 猜测。 */
+  finishReason?: string;
+  /** Provider 或本地捕获层明确判定输出被截断；未判定时留空。 */
+  truncated?: boolean;
   /** 从发问到收到完整回答；网页也能测。 */
   latencyMs?: number;
   /**

@@ -1,0 +1,85 @@
+{
+  "startedAt": "2026-11-30T01:51:00.731Z",
+  "mode": "cloud",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "timeoutMs": 360000,
+  "taskId": "fc27c595-bc5b-46f7-98ec-0ee89e37e19a",
+  "conversationId": "9a482539-6345-4aa4-95b1-3a90dce856ba",
+  "stopReason": "plan.ready",
+  "taskStatus": "awaiting_approval",
+  "budget": {
+    "budget": {
+      "maxRounds": 20
+    },
+    "state": {
+      "exceeded": [],
+      "unknowns": [],
+      "tokenAccounting": "known",
+      "usage": {
+        "rounds": 1,
+        "modelCalls": 1,
+        "tokens": 11380
+      },
+      "limits": {
+        "maxRounds": 20,
+        "maxModelCalls": null,
+        "maxTokens": null
+      }
+    },
+    "gate": {
+      "ok": true,
+      "reason": "轮数 1/20",
+      "blockedBy": []
+    }
+  },
+  "ui": {
+    "selected": true,
+    "tabOpened": true,
+    "cardFound": true,
+    "text": "预算 仍可开新一轮 轮数 1/20 模型调用 1 Token 11380 判定用的数 本轮还没有判定",
+    "rows": [
+      "轮数 1/20",
+      "模型调用 1",
+      "Token 11380",
+      "判定用的数 本轮还没有判定"
+    ]
+  },
+  "checks": {
+    "sample-reached-target": {
+      "ok": true,
+      "detail": "stop=plan.ready status=awaiting_approval",
+      "at": "2026-11-30T01:51:47.037Z"
+    },
+    "logical-calls-paired": {
+      "ok": true,
+      "detail": "started=1 finished=1 unsettled=[]",
+      "at": "2026-11-30T01:51:47.037Z"
+    },
+    "budget-count-matches-events": {
+      "ok": true,
+      "detail": "budget={\"rounds\":1,\"modelCalls\":1,\"tokens\":11380} events=1",
+      "at": "2026-11-30T01:51:47.037Z"
+    },
+    "source-type-truthful": {
+      "ok": true,
+      "detail": "expected=cloud actual=[\"cloud\"]",
+      "at": "2026-11-30T01:51:47.037Z"
+    },
+    "provider-token-known": {
+      "ok": true,
+      "detail": "usage={\"inputTokens\":8512,\"outputTokens\":2868,\"cacheReadTokens\":0,\"cacheWriteTokens\":null,\"cost\":null}",
+      "at": "2026-11-30T01:51:47.037Z"
+    },
+    "budget-token-sum-matches": {
+      "ok": true,
+      "detail": "budget=11380 sum=11380",
+      "at": "2026-11-30T01:51:47.037Z"
+    },
+    "stats-card-reads-authoritative-budget": {
+      "ok": true,
+      "detail": "ui={\"selected\":true,\"tabOpened\":true,\"cardFound\":true,\"text\":\"预算 仍可开新一轮 轮数 1/20 模型调用 1 Token 11380 判定用的数 本轮还没有判定\",\"rows\":[\"轮数 1/20\",\"模型调用 1\",\"Token 11380\",\"判定用的数 本轮还没有判定\"]}",
+      "at": "2026-11-30T01:51:47.037Z"
+    }
+  },
+  "error": null
+}

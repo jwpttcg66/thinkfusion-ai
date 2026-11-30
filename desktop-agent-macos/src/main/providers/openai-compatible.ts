@@ -1,4 +1,5 @@
 import {
+  isLengthFinishReason,
   ProviderError,
   type ModelMetadata,
   type ModelProvider,
@@ -225,6 +226,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       model,
       this.cacheOf(data.usage)
     );
+    const finishReason = data.choices?.[0]?.finish_reason ?? undefined;
     this.record(usage, model);
     return {
       text,
@@ -232,6 +234,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       providerId: this.id,
       modelId: model,
       usage,
+      ...(finishReason ? { finishReason, truncated: isLengthFinishReason(finishReason) } : {}),
       latencyMs: this.now() - started,
       ...(systemHash ? { systemHash } : {})
     };
@@ -251,6 +254,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     this.inflight.set(requestId, controller.controller);
 
     let lastUsage: ChatCompletion['usage'];
+    let finishReason: string | undefined;
     let receivedChunk = false;
     try {
       // 重试只能发生在第一个字之前。拿到响应头之后就一路读到底，
@@ -268,6 +272,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
         receivedChunk = true;
         controller.touch();
         if (chunk.usage) lastUsage = chunk.usage;
+        const reason = chunk.choices?.[0]?.finish_reason;
+        if (reason) finishReason = reason;
         const delta = chunk.choices?.[0]?.delta as
           | { content?: string; reasoning_content?: string; reasoning?: string }
           | undefined;
@@ -284,7 +290,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
       this.record(usage, model);
       // 最后一块只带用量：流式期间拿不到，收尾时必须补上，否则轨迹里的 token
       // 会从数字变成「—」。
-      yield { usage };
+      yield {
+        usage,
+        modelId: model,
+        ...(finishReason ? { finishReason, truncated: isLengthFinishReason(finishReason) } : {})
+      };
     } catch (error) {
       if (error instanceof ProviderError) throw error;
       if (controller.controller.signal.aborted) {

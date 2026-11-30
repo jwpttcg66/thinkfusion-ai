@@ -1,5 +1,6 @@
 import type { WebContentsView } from 'electron';
-import type { DeepSeekDiagnostics, DeepSeekStatus, PageDiagnostics } from '../../../shared/contracts';
+import type { DeepSeekDiagnostics, DeepSeekStatus, ModelCallSourceType, PageDiagnostics } from '../../../shared/contracts';
+import type { ModelUsage } from '../../providers/types';
 
 /**
  * Everything the adapter can say about the page.
@@ -2599,8 +2600,22 @@ export interface PlanningContext {
   context?: string[];
 }
 
+/** 一次逻辑调用的最终元数据；字符数只作观测，不换算成 Token。 */
+export interface PlanningCallMeta {
+  usage?: ModelUsage | null;
+  reasoning?: string;
+  providerId?: string;
+  modelId?: string;
+  finishReason?: string;
+  truncated?: boolean;
+}
+
 export interface PlanningAdapter {
   readonly siteLabel: string;
+  /** 真实通道类型；老网页适配器不声明时按 web 记账。 */
+  readonly sourceType?: ModelCallSourceType;
+  /** 取一次并删除该请求的最终元数据；调用方负责在成功/失败收口时读取。 */
+  callMeta?(requestId: string): PlanningCallMeta | undefined;
   /** true = 不占用单个网页页面的串行队列（Provider 可并发）。 */
   readonly concurrent?: boolean;
   /** Provider 规划器声明自己能接收上下文；Web/CLI 不声明。 */

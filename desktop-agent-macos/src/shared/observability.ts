@@ -66,7 +66,11 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
   const streamId = 'streamId' in event ? event.streamId : undefined;
   const provider = 'providerId' in event ? event.providerId : undefined;
   const model = 'modelId' in event ? event.modelId : undefined;
-  const isTool = inferCategory(event.type) === 'tool';
+  const isModelCall = event.type === 'task.model.call.started' || event.type === 'task.model.call.finished';
+  const category = isModelCall
+    ? event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' as const : 'review' as const
+    : inferCategory(event.type);
+  const isTool = category === 'tool';
   // 成员身份：round.peer 自带 label；其它事件只有 participantId。两者都要能
   // 让人看出「这条是哪个模型」，否则轨迹里一排 tool 分不清谁发起的。
   const participantId = 'participantId' in event ? event.participantId : undefined;
@@ -91,6 +95,15 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
           ? 'cancelled'
           : 'started'
     : null;
+  const modelCallPhase: ObservabilityPhase | null = event.type === 'task.model.call.started'
+    ? 'started'
+    : event.type === 'task.model.call.finished'
+      ? event.status === 'completed'
+        ? 'completed'
+        : event.status === 'cancelled'
+          ? 'cancelled'
+          : 'failed'
+      : null;
   return {
     eventId: event.eventId ?? `${taskId}:${event.type}:${String(event.sequence ?? event.at)}`,
     taskId,
@@ -102,8 +115,8 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
     sequence: event.sequence ?? event.at,
     occurredAt: event.at,
     actor,
-    category: inferCategory(event.type),
-    phase: peerPhase ?? inferPhase(event.type),
+    category,
+    phase: modelCallPhase ?? peerPhase ?? inferPhase(event.type),
     payload: { ...event }
   };
 }

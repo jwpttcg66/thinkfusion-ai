@@ -225,6 +225,25 @@ test('generate：真实响应里的文本、token 用量、耗时都能读出来
   assert.equal(typeof r.latencyMs, 'number');
 });
 
+test('Ollama 明确回报 done_reason=length 时保留截断事实，不改变既有请求上限', async () => {
+  const fetchImpl = makeFetch({
+    overrides: {
+      '/api/chat': (_body, init) => init.body && JSON.parse(init.body).stream
+        ? ndjsonResponse([JSON.stringify({ message: { content: '半份' }, done: true, done_reason: 'length', prompt_eval_count: 12, eval_count: 2 }) + '\n'])
+        : json({ ...chatOnce, done_reason: 'length' })
+    }
+  });
+  const p = provider(fetchImpl);
+  const response = await p.generate({ question: 'hi' });
+  assert.equal(response.finishReason, 'length');
+  assert.equal(response.truncated, true);
+  const chunks = [];
+  for await (const chunk of p.streamChunks({ question: 'hi' })) chunks.push(chunk);
+  assert.ok(chunks.some(chunk => chunk.finishReason === 'length' && chunk.truncated === true));
+  assert.ok(chunks.some(chunk => chunk.modelId === MODEL));
+  assert.ok(chatBodies(fetchImpl).every(body => body.options.num_predict === 4096));
+});
+
 test('stream：按行切、整段一个 chunk、每 7 字节切，解析结果必须一样', async () => {
   const variants = [
     byLine(streamText),

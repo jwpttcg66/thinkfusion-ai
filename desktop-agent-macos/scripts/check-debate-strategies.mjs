@@ -252,3 +252,53 @@ test('消息级元数据与全局 outcome', async () => {
   assert.equal(message.usage.inputTokens, 10);
   assert.equal(state.outcome, 'PARTIAL');
 });
+
+test('seed 的网页观点不是新调用，只有后续真实发言记一对', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-strategy-accounting-'));
+  const store = new DebateStore(dir);
+  const modelCalls = [];
+  let askCalls = 0;
+  const orchestrator = new DebateOrchestrator(store, {
+    ask: async (agentId, task) => {
+      askCalls += 1;
+      return {
+        agentId, text: '后续网页发言', requestId: task.requestId, receivedAt: Date.now(),
+        attribution: { requestId: task.requestId ?? 'r', note: 'test' }, stage: task.stage
+      };
+    },
+    onModelCallStarted: call => modelCalls.push({ type: 'started', ...call }),
+    onModelCallFinished: call => modelCalls.push({ type: 'finished', ...call })
+  });
+  const plan = {
+    lead: { mode: 'web', agentId: 'web', label: '网页', reason: 'test', drivenBy: 'orchestrator' },
+    openingSpeakers: ['web'],
+    debaters: ['web'],
+    participants: ['web'],
+    webOnly: ['web'],
+    reason: 'test',
+    warnings: [],
+    excluded: []
+  };
+  try {
+    const started = orchestrator.start(QUESTION, {
+      strategy: 'truth',
+      maxRounds: 2,
+      participants: ['web'],
+      convergenceStop: false,
+      seed: {
+        positions: ['已有回答'],
+        topics: ['待质疑的问题'],
+        entries: [{ agentId: 'web', label: '网页', text: '已有回答' }]
+      }
+    }, undefined, plan);
+    const state = await orchestrator.waitFor(started.debateId, 8000);
+    assert.equal(state.rounds[0].messages.length, 1, '第一轮直接使用 seed');
+    assert.equal(askCalls, 1, '第二轮只真实问一次');
+    assert.equal(modelCalls.length, 2);
+    assert.deepEqual(modelCalls.map(call => call.type), ['started', 'finished']);
+    assert.equal(modelCalls[0].purpose, 'debate_challenge');
+    assert.equal(modelCalls[1].status, 'completed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

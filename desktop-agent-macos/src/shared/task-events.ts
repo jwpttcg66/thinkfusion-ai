@@ -17,13 +17,20 @@ export interface TaskEventEnvelope {
   payload: Record<string, unknown>;
 }
 
-export function phaseOfEvent(type: AgentEvent['type']): TaskEventPhase {
+export function phaseOfEvent(event: AgentEvent['type'] | AgentEvent): TaskEventPhase {
+  const type = typeof event === 'string' ? event : event.type;
+  if (typeof event !== 'string' &&
+      (event.type === 'task.model.call.started' || event.type === 'task.model.call.finished')) {
+    return event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' : 'review';
+  }
   switch (type) {
     case 'task.updated': return 'understanding';
     case 'round.started':
     case 'round.delta':
     case 'round.peer':
-    case 'round.answer': return 'planning';
+    case 'round.answer':
+    case 'task.model.call.started':
+    case 'task.model.call.finished': return 'planning';
     case 'plan.ready':
     case 'plan.invalid':
     case 'plan.review.progress':

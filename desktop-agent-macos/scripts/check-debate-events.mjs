@@ -171,3 +171,45 @@ test('轮次内所有成员都失败：这一轮照样收尾，失败原因如�
   assert.equal(state.rounds[0].failures.length, 2, '两位都失败，如实记录');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('流式增量与落盘进度不重复记账，真实调用只记一对', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-events-accounting-'));
+  const store = new DebateStore(dir);
+  const modelCalls = [];
+  let streamChunks = 0;
+  let progressSnapshots = 0;
+  const orchestrator = new DebateOrchestrator(store, {
+    ask: async () => { throw new Error('这个用例必须走流式通道'); },
+    askStream: async (agentId, task, onDelta) => {
+      onDelta({ text: '第一段' });
+      onDelta({ reasoning: '一段推理' });
+      return {
+        agentId,
+        text: '完整回答',
+        reasoning: '一段推理',
+        requestId: task.requestId,
+        receivedAt: Date.now(),
+        attribution: { requestId: task.requestId ?? 'r', note: 'test' },
+        stage: task.stage,
+        usage: { inputTokens: 5, outputTokens: 3 }
+      };
+    },
+    onStream: () => { streamChunks += 1; },
+    onProgress: () => { progressSnapshots += 1; },
+    onModelCallStarted: call => modelCalls.push({ type: 'started', ...call }),
+    onModelCallFinished: call => modelCalls.push({ type: 'finished', ...call })
+  });
+  try {
+    const started = orchestrator.start('一个问题', config({ participants: ['a'], maxRounds: 1 }));
+    const state = await orchestrator.waitFor(started.debateId, 4000);
+    assert.equal(state.status, 'completed');
+    assert.equal(streamChunks, 2);
+    assert.ok(progressSnapshots > 1, '这一轮确实经过多次落盘通知');
+    assert.equal(modelCalls.length, 2, 'onStream/onProgress 再多也不能伪造模型调用');
+    assert.deepEqual(modelCalls.map(call => call.type), ['started', 'finished']);
+    assert.equal(modelCalls[1].status, 'completed');
+    assert.deepEqual(modelCalls[1].answer.usage, { inputTokens: 5, outputTokens: 3 });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

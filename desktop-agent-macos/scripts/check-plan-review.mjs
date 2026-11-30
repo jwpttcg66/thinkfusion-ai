@@ -10,6 +10,7 @@
  * Run with: npm run test:plan-review
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -304,6 +305,16 @@ test('辩题段整段缺失时才用存疑兜底', () => {
     '【存疑】没有实际命令输出，无法证明跑过。'
   ].join('\n');
   assert.deepEqual(topicsFromLeadSummary(summary), ['核实：没有实际命令输出，无法证明跑过。']);
+});
+
+test('生产五段汇总接入任务调用账本，失败也留下一次调用', () => {
+  const index = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
+  const lead = index.slice(index.indexOf('const leadAsk = buildPlanReviewLeadAsk'), index.indexOf('const brief = planDebateBriefFromSummary'));
+  assert.match(lead, /recordModelCall\(/);
+  assert.match(lead, /Promise\.race\(/);
+  assert.match(lead, /任务已取消或暂停/);
+  assert.match(lead, /purpose: 'plan_review_lead'/);
+  assert.match(lead, /describe:[\s\S]*usage:/);
 });
 
 test('五段提示词不写死网页源；主导模型失败要停任务而非跳过', async () => {

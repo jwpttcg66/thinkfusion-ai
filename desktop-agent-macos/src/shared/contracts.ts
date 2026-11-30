@@ -1515,6 +1515,8 @@ export interface AgentTask {
    * 不是 `failed`（终态，用户加完预算接不回去）。
    */
   budget?: TaskBudget;
+  /** P1：新任务开始写模型调用账本；老任务没有该标记时保持未知。 */
+  modelCallAccountingVersion?: 1;
   /**
    * 判定要开下一轮时是否自动开（V4 P1 M3-4c）。
    *
@@ -1891,8 +1893,57 @@ export interface OrphanCleanup {
   goalsRemoved: number;
 }
 
+export type ModelCallPurpose =
+  | 'planning'
+  | 'plan_repair'
+  | 'plan_review_lead'
+  | 'debate_analysis'
+  | 'debate_challenge'
+  | 'debate_response'
+  | 'execution_review';
+
+export type ModelCallSourceType = 'web' | 'local' | 'cloud' | 'cli';
+export type ModelCallStatus = 'completed' | 'failed' | 'timeout' | 'cancelled' | 'interrupted';
+
+export interface ModelCallUsage {
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  totalTokens?: number;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+}
+
 export type AgentEvent = AgentEventBase &
   (
+    | {
+        type: 'task.model.call.started';
+        taskId: string;
+        roundId?: string;
+        callId: string;
+        requestId: string;
+        purpose: ModelCallPurpose;
+        sourceType: ModelCallSourceType;
+        providerId?: string;
+        modelId?: string;
+      }
+    | {
+        type: 'task.model.call.finished';
+        taskId: string;
+        roundId?: string;
+        callId: string;
+        requestId: string;
+        purpose: ModelCallPurpose;
+        sourceType: ModelCallSourceType;
+        providerId?: string;
+        modelId?: string;
+        status: ModelCallStatus;
+        usage?: ModelCallUsage | null;
+        finishReason?: string;
+        truncated?: boolean;
+        outputChars?: number;
+        reasoningChars?: number;
+        error?: string;
+      }
     | { type: 'task.updated'; task: AgentTask }
     | { type: 'round.started'; taskId: string; roundId: string; roundNumber: number; inputType: AgentRound['inputType']; modelCallId?: string }
     | { type: 'round.answer'; taskId: string; roundId: string; text: string; modelCallId?: string }

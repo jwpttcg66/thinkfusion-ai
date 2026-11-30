@@ -9,6 +9,7 @@ import type {
   DeepSeekStatus,
   Identity,
   LayoutInfo,
+  ModelCallSourceType,
   PageState,
   PermissionPreset,
   SourcesState,
@@ -38,7 +39,8 @@ import {
 import { AgentStore } from './store';
 import { DefaultContextManager } from './context/manager';
 import type { ContextCheckpoint, ContextHistoryItem, ContextOwner } from '../shared/context';
-import type { SubAgent, SubAgentTask } from './agents/types';
+import type { SubAgent, SubAgentAnswer, SubAgentTask } from './agents/types';
+import { modelCallFinished, modelCallStarted, recordModelCall } from './model-call-accounting';
 import { ContextCheckpointStore } from './context/checkpoint/store';
 import { ContextArchiveStore } from './context/checkpoint/archive';
 import { commitContextCheckpoint } from './context/checkpoint/commit';
@@ -777,10 +779,22 @@ const planReviewScopes = new Map<string, {
   /** 每个成员上一次转发的时间：按 150ms 节流，正文仍然一行行长。 */
   pulse: Map<string, number>;
 }>();
+/**
+ * 模型调用记账比展示 scope 活得更久：硬等待可能先返回，在途发言仍会继续结算。
+ * 单独保留到「辩论终态且 activeCalls 归零」，避免把正常 finished 事件静默丢掉。
+ */
+const debateAccountingScopes = new Map<string, {
+  taskId: string;
+  roundId: string;
+  sourceTypes: Map<string, ModelCallSourceType>;
+  activeCalls: number;
+  terminal: boolean;
+}>();
 /** onStart 只能拿到 state；taskId/名字在 debatePlan 里备好，start 内同步消费。 */
 let pendingReview: {
   taskId: string; planId: string; roundId: string; topics: string[];
   labels: Map<string, string>; maxRounds: number;
+  sourceTypes: Map<string, ModelCallSourceType>;
 } | null = null;
 /** 语义导航：按工作区根复用 tsserver；只读，不联网。Provider 目前只有 TypeScript。 */
 let lspRegistry: LspProviderRegistry | null = null;
@@ -1599,7 +1613,7 @@ function emit(raw: AgentEvent) {
         eventId: event.eventId ?? randomUUID(),
         runId: event.runId ?? taskId,
         sequence: event.sequence ?? store?.nextSequence(taskId) ?? 1,
-        phase: event.phase ?? phaseOfEvent(event.type)
+        phase: event.phase ?? phaseOfEvent(event)
       }
     : event;
   try {
@@ -3625,6 +3639,12 @@ function registerIpc() {
   ipcMain.handle('task:events', (event, taskId: unknown) => {
     trustedUiSender(event);
     return store.listEvents(TaskIdSchema.parse(taskId));
+  });
+
+  /** 预算详情只读主进程核算：与编排器门禁同源，不在 IPC 或渲染层重算模型用量。 */
+  ipcMain.handle('task:budget:get', (event, taskId: unknown) => {
+    trustedUiSender(event);
+    return tasks.budgetView(TaskIdSchema.parse(taskId));
   });
 
   /**
@@ -6016,7 +6036,7 @@ app.whenReady().then(async () => {
     // 维护第二套名单。网页成员在计划里被标成 webOnly，只第一轮发言。
     ...(evidencePacks ? { evidencePacks } : {}),
     onStart: state => {
-      if (!pendingReview) return;
+      if (!pendingReview || state.origin !== 'plan-review') return;
       // start() 内部同步跑到首次 persist 之前调用，第一轮「输出中」卡因此
       // 在评审一开始就出现，而不是等第一条发言落盘（50-60 秒）才冒出来。
       planReviewScopes.set(state.debateId, {
@@ -6031,11 +6051,71 @@ app.whenReady().then(async () => {
         streams: new Map(),
         pulse: new Map()
       });
+      debateAccountingScopes.set(state.debateId, {
+        taskId: pendingReview.taskId,
+        roundId: pendingReview.roundId,
+        sourceTypes: pendingReview.sourceTypes,
+        activeCalls: 0,
+        terminal: false
+      });
       pendingReview = null;
+    },
+    // 只有方案评审 scope 内的真实发言才转成任务模型调用事件。手动、知识与
+    // 会话辩论没有这个 scope，两个回调都直接返回，不改变它们的既有行为。
+    onModelCallStarted: call => {
+      const scope = debateAccountingScopes.get(call.debateId);
+      if (!scope) return;
+      const sourceType = scope.sourceTypes.get(call.agentId);
+      if (!sourceType) return;
+      scope.activeCalls += 1;
+      emit(modelCallStarted({
+        taskId: scope.taskId,
+        roundId: scope.roundId,
+        callId: call.requestId,
+        requestId: call.requestId,
+        purpose: call.purpose,
+        sourceType,
+        participantId: call.agentId
+      }));
+    },
+    onModelCallFinished: call => {
+      const scope = debateAccountingScopes.get(call.debateId);
+      if (!scope) return;
+      const sourceType = scope.sourceTypes.get(call.agentId);
+      if (!sourceType) return;
+      try {
+        const answer = call.answer;
+        emit(modelCallFinished({
+          taskId: scope.taskId,
+          roundId: scope.roundId,
+          callId: call.requestId,
+          requestId: call.requestId,
+          purpose: call.purpose,
+          sourceType,
+          participantId: call.agentId,
+          status: call.status,
+          usage: answer?.usage ?? null,
+          ...(answer?.providerId ? { providerId: answer.providerId } : {}),
+          ...(answer?.modelId ? { modelId: answer.modelId } : {}),
+          ...(answer?.finishReason ? { finishReason: answer.finishReason } : {}),
+          ...(answer?.truncated !== undefined ? { truncated: answer.truncated } : {}),
+          ...(answer ? { outputChars: answer.text.length } : {}),
+          ...(answer?.reasoning !== undefined ? { reasoningChars: answer.reasoning.length } : {}),
+          ...(call.error ? { error: call.error } : {})
+        }));
+      } finally {
+        scope.activeCalls = Math.max(0, scope.activeCalls - 1);
+        if (scope.terminal && scope.activeCalls === 0) debateAccountingScopes.delete(call.debateId);
+      }
     },
     // 方案评审的辩论每落一次盘就把快照翻成成员事件；没有登记 scope 的辩论
     // （手动/会话内辩论）直接跳过，不改它们现有的展示方式。
     onProgress: state => {
+      const accountingScope = debateAccountingScopes.get(state.debateId);
+      if (accountingScope && state.status !== 'running') {
+        accountingScope.terminal = true;
+        if (accountingScope.activeCalls === 0) debateAccountingScopes.delete(state.debateId);
+      }
       const scope = planReviewScopes.get(state.debateId);
       if (!scope) return;
       const batch = reviewPeerEvents({
@@ -6345,54 +6425,126 @@ app.whenReady().then(async () => {
             // 越界写入这条安全事实要有工作区才判得出；拿不到就不判，不拿猜测当真。
             workspaceRoot: task.workspaceRoot ?? '',
             ask: material => {
+              const reviewAgent = reviewer;
               const reviewTask = {
                 question: material,
                 stage: 'challenge' as const,
                 timeoutMs: REVIEW_MAX_MS
               };
+              const requestId = randomUUID();
+              const reviewerCandidate = chosen.find(item => item.id === reviewAgent.id);
+              const sourceType = reviewAgent.sourceType ?? (reviewerCandidate?.cli ? 'cli' as const : reviewerCandidate?.type);
+              if (!sourceType) throw new Error(`评审成员 ${reviewAgent.label} 未声明来源类型，无法记账`);
+              const reviewProviderId = (reviewAgent as SubAgent & { provider?: { id?: string } }).provider?.id;
+              const reviewModelId = (reviewAgent as SubAgent & { modelId?: string }).modelId;
+              const identity = {
+                taskId: task.taskId,
+                roundId: plan.roundId,
+                callId: requestId,
+                requestId,
+                purpose: 'execution_review' as const,
+                sourceType,
+                participantId: reviewAgent.id,
+                ...(reviewProviderId ? { providerId: reviewProviderId } : {}),
+                ...(reviewModelId ? { modelId: reviewModelId } : {})
+              };
+              const statusOf = (error: unknown): 'cancelled' | 'timeout' | 'failed' => {
+                if (taskSignal?.aborted) return 'cancelled';
+                const detail = error instanceof Error ? error.message : String(error);
+                const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+                if (code === 'cancelled' || /取消|暂停|aborted|aborterror/i.test(detail)) return 'cancelled';
+                if (code === 'timeout' || /超时|没有输出|总时长|timeout|timed out/i.test(detail)) return 'timeout';
+                return 'failed';
+              };
+              const describe = (answer: SubAgentAnswer) => ({
+                usage: answer.usage ?? null,
+                ...(answer.providerId ? { providerId: answer.providerId } : {}),
+                ...(answer.modelId ? { modelId: answer.modelId } : {}),
+                ...(answer.finishReason ? { finishReason: answer.finishReason } : {}),
+                ...(answer.truncated !== undefined ? { truncated: answer.truncated } : {}),
+                outputChars: answer.text.length,
+                ...(answer.reasoning !== undefined ? { reasoningChars: answer.reasoning.length } : {})
+              });
+              if (taskSignal?.aborted) throw new Error('任务已取消或暂停');
               // CLI/非流式源没有增量可看，不能拿「连续静默 120 秒」误杀一个
               // 正在正常跑完整评审的进程；总上限仍由 reviewExecution 兜底。
-              const askStream = reviewer.askStream;
+              const askStream = reviewAgent.askStream;
               if (!askStream) {
                 const controller = new AbortController();
-                const onTaskAbort = () => controller.abort();
+                let stopNote: string | null = null;
+                let rejectStop: (error: Error) => void = () => {};
+                const stopped = new Promise<never>((_resolve, reject) => { rejectStop = reject; });
+                const stop = (note: string) => {
+                  if (stopNote) return;
+                  stopNote = note;
+                  controller.abort();
+                  rejectStop(new Error(note));
+                };
+                const onTaskAbort = () => stop('任务已取消或暂停');
                 taskSignal?.addEventListener('abort', onTaskAbort, { once: true });
-                if (taskSignal?.aborted) onTaskAbort();
-                const requestId = `review:${plan.taskId}:${plan.roundId}:${reviewer.id}`;
-                const timer = setTimeout(() => controller.abort(), REVIEW_MAX_MS);
-                return reviewer.ask({ ...reviewTask, requestId, signal: controller.signal })
-                  .then(answer => answer.text)
-                  .finally(() => {
-                    clearTimeout(timer);
-                    taskSignal?.removeEventListener('abort', onTaskAbort);
-                  });
+                const timer = setTimeout(() => stop('评审超时'), REVIEW_MAX_MS);
+                return recordModelCall(
+                  emit,
+                  identity,
+                  async () => {
+                    try {
+                      return await Promise.race([
+                        reviewAgent.ask({ ...reviewTask, requestId, signal: controller.signal }),
+                        stopped
+                      ]);
+                    } finally {
+                      clearTimeout(timer);
+                      taskSignal?.removeEventListener('abort', onTaskAbort);
+                    }
+                  },
+                  { statusOf: error => stopNote ? (taskSignal?.aborted ? 'cancelled' : 'timeout') : statusOf(error), describe }
+                ).then(answer => answer.text);
               }
               let pulse = 0;
-              return collectReviewStream({
-                run: async (emitChunk, signal) => {
-                  const onDelta = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
-                    emitChunk({ text: chunk.text, reset: chunk.reset });
-                  };
-                  return askStream.call(reviewer, { ...reviewTask, signal }, onDelta);
-                },
-                signal: taskSignal,
-                // 撰写评审时也要看得见：否则界面只剩等待，像卡住（同五段结论）。
-                onActivity: text => {
-                  const at = Date.now();
-                  if (at - pulse < 150) return;
-                  pulse = at;
-                  emit({
-                    type: 'round.delta',
-                    at,
-                    taskId: plan.taskId,
-                    roundId: plan.roundId,
-                    streamId: `review-model:${reviewer.id}`,
-                    participantId: reviewer.id,
-                    mode: 'snapshot',
-                    ...(text ? { text } : {})
-                  });
+              let reviewAnswer: SubAgentAnswer | undefined;
+              return recordModelCall(
+                emit,
+                identity,
+                () => collectReviewStream({
+                  run: async (emitChunk, signal) => {
+                    const onDelta = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
+                      emitChunk({ text: chunk.text, reset: chunk.reset });
+                    };
+                    reviewAnswer = await askStream.call(reviewAgent, { ...reviewTask, requestId, signal }, onDelta);
+                    return reviewAnswer;
+                  },
+                  signal: taskSignal,
+                  // 撰写评审时也要看得见：否则界面只剩等待，像卡住（同五段结论）。
+                  onActivity: text => {
+                    const at = Date.now();
+                    if (at - pulse < 150) return;
+                    pulse = at;
+                    emit({
+                      type: 'round.delta',
+                      at,
+                      taskId: plan.taskId,
+                      roundId: plan.roundId,
+                      streamId: `review-model:${reviewAgent.id}`,
+                      modelCallId: requestId,
+                      participantId: reviewAgent.id,
+                      mode: 'snapshot',
+                      ...(text ? { text } : {})
+                    });
+                  }
+                }),
+                {
+                  statusOf,
+                  describe: text => ({
+                    usage: reviewAnswer?.usage ?? null,
+                    ...(reviewAnswer?.providerId ? { providerId: reviewAnswer.providerId } : {}),
+                    ...(reviewAnswer?.modelId ? { modelId: reviewAnswer.modelId } : {}),
+                    ...(reviewAnswer?.finishReason ? { finishReason: reviewAnswer.finishReason } : {}),
+                    ...(reviewAnswer?.truncated !== undefined ? { truncated: reviewAnswer.truncated } : {}),
+                    outputChars: text.length,
+                    ...(reviewAnswer?.reasoning !== undefined ? { reasoningChars: reviewAnswer.reasoning.length } : {})
+                  })
                 }
-              });
+              );
             }
           }
         : { workspaceRoot: task.workspaceRoot ?? '' });
@@ -6404,7 +6556,7 @@ app.whenReady().then(async () => {
      * 让辩手钻进同一条会话会把计划请求和辩论请求搅在一起。一个 API 成员都
      * 没有时返回 null，编排器会如实记下「未经评审」，而不是假装辩过。
      */
-    debatePlan: async ({ taskId, roundId, planId, plan, userPrompt, ecoEvidence, debateAgentIds, debateRequired, onLeadReady }) => {
+    debatePlan: async ({ taskId, roundId, planId, plan, userPrompt, ecoEvidence, debateAgentIds, debateRequired, onLeadReady, signal }) => {
       if (!debates) return null;
       // 只探本任务要用的模型，且跳过网页：全量探活（含 30 个 OpenCode 模型 + 网页）
       // 会在五段结论前再空等一轮。
@@ -6462,34 +6614,63 @@ app.whenReady().then(async () => {
       let leadReasoning = '';
       let leadStopNote: string | null = null;
       try {
+        if (signal?.aborted) throw new Error('任务已取消或暂停');
         // 流式通道上超时是「多久没有新输出」，不是「总共只能跑多久」；总上限单独兜底。
         const leadController = new AbortController();
         let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        let rejectLeadStop: (error: Error) => void = () => {};
+        const leadStopped = new Promise<never>((_resolve, reject) => { rejectLeadStop = reject; });
+        const stopLead = (note: string) => {
+          if (leadStopNote) return;
+          leadStopNote = note;
+          leadController.abort();
+          rejectLeadStop(new Error(note));
+        };
+        const onTaskAbort = () => stopLead('任务已取消或暂停');
+        signal?.addEventListener('abort', onTaskAbort, { once: true });
         const clearLeadTimers = () => {
           if (idleTimer) clearTimeout(idleTimer);
           clearTimeout(overallTimer);
+          signal?.removeEventListener('abort', onTaskAbort);
         };
         const armIdle = () => {
           if (idleTimer) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => {
-            leadStopNote = `连续 ${String(Math.round((leadExtra?.askStream ? LEAD_SUMMARY_TIMEOUT_MS : LEAD_SUMMARY_MAX_MS) / 1000))} 秒没有输出`;
-            leadController.abort();
+            stopLead(`连续 ${String(Math.round((leadExtra?.askStream ? LEAD_SUMMARY_TIMEOUT_MS : LEAD_SUMMARY_MAX_MS) / 1000))} 秒没有输出`);
           }, leadExtra?.askStream ? LEAD_SUMMARY_TIMEOUT_MS : LEAD_SUMMARY_MAX_MS);
         };
         const overallTimer = setTimeout(() => {
-          leadStopNote = `总时长超出 ${String(Math.round(LEAD_SUMMARY_MAX_MS / 1000))} 秒上限`;
-          leadController.abort();
+          stopLead(`总时长超出 ${String(Math.round(LEAD_SUMMARY_MAX_MS / 1000))} 秒上限`);
         }, LEAD_SUMMARY_MAX_MS);
         armIdle();
+        const leadRequestId = randomUUID();
+        const leadCandidate = candidates.find(item => item.id === leadId);
+        const leadSourceType = leadExtra?.sourceType ?? (leadCandidate?.cli ? 'cli' as const : leadCandidate?.type);
+        if (!leadSourceType) throw new Error(`五段汇总成员 ${leadLabel} 未声明来源类型，无法记账`);
+        const leadProviderId = (leadExtra as (SubAgent & { provider?: { id?: string } }) | null)?.provider?.id;
+        const leadModelId = (leadExtra as (SubAgent & { modelId?: string }) | null)?.modelId;
+        const leadIdentity = {
+          taskId,
+          roundId,
+          callId: leadRequestId,
+          requestId: leadRequestId,
+          purpose: 'plan_review_lead' as const,
+          sourceType: leadSourceType,
+          participantId: leadMemberId,
+          ...(leadProviderId ? { providerId: leadProviderId } : {}),
+          ...(leadModelId ? { modelId: leadModelId } : {})
+        };
         const task = {
           question: leadAsk.question,
           stage: 'challenge' as const,
           timeoutMs: LEAD_SUMMARY_MAX_MS,
+          requestId: leadRequestId,
           system: leadAsk.system,
           signal: leadController.signal
         };
         let pulse = 0;
         const onDelta = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
+          if (leadController.signal.aborted) return;
           armIdle();
           if (chunk.reset) {
             leadSummary = chunk.text ?? '';
@@ -6507,19 +6688,48 @@ app.whenReady().then(async () => {
             taskId,
             roundId,
             streamId: `review-lead:${planId}`,
+            modelCallId: leadRequestId,
             participantId: leadMemberId,
             mode: 'snapshot',
             ...(leadSummary ? { text: leadSummary } : {}),
             ...(leadReasoning ? { reasoning: leadReasoning } : {})
           });
         };
-        let answer;
+        let answer: SubAgentAnswer;
         try {
-          answer = leadExtra?.askStream
-            ? await leadExtra.askStream(task, onDelta)
-            : leadExtra
-              ? await leadExtra.ask(task)
-              : await registry.ask(leadId, task);
+          answer = await recordModelCall(
+            emit,
+            leadIdentity,
+            async () => {
+              if (signal?.aborted) throw new Error('任务已取消或暂停');
+              const pending = leadExtra?.askStream
+                ? leadExtra.askStream(task, onDelta)
+                : leadExtra
+                  ? leadExtra.ask(task)
+                  : registry.ask(leadId, task);
+              return await Promise.race([pending, leadStopped]);
+            },
+            {
+              statusOf: error => {
+                if (leadStopNote === '任务已取消或暂停') return 'cancelled';
+                if (leadStopNote) return 'timeout';
+                const detail = error instanceof Error ? error.message : String(error);
+                const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+                if (code === 'cancelled' || /取消|暂停|aborted|aborterror/i.test(detail)) return 'cancelled';
+                if (code === 'timeout' || /超时|没有输出|总时长|timeout|timed out/i.test(detail)) return 'timeout';
+                return 'failed';
+              },
+              describe: result => ({
+                usage: result.usage ?? null,
+                ...(result.providerId ? { providerId: result.providerId } : {}),
+                ...(result.modelId ? { modelId: result.modelId } : {}),
+                ...(result.finishReason ? { finishReason: result.finishReason } : {}),
+                ...(result.truncated !== undefined ? { truncated: result.truncated } : {}),
+                outputChars: result.text.length,
+                ...((result.reasoning ?? leadReasoning) ? { reasoningChars: (result.reasoning ?? leadReasoning).length } : {})
+              })
+            }
+          );
         } finally {
           clearLeadTimers();
         }
@@ -6620,7 +6830,10 @@ app.whenReady().then(async () => {
           skippedReason: '主导模型五段结论未提出辩题，不编造辩论'
         };
       }
-      pendingReview = { taskId, planId, roundId, topics, labels, maxRounds: reviewRounds.rounds };
+      pendingReview = {
+        taskId, planId, roundId, topics, labels, maxRounds: reviewRounds.rounds,
+        sourceTypes: new Map(candidates.map(candidate => [candidate.id, candidate.cli ? 'cli' : candidate.type]))
+      };
       let state;
       try {
         state = debates.start(
@@ -6652,6 +6865,13 @@ app.whenReady().then(async () => {
       let done = await debates.waitFor(state.debateId, reviewBudget.waitMs);
       while (done && done.status === 'running' && Date.now() < debateHardDeadline) {
         done = await debates.waitFor(state.debateId, 30_000);
+      }
+      if (done && done.status !== 'running') {
+        const accountingScope = debateAccountingScopes.get(state.debateId);
+        if (accountingScope) {
+          accountingScope.terminal = true;
+          if (accountingScope.activeCalls === 0) debateAccountingScopes.delete(state.debateId);
+        }
       }
       planReviewScopes.delete(state.debateId);
       if (!done) return null;

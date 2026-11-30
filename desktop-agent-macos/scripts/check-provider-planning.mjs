@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ProviderPlanningAdapter } from '../out-test/main/execution/provider-planning-adapter.js';
 import { ProviderBackedSubAgent } from '../out-test/main/execution/provider-sub-agent.js';
+import { SubAgentPlanningAdapter } from '../out-test/main/execution/subagent-planning-adapter.js';
+import { CliAnswerAgent } from '../out-test/main/execution/cli-answer-agent.js';
 
 function agent(available = true) {
   return {
@@ -117,6 +119,98 @@ test('ProviderBackedSubAgent 非流式 ask 也响应 AbortSignal', async () => {
   await assert.rejects(() => pending, /取消/);
   assert.equal(cancelledId, 'signal-request');
 });
+test('规划适配器保留逻辑调用的用量、推理和来源，供任务账本归并', async () => {
+  for (const streaming of [false, true]) {
+    const answer = {
+      text: 'plan',
+      reasoning: '推理',
+      usage: { inputTokens: 11, outputTokens: 7 },
+      providerId: 'cloud',
+      modelId: 'glm-test'
+    };
+    const agent = {
+      id: 'cloud:glm-test', label: 'Cloud', sourceType: 'cloud',
+      provider: { id: 'cloud', type: 'cloud' }, modelId: 'glm-test',
+      health: async () => ({ available: true }),
+      ask: async () => answer,
+      ...(streaming ? { askStream: async (_task, onDelta) => {
+        onDelta({ reasoning: '推理' });
+        onDelta({ text: 'plan' });
+        return answer;
+      } } : {})
+    };
+    const adapter = new ProviderPlanningAdapter(agent);
+    const sent = await adapter.sendMessage('plan', `meta-${String(streaming)}`, streaming ? () => {} : undefined);
+    await adapter.waitForAnswer(`meta-${String(streaming)}`, sent.snapshotBefore, 1000);
+    assert.equal(adapter.sourceType, 'cloud');
+    assert.deepEqual(adapter.callMeta(`meta-${String(streaming)}`), {
+      usage: { inputTokens: 11, outputTokens: 7 },
+      reasoning: '推理',
+      providerId: 'cloud',
+      modelId: 'glm-test'
+    });
+  }
+});
+
+test('CLI 规划保留逻辑调用身份，Token 未知不伪装成 0', async () => {
+  const agent = {
+    id: 'cli:qoder', label: 'Qoder CLI', sourceType: 'cli',
+    health: async () => ({ available: true }),
+    ask: async task => ({
+      agentId: agent.id, text: 'plan', stage: task.stage, requestId: task.requestId,
+      receivedAt: Date.now(), attribution: { requestId: task.requestId, note: 'cli:qoder' },
+      usage: null, reasoning: '过程'
+    }),
+    cancel: () => {}
+  };
+  const adapter = new SubAgentPlanningAdapter(agent);
+  const sent = await adapter.sendMessage('plan', 'cli-request');
+  assert.equal(await adapter.waitForAnswer('cli-request'), 'plan');
+  assert.equal(adapter.sourceType, 'cli');
+  assert.deepEqual(adapter.callMeta('cli-request'), { usage: null, reasoning: '过程' });
+});
+
+test('CLI 自身超时带 typed code，账本不会误记成普通失败', async () => {
+  const agent = new CliAnswerAgent('qoder', {
+    view: () => ({ id: 'qoder', label: 'Qoder CLI', available: true }),
+    run: async () => ({
+      text: '', exitCode: null, timedOut: true, cancelled: false,
+      durationMs: 1, stderrTail: '', cliVersion: null, errorClassification: null
+    }),
+    cancel: () => true
+  });
+  await assert.rejects(
+    () => agent.ask({ question: 'plan', stage: 'initial', requestId: 'cli-timeout' }),
+    error => error instanceof Error && 'code' in error && error.code === 'timeout'
+  );
+});
+
+test('超时/取消后迟到的回答不能重新写入调用元数据', async () => {
+  for (const kind of ['provider', 'subagent']) {
+    let release;
+    const answer = {
+      text: 'late', usage: { inputTokens: 1, outputTokens: 2 }, reasoning: 'late'
+    };
+    const agent = {
+      id: kind === 'provider' ? 'cloud:glm-test' : 'cli:qoder',
+      label: kind, sourceType: kind === 'provider' ? 'cloud' : 'cli',
+      provider: { id: 'cloud', type: 'cloud' }, modelId: kind === 'provider' ? 'glm-test' : undefined,
+      health: async () => ({ available: true }),
+      ask: async () => new Promise(resolve => { release = resolve; }),
+      ...(kind === 'provider' ? { askStream: async () => new Promise(resolve => { release = resolve; }) } : {}),
+      cancel: () => {}
+    };
+    const adapter = kind === 'provider'
+      ? new ProviderPlanningAdapter(agent)
+      : new SubAgentPlanningAdapter(agent);
+    await adapter.sendMessage('plan', `late-${kind}`, kind === 'provider' ? () => {} : undefined);
+    adapter.cancelWait(`late-${kind}`);
+    release(answer);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(adapter.callMeta(`late-${kind}`), undefined, `${kind} 不得保留已取消请求的迟到元数据`);
+  }
+});
+
 test('Provider 不可用时 status 明确', async () => {
   const adapter = new ProviderPlanningAdapter(agent(false));
   const status = await adapter.getStatus();

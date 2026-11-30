@@ -22,6 +22,29 @@ test('AgentEvent 投影：reasoning 与 tool 分类/阶段/身份正确', () => 
   assert.equal(tool.callId, 's1');
 });
 
+test('模型调用事件投影保留用途、终态与成员身份', () => {
+  const started = fromAgentEvent({
+    type: 'task.model.call.started', at: 1, taskId: 't', roundId: 'r', callId: 'c', requestId: 'c',
+    purpose: 'planning', sourceType: 'cloud', participantId: 'lead', eventId: 'm1', sequence: 1, runId: 't'
+  });
+  assert.equal(started.category, 'planning');
+  assert.equal(started.phase, 'started');
+  assert.equal(started.actor.id, 'lead');
+
+  for (const [status, phase] of [['completed', 'completed'], ['failed', 'failed'], ['timeout', 'failed'], ['cancelled', 'cancelled'], ['interrupted', 'failed']]) {
+    const finished = fromAgentEvent({
+      type: 'task.model.call.finished', at: 2, taskId: 't', roundId: 'r', callId: 'c', requestId: 'c',
+      purpose: 'execution_review', sourceType: 'cloud', status, participantId: 'reviewer',
+      providerId: 'cloud', modelId: 'glm-test', eventId: `m2-${status}`, sequence: 2, runId: 't'
+    });
+    assert.equal(finished.category, 'review');
+    assert.equal(finished.phase, phase);
+    assert.equal(finished.actor.type, 'model');
+    assert.equal(finished.actor.id, 'reviewer');
+    assert.equal(finished.actor.model, 'glm-test');
+  }
+});
+
 test('Trace / Conversation 可投影到同一事件，按 sequence 去重排序', () => {
   const trace = fromTraceEntry({
     seq: 3, at: 30, conversationId: 'c', turn: 1, step: 0, kind: 'step', phase: 'end',

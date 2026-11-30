@@ -88,7 +88,10 @@ const KEEP_FOREVER: ReadonlySet<string> = new Set([
   'task.fault.stopped',
   'task.round.await_user',
   'task.round.user_continue',
-  'task.auto_continue.updated'
+  'task.auto_continue.updated',
+  // P1：模型调用账本的原始事实。裁掉后预算会把“未知”误读成 0。
+  'task.model.call.started',
+  'task.model.call.finished'
 ]);
 
 function taskIdOfEvent(event: AgentEvent): string | null {

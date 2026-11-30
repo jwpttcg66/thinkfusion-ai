@@ -151,6 +151,8 @@ test('auto + L2：评审真的跑起来，带 ECO 证据与 debateRequired=true'
   const debate = await runReview(taskWith('auto'), PLANS.multiWrite, fn);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].debateRequired, true);
+  assert.ok(calls[0].signal instanceof AbortSignal, '评审必须拿到任务停止信号');
+  assert.equal(calls[0].signal.aborted, false);
   assert.ok(Array.isArray(calls[0].ecoEvidence), 'ECO 证据要以材料身份交给评审');
   assert.equal(debate.status, 'completed');
   const prepared = events.filter(event => event.type === 'eco.context.prepared').at(-1);
@@ -165,6 +167,41 @@ test('on + L0：用户意图优先，评审照跑；但评审不等于辩论由�
   await runReview(taskWith('on'), PLANS.readOnly, fn);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].debateRequired, true, 'on 是用户显式开启完整流水线');
+});
+
+test('方案评审正常结束后释放任务停止信号，不泄漏 AbortController', async () => {
+  fresh();
+  const { fn } = calling(['m1']);
+  const o = orchestrator(fn);
+  const taskId = taskWith('on');
+  await o.reviewPlanWithDebate(taskId, 'r1', {
+    planId: 'p1', taskId, roundId: 'r1', plan: { id: 'p1', ...PLANS.readOnly }
+  });
+  assert.equal(o.taskAbortControllers.size, 0);
+});
+
+test('任务取消会真正 abort 在途五段评审，且不留下新信号', async () => {
+  fresh();
+  let seenSignal;
+  let release;
+  const fn = async input => {
+    seenSignal = input.signal;
+    return new Promise(resolve => { release = resolve; });
+  };
+  const o = orchestrator(fn);
+  const taskId = taskWith('on');
+  tasks.transition(taskId, 'planning');
+  const pending = o.reviewPlanWithDebate(taskId, 'r1', {
+    planId: 'p1', taskId, roundId: 'r1', plan: { id: 'p1', ...PLANS.readOnly }
+  });
+  const deadline = Date.now() + 2000;
+  while (!seenSignal && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(seenSignal instanceof AbortSignal);
+  await o.cancel(taskId);
+  assert.equal(seenSignal.aborted, true);
+  release({ status: 'completed', participants: ['m1'], topics: [], summary: '【结论】可以执行', at: Date.now() });
+  await pending;
+  assert.equal(o.taskAbortControllers.size, 0);
 });
 
 test('未接入评审能力时不假装评审过：skippedReason 点名「未经评审」', async () => {

@@ -1,7 +1,8 @@
 /** 用云端/本地 Provider 承担执行规划，不再依赖网页登录。 */
-import type { DeepSeekStatus } from '../../shared/contracts';
-import type { PlanningAdapter, PlanningContext } from '../adapters/browser/page-driver';
+import type { DeepSeekStatus, ModelCallSourceType } from '../../shared/contracts';
+import type { PlanningAdapter, PlanningCallMeta, PlanningContext } from '../adapters/browser/page-driver';
 import type { MessageSnapshot, SendOutcome } from '../adapters/browser/page-driver';
+import type { SubAgentAnswer } from '../agents/types';
 import type { ProviderBackedSubAgent } from './provider-sub-agent';
 
 export class ProviderPlanningAdapter implements PlanningAdapter {
@@ -11,6 +12,7 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
   private readonly pending = new Map<string, Promise<string>>();
   private readonly progress = new Map<string, { text: number; reasoning: number }>();
   private readonly controllers = new Map<string, AbortController>();
+  private readonly callMetas = new Map<string, PlanningCallMeta>();
 
   constructor(
     private readonly agent: ProviderBackedSubAgent,
@@ -22,11 +24,21 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
     this.siteLabel = agent.label;
   }
 
+  get sourceType(): ModelCallSourceType {
+    return this.agent.sourceType ?? this.agent.provider.type;
+  }
+
   get contextMeta(): { providerId: string; modelId: string } {
     return {
       providerId: this.agent.provider.id,
-      modelId: this.agent.modelId ?? this.agent.provider.id
+      modelId: this.agent.modelId ?? 'unknown'
     };
+  }
+
+  callMeta(requestId: string): PlanningCallMeta | undefined {
+    const meta = this.callMetas.get(requestId);
+    this.callMetas.delete(requestId);
+    return meta;
   }
 
   withContext(context: PlanningContext): PlanningAdapter {
@@ -47,17 +59,30 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
     };
   }
 
+  private metaOf(answer: SubAgentAnswer): PlanningCallMeta {
+    return {
+      usage: answer.usage ?? null,
+      ...(answer.reasoning ? { reasoning: answer.reasoning } : {}),
+      ...(answer.providerId ? { providerId: answer.providerId } : {}),
+      ...(answer.modelId ? { modelId: answer.modelId } : {}),
+      ...(answer.finishReason ? { finishReason: answer.finishReason } : {}),
+      ...(answer.truncated !== undefined ? { truncated: answer.truncated } : {})
+    };
+  }
+
   async sendMessage(
     text: string,
     requestId: string,
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string }) => void
   ): Promise<SendOutcome> {
     this.progress.set(requestId, { text: 0, reasoning: 0 });
+    this.callMetas.delete(requestId);
     const controller = new AbortController();
     this.controllers.set(requestId, controller);
     const promise = (async () => {
+      let answer: SubAgentAnswer;
       if (!onDelta) {
-        const answer = await this.agent.ask({
+        answer = await this.agent.ask({
           question: text,
           stage: 'initial',
           requestId,
@@ -70,40 +95,51 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
             ? { context: this.planningContext.context }
             : {})
         });
-        return answer.text;
-      }
-      let accumulated = '';
-      let reasoning = '';
-      let lastEmitAt = 0;
-      let lastEmittedText = '';
-      let lastEmittedReasoning = '';
-      const answer = await this.agent.askStream(
-        {
-          question: text,
-          stage: 'initial',
-          requestId,
-          timeoutMs: 180_000,
-          signal: controller.signal,
-          ...(this.planningContext.system && this.planningContext.system.length > 0
-            ? { system: this.planningContext.system }
-            : {}),
-          ...(this.planningContext.context && this.planningContext.context.length > 0
-            ? { context: this.planningContext.context }
-            : {})
-        },
-        chunk => {
-          if (chunk.reset) {
-            accumulated = '';
-            reasoning = '';
+      } else {
+        let accumulated = '';
+        let reasoning = '';
+        let lastEmitAt = 0;
+        let lastEmittedText = '';
+        let lastEmittedReasoning = '';
+        answer = await this.agent.askStream(
+          {
+            question: text,
+            stage: 'initial',
+            requestId,
+            timeoutMs: 180_000,
+            signal: controller.signal,
+            ...(this.planningContext.system && this.planningContext.system.length > 0
+              ? { system: this.planningContext.system }
+              : {}),
+            ...(this.planningContext.context && this.planningContext.context.length > 0
+              ? { context: this.planningContext.context }
+              : {})
+          },
+          chunk => {
+            if (controller.signal.aborted) return;
+            if (chunk.reset) {
+              accumulated = '';
+              reasoning = '';
+            }
+            if (chunk.text) accumulated += chunk.text;
+            if (chunk.reasoning) reasoning += chunk.reasoning;
+            this.progress.set(requestId, { text: accumulated.length, reasoning: reasoning.length });
+            const now = Date.now();
+            if (now - lastEmitAt < 150) return;
+            lastEmitAt = now;
+            lastEmittedText = accumulated;
+            lastEmittedReasoning = reasoning;
+            onDelta({
+              text: accumulated,
+              reasoning,
+              reset: false,
+              mode: 'snapshot',
+              providerId: this.agent.provider.id,
+              ...(this.agent.modelId ? { modelId: this.agent.modelId } : {})
+            });
           }
-          if (chunk.text) accumulated += chunk.text;
-          if (chunk.reasoning) reasoning += chunk.reasoning;
-          this.progress.set(requestId, { text: accumulated.length, reasoning: reasoning.length });
-          const now = Date.now();
-          if (now - lastEmitAt < 150) return;
-          lastEmitAt = now;
-          lastEmittedText = accumulated;
-          lastEmittedReasoning = reasoning;
+        );
+        if (!controller.signal.aborted && (lastEmittedText !== accumulated || lastEmittedReasoning !== reasoning)) {
           onDelta({
             text: accumulated,
             reasoning,
@@ -113,16 +149,9 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
             ...(this.agent.modelId ? { modelId: this.agent.modelId } : {})
           });
         }
-      );
-      if (lastEmittedText !== accumulated || lastEmittedReasoning !== reasoning) {
-        onDelta({
-          text: accumulated,
-          reasoning,
-          reset: false,
-          mode: 'snapshot',
-          providerId: this.agent.provider.id,
-          ...(this.agent.modelId ? { modelId: this.agent.modelId } : {})
-        });
+      }
+      if (this.pending.has(requestId) && !controller.signal.aborted) {
+        this.callMetas.set(requestId, this.metaOf(answer));
       }
       return answer.text;
     })();
@@ -188,6 +217,7 @@ export class ProviderPlanningAdapter implements PlanningAdapter {
     this.controllers.get(requestId)?.abort();
     this.controllers.delete(requestId);
     this.pending.delete(requestId);
+    this.callMetas.delete(requestId);
     this.agent.cancel?.(requestId);
   }
 }

@@ -103,6 +103,8 @@ export class ProviderBackedSubAgent implements SubAgent {
       usage: response.usage,
       providerId: this.provider.id,
       ...(this.modelId ? { modelId: this.modelId } : { modelId: response.modelId }),
+      ...(response.finishReason ? { finishReason: response.finishReason } : {}),
+      ...(response.truncated !== undefined ? { truncated: response.truncated } : {}),
       latencyMs: response.latencyMs,
       requestId,
       supportsSystemHash,
@@ -121,6 +123,9 @@ export class ProviderBackedSubAgent implements SubAgent {
     let text = '';
     let reasoning = '';
     let usage: SubAgentAnswer['usage'] = null;
+    let finishReason: string | undefined;
+    let truncated: boolean | undefined;
+    let resolvedModelId: string | undefined;
     let firstTokenAt: number | undefined;
     // 流式没有 ModelResponse，L3 由 Provider 用同一套 messages 组装逻辑给出。
     const supportsSystemHash = this.provider.supportsSystemHash ?? false;
@@ -137,8 +142,12 @@ export class ProviderBackedSubAgent implements SubAgent {
         onDelta({ text: chunk.text });
       }
       if (chunk.usage) usage = chunk.usage;
+      if (chunk.modelId) resolvedModelId = chunk.modelId;
+      if (chunk.finishReason !== undefined) finishReason = chunk.finishReason;
+      if (chunk.truncated !== undefined) truncated = chunk.truncated;
     }
 
+    const modelId = resolvedModelId ?? this.modelId;
     return {
       agentId: this.id,
       text,
@@ -146,10 +155,14 @@ export class ProviderBackedSubAgent implements SubAgent {
       receivedAt: Date.now(),
       attribution: {
         requestId,
-        note: `${this.provider.type}:${this.modelId ?? this.provider.id}`
+        note: `${this.provider.type}:${modelId ?? 'unknown-model'}`
       },
       stage: task.stage,
       usage,
+      providerId: this.provider.id,
+      ...(modelId ? { modelId } : {}),
+      ...(finishReason ? { finishReason } : {}),
+      ...(truncated !== undefined ? { truncated } : {}),
       latencyMs: Date.now() - started,
       ...(firstTokenAt === undefined ? {} : { firstTokenAt }),
       requestId,

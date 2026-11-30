@@ -13,6 +13,7 @@
  * Run with: npm run test:exec-review
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -283,6 +284,15 @@ test('变更幅度写进规则结论，而不是留给界面猜', () => {
   assert.match(ruleReview(old, p).summary, /行数未记录/, '老报告不能画成 +0/-0');
 });
 
+test('生产执行审核接入任务调用账本，不把审核降级当成没调用', () => {
+  const index = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
+  const review = index.slice(index.indexOf('review: async (report, plan, task, taskSignal)'), index.indexOf('debatePlan: async'));
+  assert.match(review, /recordModelCall\(/);
+  assert.match(review, /Promise\.race\(/);
+  assert.match(review, /purpose: 'execution_review'/);
+  assert.match(review, /describe:[\s\S]*usage:/);
+});
+
 // ---------------------------------------------------------------------------
 // A10：超时与降级路径
 // ---------------------------------------------------------------------------
@@ -333,6 +343,19 @@ test('评审流一直有输出时不被静默看门狗掐断（总上限仍兜�
   assert.ok(Date.now() - started > 60, '用例本身要跑过 idleMs，否则没测到看门狗');
 });
 
+test('评审流因静默中止时，底层 abort 错误不能盖掉真实超时原因', async () => {
+  await assert.rejects(
+    () => collectReviewStream({
+      idleMs: 20,
+      maxMs: 2000,
+      run: (_emit, signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('已取消')), { once: true });
+      })
+    }),
+    /秒没有输出/
+  );
+});
+
 test('评审流静默到点：按原因抛出，半份文本不冒充完整结论', async () => {
   await assert.rejects(
     () => collectReviewStream({
@@ -359,6 +382,37 @@ test('评审总上限到点仍然停表：静默看门狗不会把等待变成�
     }),
     /总时长超出/
   );
+});
+
+test('审核流总上限即使底层忽略 abort 也有界结算', { timeout: 1000 }, async () => {
+  const started = Date.now();
+  await assert.rejects(
+    () => collectReviewStream({
+      idleMs: 5000,
+      maxMs: 30,
+      run: () => new Promise(() => {})
+    }),
+    /总时长超出/
+  );
+  assert.ok(Date.now() - started < 500, '不能等底层永不 settle 的 Promise');
+});
+
+test('审核超时后的迟到 chunk 不再改文本、重置计时或发活动事件', async () => {
+  let emitLate;
+  const seen = [];
+  await assert.rejects(
+    () => collectReviewStream({
+      maxMs: 20,
+      onActivity: text => seen.push(text),
+      run: emit => {
+        emitLate = emit;
+        return new Promise(() => {});
+      }
+    }),
+    /总时长超出/
+  );
+  emitLate?.({ text: 'late' });
+  assert.deepEqual(seen, []);
 });
 
 test('模型审核抛错：退回规则结论，规则发现的问题仍然保留', async () => {

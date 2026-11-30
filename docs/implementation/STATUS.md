@@ -141,8 +141,11 @@ L3 逼出来，拿到真辩题（主导模型五段解析，非模板造题）+ 
 A04 回「通过」；该场由 #76~#80 五个真机缺陷修批（`c11bd04`，合并点 `28cb330`）打通。
 **P0-F2 已由 P0-R 闭合**：此前 `backend=model` 正向样本缺失，P0-R 修复必要评审失败关闭、审核流等待/取消语义后，用显式选择的 Qoder CLI 采到 `review.ready backend=model` → `review.disposition(accepted)` → `cycle.decision.created(REPAIR)`，A07 回「通过」。证据见 [P0-R run-f2d](acceptance/v4-p0-r-closure-20261129/run-f2d/README.md)。默认 GLM 输出过长未形成计划、Qoder 修复轮被外层看门狗误停两件事分别归 P1-02 与 A08，不反向否定 P0-F2 正向链。
 按用户 2026-11-29 最新指示：P0 完成并合入 `main` 后进入 P1；≥2 小时自然长跑暂时不跑。
-P1 优先处理任务级模型调用/token 记账（P1-02，`BudgetUsage.modelCalls` 现网为 `null`）与
-通道选择门禁（P1-03，设置里指定关闭的通道其真实落点不得被上游提交门禁绕开）。
+P1-02 任务级模型调用/token 记账已 `IMPLEMENTED / TESTED / VERIFIED（短时真机）`：原始调用事件
+持久化，TaskManager、预算门禁与统计页共用一份归并；Qoder/CLI 与 Web 的 Token 仍如实未知，
+Provider 已回报的 Token 可汇总。Qoder 7 次逻辑调用与云端 11380 Token 样本见
+[验收记录](acceptance/v4-p1-model-accounting-20261130/README.md)。P1-03 通道选择门禁（设置里
+指定关闭的通道其真实落点不得被上游提交门禁绕开）仍待处理。
 
 ## 目标契约证据闭环（GCE）
 
@@ -196,11 +199,14 @@ P1 优先处理任务级模型调用/token 记账（P1-02，`BudgetUsage.modelCa
     同事务里比对任务表），不按活动新旧猜。M2-2 真机实测：默认数据目录 `store.goals` **0 条**（M1 那 6 条
     已随启动扫描清掉），探针目标 `goal:36ea5531…`/`goal:9487adcf…` 在删任务后不再存在；
     `test:pause-checkpoint` 的「目标回收只认『最后一条绑定任务被删』」用例守住多任务共用同一目标时不误删。
-11. **模型调用与 Token 记账**（P0-D 复核确认，归 P1 A08）：任务级没有模型调用计数——
-    `BudgetUsage.modelCalls` 现网为 `null`，上限有值但记不了账，所以 P0-D 的「这次花了多少调用」
-    只能由事件流推导（`plan.ready` / `plan.review.progress` / `plan.debated` / `review.ready` 的
-    `backend` 与 `modelReview.model`）并在证据里标明是推导口径；`≥2 小时自然长跑`的生产验收
-    仍未采（M3 判定挂起项）；设置里指定关闭的通道其真实落点是否被绕开也还没逐条核对。
+11. **模型调用与 Token 记账**（P1-02，`IMPLEMENTED / TESTED / VERIFIED（短时真机）`）：新增
+    `task.model.call.started/finished` 原始事实与单一 reducer，覆盖规划/旁听、计划修正、五段、
+    方案评审辩论、执行审核；失败/超时/取消也计调用，started 无 finished 计 interrupted，任一
+    调用 Token 未知则任务 `tokens=null`。`TaskManager.budgetView/extendBudget`、预算门禁和统计页
+    共用同一读数，事件跨重启重放且不裁剪。路由、上下文压缩、coding team、`agent.exec` 内部多轮
+    明确未纳入；CLI/Web 不伪造 Token。Qoder 7 对调用与云端 11380 Token 真机样本已通过，
+    统计页读数与 TaskManager 一致；`≥2 小时自然长跑`仍按用户指示暂缓。P1-03「关闭通道不得被
+    上游门禁绕开」仍是独立缺口。
 
 这些缺口按计划排序见 [plans/README.md](plans/README.md)。某项代码变动关闭缺口时，应同步补测试、状态和对应验收证据。
 

@@ -128,35 +128,43 @@ export async function collectReviewStream(input: {
   const secondsOf = (ms: number) => (ms >= 1000 ? String(Math.round(ms / 1000)) : (ms / 1000).toFixed(1));
   const controller = new AbortController();
   let stopNote: string | null = null;
-  const onAbort = () => {
-    stopNote = '任务已取消或暂停';
+  let rejectStop: (error: Error) => void = () => {};
+  const stopped = new Promise<never>((_resolve, reject) => { rejectStop = reject; });
+  const stop = (note: string) => {
+    if (stopNote) return;
+    stopNote = note;
     controller.abort();
+    rejectStop(new Error(note));
   };
+  const onAbort = () => stop('任务已取消或暂停');
   input.signal?.addEventListener('abort', onAbort, { once: true });
   if (input.signal?.aborted) onAbort();
   let accumulated = '';
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const armIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      stopNote = `连续 ${secondsOf(idleMs)} 秒没有输出`;
-      controller.abort();
-    }, idleMs);
+    idleTimer = setTimeout(() => stop(`连续 ${secondsOf(idleMs)} 秒没有输出`), idleMs);
   };
-  const overallTimer = setTimeout(() => {
-    stopNote = `总时长超出 ${secondsOf(maxMs)} 秒上限`;
-    controller.abort();
-  }, maxMs);
+  const overallTimer = setTimeout(() => stop(`总时长超出 ${secondsOf(maxMs)} 秒上限`), maxMs);
   armIdle();
   try {
-    const answer = await input.run(chunk => {
-      if (chunk.reset) accumulated = chunk.text ?? '';
-      else if (chunk.text) accumulated += chunk.text;
-      armIdle();
-      input.onActivity?.(accumulated);
-    }, controller.signal);
-    if (stopNote) throw new Error(stopNote);
+    const running = Promise.resolve().then(() => {
+      if (stopNote) throw new Error(stopNote);
+      return input.run(chunk => {
+        if (controller.signal.aborted || stopNote) return;
+        if (chunk.reset) accumulated = chunk.text ?? '';
+        else if (chunk.text) accumulated += chunk.text;
+        armIdle();
+        input.onActivity?.(accumulated);
+      }, controller.signal);
+    });
+    const answer = await Promise.race([running, stopped]);
     return String(answer?.text ?? accumulated).trim();
+  } catch (error) {
+    // 本地看门狗先 abort，Provider 常随之抛“已取消”。不能拿这个派生错误
+    // 盖掉我们真正停止等待的原因，否则任务账本会把超时记成用户取消。
+    if (stopNote) throw new Error(stopNote);
+    throw error;
   } finally {
     if (idleTimer) clearTimeout(idleTimer);
     clearTimeout(overallTimer);

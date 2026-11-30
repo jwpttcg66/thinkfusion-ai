@@ -21,6 +21,8 @@ import { aggregateTotals, foldTrace, type TraceEntry } from '../../shared/trace'
 import { buildExecutionHistory } from '../../shared/execution-history';
 import { projectContextState } from '../../shared/context-state';
 import { budgetStateOf, canOpenRound, extendTaskBudget, normalizeTaskBudget } from '../../shared/task-budget';
+import { aggregateModelCallUsage } from '../../shared/model-call-accounting';
+import type { TaskBudgetView } from '../../shared/task-budget-api';
 import { MEMORY_DEFAULTS } from '../../shared/memory';
 
 /**
@@ -112,6 +114,22 @@ const events: Record<string, AgentEvent[]> = {
     { type: 'task.completed', at: now - 88_900_000, taskId: 'task-done', summary: '已生成堆外内存排查报告' }
   ]
 };
+
+/** 预览与真机共用模型调用归并器；这里只补上预览已有的轮数，不另写用量算法。 */
+export function mockTaskBudgetView(
+  task: AgentTask,
+  taskEvents: readonly AgentEvent[],
+  rounds: number
+): TaskBudgetView {
+  const budget = task.budget ?? normalizeTaskBudget({ maxRounds: task.maxRounds });
+  const modelUsage = aggregateModelCallUsage(taskEvents, task.modelCallAccountingVersion);
+  const usage = { rounds, modelCalls: modelUsage.modelCalls, tokens: modelUsage.tokens };
+  return {
+    budget,
+    state: budgetStateOf({ budget, usage }),
+    gate: canOpenRound({ budget, usage })
+  };
+}
 
 /**
  * 浏览器预览里的轨迹样例：两答一败 + 汇总 + 综合。
@@ -244,6 +262,14 @@ export function createMockApi(): AgentApi {
     fallbackOnly: true
   };
 
+  const budgetViewOf = (taskId: string): TaskBudgetView => {
+    const task = tasks.find(item => item.taskId === taskId);
+    if (!task) throw new Error(`预览环境找不到任务：${taskId}`);
+    const taskEvents = events[taskId] ?? [];
+    const rounds = taskEvents.filter(event => event.type === 'round.started').length;
+    return mockTaskBudgetView(task, taskEvents, rounds);
+  };
+
   const memory: AgentApi['memory'] = {
     status: async () => ({
       state: 'degraded',
@@ -305,33 +331,31 @@ export function createMockApi(): AgentApi {
         events: events[taskId] ?? []
       }),
     getTaskContext: async taskId => projectContextState(events[taskId] ?? []),
-    // 预览环境没有主进程的轮数账本：按 tasks/rounds 的既有假数据算，逻辑仍走同一份纯函数。
+    getTaskBudget: async taskId => budgetViewOf(taskId),
+    // 预览只改内存中的预算；写入后的读数与 getTaskBudget 走同一份归并结果。
     setTaskBudget: async input => {
       const task = tasks.find(item => item.taskId === input.taskId);
-      const budget = extendTaskBudget(task?.budget, {
+      if (!task) throw new Error(`预览环境找不到任务：${input.taskId}`);
+      const budget = extendTaskBudget(task.budget, {
         ...(input.maxRounds !== undefined ? { maxRounds: input.maxRounds } : {}),
         ...(input.maxModelCalls !== undefined ? { maxModelCalls: input.maxModelCalls } : {}),
         ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {})
       });
-      const usage = { rounds: (events[input.taskId] ?? []).filter(event => event.type === 'round.started').length, modelCalls: null, tokens: null };
-      return {
-        budget,
-        gate: canOpenRound({ budget, usage }),
-        status: task?.status ?? 'created',
-        state: budgetStateOf({ budget, usage })
-      };
+      task.budget = budget;
+      task.maxRounds = budget.maxRounds ?? task.maxRounds;
+      return { ...budgetViewOf(task.taskId), status: task.status };
     },
     // 预览环境不会真的开轮：只回门禁读数，让「换手段再来一轮」这条入口在预览里可点可看。
     continueWithUserInstruction: async input => {
       const task = tasks.find(item => item.taskId === input.taskId);
-      const budget = normalizeTaskBudget(task?.budget ?? { maxRounds: 20 });
-      const usage = { rounds: (events[input.taskId] ?? []).filter(event => event.type === 'round.started').length, modelCalls: null, tokens: null };
+      if (!task) throw new Error(`预览环境找不到任务：${input.taskId}`);
+      const view = budgetViewOf(task.taskId);
       return {
         roundId: 'round-preview',
-        roundNumber: usage.rounds + 1,
-        fromStatus: task?.status ?? 'report_pending',
+        roundNumber: view.state.usage.rounds + 1,
+        fromStatus: task.status,
         means: [],
-        gate: canOpenRound({ budget, usage }),
+        gate: view.gate,
         status: 'planning'
       };
     },

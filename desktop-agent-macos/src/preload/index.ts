@@ -30,6 +30,7 @@ import type {
 } from '../shared/workspace';
 import type { SearchSettingsPatch, SearchSettingsView, SearchTestResult } from '../shared/search';
 import type { MemoryApi } from '../shared/memory-api';
+import type { TaskBudgetView } from '../shared/task-budget-api';
 import type { ExportConversationInput, SavePageDocumentInput } from '../shared/export';
 import type {
   CliAgentView,
@@ -145,6 +146,7 @@ const api: AgentApi = {
   getTask: (taskId: string) => ipcRenderer.invoke('task:get', taskId),
   getTaskHistory: () => ipcRenderer.invoke('task:history'),
   getTaskEvents: (taskId: string) => ipcRenderer.invoke('task:events', taskId),
+  getTaskBudget: (taskId: string): Promise<TaskBudgetView> => ipcRenderer.invoke('task:budget:get', taskId),
   getTaskExecutions: (taskId: string) => ipcRenderer.invoke('task:executions', taskId),
   getTaskContext: (taskId: string) => ipcRenderer.invoke('task:context', taskId),
   setTaskBudget: (input: { taskId: string; maxRounds?: number; maxModelCalls?: number; maxTokens?: number }) =>

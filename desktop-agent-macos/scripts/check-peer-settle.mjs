@@ -16,6 +16,7 @@ import test from 'node:test';
 import { AgentStore } from '../out-test/main/store.js';
 import { TaskManager } from '../out-test/main/task-manager.js';
 import { AgentOrchestrator } from '../out-test/main/orchestrator.js';
+import { ContextLimitError } from '../out-test/main/adapters/browser/page-driver.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-peer-settle-'));
 const store = new AgentStore(path.join(dir, 'agent-store.json'));
@@ -245,6 +246,9 @@ test('网页 onPartial 重复同一文本不能无限重置规划看门狗', asy
   }
   assert.equal(tasks.get(task.taskId).status, 'interrupted');
   assert.match(tasks.get(task.taskId).error ?? '', /没有输出/);
+  const finished = events.find(event => event.type === 'task.model.call.finished' && event.taskId === task.taskId);
+  assert.equal(finished?.status, 'timeout');
+  assert.match(finished?.error ?? '', /没有输出/);
 });
 test('规划看门狗按「无输出」计时：持续吐字时不因总时长被杀', async () => {
   const lead = streamingAdapter('lead', 180, planFromPrompt);
@@ -304,6 +308,224 @@ test('声明自管超时的非流式适配器不再套外层静默看门狗', as
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(task.taskId).status));
+});
+
+test('主导与旁听各记一次真实调用，已知与未知 Token 不混算', async () => {
+  const lead = {
+    ...adapter('cloud-lead', 0, planFromPrompt),
+    sourceType: 'cloud',
+    callMeta: () => ({
+      usage: { inputTokens: 100, outputTokens: 20 },
+      reasoning: '思考',
+      providerId: 'cloud',
+      modelId: 'glm-test'
+    })
+  };
+  const peer = {
+    ...adapter('cli-peer', 0, () => '旁听'),
+    sourceType: 'cli',
+    callMeta: () => ({ usage: null, reasoning: '过程' })
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => lead,
+    emit: event => {
+      events.push(event);
+      store.appendEvent(event);
+    },
+    dbPath: () => path.join(dir, 'journal.json')
+  });
+  const task = await orchestrator.submit({
+    prompt: '调用记账测试',
+    permissionPreset: 'read-only',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [
+      { id: 'lead', label: '主导', adapter: lead },
+      { id: 'peer', label: '旁听', adapter: peer }
+    ]
+  });
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    if (['plan_ready', 'awaiting_approval', 'failed'].includes(tasks.get(task.taskId).status)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const calls = store.listEvents(task.taskId).filter(event =>
+    event.type === 'task.model.call.started' || event.type === 'task.model.call.finished'
+  );
+  assert.equal(calls.filter(event => event.type === 'task.model.call.started').length, 2);
+  assert.equal(calls.filter(event => event.type === 'task.model.call.finished').length, 2);
+  assert.ok(calls.every(event => event.purpose === 'planning'));
+  assert.deepEqual(
+    [...new Set(calls.map(event => event.participantId))].sort(),
+    ['lead', 'peer']
+  );
+  const view = tasks.budgetView(task.taskId);
+  assert.equal(view.state.usage.modelCalls, 2);
+  assert.equal(view.state.usage.tokens, null);
+});
+
+test('排队中的规划超时后，队列释放也不得再发模型请求', async () => {
+  const sentTaskIds = [];
+  const shared = {
+    ...adapter('shared-web', 0, planFromPrompt),
+    concurrent: false,
+    sendMessage: async (text, requestId) => {
+      const taskId = /taskId：(\S+)/.exec(text)?.[1];
+      sentTaskIds.push(taskId);
+      return { submitted: true, snapshotBefore: snapshot(), method: 'stub', signals: [], waitedMs: 0 };
+    },
+    waitForAnswer: async (...args) => {
+      const sentText = args[3] ?? '';
+      const taskId = /taskId：(\S+)/.exec(sentText)?.[1];
+      const onPartial = args[5];
+      if (taskId === firstTaskId) {
+        for (let index = 0; index < 12; index += 1) {
+          onPartial?.(`active-${String(index)}`);
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+      }
+      return planFromPrompt(sentText);
+    },
+    cancelWait: () => {}
+  };
+  let firstTaskId = '';
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => shared,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 80
+  });
+  const first = await orchestrator.submit({
+    prompt: '排队超时：第一任务', permissionPreset: 'read-only', workspaceRoot: workspace,
+    planDebate: 'off', planners: [{ id: 'web', label: '网页', adapter: shared }]
+  });
+  firstTaskId = first.taskId;
+  const firstDeadline = Date.now() + 1000;
+  while (Date.now() < firstDeadline && !sentTaskIds.includes(firstTaskId)) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(sentTaskIds.includes(firstTaskId), '第一任务必须进入页面队列');
+  const second = await orchestrator.submit({
+    prompt: '排队超时：第二任务', permissionPreset: 'read-only', workspaceRoot: workspace,
+    planDebate: 'off', planners: [{ id: 'web', label: '网页', adapter: shared }]
+  });
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline && tasks.get(second.taskId).status !== 'interrupted') {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(tasks.get(second.taskId).status, 'interrupted');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(sentTaskIds.includes(second.taskId), false, '排队超时后不得迟到发送');
+  assert.equal(events.some(event => event.type === 'task.model.call.started' && event.taskId === second.taskId), false);
+});
+
+test('适配器忽略取消时，外层规划超时仍要有界发出 timeout 终态', async () => {
+  const stuck = {
+    ...adapter('stuck-web', 0, planFromPrompt),
+    concurrent: false,
+    waitForAnswer: async () => new Promise(() => {}),
+    cancelWait: () => {}
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => stuck,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 50
+  });
+  const task = await orchestrator.submit({
+    prompt: '有界超时', permissionPreset: 'read-only', workspaceRoot: workspace,
+    planDebate: 'off', planners: [{ id: 'web', label: '网页', adapter: stuck }]
+  });
+  const deadline = Date.now() + 1000;
+  while (Date.now() < deadline && tasks.get(task.taskId).status !== 'interrupted') {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(tasks.get(task.taskId).status, 'interrupted');
+  const finished = events.find(event => event.type === 'task.model.call.finished' && event.taskId === task.taskId);
+  assert.equal(finished?.status, 'timeout');
+});
+
+test('上下文重置不结算时，规划超时仍释放页面队列', async () => {
+  const sentTaskIds = [];
+  let hangReset = true;
+  const shared = {
+    ...adapter('reset-web', 0, planFromPrompt),
+    concurrent: false,
+    sendMessage: async (text, requestId) => {
+      sentTaskIds.push(/taskId：(\S+)/.exec(text)?.[1]);
+      return { submitted: true, snapshotBefore: snapshot(), method: 'stub', signals: [], waitedMs: 0 };
+    },
+    waitForAnswer: async (_requestId, _snap, _timeoutMs, sentText = '') => {
+      if (hangReset) throw new ContextLimitError('reset-web');
+      return planFromPrompt(sentText);
+    },
+    newConversation: async () => hangReset
+      ? new Promise(() => {})
+      : { ok: true, method: 'stub' },
+    cancelWait: () => {}
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => shared,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 50
+  });
+  const first = await orchestrator.submit({
+    prompt: '重置挂住：第一任务', permissionPreset: 'read-only', workspaceRoot: workspace,
+    planDebate: 'off', planners: [{ id: 'web', label: '网页', adapter: shared }]
+  });
+  const firstDeadline = Date.now() + 1000;
+  while (Date.now() < firstDeadline && tasks.get(first.taskId).status !== 'interrupted') {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(tasks.get(first.taskId).status, 'interrupted');
+  hangReset = false;
+  const second = await orchestrator.submit({
+    prompt: '重置挂住：第二任务', permissionPreset: 'read-only', workspaceRoot: workspace,
+    planDebate: 'off', planners: [{ id: 'web', label: '网页', adapter: shared }]
+  });
+  const secondDeadline = Date.now() + 1000;
+  while (Date.now() < secondDeadline && !['plan_ready', 'awaiting_approval', 'failed'].includes(tasks.get(second.taskId).status)) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(sentTaskIds.includes(second.taskId), '页面队列必须释放，第二个任务要真正发送');
+  assert.ok(['plan_ready', 'awaiting_approval'].includes(tasks.get(second.taskId).status));
+});
+
+test('取消适配器同步抛错不能阻止规划 timeout 收口', async () => {
+  const stuck = {
+    ...adapter('cancel-throws-web', 0, planFromPrompt),
+    concurrent: false,
+    waitForAnswer: async () => new Promise(() => {}),
+    cancelWait: () => { throw new Error('cancel boom'); }
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => stuck,
+    emit: event => events.push(event),
+    dbPath: () => path.join(dir, 'journal.json'),
+    planningIdleMs: 50
+  });
+  const task = await orchestrator.submit({
+    prompt: '取消抛错', permissionPreset: 'read-only', workspaceRoot: workspace,
+    planDebate: 'off', planners: [{ id: 'web', label: '网页', adapter: stuck }]
+  });
+  const deadline = Date.now() + 1000;
+  while (Date.now() < deadline && tasks.get(task.taskId).status !== 'interrupted') {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(tasks.get(task.taskId).status, 'interrupted');
+  const finished = events.find(event => event.type === 'task.model.call.finished' && event.taskId === task.taskId);
+  assert.equal(finished?.status, 'timeout');
 });
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
