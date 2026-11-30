@@ -760,6 +760,11 @@ function mapClaimsAsOpinions(
   });
 }
 
+/** 没有综合结论文本时不能把普通问答投影成一张“已通过”的结果卡。 */
+export function isConversationResultDisplayable(result: CollaborationResultView | null | undefined): boolean {
+  return Boolean(result?.conclusion?.text?.trim());
+}
+
 /**
  * General / Knowledge：从会话综合与辩论快照投影。
  *
