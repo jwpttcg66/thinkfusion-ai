@@ -104,6 +104,7 @@ import type { ModelProvider } from './providers/types';
 import { ProviderBackedSubAgent } from './execution/provider-sub-agent';
 import { ExecutionPool } from './execution/execution-pool';
 import { selectParticipants } from './execution/policy';
+import { selectWebPlanningSource } from './execution/planning-source-gate';
 import { routeModels } from '../shared/model-route';
 import type { CollaborationRecord } from './collaboration/runner';
 import { DebateStore } from './debate/store';
@@ -613,6 +614,7 @@ let planningLeadPicker: ((input: {
   plannerAgentId?: string;
   selectedCloudModels?: string[];
   selectedCliAgents?: string[];
+  selectedWebChannels?: string[];
 }) => Promise<PlannerMember | null>) | null = null;
 
 /**
@@ -3598,32 +3600,31 @@ function registerIpc() {
         executionMode: mode,
         ...(config?.leadAgentId ? { plannerAgentId: config.leadAgentId } : {}),
         ...(config?.selectedCloudModels ? { selectedCloudModels: config.selectedCloudModels } : {}),
-        ...(config?.selectedCliAgents ? { selectedCliAgents: config.selectedCliAgents } : {})
+        ...(config?.selectedCliAgents ? { selectedCliAgents: config.selectedCliAgents } : {}),
+        ...(config?.selectedWebChannels !== undefined ? { selectedWebChannels: config.selectedWebChannels } : {})
       })
       : null;
-    if (!lead && (mode === 'cloud' || mode === 'local')) {
-      const named = (config?.selectedCloudModels?.length ?? 0) > 0
-        ? config!.selectedCloudModels!.join('、')
-        : (config?.leadAgentId ?? '');
+    if (!lead) {
+      const named = [...new Set([
+        ...(config?.selectedCloudModels ?? []),
+        ...(config?.selectedCliAgents ?? []),
+        ...(config?.leadAgentId ? [config.leadAgentId] : [])
+      ])].join('、');
       throw new Error(
-        `${mode === 'cloud' ? '云端' : '本地'} Planner 不可用` +
+        `${mode === 'cloud' ? '云端' : mode === 'local' ? '本地' : '网页'} Planner 不可用` +
           (named ? `（${named}）` : '') +
-          '：已开启的 CLI / 已勾选模型都没探活成功；不会改用网页或其他未勾选模型。'
+          '：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。'
       );
     }
-    return orchestrator.submit(
-      lead
-        ? {
-          ...input,
-          planningAdapter: lead.adapter,
-          // 记成员 id：进程重启后编排器靠它用 memberAdapter 重建，不会再退回网页。
-          debateAgentIds: [lead.id],
-          // 评审开关只有一处解释：设置里的「评审与辩论」。新建工程任务此前从不读它，
-          // 于是界面上选了「关闭」也照样强制评审——同一个开关不能两条入口各判一套。
-          planDebate: config?.debateMode ?? 'auto'
-        }
-        : input
-    );
+    return orchestrator.submit({
+      ...input,
+      planningAdapter: lead.adapter,
+      // 记成员 id：进程重启后编排器靠它用 memberAdapter 重建，不会再退回网页。
+      debateAgentIds: [lead.id],
+      // 评审开关只有一处解释：设置里的「评审与辩论」。新建工程任务此前从不读它，
+      // 于是界面上选了「关闭」也照样强制评审——同一个开关不能两条入口各判一套。
+      planDebate: config?.debateMode ?? 'auto'
+    });
   });
 
   ipcMain.handle('task:get', (event, taskId: unknown) => {
@@ -6219,13 +6220,32 @@ app.whenReady().then(async () => {
    *
    * 本地档不回退 CLI：那会违反「本地主导只用本地模型」。
    */
+  function pickWebPlanningLead(input: {
+    plannerAgentId?: string;
+    selectedWebChannels?: string[];
+  }): PlannerMember {
+    const selection = selectWebPlanningSource({
+      sources,
+      statuses: lastChannelStatuses,
+      ...(input.plannerAgentId ? { leadAgentId: input.plannerAgentId } : {}),
+      ...(input.selectedWebChannels !== undefined ? { selectedWebChannels: input.selectedWebChannels } : {})
+    });
+    if (!selection.ok) throw new Error(selection.error);
+    return {
+      id: `web:${selection.source.id}`,
+      label: selection.source.label,
+      adapter: adapterFor(selection.source.id)
+    };
+  }
+
   async function pickPlanningAdapter(input: {
     executionMode?: 'web' | 'local' | 'cloud' | 'hybrid';
     plannerAgentId?: string;
     selectedCloudModels?: string[];
     selectedCliAgents?: string[];
+    selectedWebChannels?: string[];
   }): Promise<PlannerMember | null> {
-    if (!input.executionMode || input.executionMode === 'web') return null;
+    if (!input.executionMode || input.executionMode === 'web') return pickWebPlanningLead(input);
     const asMember = (agent: (typeof extraAgents)[number]): PlannerMember => ({
       id: agent.id,
       label: agent.label,
@@ -6287,7 +6307,8 @@ app.whenReady().then(async () => {
       ?? available.find(agent => agent.sourceType === 'local');
     if (hybrid) return asMember(hybrid);
     if (input.selectedCloudModels && input.selectedCloudModels.length > 0) return null;
-    return pickCliLead(input.selectedCliAgents);
+    const cli = await pickCliLead(input.selectedCliAgents);
+    return cli ?? pickWebPlanningLead(input);
   }
 
   /** 云端档的兜底：开着的、可用的 CLI 里挑第一个。 */
@@ -7333,9 +7354,8 @@ app.whenReady().then(async () => {
     submitWorkspace: async input => {
       // 云端/本地主导不需要网页探活；旧逻辑每次转交都 statuses() 一遍页面，
       // 「已判定为工程任务」之后再空等数秒。
-      const mode = input.executionMode ?? 'web';
-      if (mode === 'web' || mode === 'hybrid') await ensureChannelSnapshot();
-      // 按这一轮的真实配置挑人：模型优先，云端档没有可用模型时用 CLI 主导。
+      // 按这一轮的真实配置挑人：模型优先，云端档没有可用模型时用 CLI 主导；
+      // 网页档与混合档无模型/CLI 时，必须按本轮勾选的网页源过门禁。
       const executionConfig =
         input.executionConfig ??
         normalizeExecutionConfig({
@@ -7343,31 +7363,35 @@ app.whenReady().then(async () => {
           ...(input.selectedCloudModels ? { selectedCloudModels: input.selectedCloudModels } : {}),
           ...(input.plannerAgentId ? { leadAgentId: input.plannerAgentId } : {})
         });
+      const mode = executionConfig.executionMode;
+      if (mode === 'web' || mode === 'hybrid') await ensureChannelSnapshot();
       const lead = await pickPlanningAdapter({
-        ...(input.executionMode ? { executionMode: input.executionMode } : {}),
-        ...(input.plannerAgentId ? { plannerAgentId: input.plannerAgentId } : {}),
-        ...(input.selectedCloudModels ? { selectedCloudModels: input.selectedCloudModels } : {}),
-        ...(executionConfig.selectedCliAgents ? { selectedCliAgents: executionConfig.selectedCliAgents } : {})
+        executionMode: mode,
+        ...(input.plannerAgentId ?? executionConfig.leadAgentId
+          ? { plannerAgentId: input.plannerAgentId ?? executionConfig.leadAgentId }
+          : {}),
+        ...(input.selectedCloudModels ?? executionConfig.selectedCloudModels
+          ? { selectedCloudModels: input.selectedCloudModels ?? executionConfig.selectedCloudModels }
+          : {}),
+        ...(executionConfig.selectedCliAgents !== undefined ? { selectedCliAgents: executionConfig.selectedCliAgents } : {}),
+        ...(executionConfig.selectedWebChannels !== undefined ? { selectedWebChannels: executionConfig.selectedWebChannels } : {})
       });
-      if (lead) planningOverride = lead.adapter;
-      else if (input.executionMode === 'cloud' || input.executionMode === 'local') {
-        const named = (input.selectedCloudModels && input.selectedCloudModels.length > 0)
-          ? input.selectedCloudModels.join('、')
-          : (input.plannerAgentId ?? '');
+      if (!lead) {
+        const named = [...new Set([
+          ...(executionConfig.selectedCloudModels ?? []),
+          ...(executionConfig.selectedCliAgents ?? []),
+          ...(executionConfig.leadAgentId ? [executionConfig.leadAgentId] : [])
+        ])].join('、');
         throw new Error(
-          `${input.executionMode === 'cloud' ? '云端' : '本地'} Planner 不可用` +
+          `${mode === 'cloud' ? '云端' : mode === 'local' ? '本地' : '网页'} Planner 不可用` +
             (named ? `（${named}）` : '') +
-            '：请检查已勾选模型的 API Key / 连通性后重试；不会改用网页或其他未勾选模型。'
+            '：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。'
         );
       }
+      planningOverride = lead.adapter;
       // 主导之后，再按这一轮的配置挑并行旁听成员。旁听失败不影响主导，
       // 但它们的回答必须真的被问过——所以名单在这里定，不在界面拼。
-      const webLeadAdapter = lead ? null : planningAdapter();
-      const leadMember: PlannerMember = lead ?? {
-        id: `web:${planningChannelId()}`,
-        label: webLeadAdapter!.siteLabel,
-        adapter: webLeadAdapter!
-      };
+      const leadMember: PlannerMember = lead;
       const peers = await parallelPlannerPeers({
         mode: executionConfig.executionMode,
         config: executionConfig,

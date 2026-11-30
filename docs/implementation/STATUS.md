@@ -144,8 +144,13 @@ A04 回「通过」；该场由 #76~#80 五个真机缺陷修批（`c11bd04`，�
 P1-02 任务级模型调用/token 记账已 `IMPLEMENTED / TESTED / VERIFIED（短时真机）`：原始调用事件
 持久化，TaskManager、预算门禁与统计页共用一份归并；Qoder/CLI 与 Web 的 Token 仍如实未知，
 Provider 已回报的 Token 可汇总。Qoder 7 次逻辑调用与云端 11380 Token 样本见
-[验收记录](acceptance/v4-p1-model-accounting-20261130/README.md)。P1-03 通道选择门禁（设置里
-指定关闭的通道其真实落点不得被上游提交门禁绕开）仍待处理。
+[验收记录](acceptance/v4-p1-model-accounting-20261130/README.md)。
+
+通道选择门禁已 `IMPLEMENTED / AUTOMATED_TESTED / VERIFIED（短时真机）`：工程新建任务与会话转交工程共用
+`pickPlanningAdapter`，网页档按本轮 `selectedWebChannels` 选源；显式关闭/不可用的源在提交前被点名拒绝，
+不再误查默认 adapter 或静默换源，空勾选名单也不会解释成全部源。无显式选择仍保留规划源优先与可用源回退；
+云端/本地档仍不探网页。最终 `npm run verify` 全绿，默认数据目录 5 项真机判定全部通过，探针未创建任务，
+执行默认值与源开关已恢复、会话已删除，见[通道门禁验收汇总](acceptance/v4-channel-selection-gate-20261130/README.md)。
 
 V4 目标优先工程入口已 `IMPLEMENTED / AUTOMATED_TESTED / VERIFIED（短时真机）`：新任务先把用户原话逐字交给主导模型
 （`goal_analysis`，无 system/context/工具契约），拿到真实回复后才生成带 `desktop-agent/v1` 契约的计划（`planning`）。

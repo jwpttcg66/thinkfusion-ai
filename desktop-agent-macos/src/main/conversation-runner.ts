@@ -1538,6 +1538,7 @@ export class ConversationRunner {
             permissionPreset: 'workspace-write',
             workspaceRoot: conversation.workspaceRoot,
             planDebate: followConfig.debateMode ?? 'auto',
+            executionConfig: followConfig,
             executionMode: followConfig.executionMode,
             ...(followConfig.leadAgentId ? { plannerAgentId: followConfig.leadAgentId } : {}),
             ...(followConfig.selectedCloudModels

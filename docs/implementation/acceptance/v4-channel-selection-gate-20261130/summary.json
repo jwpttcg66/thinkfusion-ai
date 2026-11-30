@@ -1,0 +1,41 @@
+{
+  "startedAt": "2026-11-30T05:22:24.989Z",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "checks": {
+    "handoff-closed-source-rejected": {
+      "ok": true,
+      "detail": "error=DeepSeek 还没启用，先在设置里打开",
+      "at": "2026-11-30T05:22:25.702Z"
+    },
+    "handoff-empty-selection-rejected": {
+      "ok": true,
+      "detail": "error=没有勾选网页通道：请先在设置里选择一条网页通道。",
+      "at": "2026-11-30T05:22:26.353Z"
+    },
+    "task-submit-closed-source-rejected": {
+      "ok": true,
+      "detail": "error=Error invoking remote method 'task:submit': Error: DeepSeek 还没启用，先在设置里打开",
+      "at": "2026-11-30T05:22:26.361Z"
+    },
+    "no-probe-task-created": {
+      "ok": true,
+      "detail": "probeTasks=0",
+      "at": "2026-11-30T05:22:26.362Z"
+    },
+    "probe-cleaned": {
+      "ok": true,
+      "detail": "{\"baselinesCaptured\":true,\"pendingCallsSettled\":true,\"defaultsRestored\":true,\"activeSourceRestored\":true,\"sourcesUnchanged\":true,\"conversationsDeleted\":true,\"tasksDeleted\":true}",
+      "at": "2026-11-30T05:22:27.431Z"
+    }
+  },
+  "cleanup": {
+    "baselinesCaptured": true,
+    "pendingCallsSettled": true,
+    "defaultsRestored": true,
+    "activeSourceRestored": true,
+    "sourcesUnchanged": true,
+    "conversationsDeleted": true,
+    "tasksDeleted": true
+  },
+  "error": null
+}

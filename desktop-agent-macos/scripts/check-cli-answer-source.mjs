@@ -530,6 +530,23 @@ test('规划主导规则由装配函数递出来，两条入口共用一份', ()
   // AGENTS.md §9.1 说这条链在 verify 里，就得真的在——否则守卫等于没跑。
   const pkg = JSON.parse(readSource('package.json'));
   assert.match(pkg.scripts.verify, /npm run test:cli-answer/, '源归属守卫必须进 verify 链，不然会被静默跳过');
+  assert.match(pkg.scripts.verify, /npm run test:planning-source-gate/, '网页选择行为测试也必须进 verify 链');
+});
+
+test('网页规划按本轮勾选源过门禁，两条入口都不再默认 adapter 兜底', () => {
+  const picker = mainIndex.slice(mainIndex.indexOf('function pickWebPlanningLead'), mainIndex.indexOf('async function pickCliLead'));
+  assert.match(picker, /selectWebPlanningSource/, '网页档必须走同一份显式选择门禁');
+  assert.match(picker, /selectedWebChannels/, '选择器必须收到本轮勾选名单');
+  assert.match(picker, /web:/, '选中的网页源要带稳定成员 id 交给编排器');
+
+  const taskHandler = mainIndex.slice(mainIndex.indexOf("ipcMain.handle('task:submit'"), mainIndex.indexOf("ipcMain.handle('task:get'"));
+  assert.match(taskHandler, /selectedWebChannels: config\.selectedWebChannels/, '新建任务要把设置里的网页名单传给选人函数');
+
+  const workspace = mainIndex.slice(mainIndex.indexOf('submitWorkspace: async input'), mainIndex.indexOf('// A turn that was running'));
+  assert.match(workspace, /selectedWebChannels: executionConfig\.selectedWebChannels/, '会话转交要把本轮网页名单传给选人函数');
+  assert.doesNotMatch(workspace, /const webLeadAdapter = lead \? null : planningAdapter\(\)/, '选不出主导时不能再拿默认网页 adapter 顶上');
+  assert.doesNotMatch(workspace, /planningChannelId\(\)/, '会话转交不能绕过本轮选择重新猜默认通道');
+  assert.match(workspace, /if \(!lead\)[\s\S]*?Planner 不可用/, '没有主导必须明确失败，不静默换源');
 });
 
 test('辩论任务记账只挂 plan-review scope，手动/知识/会话辩论不发任务事件', () => {

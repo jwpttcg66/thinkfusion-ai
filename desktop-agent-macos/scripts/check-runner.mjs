@@ -1441,6 +1441,25 @@ test('V2.1：工程实施交去出计划，识别结果和项目一起存下来'
   assert.equal(handed.workspaceRoot, v21Root);
 });
 
+test('工程追问转交保留本轮网页勾选，不能丢回默认规划源', async () => {
+  let handed = null;
+  const { runner } = makeRunner(execChannels(), {
+    submitWorkspace: async input => { handed = input; return { taskId: 'task-followup-web' }; }
+  });
+  const started = await runner.start({
+    text: '分析当前项目结构', workspaceMode: 'engineering', workspaceRoot: v21Root,
+    taskKindOverride: 'analysis',
+    executionConfig: { executionMode: 'web', leadAgentId: 'a', selectedWebChannels: ['a'], selectedCloudModels: [], selectedCliAgents: [] }
+  });
+  await settle(runner, started.conversationId);
+  await runner.followup(started.conversationId, '实现一个功能', {
+    executionMode: 'web', leadAgentId: 'a', selectedWebChannels: ['a'], selectedCloudModels: [], selectedCliAgents: []
+  }, 'execution');
+  assert.ok(handed, '追问判实施后必须转交');
+  assert.deepEqual(handed.executionConfig?.selectedWebChannels, ['a']);
+  assert.deepEqual(handed.executionConfig?.selectedCliAgents, []);
+});
+
 test('V2.1：没有动词的普通问题自己驱动成只读问答，不默认进高权限执行', async () => {
   // 2026-11-15 用户裁决：「应该跟云端模型一样，可以自己驱动的」——
   // 没有改动词就不会写文件，普通问答按只读分析直接跑；真正要拦的是
