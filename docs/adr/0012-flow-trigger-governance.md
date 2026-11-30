@@ -196,6 +196,25 @@
    调用。规划链路同时补总上限与快照节流、网页 onPartial 看门狗、CLI 取消 id 一致性；必要评审无候选时失败关闭，非流式 CLI 不套流式静默看门狗；用户取消审核时真实进程停止且任务落点不被改写。
    模型输出长度与 token/调用记账仍归 P1-02；本批不截断模型正文，也不新建第二套决策引擎。
 
+## 2026-11-30 补充裁决：普通问答与工程生命周期解耦
+
+工程空间只是工作上下文，不代表每条消息都要创建工程任务。入口按三个问题分别判断：
+用户意图、是否需要项目证据、是否需要进入 Engineering Runtime。
+
+- 普通知识、写作、闲聊直接回答：不调用路由模型，不创建 Goal/Task/Execution，
+  不进入 Shadow Plan、多模型编排、汇总、辩论或独立审核。
+- 项目架构、代码含义、缺陷审计按需读取真实证据后直接分析，不创建执行任务、不擅自写文件。
+- 明确修改、修复、开发、测试才进入现有 Engineering Runtime；权限、安全、基本验证和
+  高风险独立审核不因流程简化而削弱。
+- 其余工程请求仍由对应模型辅助分流；词表只在模型超时、报错、非法 JSON 时兜底。
+  本裁决不新建 Intent Router 或第二套 Cycle Decision。
+- 普通问答不注入项目记忆；真实工程分析才带 `projectId`。汇总、最终意见和追加研究汇总
+  必须继续携带记忆范围，CLI/Web 的既有跳过边界不变。
+
+实施与验收见 [V4 流程收敛任务书](../implementation/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)
+和 [P0-01 路由整改任务书](../implementation/plans/active/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)。
+≥2 小时无人值守生产验收暂缓，不阻塞 P1 工程能力开发。
+
 ## 验收口径
 
 见 [V4 P0 流程简化任务书](../implementation/plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：

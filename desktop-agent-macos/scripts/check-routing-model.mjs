@@ -97,7 +97,7 @@ test('解析失败一律 null，绝不把「认不出」当成「分析」', () 
 });
 
 test('模型结论套回去：只改判定与理由，规则算出的 needsProject 保留', () => {
-  const rule = routeTask({ text: '这个方案', workspaceMode: 'engineering', hasProject: false });
+  const rule = routeTask({ text: '分析这个项目', workspaceMode: 'engineering', hasProject: false });
   const analysis = applyRoutingVerdict(rule, { kind: 'analysis', reason: '只读评审' });
   assert.equal(analysis.taskKind, 'engineering_analysis');
   assert.equal(analysis.source, 'model');
@@ -237,13 +237,13 @@ test('模型主导（本地/云端/混合）时真的去问模型分流，并用
       }
     });
     const conversation = await runner.start({
-      text: '这个方案',
+      text: '按这个方案修改项目',
       workspaceMode: 'engineering',
       workspaceRoot: '/tmp/project',
       executionConfig: { executionMode }
     });
     assert.equal(calls.length, 1, `${executionMode} 档应该分流一次`);
-    assert.equal(calls[0].text, '这个方案', '送给模型的是用户原话');
+    assert.equal(calls[0].text, '按这个方案修改项目', '送给模型的是用户原话');
     assert.equal(calls[0].executionMode, executionMode);
     assert.equal(conversation.routing.taskKind, 'engineering_execution');
     assert.equal(conversation.routing.source, 'model');
@@ -256,11 +256,11 @@ test('云端主导会把主导人与参与模型交给分流判定', async () =>
   const { runner, submitted } = makePlannerRunner({
     routeWithModel: async input => {
       calls.push(input);
-      return { kind: 'analysis', reason: '对比选型' };
+      return { kind: 'analysis', reason: '项目架构分析', readsProject: true };
     }
   });
   const conversation = await runner.start({
-    text: 'java和go谁更适合做游戏',
+    text: '分析这个项目的架构',
     workspaceMode: 'engineering',
     workspaceRoot: '/tmp/project',
     executionConfig: {
@@ -299,7 +299,7 @@ test('网页主导不问模型：网页读不到别人的回答，还会污染�
   assert.equal(called, 0);
   // 没有动词的普通问题按只读问答自己驱动（2026-11-15 用户裁决），
   // 网页主导时由网页第一轮回答，不再拦成待确认
-  assert.equal(conversation.routing.taskKind, 'engineering_analysis');
+  assert.equal(conversation.routing.taskKind, 'answer');
 });
 
 test('模型判不了（null / 抛错）就退回规则，不拦提问', async () => {
@@ -311,7 +311,7 @@ test('模型判不了（null / 抛错）就退回规则，不拦提问', async (
       workspaceRoot: '/tmp/project',
       executionConfig: { executionMode: 'local' }
     });
-    assert.equal(conversation.routing.taskKind, 'engineering_analysis');
+    assert.equal(conversation.routing.taskKind, 'answer');
     assert.equal(conversation.routing.source, 'rule');
   }
 });

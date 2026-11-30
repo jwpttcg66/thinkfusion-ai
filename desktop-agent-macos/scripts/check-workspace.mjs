@@ -76,7 +76,29 @@ test('工程识别：V2.1 的七条回归语句都判对', () => {
     ['评审这套架构方案', 'analysis'],
     ['修改一个文件', 'execution'],
     ['实现一个功能', 'execution'],
-    ['重构这个模块', 'execution']
+    ['重构这个模块', 'execution'],
+    ['编写 hello world', 'execution'],
+    ['帮我写一个 Python 脚本', 'execution'],
+    ['请写一个 Go 程序', 'execution'],
+    ['开发一个网站', 'execution'],
+    ['开发一个游戏', 'execution'],
+    ['写一个爬虫', 'execution'],
+    ['开发一个插件', 'execution'],
+    ['写一个 Python 脚本输出唐诗', 'execution'],
+    ['写一个爬虫读取小说', 'execution'],
+    ['写一个 Python 脚本展示唐诗', 'execution'],
+    ['写一个脚本记录唐诗', 'execution'],
+    ['写一个爬虫收集小说', 'execution'],
+    ['开发一个文章推荐插件', 'execution'],
+    ['写一篇关于 Python 脚本的文章', 'analysis'],
+    ['写一个介绍爬虫的故事', 'analysis'],
+    ['写一个 Python 脚本入门教程', 'analysis'],
+    ['写一个爬虫入门指南', 'analysis'],
+    ['测试这个项目', 'execution'],
+    ['请编写一首唐诗', 'analysis'],
+    ['帮我写一首诗', 'analysis'],
+    ['请编写一篇 Go 入门文章', 'analysis'],
+    ['写一个关于 Python 的段子', 'analysis']
   ];
   for (const [text, expected] of cases) {
     const result = classifyEngineeringIntent(text);
@@ -133,15 +155,25 @@ test('没有动词的普通问题自己驱动：只读问答，不再等确认',
   // 先选「本次按分析」。没有改动词就不会写文件，按只读问答直接跑；
   // 「绝不默认执行」管的是实施，普通问答不属于实施。
   const routing = routeTask({ text: '你是那个模型驱动的', workspaceMode: 'engineering', hasProject: true });
-  assert.equal(routing.taskKind, 'engineering_analysis');
+  assert.equal(routing.taskKind, 'answer');
   assert.equal(routing.needsClarification, undefined);
-  assert.match(routing.reason, /只读问答/);
+  assert.match(routing.reason, /普通问答|只读问答/);
   // 真正拦的还是那条冲突线：只读词与改动词同时出现分不清主次，不擅自进高权限。
   const conflict = routeTask({ text: '分析一下怎么修改这个模块', workspaceMode: 'engineering', hasProject: true });
   assert.equal(conflict.taskKind, 'clarify');
   assert.equal(conflict.needsClarification, true);
   assert.equal(routingLabel(conflict), '待确认');
-  assert.equal(routingLabel(routeTask({ text: '解释某个方法', workspaceMode: 'engineering', hasProject: true })), '工程分析');
+  assert.equal(routingLabel(routeTask({ text: '解释某个方法', workspaceMode: 'engineering', hasProject: true })), '日常问答');
+  const poem = routeTask({ text: '帮我写一首唐诗', workspaceMode: 'engineering', hasProject: true });
+  assert.equal(poem.taskKind, 'answer');
+  assert.equal(routingLabel(poem), '日常问答');
+  const compilePoem = routeTask({ text: '请编写一首唐诗', workspaceMode: 'engineering', hasProject: true });
+  assert.equal(compilePoem.taskKind, 'answer', '普通写作不能因“编写”进入工程运行时');
+  const script = routeTask({ text: '帮我写一个 Python 脚本', workspaceMode: 'engineering', hasProject: true });
+  assert.equal(script.taskKind, 'engineering_execution', '明确写代码必须进入工程运行时');
+  const noProject = routeTask({ text: '帮我写一首唐诗', workspaceMode: 'engineering', hasProject: false });
+  assert.equal(noProject.taskKind, 'answer');
+  assert.equal(noProject.needsProject, false, '普通问答不需要先选工程目录');
 });
 
 test('带了附件但没说做什么：按只读分析走，不再要求用户先确认', () => {
@@ -150,13 +182,13 @@ test('带了附件但没说做什么：按只读分析走，不再要求用户�
   const routing = routeTask({
     text: '这个方案', workspaceMode: 'engineering', hasProject: true, attachmentCount: 1
   });
-  assert.equal(routing.taskKind, 'engineering_analysis');
+  assert.equal(routing.taskKind, 'answer');
   assert.equal(routing.engineeringKind, 'analysis');
   assert.equal(routing.needsClarification, undefined);
-  assert.match(routing.reason, /只读问答/);
-  // 附件分支只剩「正文空白但带了附件」这一种兜底，仍按只读分析抬起来。
+  assert.match(routing.reason, /普通问答|只读问答/);
+  // 附件分支只剩「正文空白但带了附件」这一种兜底，按普通问答处理。
   const blank = routeTask({ text: '  ', workspaceMode: 'engineering', hasProject: true, attachmentCount: 1 });
-  assert.equal(blank.taskKind, 'engineering_analysis');
+  assert.equal(blank.taskKind, 'answer');
   assert.match(blank.reason, /附了 1 个文件/);
   assert.equal(
     routeTask({ text: '按这个方案修改 README.md', workspaceMode: 'engineering', hasProject: true, attachmentCount: 1 }).taskKind,

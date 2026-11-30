@@ -5,8 +5,14 @@
 
 ## 当前计划
 
+- [active/V4-FLOW-CONVERGENCE-TASK-BOOK.md](active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)：
+   **V4.0.0 流程收敛、工程路由整改与开发计划重排（2026-11-30，当前 P0 主线）**，
+   基线 `main@0cf8dda`：P0-01 路由收敛 → P0-02 全局调用链复核 → P0-03 主链稳定 →
+   P0-04 定向验收 → P1 工程能力推进；≥2 小时生产验收暂缓，不阻塞 P1。
+- [active/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md](active/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)：
+   P0-01 的有限整改任务书，覆盖普通问答直答、只读工程分析、项目记忆范围与汇总记忆传递。
 - [V4-IMPLEMENTATION-PLAN.md](V4-IMPLEMENTATION-PLAN.md)：**V4.0.0 正式功能实施计划（当前主线）**，
-  基线 `main@bd5a883`，P0 架构事实统一 → P1 Engineering Runtime 与长任务（按 M1/M2/M3 里程碑交付）→
+  基线 `main@0cf8dda`，P0 架构事实统一 → P1 Engineering Runtime 与长任务（按 M1/M2/M3 里程碑交付）→
   P2 质量治理 → P3 Goal–Evidence 闭环 → P4 三场景 → P5 Native/External → P6 工作台与验收。
   不含实现状态，状态见 [`../STATUS.md`](../STATUS.md)；阶段编号与 V3 计划**不是同一套**。
 - [../audits/V4-P0-CODE-FACT-AUDIT.md](../audits/V4-P0-CODE-FACT-AUDIT.md)：
@@ -17,7 +23,8 @@
   P0-B 执行后审核按需触发 → P0-C 统一决策回归 → P0-D 真机对比与文档闭合；
   第 0 章为前置裁决（修订 63ae383 的强制触发，保留模型专业判断权，见
   [ADR 0012](../../adr/0012-flow-trigger-governance.md)）。
-  事实底稿见 [../audits/V4-P0-FLOW-TRIGGER-AUDIT.md](../audits/V4-P0-FLOW-TRIGGER-AUDIT.md)。
+  事实底稿见 [../audits/V4-P0-FLOW-TRIGGER-AUDIT.md](../audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
+  与 [V4 P0 流程收敛调用链审计](../audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md)（2026-11-30）。
 - [active/V4-P1-TASK-BOOK.md](active/V4-P1-TASK-BOOK.md)：P1 按 M1（Goal/Task/Execution 统一）→
   M2（Checkpoint 与恢复）→ M3（Decision/Verification/持续循环，判定点）拆分的任务书；
   M1/M2/M3 已 `LIVE_TESTED`（见 STATUS）；P0 收尾并合入后进入 P1，≥2h 无人值守闸门按用户指示暂缓。

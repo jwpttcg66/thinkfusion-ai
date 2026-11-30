@@ -1,0 +1,1450 @@
+{
+  "startedAt": "2026-11-30T07:50:06.772Z",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "mode": "默认数据目录 / 附着已运行的 ThinkFusion / CDP 9333",
+  "outDirExistedBeforeRun": true,
+  "checks": [
+    {
+      "name": "预览路由：帮我写一首唐诗",
+      "ok": true,
+      "detail": "answer"
+    },
+    {
+      "name": "预览路由：分析当前项目结构",
+      "ok": true,
+      "detail": "engineering_analysis"
+    },
+    {
+      "name": "预览路由：写一个 Python 脚本",
+      "ok": true,
+      "detail": "engineering_execution"
+    },
+    {
+      "name": "预览路由：帮我改一下这个文件",
+      "ok": true,
+      "detail": "engineering_execution"
+    },
+    {
+      "name": "预览路由：请编写一篇 Go 入门文章",
+      "ok": true,
+      "detail": "answer"
+    },
+    {
+      "name": "普通问答状态 answered",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "普通问答不建工程任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "普通问答路由为 answer",
+      "ok": true,
+      "detail": "answer"
+    },
+    {
+      "name": "普通问答无工程证据",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "普通问答只记录一个回答源",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      }
+    },
+    {
+      "name": "普通问答预计一次调用",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "普通问答选择理由为单源",
+      "ok": true,
+      "detail": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用"
+    },
+    {
+      "name": "普通问答没有工程扫描步骤",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "普通问答没有路由判定卡消息",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "普通问答记忆作用域为 master-agent",
+      "ok": true,
+      "detail": [
+        "master-agent"
+      ]
+    },
+    {
+      "name": "追问仍为 answer",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "追问仍不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "追问仍无工程证据",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "追问仍只有一个回答源",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "工程分析状态 answered",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "工程分析不建工程任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "工程分析读取了真实证据",
+      "ok": true,
+      "detail": [
+        "src/index.ts",
+        "package.json"
+      ]
+    },
+    {
+      "name": "工程分析证据来自夹具文件",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "工程分析只记录一个回答源",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      }
+    },
+    {
+      "name": "工程分析记忆作用域为 engineering",
+      "ok": true,
+      "detail": [
+        "engineering"
+      ]
+    },
+    {
+      "name": "无可用源时失败而不是换源",
+      "ok": true,
+      "detail": "failed"
+    },
+    {
+      "name": "失败原因点名没有回答源",
+      "ok": true,
+      "detail": "普通问答没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。"
+    }
+  ],
+  "previews": [
+    {
+      "text": "帮我写一首唐诗",
+      "expected": "answer",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "answer",
+        "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+        "source": "rule",
+        "engineeringKind": "analysis",
+        "signals": [],
+        "needsProject": false
+      }
+    },
+    {
+      "text": "分析当前项目结构",
+      "expected": "engineering_analysis",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "engineering_analysis",
+        "reason": "出现只读分析词「分析」",
+        "source": "rule",
+        "engineeringKind": "analysis",
+        "signals": [
+          "分析"
+        ],
+        "needsProject": false
+      }
+    },
+    {
+      "text": "写一个 Python 脚本",
+      "expected": "engineering_execution",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "engineering_execution",
+        "reason": "出现改动动词「写一个」",
+        "source": "rule",
+        "engineeringKind": "execution",
+        "signals": [
+          "写一个"
+        ],
+        "needsProject": false
+      }
+    },
+    {
+      "text": "帮我改一下这个文件",
+      "expected": "engineering_execution",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "engineering_execution",
+        "reason": "出现改动动词「改一下」",
+        "source": "rule",
+        "engineeringKind": "execution",
+        "signals": [
+          "改一下"
+        ],
+        "needsProject": false
+      }
+    },
+    {
+      "text": "请编写一篇 Go 入门文章",
+      "expected": "answer",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "answer",
+        "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+        "source": "rule",
+        "engineeringKind": "analysis",
+        "signals": [],
+        "needsProject": false
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "label": "ordinary-initial",
+      "conversation": {
+        "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+        "title": "帮我写一首唐诗",
+        "intent": "answer",
+        "intentReason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+        "status": "answered",
+        "channels": [
+          "cli:qoder"
+        ],
+        "createdAt": 1796025007614,
+        "updatedAt": 1796025018601,
+        "executionConfig": {
+          "executionMode": "cloud",
+          "fallbackEnabled": false,
+          "privacyMode": "allow-cloud",
+          "selectedWebChannels": [],
+          "selectedCloudModels": [],
+          "selectedCliAgents": [
+            "cli:qoder"
+          ]
+        },
+        "workspaceMode": "engineering",
+        "workspaceRoot": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-p0-routing-3KRolW",
+        "modelRoute": {
+          "answerers": [
+            "cli:qoder"
+          ],
+          "synthesizers": [],
+          "executors": [],
+          "mode": "cloud",
+          "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+          "estimatedCalls": 1
+        },
+        "routing": {
+          "workspaceMode": "engineering",
+          "taskKind": "answer",
+          "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+          "source": "rule",
+          "engineeringKind": "analysis",
+          "signals": [],
+          "needsProject": false
+        },
+        "engineeringEvidence": [],
+        "engineeringFileStats": [],
+        "answered": [
+          "cli:qoder"
+        ]
+      },
+      "messages": [
+        {
+          "messageId": "da138401-f663-497f-b525-f1fcfb49507b",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "role": "user",
+          "text": "帮我写一首唐诗",
+          "at": 1796025007747
+        },
+        {
+          "messageId": "89c69897-7b89-4b5b-b683-e3fd2be77d8a",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "role": "channel",
+          "channelId": "cli:qoder",
+          "text": "《江秋晚眺》\n\n霜空寥落雁声迟，\n一带寒烟锁旧池。\n莫道秋深无好景，\n疏林红叶胜春枝。\n\n七言绝句，押平水\"四支\"韵（迟／池／枝），写深秋江村：前两句铺寒烟归雁，后两句一转一收，以红叶反衬\"秋不如春\"的成说。\n\n需要换题材（送别、边塞、山居）、改五言，或加个注释版，都可以说。",
+          "at": 1796025018418
+        }
+      ],
+      "memoryUsage": [
+        {
+          "requestId": "req_0_cli_qoder_520484",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "memoryIds": [],
+          "contextHash": "",
+          "injectionPoint": "master-agent",
+          "status": "skipped",
+          "providerConfirmed": false,
+          "skipReason": "cli-no-system-turn",
+          "charCount": 0,
+          "timestamp": 1796025008327
+        }
+      ],
+      "trace": {
+        "entries": [
+          {
+            "kind": "turn",
+            "phase": "start",
+            "turn": 1,
+            "step": 0,
+            "status": "running",
+            "startedAt": 1796025007615,
+            "inputPreview": "帮我写一首唐诗",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "executionMode": "cloud",
+              "selectedCloudModels": 0,
+              "selectedWebChannels": 0,
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 1,
+            "at": 1796025007615,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "answer",
+              "readsProject": false
+            },
+            "seq": 2,
+            "at": 1796025007870,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "meta": {
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 3,
+            "at": 1796025007904,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "skipped",
+            "reason": "问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "no-project-read",
+              "readsProject": false
+            },
+            "seq": 4,
+            "at": 1796025008000,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+            "meta": {
+              "code": "answer",
+              "answerers": 1,
+              "estimatedCalls": 1
+            },
+            "seq": 5,
+            "at": 1796025008169,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "step",
+            "phase": "start",
+            "turn": 1,
+            "step": 1,
+            "stage": "answer",
+            "group": "prepare",
+            "status": "running",
+            "actorId": "cli:qoder",
+            "actorLabel": "Qoder CLI",
+            "sourceType": "cli",
+            "startedAt": 1796025008262,
+            "inputPreview": "帮我写一首唐诗",
+            "seq": 6,
+            "at": 1796025008262,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "step",
+            "phase": "end",
+            "turn": 1,
+            "step": 1,
+            "status": "ok",
+            "endedAt": 1796025018539,
+            "outputPreview": "《江秋晚眺》 霜空寥落雁声迟， 一带寒烟锁旧池。 莫道秋深无好景， 疏林红叶胜春枝。 七言绝句，押平水\"四支\"韵（迟／池／枝），写深秋江村：前两句铺寒烟归雁，后两句一转一收，以红叶反衬\"秋不如春\"的成说。 需要换题材（送别、边塞、山居）、改五言，或加个注释版，都可以说。",
+            "messageId": "89c69897-7b89-4b5b-b683-e3fd2be77d8a",
+            "meta": {
+              "outputChars": 138,
+              "citations": 0
+            },
+            "seq": 7,
+            "at": 1796025018539,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "turn",
+            "phase": "end",
+            "turn": 1,
+            "step": 0,
+            "status": "ok",
+            "endedAt": 1796025018657,
+            "seq": 8,
+            "at": 1796025018657,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          }
+        ],
+        "hasMore": false,
+        "source": "trace",
+        "totals": {
+          "turns": 1,
+          "steps": 1,
+          "answered": 0,
+          "failed": 0,
+          "busy": 0,
+          "skipped": 0,
+          "wallMs": 11042,
+          "stepMs": 10277,
+          "toolMs": null,
+          "contextTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "cacheHit": null,
+          "ttftMs": null,
+          "tps": null,
+          "cost": [],
+          "coverage": {
+            "usage": 0,
+            "ttft": 0,
+            "decode": 0,
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "ordinary-followup",
+      "conversation": {
+        "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+        "title": "帮我写一首唐诗",
+        "intent": "answer",
+        "intentReason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+        "status": "answered",
+        "channels": [
+          "cli:qoder"
+        ],
+        "createdAt": 1796025007614,
+        "updatedAt": 1796025035439,
+        "executionConfig": {
+          "executionMode": "cloud",
+          "fallbackEnabled": false,
+          "privacyMode": "allow-cloud",
+          "selectedWebChannels": [],
+          "selectedCloudModels": [],
+          "selectedCliAgents": [
+            "cli:qoder"
+          ]
+        },
+        "workspaceMode": "engineering",
+        "workspaceRoot": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-p0-routing-3KRolW",
+        "modelRoute": {
+          "answerers": [
+            "cli:qoder"
+          ],
+          "synthesizers": [],
+          "executors": [],
+          "mode": "cloud",
+          "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+          "estimatedCalls": 1
+        },
+        "routing": {
+          "workspaceMode": "engineering",
+          "taskKind": "answer",
+          "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+          "source": "rule",
+          "engineeringKind": "analysis",
+          "signals": [],
+          "needsProject": false
+        },
+        "answered": [
+          "cli:qoder"
+        ]
+      },
+      "messages": [
+        {
+          "messageId": "da138401-f663-497f-b525-f1fcfb49507b",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "role": "user",
+          "text": "帮我写一首唐诗",
+          "at": 1796025007747
+        },
+        {
+          "messageId": "89c69897-7b89-4b5b-b683-e3fd2be77d8a",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "role": "channel",
+          "channelId": "cli:qoder",
+          "text": "《江秋晚眺》\n\n霜空寥落雁声迟，\n一带寒烟锁旧池。\n莫道秋深无好景，\n疏林红叶胜春枝。\n\n七言绝句，押平水\"四支\"韵（迟／池／枝），写深秋江村：前两句铺寒烟归雁，后两句一转一收，以红叶反衬\"秋不如春\"的成说。\n\n需要换题材（送别、边塞、山居）、改五言，或加个注释版，都可以说。",
+          "at": 1796025018418
+        },
+        {
+          "messageId": "0cb79205-2227-4eb3-93b6-27a23c862630",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "role": "user",
+          "text": "再写一首，短一点",
+          "at": 1796025018753
+        },
+        {
+          "messageId": "a142833c-bc8a-4f0a-8358-6187350e99d4",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "role": "channel",
+          "channelId": "cli:qoder",
+          "text": "这一轮会话里我没有上一首的记录，所以另起个题目写了首短的。\n\n**《晚风》**\n\n灯把影子拉长，\n风把夏天带走。\n我站在路口，\n数一颗星的亮。\n\n要换主题、改成古体或更短的两行，说一声就行。",
+          "at": 1796025035220
+        }
+      ],
+      "memoryUsage": [
+        {
+          "requestId": "req_0_cli_qoder_520485",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "memoryIds": [],
+          "contextHash": "",
+          "injectionPoint": "master-agent",
+          "status": "skipped",
+          "providerConfirmed": false,
+          "skipReason": "cli-no-system-turn",
+          "charCount": 0,
+          "timestamp": 1796025019318
+        },
+        {
+          "requestId": "req_0_cli_qoder_520484",
+          "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+          "memoryIds": [],
+          "contextHash": "",
+          "injectionPoint": "master-agent",
+          "status": "skipped",
+          "providerConfirmed": false,
+          "skipReason": "cli-no-system-turn",
+          "charCount": 0,
+          "timestamp": 1796025008327
+        }
+      ],
+      "trace": {
+        "entries": [
+          {
+            "kind": "turn",
+            "phase": "start",
+            "turn": 1,
+            "step": 0,
+            "status": "running",
+            "startedAt": 1796025007615,
+            "inputPreview": "帮我写一首唐诗",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "executionMode": "cloud",
+              "selectedCloudModels": 0,
+              "selectedWebChannels": 0,
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 1,
+            "at": 1796025007615,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "answer",
+              "readsProject": false
+            },
+            "seq": 2,
+            "at": 1796025007870,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "meta": {
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 3,
+            "at": 1796025007904,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "skipped",
+            "reason": "问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "no-project-read",
+              "readsProject": false
+            },
+            "seq": 4,
+            "at": 1796025008000,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+            "meta": {
+              "code": "answer",
+              "answerers": 1,
+              "estimatedCalls": 1
+            },
+            "seq": 5,
+            "at": 1796025008169,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "step",
+            "phase": "start",
+            "turn": 1,
+            "step": 1,
+            "stage": "answer",
+            "group": "prepare",
+            "status": "running",
+            "actorId": "cli:qoder",
+            "actorLabel": "Qoder CLI",
+            "sourceType": "cli",
+            "startedAt": 1796025008262,
+            "inputPreview": "帮我写一首唐诗",
+            "seq": 6,
+            "at": 1796025008262,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "step",
+            "phase": "end",
+            "turn": 1,
+            "step": 1,
+            "status": "ok",
+            "endedAt": 1796025018539,
+            "outputPreview": "《江秋晚眺》 霜空寥落雁声迟， 一带寒烟锁旧池。 莫道秋深无好景， 疏林红叶胜春枝。 七言绝句，押平水\"四支\"韵（迟／池／枝），写深秋江村：前两句铺寒烟归雁，后两句一转一收，以红叶反衬\"秋不如春\"的成说。 需要换题材（送别、边塞、山居）、改五言，或加个注释版，都可以说。",
+            "messageId": "89c69897-7b89-4b5b-b683-e3fd2be77d8a",
+            "meta": {
+              "outputChars": 138,
+              "citations": 0
+            },
+            "seq": 7,
+            "at": 1796025018539,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "turn",
+            "phase": "end",
+            "turn": 1,
+            "step": 0,
+            "status": "ok",
+            "endedAt": 1796025018657,
+            "seq": 8,
+            "at": 1796025018657,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "turn",
+            "phase": "start",
+            "turn": 2,
+            "step": 0,
+            "status": "running",
+            "startedAt": 1796025018812,
+            "inputPreview": "再写一首，短一点",
+            "reason": "追问",
+            "meta": {
+              "executionMode": "cloud",
+              "selectedCloudModels": 0,
+              "selectedWebChannels": 0,
+              "answerers": 1,
+              "synthesizers": 0,
+              "estimatedCalls": 1
+            },
+            "seq": 9,
+            "at": 1796025018812,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 2,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "answer"
+            },
+            "seq": 10,
+            "at": 1796025018906,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 2,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "meta": {
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 11,
+            "at": 1796025019001,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 2,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+            "meta": {
+              "code": "answer",
+              "answerers": 1,
+              "estimatedCalls": 1
+            },
+            "seq": 12,
+            "at": 1796025019162,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "step",
+            "phase": "start",
+            "turn": 2,
+            "step": 1,
+            "stage": "answer",
+            "group": "prepare",
+            "status": "running",
+            "actorId": "cli:qoder",
+            "actorLabel": "Qoder CLI",
+            "sourceType": "cli",
+            "startedAt": 1796025019254,
+            "inputPreview": "再写一首，短一点",
+            "seq": 13,
+            "at": 1796025019254,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "step",
+            "phase": "end",
+            "turn": 2,
+            "step": 1,
+            "status": "ok",
+            "endedAt": 1796025035360,
+            "outputPreview": "这一轮会话里我没有上一首的记录，所以另起个题目写了首短的。 **《晚风》** 灯把影子拉长， 风把夏天带走。 我站在路口， 数一颗星的亮。 要换主题、改成古体或更短的两行，说一声就行。",
+            "messageId": "a142833c-bc8a-4f0a-8358-6187350e99d4",
+            "meta": {
+              "outputChars": 95,
+              "citations": 0
+            },
+            "seq": 14,
+            "at": 1796025035360,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          },
+          {
+            "kind": "turn",
+            "phase": "end",
+            "turn": 2,
+            "step": 0,
+            "status": "ok",
+            "endedAt": 1796025035500,
+            "seq": 15,
+            "at": 1796025035500,
+            "conversationId": "5e675f53-034a-4423-bd1f-aea85eec87a6"
+          }
+        ],
+        "hasMore": false,
+        "source": "trace",
+        "totals": {
+          "turns": 2,
+          "steps": 2,
+          "answered": 0,
+          "failed": 0,
+          "busy": 0,
+          "skipped": 0,
+          "wallMs": 27730,
+          "stepMs": 26383,
+          "toolMs": null,
+          "contextTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "cacheHit": null,
+          "ttftMs": null,
+          "tps": null,
+          "cost": [],
+          "coverage": {
+            "usage": 0,
+            "ttft": 0,
+            "decode": 0,
+            "total": 2
+          }
+        }
+      }
+    },
+    {
+      "label": "project-analysis",
+      "conversation": {
+        "conversationId": "4d7b2612-5608-4356-a286-a845757e4457",
+        "title": "分析这个项目的架构，并说明 src/index.ts 导出了什么",
+        "intent": "research",
+        "intentReason": "用户本轮明确指定",
+        "status": "answered",
+        "channels": [
+          "cli:qoder"
+        ],
+        "createdAt": 1796025035628,
+        "updatedAt": 1796025066184,
+        "executionConfig": {
+          "executionMode": "cloud",
+          "fallbackEnabled": false,
+          "privacyMode": "allow-cloud",
+          "selectedWebChannels": [],
+          "selectedCloudModels": [],
+          "selectedCliAgents": [
+            "cli:qoder"
+          ]
+        },
+        "workspaceMode": "engineering",
+        "workspaceRoot": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-p0-routing-3KRolW",
+        "modelRoute": {
+          "answerers": [
+            "cli:qoder"
+          ],
+          "synthesizers": [],
+          "executors": [],
+          "mode": "cloud",
+          "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+          "estimatedCalls": 1
+        },
+        "routing": {
+          "workspaceMode": "engineering",
+          "taskKind": "engineering_analysis",
+          "reason": "用户本轮明确指定",
+          "source": "user_selected",
+          "engineeringKind": "analysis"
+        },
+        "engineeringEvidence": [
+          {
+            "path": "src/index.ts",
+            "line": 1,
+            "excerpt": "export function answer() {\n  return \"fixture-answer\";\n}\n",
+            "sha256": "0ec7587f3e22916434dd76d0c833cf0b7da518f8e1f80cebeeece06ae5425480",
+            "mtime": 1796025007610.5784,
+            "readAt": 1796025036154,
+            "why": "问题里点名的文件（文件开头）",
+            "totalLines": 3,
+            "structure": {
+              "lines": 3,
+              "tagScope": "bracket",
+              "tags": [],
+              "tagTotal": 0,
+              "tagDistinct": 0,
+              "attributes": [],
+              "attributeTotal": 0,
+              "attributeDistinct": 0,
+              "levels": []
+            }
+          },
+          {
+            "path": "package.json",
+            "line": 1,
+            "excerpt": "{\n  \"name\": \"p0-routing-fixture\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  }\n}",
+            "sha256": "e5c5483e2666444599d558a13880a1b6364e6590517fa34268987958d0fb1a05",
+            "mtime": 1796025007610.4045,
+            "readAt": 1796025036154,
+            "why": "文件开头（入口 / 项目说明）"
+          }
+        ],
+        "engineeringAnalysis": "【结构概览】\n顶层目录：(根目录)(1 个文件)、src(1 个文件)\n可能的入口：src/index.ts",
+        "engineeringFileStats": [
+          {
+            "path": "src/index.ts",
+            "lines": 3,
+            "bytes": 56
+          },
+          {
+            "path": "package.json",
+            "lines": 8,
+            "bytes": 120
+          }
+        ],
+        "answered": [
+          "cli:qoder"
+        ]
+      },
+      "messages": [
+        {
+          "messageId": "d9ac347a-0f6c-44c8-9f41-c0a580868669",
+          "conversationId": "4d7b2612-5608-4356-a286-a845757e4457",
+          "role": "user",
+          "text": "分析这个项目的架构，并说明 src/index.ts 导出了什么",
+          "at": 1796025035767
+        },
+        {
+          "messageId": "885c18bd-b127-4f0e-876d-8d084bea9932",
+          "conversationId": "4d7b2612-5608-4356-a286-a845757e4457",
+          "role": "system",
+          "text": "正在请 已选云端模型 判定是否转入工程工作空间；下方「工程判定」卡会先显示连通进度，再流出思考与结论。",
+          "at": 1796025035821
+        },
+        {
+          "messageId": "ca6afa1a-a56a-476a-a24e-073350663ae5",
+          "conversationId": "4d7b2612-5608-4356-a286-a845757e4457",
+          "role": "channel",
+          "channelId": "__routing__",
+          "text": "判定：工程分析（用户本轮明确指定）",
+          "at": 1796025035897
+        },
+        {
+          "messageId": "b34f6dd7-75c9-4d0f-92fe-fbb9b2f49cb1",
+          "conversationId": "4d7b2612-5608-4356-a286-a845757e4457",
+          "role": "channel",
+          "channelId": "cli:qoder",
+          "text": "## src/index.ts 导出什么\n\n- 唯一导出：命名导出函数 `answer()`，无参数，返回固定字符串 `\"fixture-answer\"`（src/index.ts:1-3）。\n- 没有默认导出，也没有其他导出（src/index.ts 全文共 3 行，本机统计「覆盖范围：全文，未截断」，片段即全文；文件 3 行 / 56 B）。\n\n## 架构\n\n规模上不存在分层架构——授权目录内只有 2 个文件：根目录 1 个（package.json，8 行 / 120 B）+ src 1 个（src/index.ts，3 行 / 56 B），二者之间无内部依赖关系可见（结构概览）。\n\n可确认的技术事实：\n\n| 项 | 结论 | 依据 |\n|---|---|---|\n| 包名 / 用途 | `p0-routing-fixture`，名字自述为路由测试固件 | package.json:2 |\n| 发布性 | `private: [REDACTED:SECRET] | package.json:3 |\n| 模块系统 | ESM（`\"type\": \"module\"`） | package.json:4 |\n| 可用脚本 | 只有 `test`，值为 `node --test` | package.json:5-7 |\n| 依赖 | 无任何依赖声明（全文 8 行内没有 `dependencies` / `devDependencies` 字段） | package.json:1-8 |\n\n无法确定的部分（证据不足，不做推测）：\n\n- **真正入口**：结构概览只给出「可能的入口：src/index.ts」，而 package.json 没有 `main` / `exports` / `bin` 字段（package.json:1-8），无法确定程序化入口。\n- **TypeScript 工具链**：文件后缀为 `.ts`，但目录里没有 tsconfig 或构建脚本（package.json:5-7 仅 `test`；结构概览共 2 文件），无法确定如何编译或类型检查。\n- **测试覆盖**：`node --test`（package.json:6）指向测试运行器，但读到的文件里未见测试文件（结构概览），无法确定是否存在用例及其是否覆盖 `answer()`。\n- **运行时行为**：`answer()` 只是返回常量（src/index.ts:1-3），无调用方、无 IO、无导出副作用；无法确定它被谁消费。\n\n一句话结论：这是一个私有的 ESM 测试固件包，src/index.ts:1 只导出一个返回常量的 `answer()` 函数，除 `node --test` 外无其他工程配置。",
+          "at": 1796025065999
+        }
+      ],
+      "memoryUsage": [
+        {
+          "requestId": "req_0_cli_qoder_520486",
+          "conversationId": "4d7b2612-5608-4356-a286-a845757e4457",
+          "memoryIds": [],
+          "contextHash": "",
+          "injectionPoint": "engineering",
+          "status": "skipped",
+          "providerConfirmed": false,
+          "skipReason": "cli-no-system-turn",
+          "charCount": 0,
+          "timestamp": 1796025036573
+        }
+      ],
+      "trace": {
+        "entries": [
+          {
+            "kind": "turn",
+            "phase": "start",
+            "turn": 1,
+            "step": 0,
+            "status": "running",
+            "startedAt": 1796025035628,
+            "inputPreview": "分析这个项目的架构，并说明 src/index.ts 导出了什么",
+            "reason": "用户本轮明确指定",
+            "meta": {
+              "executionMode": "cloud",
+              "selectedCloudModels": 0,
+              "selectedWebChannels": 0,
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 1,
+            "at": 1796025035628,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "用户本轮明确指定",
+            "meta": {
+              "code": "engineering_analysis"
+            },
+            "seq": 2,
+            "at": 1796025036056,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "meta": {
+              "answerers": 1,
+              "synthesizers": 1,
+              "estimatedCalls": 2
+            },
+            "seq": 3,
+            "at": 1796025036088,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "step",
+            "phase": "start",
+            "turn": 1,
+            "step": 1,
+            "stage": "tool",
+            "group": "prepare",
+            "status": "running",
+            "actorId": "system",
+            "actorLabel": "工程扫描",
+            "sourceType": "system",
+            "startedAt": 1796025036120,
+            "inputPreview": "分析这个项目的架构，并说明 src/index.ts 导出了什么",
+            "reason": "project.scan",
+            "seq": 4,
+            "at": 1796025036120,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "step",
+            "phase": "end",
+            "turn": 1,
+            "step": 1,
+            "status": "ok",
+            "endedAt": 1796025036219,
+            "outputPreview": "工程根目录：tf-p0-routing-3KRolW（绝对路径不进上下文） 顶层：文件 package.json、目录 src 可读文本文件 2 个 / 扫描到 2 个；类型分布：.json×1、.ts×1 本轮取用 2 个文件片段：src/index.ts:1、package.json:1",
+            "meta": {
+              "evidence": 2,
+              "outputChars": 146
+            },
+            "refs": [
+              {
+                "kind": "file",
+                "id": "src/index.ts",
+                "line": 1,
+                "sha256": "0ec7587f3e22916434dd76d0c833cf0b7da518f8e1f80cebeeece06ae5425480"
+              },
+              {
+                "kind": "file",
+                "id": "package.json",
+                "line": 1,
+                "sha256": "e5c5483e2666444599d558a13880a1b6364e6590517fa34268987958d0fb1a05"
+              }
+            ],
+            "seq": 5,
+            "at": 1796025036219,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+            "meta": {
+              "code": "engineering_analysis",
+              "answerers": 1,
+              "estimatedCalls": 1
+            },
+            "seq": 6,
+            "at": 1796025036375,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "step",
+            "phase": "start",
+            "turn": 1,
+            "step": 2,
+            "stage": "answer",
+            "group": "prepare",
+            "status": "running",
+            "actorId": "cli:qoder",
+            "actorLabel": "Qoder CLI",
+            "sourceType": "cli",
+            "startedAt": 1796025036494,
+            "inputPreview": "分析这个项目的架构，并说明 src/index.ts 导出了什么",
+            "seq": 7,
+            "at": 1796025036494,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "step",
+            "phase": "end",
+            "turn": 1,
+            "step": 2,
+            "status": "ok",
+            "endedAt": 1796025066124,
+            "outputPreview": "## src/index.ts 导出什么 - 唯一导出：命名导出函数 `answer()`，无参数，返回固定字符串 `\"fixture-answer\"`（src/index.ts:1-3）。 - 没有默认导出，也没有其他导出（src/index.ts 全文共 3 行，本机统计「覆盖范围：全文，未截断」，片段即全文；文件 3 行 / 56 B）。 ## 架构 规模上不存在分层架构——授权目录内只有 2 个文件：根目录 1 个（package.json，8 行 / 120 B）+ src 1 个（src/index.ts，3 行 / 56 B），二者之间无内部依赖关系可见（结构概览）。 可确认的技术事实： | 项 | 结论 | 依据 | |---|---|---| | 包名 / 用途 | `p0-routing-fixture`，名字自述为路由测试固件 | package.json:2 | | 发布性 | `private: [REDACTED:SECRET] | package.json:3 | | 模块系统 | ESM（`\"type\": \"module\"`） | package.json:4 | | 可用脚本 | 只有 `test`，值为 `node --test` | package.json:5-7 | | 依赖 | 无任何依赖声明（全文 8 行内没有 `dependencies` / `devDependencies` 字段） | package.json:1-8 | 无法确定的部分（证据不足，不做推测）： - **真正入口**：结构概览只给出「可能的入口：src/index.ts」，而 package.json 没有 `main` / `exports` / `bin` 字段（package.json:1-8），无法确定程序化入口。 - **TypeScript 工具链**：文件后缀为 `.ts`，但目录里没有 tsconfig 或构建脚本（package.json:5-7 仅 `test`；结构概览共 2 文件），无法确定如何编译或类型检查。 - **测试覆盖**：`node --test`（package.json:6）指向测试运行器，但读到的文件里未见测试文件（结构概览），无法确定是否存在用例及其是否覆盖 `answer()`。 - **运行时行为**：`answer()` 只是返回常量（src/index.ts:1-3），无调用方、无 IO、无导出副作用；无法确定它被谁消费。 一句话结论：这是一个私有的 ESM 测试固件包，src/index.ts:1 只导出一个返回常量的 `answer()` 函数，除 `node --test` 外无其他工程配置。",
+            "messageId": "b34f6dd7-75c9-4d0f-92fe-fbb9b2f49cb1",
+            "meta": {
+              "outputChars": 1162,
+              "citations": 0
+            },
+            "seq": 8,
+            "at": 1796025066124,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          },
+          {
+            "kind": "turn",
+            "phase": "end",
+            "turn": 1,
+            "step": 0,
+            "status": "ok",
+            "endedAt": 1796025066240,
+            "seq": 9,
+            "at": 1796025066240,
+            "conversationId": "4d7b2612-5608-4356-a286-a845757e4457"
+          }
+        ],
+        "hasMore": false,
+        "source": "trace",
+        "totals": {
+          "turns": 1,
+          "steps": 2,
+          "answered": 0,
+          "failed": 0,
+          "busy": 0,
+          "skipped": 0,
+          "wallMs": 30612,
+          "stepMs": 29729,
+          "toolMs": 99,
+          "contextTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "cacheHit": null,
+          "ttftMs": null,
+          "tps": null,
+          "cost": [],
+          "coverage": {
+            "usage": 0,
+            "ttft": 0,
+            "decode": 0,
+            "total": 2
+          }
+        }
+      }
+    },
+    {
+      "label": "no-source",
+      "conversation": {
+        "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d",
+        "title": "帮我写一首唐诗",
+        "intent": "answer",
+        "intentReason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+        "status": "failed",
+        "channels": [],
+        "createdAt": 1796025066352,
+        "updatedAt": 1796025066810,
+        "executionConfig": {
+          "executionMode": "cloud",
+          "fallbackEnabled": false,
+          "privacyMode": "allow-cloud",
+          "selectedWebChannels": [],
+          "selectedCloudModels": [],
+          "selectedCliAgents": []
+        },
+        "workspaceMode": "engineering",
+        "workspaceRoot": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-p0-routing-3KRolW",
+        "modelRoute": {
+          "answerers": [],
+          "synthesizers": [],
+          "executors": [],
+          "mode": "cloud",
+          "reason": "云端主导但没有可用/勾选的云端模型或 CLI：这一轮无法回答，不退回网页；没有本地/云端模型：辩论与独立评审将不可用",
+          "estimatedCalls": 0
+        },
+        "routing": {
+          "workspaceMode": "engineering",
+          "taskKind": "answer",
+          "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+          "source": "rule",
+          "engineeringKind": "analysis",
+          "signals": [],
+          "needsProject": false
+        },
+        "engineeringEvidence": [],
+        "engineeringFileStats": [],
+        "error": "普通问答没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。"
+      },
+      "messages": [
+        {
+          "messageId": "14e21303-4527-49a6-90c8-106059dd2068",
+          "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d",
+          "role": "user",
+          "text": "帮我写一首唐诗",
+          "at": 1796025066471
+        }
+      ],
+      "memoryUsage": [],
+      "trace": {
+        "entries": [
+          {
+            "kind": "turn",
+            "phase": "start",
+            "turn": 1,
+            "step": 0,
+            "status": "running",
+            "startedAt": 1796025066352,
+            "inputPreview": "帮我写一首唐诗",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "executionMode": "cloud",
+              "selectedCloudModels": 0,
+              "selectedWebChannels": 0,
+              "answerers": 0,
+              "synthesizers": 0,
+              "estimatedCalls": 0
+            },
+            "seq": 1,
+            "at": 1796025066352,
+            "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "answer",
+              "readsProject": false
+            },
+            "seq": 2,
+            "at": 1796025066587,
+            "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "ok",
+            "meta": {
+              "answerers": 0,
+              "synthesizers": 0,
+              "estimatedCalls": 0
+            },
+            "seq": 3,
+            "at": 1796025066620,
+            "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d"
+          },
+          {
+            "kind": "event",
+            "phase": "instant",
+            "turn": 1,
+            "step": 0,
+            "stage": "route",
+            "group": "prepare",
+            "status": "skipped",
+            "reason": "问题没有提到工程或本机代码，不读目录，按原话回答",
+            "meta": {
+              "code": "no-project-read",
+              "readsProject": false
+            },
+            "seq": 4,
+            "at": 1796025066709,
+            "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d"
+          },
+          {
+            "kind": "turn",
+            "phase": "end",
+            "turn": 1,
+            "step": 0,
+            "status": "failed",
+            "endedAt": 1796025066869,
+            "reason": "普通问答没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。",
+            "error": {
+              "code": "unknown",
+              "detail": "普通问答没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。"
+            },
+            "seq": 5,
+            "at": 1796025066869,
+            "conversationId": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d"
+          }
+        ],
+        "hasMore": false,
+        "source": "trace",
+        "totals": {
+          "turns": 1,
+          "steps": 0,
+          "answered": 0,
+          "failed": 0,
+          "busy": 0,
+          "skipped": 0,
+          "wallMs": 517,
+          "stepMs": null,
+          "toolMs": null,
+          "contextTokens": null,
+          "outputTokens": null,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "cacheHit": null,
+          "ttftMs": null,
+          "tps": null,
+          "cost": [],
+          "coverage": {
+            "usage": 0,
+            "ttft": 0,
+            "decode": 0,
+            "total": 0
+          }
+        }
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+      "deleted": true,
+      "result": {
+        "cleaned": [],
+        "reset": [],
+        "failed": []
+      }
+    },
+    {
+      "id": "5e675f53-034a-4423-bd1f-aea85eec87a6",
+      "deleted": true,
+      "result": {
+        "cleaned": [],
+        "reset": [],
+        "failed": []
+      }
+    },
+    {
+      "id": "4d7b2612-5608-4356-a286-a845757e4457",
+      "deleted": true,
+      "result": {
+        "cleaned": [],
+        "reset": [],
+        "failed": []
+      }
+    },
+    {
+      "id": "6ec94ebc-2f31-4f38-951e-73adfd5bd62d",
+      "deleted": true,
+      "result": {
+        "cleaned": [],
+        "reset": [],
+        "failed": []
+      }
+    },
+    {
+      "fixture": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-p0-routing-3KRolW",
+      "removed": true
+    }
+  ],
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "selectedCloudModels": [
+      "user:超算:GLM-5.3-Flash"
+    ],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ]
+  },
+  "selectedSource": {
+    "id": "qoder",
+    "available": true,
+    "version": "1.1.101"
+  },
+  "finishedAt": "2026-11-30T07:51:09.295Z",
+  "summary": {
+    "ok": 27,
+    "fail": 0
+  }
+}

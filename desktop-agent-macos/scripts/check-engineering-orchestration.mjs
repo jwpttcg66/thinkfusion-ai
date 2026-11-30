@@ -394,118 +394,75 @@ function engineeringInput(text, executionConfig = {}) {
     workspaceMode: 'engineering',
     workspaceRoot: root,
     taskKindOverride: 'analysis',
-    // 默认网页主导：工程仍由本地 + 云端读文件，专门测归属时再显式传 cloud/local。
-    executionConfig: { executionMode: 'web', ...executionConfig }
+    // 默认混合档：有模型时单源直答，没有模型时才按勾选退回网页。
+    executionConfig: { executionMode: 'hybrid', ...executionConfig }
   };
 }
 
-test('非混合档：所有模型都进场读证据，网页零调用、连探活都不做', async () => {
-  const a = fakeModel('ollama:a', 'A', 'local');
-  const b = fakeModel('ollama:b', 'B', 'local');
-  const c = fakeModel('openai:c', 'C', 'cloud');
-  const { runner, log, state } = makeRunner({ web: ['chatgpt', 'gemini'], models: [a, b, c] });
+test('工程分析按需读证据，只选一个模型且不探网页', async () => {
+  const local = fakeModel('ollama:a', 'A', 'local');
+  const cloud = fakeModel('openai:c', 'C', 'cloud');
+  const { runner, log, state } = makeRunner({ web: ['chatgpt', 'gemini'], models: [local, cloud] });
 
   const started = await runner.start(engineeringInput(FACT));
   const done = await settle(runner, started.conversationId);
 
   assert.equal(done.status, 'answered');
-  assert.equal(log.web.length, 0, '工程空间默认一个网页都不问');
+  assert.equal(log.web.length, 0, '工程分析默认不问网页');
   assert.equal(state.availableCalls, 0, '非混合档连网页探活都不做');
-
-  for (const model of [a, b, c]) {
-    const ask = model.asks.find(item => item.stage === 'initial');
-    assert.ok(ask, `${model.label} 要拿到第一手问题`);
-    assert.ok(ask.question.startsWith(`【用户的问题】\n${FACT}`), '用户原话原样在最前面');
-    assert.ok(ask.question.includes('【工程证据'), '真实证据随问题一起给模型');
-    assert.ok(ask.question.includes('log.txt'), '点名的文件要真的在证据里');
-    assert.ok(ask.system?.join('\n').includes('路径:行号'), '证据纪律只进模型 system');
-    assert.ok(!ask.question.includes('你是一位') && !ask.question.includes('研究伙伴'), '不套角色行');
-  }
-
-  const messages = runner.messages(started.conversationId);
-  // __routing__ 是工程判定的轨迹通道，不是编排成员；统计成员回答时要排除。
-  assert.equal(
-    messages.filter(message => message.role === 'channel' && message.channelId !== '__routing__').length,
-    3,
-    '三份编排成员的回答都落库'
-  );
-  assert.ok(
-    !messages.some(message => message.role === 'system' && message.text.includes('工程空间多 agent 编排')),
-    '编排理由进轨迹事件行，不再每轮贴系统消息'
-  );
+  const asks = [...local.asks, ...cloud.asks].filter(item => item.stage === 'initial');
+  assert.equal(asks.length, 1, '项目分析只选一个回答源，不进多模型编排');
+  assert.ok(asks[0].question.includes(FACT));
+  assert.ok(asks[0].question.includes('【工程证据'));
+  assert.ok(asks[0].question.includes('log.txt'));
+  assert.ok(asks[0].system?.join('\n').includes('路径:行号'));
+  assert.ok(!asks[0].question.includes('你是一位'));
 });
 
-test('本地模型逐个问，不抢同一个推理闸门；云端模型照样进场', async () => {
-  // 真机 2026-11-08：两个 Ollama 模型同时发，第二个在 LocalAdmission 的
-  // 30 秒排队上限里超时，编排只剩一份回答。回归要钉住「不重叠」而不是
-  // 「都问了」——旧代码也「都问了」，只是把第二个问丢了。
-  const gate = { active: 0, max: 0 };
-  const a = fakeModel('ollama:a', 'A', 'local', { concurrency: gate, delayMs: 40 });
-  const b = fakeModel('ollama:b', 'B', 'local', { concurrency: gate, delayMs: 40 });
-  const c = fakeModel('openai:c', 'C', 'cloud');
-  const { runner } = makeRunner({ models: [a, b, c] });
-
-  const started = await runner.start(engineeringInput(FACT));
-  const done = await settle(runner, started.conversationId);
-
-  assert.equal(done.status, 'answered');
-  assert.equal(gate.max, 1, '同一时刻只能有一个本地生成在飞');
-  for (const model of [a, b, c]) {
-    assert.equal(
-      model.asks.filter(item => item.stage === 'initial').length,
-      1,
-      `${model.label} 要各自拿到一份第一手问题`
+test('本地与云端工程分析按归属选源，不并行拉多个模型', async () => {
+  for (const mode of ['local', 'cloud']) {
+    const local = fakeModel('ollama:a', 'A', 'local');
+    const cloud = fakeModel('openai:c', 'C', 'cloud');
+    const { runner } = makeRunner({ models: [local, cloud] });
+    const started = await runner.start(engineeringInput(FACT, { executionMode: mode }));
+    await settle(runner, started.conversationId);
+    const localAsked = local.asks.filter(item => item.stage === 'initial').length;
+    const cloudAsked = cloud.asks.filter(item => item.stage === 'initial').length;
+    assert.deepEqual(
+      mode === 'local' ? [localAsked, cloudAsked] : [cloudAsked, localAsked],
+      [1, 0],
+      `${mode} 档只允许本归属的回答源`
     );
   }
-  assert.equal(
-    runner.messages(started.conversationId)
-      .filter(message => message.role === 'channel' && message.channelId !== '__routing__').length,
-    3,
-    '三位成员的回答都要落库，不能因为排队丢一份'
-  );
 });
 
-test('编排与汇总进度只进轨迹，不再每轮贴系统消息', async () => {
-  const a = fakeModel('openai:a', 'A', 'cloud');
-  const b = fakeModel('openai:b', 'B', 'cloud');
-  const { runner } = makeRunner({ models: [a, b] });
+test('工程分析进度只进轨迹，不再贴编排或汇总系统消息', async () => {
+  const model = fakeModel('openai:c', 'C', 'cloud');
+  const { runner } = makeRunner({ models: [model] });
   const started = await runner.start(engineeringInput(FACT, { executionMode: 'cloud' }));
   await settle(runner, started.conversationId);
-  const systems = runner
-    .messages(started.conversationId)
+  const systems = runner.messages(started.conversationId)
     .filter(message => message.role === 'system')
     .map(message => message.text ?? '');
-  assert.ok(
-    !systems.some(text => text.includes('云端主导') && text.includes('第一轮')),
-    '编排理由进轨迹事件行，不再贴对话'
-  );
-  assert.ok(
-    !systems.some(text => /第一轮回答已齐|由 .+ 汇总/.test(text)),
-    '汇总进度进轨迹事件行'
-  );
+  assert.ok(!systems.some(text => /工程空间多 agent 编排|第一轮回答已齐|由 .+ 汇总/.test(text)));
 });
 
-test('工程编排：云端开始答时本地模型已在通道条上（不会第一轮缺 hy4）', async () => {
-  // 真机 2026-11-10：本地逐个问，等轮到 hy4 才 join，前面云端在答时条上没有它。
+test('工程分析通道条只显示真实选中的回答源', async () => {
+  const cloud = fakeModel('openai:c', 'C', 'cloud');
+  const local = fakeModel('ollama:hy4', 'hy4', 'local');
   const seen = [];
   let runner;
   let conversationId = '';
-  const cloud = fakeModel('openai:c', 'C', 'cloud');
-  const originalAsk = cloud.ask.bind(cloud);
-  cloud.ask = async input => {
-    if (input.stage === 'initial') {
-      seen.push([...runner.get(conversationId).channels].sort());
-    }
+  const originalAsk = local.ask.bind(local);
+  local.ask = async input => {
+    if (input.stage === 'initial') seen.push([...runner.get(conversationId).channels]);
     return originalAsk(input);
   };
-  const local = fakeModel('ollama:hy4', 'hy4', 'local', { delayMs: 40 });
   runner = makeRunner({ models: [local, cloud] }).runner;
   const started = await runner.start(engineeringInput(FACT));
   conversationId = started.conversationId;
   await settle(runner, conversationId);
-  assert.ok(seen.length >= 1, '云端被问时应记下通道条');
-  assert.ok(seen[0].includes('ollama:hy4'), '云端开始答时 hy4 就该已在通道条上');
-  assert.ok(seen[0].includes('openai:c'), '云端自己也在条上');
+  assert.deepEqual(seen, [['ollama:hy4']], '本地优先时通道条只出现本地回答源');
 });
 
 test('知识空间零改动：仍然问所有网页通道，模型不参与第一手回答', async () => {
@@ -523,187 +480,74 @@ test('知识空间零改动：仍然问所有网页通道，模型不参与第�
   );
 });
 
-test('只有一个可用模型也执行汇总，不因「不足两位辩手」跳过执行阶段', async () => {
-  const a = fakeModel('ollama:qwen', 'Qwen', 'local', {
-    challengeReply: () => '【结论】共 3 条记录\n【一致】没有\n【分歧】没有\n【存疑】没有\n【辩题】无'
+test('只有一个可用模型时工程分析直接回答，不再额外汇总或辩论', async () => {
+  const model = fakeModel('ollama:qwen', 'Qwen', 'local', {
+    challengeReply: () => '【结论】不应调用汇总\n【辩题】无'
   });
-  const { runner } = makeRunner({ models: [a] });
-
+  const debateInputs = [];
+  const { runner } = makeRunner({
+    models: [model],
+    hooks: { runDebate: async input => { debateInputs.push(input); return { debateId: 'd', status: 'completed', rounds: [] }; } }
+  });
   const started = await runner.start(engineeringInput(FACT));
   const done = await settle(runner, started.conversationId);
-
   assert.equal(done.status, 'answered');
-  assert.equal(a.challengeCount, 1, '一个成员也要主导人写汇总（允许自辩）');
-  const synthesis = runner.messages(started.conversationId).find(message => message.role === 'synthesis')?.synthesis;
-  assert.ok(synthesis, '没有融合引擎也要有综合卡容器，主导人的汇总不能丢');
-  assert.match(synthesis.recommendation, /共 3 条记录/);
-  assert.equal(synthesis.leadSummary, true);
+  assert.equal(model.challengeCount, 0);
+  assert.equal(debateInputs.length, 0);
+  assert.equal(runner.messages(started.conversationId)
+    .filter(message => message.role === 'channel' && message.channelId !== '__routing__').length, 1);
 });
 
-test('云端主导：汇总 → 辩题 → 交锋 → 最终意见，只让云端进场', async () => {
-  const summary = [
-    '【结论】两份意见不一致',
-    '【一致】都读到 log.txt:1 共 3 行',
-    '【分歧】一方认为该存 SQLite、另一方认为不必',
-    '【存疑】没有',
-    '【辩题】到底要不要把 session 存到 SQLite？'
-  ].join('\n');
-  const verdict = '【最终意见】按 log.txt:1 的证据，先保留现有实现。';
-  const a = fakeModel('ollama:a', 'A', 'local');
-  const b = fakeModel('ollama:b', 'B', 'local');
-  const c = fakeModel('openai:c', 'C', 'cloud', {
-    challengeReply: (count) => (count === 1 ? summary : verdict)
-  });
+test('云端工程分析只让云端模型回答，不自动辩论', async () => {
+  const local = fakeModel('ollama:a', 'A', 'local');
+  const cloud = fakeModel('openai:c', 'C', 'cloud');
   const debateInputs = [];
   const { runner, log } = makeRunner({
-    models: [a, b, c],
-    hooks: {
-      fusionEnabled: true,
-      runDebate: async input => {
-        debateInputs.push(input);
-        return {
-          debateId: 'debate-orch-1',
-          status: 'completed',
-          rounds: [{ index: 0, messages: [{ author: 'C', kind: 'position', text: '该存' }] }]
-        };
-      }
-    }
+    models: [local, cloud],
+    hooks: { runDebate: async input => { debateInputs.push(input); return { debateId: 'd', status: 'completed', rounds: [] }; } }
   });
-
   const started = await runner.start(engineeringInput(DECISION, { executionMode: 'cloud' }));
-  const done = await settle(runner, started.conversationId);
-
-  assert.equal(done.status, 'answered');
-  assert.equal(log.web.length, 0, '云端主导档也不是混合，不问网页');
-  assert.equal(
-    a.asks.filter(item => item.stage === 'initial').length,
-    0,
-    '云端主导不拉本地模型 A'
-  );
-  assert.equal(
-    b.asks.filter(item => item.stage === 'initial').length,
-    0,
-    '云端主导不拉本地模型 B'
-  );
-  assert.equal(debateInputs.length, 1, '主导人列出辩题后要真的开一场交锋');
-  assert.deepEqual(debateInputs[0].topics, ['到底要不要把 session 存到 SQLite？']);
-  assert.deepEqual(
-    debateInputs[0].debaters,
-    ['openai:c'],
-    '云端主导只让云端模型交锋'
-  );
-  assert.equal(debateInputs[0].lead.agentId, 'openai:c', '云端模型主导');
-  assert.equal(debateInputs[0].mode, 'cloud');
-  assert.match(debateInputs[0].orchestration.reason, /云端主导.*不用本地/);
-  assert.equal(c.challengeCount, 2, '主导人先汇总、再读辩论记录给最终意见');
-
-  const synthesis = runner.messages(started.conversationId).find(message => message.role === 'synthesis')?.synthesis;
-  assert.equal(synthesis?.recommendation, summary, '辩前汇总单独保留');
-  assert.equal(synthesis?.finalOpinion, verdict, '辩后最终意见不被汇总顶掉');
-  assert.equal(synthesis?.fusion?.backend, 'remote');
-  assert.equal(synthesis?.fusion?.leadAgentId, 'openai:c');
-  assert.equal(synthesis?.fusion?.debateId, 'debate-orch-1');
+  await settle(runner, started.conversationId);
+  assert.equal(local.asks.length, 0);
+  assert.equal(cloud.asks.filter(item => item.stage === 'initial').length, 1);
+  assert.equal(cloud.challengeCount, 0);
+  assert.equal(debateInputs.length, 0);
+  assert.equal(log.web.length, 0);
 });
 
-test('混合档：所有网页通道作为并列成员进场，回答落库且不进交锋名单', async () => {
-  const a = fakeModel('ollama:a', 'A', 'local');
-  const debateInputs = [];
-  const { runner, log, state } = makeRunner({
-    web: ['chatgpt', 'gemini'],
-    models: [a],
-    hooks: {
-      runDebate: async input => {
-        debateInputs.push(input);
-        return { debateId: 'd', status: 'completed', rounds: [] };
-      }
-    }
-  });
-
+test('混合档工程分析优先模型单源直答，不自动编排网页', async () => {
+  const model = fakeModel('ollama:a', 'A', 'local');
+  const { runner, log, state } = makeRunner({ web: ['chatgpt', 'gemini'], models: [model] });
   const started = await runner.start(engineeringInput(DECISION, { executionMode: 'hybrid' }));
-  const done = await settle(runner, started.conversationId);
-
-  assert.equal(done.status, 'answered');
-  assert.equal(state.availableCalls, 1, '只有混合档才探测网页可用性');
-  assert.equal(log.web.length, 2, '所有已开启且可用的网页通道都作为成员，不是只挑一个');
-  for (const item of log.web) {
-    assert.ok(item.question.startsWith(`【用户的问题】\n${DECISION}`), '网页拿到的也是用户原话在前');
-    assert.ok(item.question.includes('【工程证据'), '网页要给证据摘录才能判断');
-    assert.ok(!item.question.includes('第一意见') && !item.question.includes('第二意见'));
-    assert.ok(!item.question.includes('你是一位'), '网页消息不套角色行');
-    assert.equal(item.system, undefined, '网页成员不发 system');
-  }
-
-  const messages = runner.messages(started.conversationId);
-  assert.deepEqual(
-    messages
-      .filter(message => message.role === 'channel' && message.channelId !== '__routing__')
-      .map(message => message.channelId)
-      .sort(),
-    ['chatgpt', 'gemini', 'ollama:a'],
-    '网页与模型的回答并列落库'
-  );
-  assert.ok(
-    !messages.some(message => message.role === 'system' && message.text.includes('作为编排成员一起进场')),
-    '编排理由进轨迹事件行，不再每轮贴系统消息'
-  );
-  for (const input of debateInputs) {
-    assert.deepEqual(input.debaters, ['ollama:a'], '网页成员不进多轮交锋名单');
-  }
+  await settle(runner, started.conversationId);
+  assert.equal(model.asks.filter(item => item.stage === 'initial').length, 1);
+  assert.equal(log.web.length, 0);
+  assert.equal(state.availableCalls, 0, '有模型直答时不为普通工程分析探网页');
 });
 
-test('混合档网页成员失败：如实记一条失败，不假装拿到了回答', async () => {
-  const a = fakeModel('ollama:a', 'A', 'local');
-  const { runner } = makeRunner({
-    web: [{ id: 'chatgpt', options: { fail: '页面卡住了' } }],
-    models: [a]
-  });
-
-  const started = await runner.start(engineeringInput(DECISION, { executionMode: 'hybrid' }));
-  const done = await settle(runner, started.conversationId);
-
-  assert.equal(done.status, 'answered', '模型那一份还在，这一轮不算失败');
-  const messages = runner.messages(started.conversationId);
-  assert.ok(
-    messages.some(
-      message => message.role === 'system' && message.text.includes('chatgpt') && message.text.includes('页面卡住了')
-    ),
-    '失败原因要写进会话'
-  );
-  assert.ok(
-    !messages.some(message => message.role === 'channel' && message.channelId === 'chatgpt'),
-    '失败不能留一条空回答'
-  );
+test('混合档没有模型时才按本轮勾选退回单个网页源', async () => {
+  const { runner, log, state } = makeRunner({ web: ['chatgpt', 'gemini'], models: [] });
+  const started = await runner.start(engineeringInput(FACT, {
+    executionMode: 'hybrid', selectedWebChannels: ['gemini']
+  }));
+  await settle(runner, started.conversationId);
+  assert.equal(state.availableCalls, 1);
+  assert.deepEqual(log.web.map(item => item.id), ['gemini']);
+  assert.ok(log.web[0].question.includes('【工程证据'));
 });
 
-test('主导人汇总失败：换同一归属里答过的成员再汇总一次', async () => {
-  // 真机 2026-11-15：云端主导选中的 API 模型周额度 429，CLI 明明答出来了，
-  // 整轮却只剩一条回答、没有汇总与最终意见。汇总失败要换人重试，
-  // 但只能在同一归属里换——本地主导不许拉网页来汇总。
-  const leadModel = fakeModel('openai:a', 'A', 'cloud', {
-    challengeReply: () => {
-      throw new Error('云端限流（429）：usage limit reached');
-    }
-  });
-  const backup = fakeModel('openai:b', 'B', 'cloud', {
-    challengeReply: () =>
-      '【结论】依据 log.txt:1，全文共 3 行\n【一致】没有\n【分歧】没有\n【存疑】没有\n【辩题】无'
-  });
-  const { runner } = makeRunner({ models: [leadModel, backup] });
-
-  const started = await runner.start(engineeringInput(FACT, { executionMode: 'cloud' }));
+test('工程分析选中源失败不静默换源，云端失败也不退回网页', async () => {
+  const cloud = fakeModel('openai:c', 'C', 'cloud', { failInitial: 'API Key 无效' });
+  const backup = fakeModel('openai:b', 'B', 'cloud');
+  const { runner, log, state } = makeRunner({ web: ['chatgpt', 'gemini'], models: [cloud, backup] });
+  const started = await runner.start(engineeringInput(FACT, {
+    executionMode: 'cloud', leadAgentId: 'openai:c'
+  }));
   const done = await settle(runner, started.conversationId);
-
-  const messages = runner.messages(started.conversationId);
-  assert.ok(
-    messages.some(message => message.role === 'system' && /主导人 A 没能完成汇总/.test(message.text)),
-    '失败原因要如实写出来'
-  );
-  assert.ok(
-    messages.some(message => message.role === 'system' && /改由 B 汇总/.test(message.text)),
-    '换人要写明，不能悄悄换'
-  );
-  assert.equal(backup.challengeCount, 1, '备用成员真的做了汇总');
-  assert.equal(done.status, 'answered', '换人成功就算这一轮跑完');
+  assert.equal(backup.asks.length, 0, '点名源失败不能静默换另一个模型');
+  assert.equal(log.web.length, 0);
+  assert.equal(state.availableCalls, 0);
+  assert.ok(['answered', 'failed'].includes(done.status));
 });
 
 test('云端主导：模型全失败也不退回网页', async () => {
@@ -715,15 +559,11 @@ test('云端主导：模型全失败也不退回网页', async () => {
 
   assert.equal(log.web.length, 0, '云端主导失败也不能改问网页');
   assert.equal(state.availableCalls, 0, '连探活都不该做');
+  assert.match(done.error ?? '', /API Key 无效/, '失败原因要如实落到会话状态');
   const messages = runner.messages(started.conversationId);
-  assert.ok(
-    messages.some(message => message.role === 'system' && /不退回网页/.test(message.text)),
-    '要写明为什么没有改问网页'
-  );
   assert.ok(
     !messages.some(message => message.role === 'channel' && message.channelId === 'chatgpt'),
     '网页通道不能冒充回答'
   );
-  // 没有第一手回答时会话可能 failed / answered（只有系统说明）；关键是没走网页。
-  assert.ok(['answered', 'failed'].includes(done.status));
+  assert.equal(done.status, 'failed', '选中模型失败时应失败，不能静默换源');
 });
