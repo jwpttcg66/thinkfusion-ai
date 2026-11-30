@@ -1,6 +1,6 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。当前实现基线为 `main@e5414bc`（2026-11-30）。
+**唯一当前状态来源**。当前实现基线为 `main@d56a9f0`（2026-11-30）。
 P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普通问答与工程生命周期解耦，
 以及提交转交/原对话流式追加/协作判断状态三项后续修复均已合入 `main`。
 历史调用链审计仍以 `main@0cf8dda` 为观察基线，该 SHA 保留在审计文档内，不在此处充当当前实现基线。
@@ -53,31 +53,30 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 | P0-01 工程对话原位追加 | `IMPLEMENTED / TESTED / VERIFIED（提交与转交）` | 会话绑定 taskId 后，原消息、页签与滚动容器继续保留，工程任务事件追加在原对话下方。独立打开任务时仍可进入工程工作台。Typecheck 与 209 项专项回归通过。使用 `npm run dev:local` 和默认数据目录提交新的只读计划任务，CDP 在 102 帧内观察到原消息始终挂载、同一页签和滚动容器、0 空白帧，任务调用启动事件出现在原消息之后。 |
 | P0-01 协作判断与计划生成状态 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 同轮同模型的协作判断、证据请求、计划生成按真实调用用途独立显示，已完成判断不会因计划开始重新显示为输出中。Typecheck 与 229 项专项回归通过。使用 `npm run dev:local`、默认数据目录及新建只读计划任务，真机确认两次调用 ID 不同，协作判断为已完成，计划卡无上一条调用的 JSON。 |
 | P0-02 全局调用链复核 | `IMPLEMENTED / TESTED（审计）` | 已按生产调用点核对触发者、输入输出、新证据、决策影响、重复工作、跳过与终止条件，见 [流程收敛调用链审计](audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md)。确认 15 项缺口；当前逐项处置见下方“F1–F15 处置清单”。审计基线 `main@0cf8dda` 与历史 SHA 保持不变，审计不改历史快照。 |
-| P0-03 工程主链稳定 | `PARTIAL` | 既有 Fast / Standard / Deep、辩论、独立审核、写入验证与恢复链路继续保留；本批需用定向真机确认路由整改未削弱高风险保障。 |
-| P0-04 定向验收 | `NOT STARTED` | 需覆盖路由五场景、Fast/Standard/Deep、真实辩论、高风险审核、验证失败修复、暂停/取消/恢复与真实事件证据。 |
+| P0-03 工程主链稳定 | `IMPLEMENTED / TESTED` | 既有 Fast / Standard / Deep、辩论、独立审核、写入验证与恢复链路保留；F1–F13/F15 代码缺口已逐项修复并合入，F14 按审计结论留 P1。定向真机矩阵未完成的事实见 P0-04，不据此宣称全部场景真机通过。 |
+| P0-04 定向验收 | `PARTIAL` | **已通过**：路由五场景 27/27（`acceptance/v4-p0-routing-20261130/live.json`）、普通问答 9/9（`v4-simple-answer-fix-20261130`）、追问回链 10/10（`v4-p0-main-chain-20261130/live.json`，F1/F2 同场复验）。**未完成**：simple/normal/complex/risky 工程矩阵；simple 只读场景在 Qoder CLI 反复产出含写入的计划后被权限门禁拒绝并持续重规划，约 15 分钟后渲染进程对 CDP `Runtime.evaluate`（连 `1+1`）超时，探针被终止。结果记 `acceptance/v4-p0-04-20261130/live.json`，状态 `incomplete`，不冒充通过。Fast/Standard/Deep、真实辩论、高风险审核、写成功交付、暂停/取消/恢复的定向真机仍待稳定 CDP 会话。 |
 | P0 文档收口 | `IMPLEMENTED` | 新任务书、计划索引、V4 阶段重排、P0 任务书与 STATUS 基线已同步；审计与验收记录随实施结果继续补齐。 |
+| P1 终验脚本与夹具 | `IMPLEMENTED / TESTED / VERIFIED（smoke）` | 真实 Git 夹具 + 分阶段 CDP 入口 + 纯判定器；`test:p1-final-acceptance` 6/6、`verify` 981/981。smoke 真机 `p1Accepted=false`（`exit=1`），只验证接线与清理，不冒充 ≥2 小时终验。见 `acceptance/v4-p1-final-acceptance-harness/README.md`。 |
 
 ### F1–F15 处置清单（2026-11-30 代码核验）
 
 分类口径：`已修`＝代码可见且有专项断言；`待复验`＝代码已改但真机未覆盖；`待修`＝源码仍有缺口；`延期`＝按审计结论移到 P1。清单只写当前状态，不改写历史审计表。
 
-- **F1 已修（待 F2 真机同场复验）**：`conversation-runner.ts:741` 持久化 `permissionPreset`；`:1649` 追问用 `conversation.permissionPreset ?? 'read-only'`；`check-runner.mjs:1482` 有只读继承断言。
-- **F8 已修（P0-04 复验简单任务不调用第二源）**：`index.ts:6337-6371`、`7351-7359` 和 `orchestrator.ts:2460-2510` 改为规划主导按需最多选一个候选；`check-peer-settle.mjs:777-823` 有三例断言。
-- **F14 延期**：审计原文已标 P1；`orchestrator.ts:3473` 与 `index.ts:6818` 的 maxRounds 差异留到 P1 跟踪。
-- **F2 已修（真机待复验）**：追问转交把 `conversationId`、前序回答/附件/工程证据路径作为 `sourceFacts` 数据交给 `submitWorkspace`；`AgentTask` 记录 `conversationId/sourceFacts`，规划提示只把它当规划数据，不写角色话术。`check-runner` 有同场回归；默认数据目录探针脚本已备，本轮 CDP 未起，真机结果未采。
-- **F3 已修（真机待复验）**：验证不全不再早退绕过 `Cycle Decision`；`resumeRepair` 从落库 `review.ready` 恢复上轮审核意见后交给统一出口。源码守卫与专项 104/104 通过；`cycle.decision.created` + 上轮审核进修复轮的真机矩阵留到 P0-04。
-- **F4 已修（真机待复验）**：`shell.run` 执行前后拍工作区快照，`changedPaths` 进入验证；验证器同时识别 `agent.exec` 与 `shell.run` 的真实写盘，不再说“无写操作”。
-- **F5 已修（真机待复验）**：写工具统一到 `workspace-write-tools`，评审、任务分解、验证器、规则审核共用一份口径（`applyPatch`/`mkdir` 不再分歧）。
-- **F6 已修（真机待复验）**：`repoStateFor()` 对脏文件逐条取“状态 + 路径 + 内容摘要”，dirty 数不变但内容变化也会让 `workingTreeState` 变化，ECO 旧包判过期。
-- **F7 已修（真机待复验）**：派发前检查 `formalRolesBlocked`；正式角色被摘时清空 `debateAgentIds` 并写日志，评审失败关闭而不是把旁听当正式结论。
-- **F9 待修**：`conversation-runner.ts:1989-1990` 的 shadow hook 仍不看 routing 结果。
-- **F10 待修**：`index.ts:1438-1441` 摘要仍可能回退到未勾选模型；`contextStateFor` 与 `entry-policy.ts` 的 `cli` scope 未接通。
-- **F11 待修**：`workspace.ts:241-244` 仍把 `off` 归一成 `on`。
-- **F12 待修**：`review.ts:81,805,864,880` 的 issueId 仍带后端来源前缀。
-- **F13 待修**：`conversation-runner.ts:1640,2030` 追问期间仍是 `answered`，无中间态。
-- **F15 待修**：`conversation-runner.ts:1635-1638,1686-1689,1773` 对无 `workspaceRoot` 的遗留工程会话不 `awaitUser`，落入旧研究链。
+- **F1 已修 / VERIFIED**：`permissionPreset` 持久化，追问继承 `conversation.permissionPreset ?? 'read-only'`；追问回链真机 10/10 确认同场只读继承。
+- **F2 已修 / VERIFIED**：追问转交把 `conversationId`、前序回答/附件/工程证据路径作为 `sourceFacts` 数据交给 `submitWorkspace`；规划提示只当规划数据。同场真机 10/10 通过。
+- **F3 已修 / TESTED**：验证不全不再早退绕过 `Cycle Decision`；`resumeRepair` 从落库 `review.ready` 恢复上轮审核意见后交给统一出口。专项守卫通过，真机矩阵未完成。
+- **F4 / F5 已修 / TESTED**：写工具统一到 `workspace-write-tools`；`shell.run` 执行前后拍工作区快照，`changedPaths` 进入验证器，识别 `agent.exec` 与 `shell.run` 的真实写盘。全量 `verify` 975/975。
+- **F6 / F7 已修 / TESTED**：`repoStateFor()` 对脏文件按“状态 + 路径 + 内容摘要”取指纹，内容变化即让 ECO 旧包过期；派发前检查 `formalRolesBlocked`，正式角色被摘时清空 `debateAgentIds` 并失败关闭评审。
+- **F8 已收敛**：规划主导按需最多选一个候选；专项回归三例断言。
+- **F9 已修 / TESTED**：影子计划对普通问答跳过，不再建 Goal/Plan；`off` 三态保留。
+- **F10 已修 / TESTED**：`ExecutionPool` 把 `sourceType` 传给上下文入口，CLI/Web 走零历史入口；压缩摘要只认本轮实际使用的模型，找不到就失败关闭，不回退未勾选来源。
+- **F11 已修 / TESTED**：`normalizeDebateMode` 保留 `off`，用户明确关闭时连评审都不走。
+- **F12 已修 / TESTED**：`issueId` 不再带后端来源前缀，`ReviewIssueDetail.source` 显式记录来源，用户处置跨轮稳定。
+- **F13 已修 / TESTED**：追问期间会话先落 `thinking` 中间态，界面不再显示空闲。
+- **F15 已修 / TESTED**：实施类追问缺 `workspaceRoot` 时明确 `awaitUser`，不再落入旧研究链。
+- **F14 延期**：审计原文已标 P1；`orchestrator.ts` 与 `index.ts` 的 maxRounds 差异留到 P1 跟踪。
 
-后续顺序按此清单：先 F2/F3（F1 同场复验），再 F5→F4、F6→F7，然后 F9–F13、F15；F14 留 P1。
+F1–F13/F15 的代码修复已全部合入 `main`（合并提交 `cf3540d`、`d288134`、`92ef620`、`d56a9f0` 等）；F14 与 ≥2 小时无人值守终验按裁决延期。
 
 ## 模块级状态（V3 治理层）
 
