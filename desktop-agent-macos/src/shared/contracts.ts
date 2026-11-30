@@ -1676,6 +1676,8 @@ export interface ReviewIssueDetail {
   targetRef?: string;
   /** 可读证据标签（命令、报告摘要等），不是伪造 messageId。 */
   evidenceLabels?: string[];
+  /** 审核来源；只作展示，不进 issueId，避免后端切换丢失用户处置。 */
+  source?: 'rules' | 'model' | 'rules-fallback';
   disposition: 'accepted' | 'rejected' | 'deferred' | 'pending';
   dispositionReason?: string;
 }

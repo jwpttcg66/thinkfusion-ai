@@ -79,10 +79,11 @@ export function structureReviewIssues(issues: readonly string[], reviewKey: stri
       : `风险等级由原文关键词降级推断为「${severity}」；完整理由与影响仍以问题描述与评审原文为准。`;
     const recommendationMatch = description.match(/(?:建议|应|需要)([^。；;]+[。；;]?)/);
     return {
-      issueId: `${reviewKey}:issue:${issueSlug(title)}`,
+      issueId: `issue:${issueSlug(title)}`,
       title,
       description,
       severity,
+      source: reviewKey as 'rules' | 'model' | 'rules-fallback',
       rationale,
       ...(recommendationMatch ? { recommendation: recommendationMatch[0].trim() } : {}),
       disposition: 'pending' as const
