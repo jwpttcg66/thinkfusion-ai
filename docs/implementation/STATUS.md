@@ -1,8 +1,9 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。当前审计基线为 `main@0cf8ddab1c3c8882edef289007b132d9cbda7a04`（2026-11-30）。
-P0-A～P0-R、P1-02 模型调用/Token 记账与通道选择门禁已合入；当前任务分支
-`v4/routing-memory-context-fix` 正在收口 P0-01 普通问答与工程生命周期解耦，尚未合入。
+**唯一当前状态来源**。当前实现基线为 `main@e5414bc`（2026-11-30）。
+P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普通问答与工程生命周期解耦，
+以及提交转交/原对话流式追加/协作判断状态三项后续修复均已合入 `main`。
+历史调用链审计仍以 `main@0cf8dda` 为观察基线，该 SHA 保留在审计文档内，不在此处充当当前实现基线。
 此前记的 `3653265`、`634fcaa`（P0 流程简化合并点）、`783c604`（M3-4 合并点）、
 `bf03d1f`（M3-3 合并点）、`e769af8`（M3-2 合并点）、`add2be9`（M2-3 合并点）、`b39a587`（M2-2 合并点）、
 `5e72934`（M2-1 合并点）与 `b15ee56`（2026-11-27，目标卡鼠标交互与恢复契约核对）已随 M1/M2/M3、P0 与 P0-F1~F4 合并过期。
@@ -47,12 +48,35 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 |---|---|---|
 | P0-01 工程空间路由收敛 | `IMPLEMENTED / TESTED（专项） / VERIFIED（短时真机）` | 首问只跑一次规则分类；普通问答绕过路由模型与工程编排，单源直答且不建 Goal/Task/Execution；只读工程分析按需读证据后直答；明确实施仍进 Engineering Runtime。网页直达具备视图准备、首轮重置、追问恢复与阶段语义；网页档未选网页时只借用显式勾选的 CLI；显式网页提取保留 `extract` 意图，和工程分析叠加时把正文与工程证据一起交给非网页源；写动词按直接宾语判断，普通写作不误进 Runtime；界面只记录实际单源与真实选择理由。专项回归已通过；默认数据目录真机 27/27，见 [P0-01 验收](acceptance/v4-p0-routing-20261130/README.md)。全量 `verify` 已通过；最终独立复审以本次提交前结论为准。 |
 | P0-01 记忆范围 | `IMPLEMENTED / TESTED（专项）` | 统一 `memoryScopeFor()`；普通问答不挂 `projectId`，真实工程证据才带项目范围；汇总、最终意见、追加研究汇总显式携带记忆范围，CLI/Web 跳过边界不变。 |
+| P0-01 提交转交与按需模型协作 | `IMPLEMENTED / TESTED` | 提交转交先落“已转交”系统提示，再生成计划，不再出现空等闪烁；工程提交按执行档挑规划主导，用户点名优先，主模型可按需请求同一合法池内第二源，不再默认并行问询全部候选。对应 `4c45622`/`e07a32d`。验证边界：简单任务不调用第二源、追问权限继承与会话回链纳入 P0-04 真机矩阵。 |
 | P0-01 工程对话原位追加 | `IMPLEMENTED / TESTED / VERIFIED（提交与转交）` | 会话绑定 taskId 后，原消息、页签与滚动容器继续保留，工程任务事件追加在原对话下方。独立打开任务时仍可进入工程工作台。Typecheck 与 209 项专项回归通过。使用 `npm run dev:local` 和默认数据目录提交新的只读计划任务，CDP 在 102 帧内观察到原消息始终挂载、同一页签和滚动容器、0 空白帧，任务调用启动事件出现在原消息之后。 |
 | P0-01 协作判断与计划生成状态 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 同轮同模型的协作判断、证据请求、计划生成按真实调用用途独立显示，已完成判断不会因计划开始重新显示为输出中。Typecheck 与 229 项专项回归通过。使用 `npm run dev:local`、默认数据目录及新建只读计划任务，真机确认两次调用 ID 不同，协作判断为已完成，计划卡无上一条调用的 JSON。 |
-| P0-02 全局调用链复核 | `IMPLEMENTED / TESTED（审计）` | 已按生产调用点核对触发者、输入输出、新证据、决策影响、重复工作、跳过与终止条件，见 [流程收敛调用链审计](audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md)。确认 15 项缺口（F1–F7 阻断主链，F8–F15 待收敛），均不在本批 P0-01 宣称完成；审计不改历史快照。 |
+| P0-02 全局调用链复核 | `IMPLEMENTED / TESTED（审计）` | 已按生产调用点核对触发者、输入输出、新证据、决策影响、重复工作、跳过与终止条件，见 [流程收敛调用链审计](audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md)。确认 15 项缺口；当前逐项处置见下方“F1–F15 处置清单”。审计基线 `main@0cf8dda` 与历史 SHA 保持不变，审计不改历史快照。 |
 | P0-03 工程主链稳定 | `PARTIAL` | 既有 Fast / Standard / Deep、辩论、独立审核、写入验证与恢复链路继续保留；本批需用定向真机确认路由整改未削弱高风险保障。 |
 | P0-04 定向验收 | `NOT STARTED` | 需覆盖路由五场景、Fast/Standard/Deep、真实辩论、高风险审核、验证失败修复、暂停/取消/恢复与真实事件证据。 |
 | P0 文档收口 | `IMPLEMENTED` | 新任务书、计划索引、V4 阶段重排、P0 任务书与 STATUS 基线已同步；审计与验收记录随实施结果继续补齐。 |
+
+### F1–F15 处置清单（2026-11-30 代码核验）
+
+分类口径：`已修`＝代码可见且有专项断言；`待复验`＝代码已改但真机未覆盖；`待修`＝源码仍有缺口；`延期`＝按审计结论移到 P1。清单只写当前状态，不改写历史审计表。
+
+- **F1 已修（待 F2 真机同场复验）**：`conversation-runner.ts:741` 持久化 `permissionPreset`；`:1649` 追问用 `conversation.permissionPreset ?? 'read-only'`；`check-runner.mjs:1482` 有只读继承断言。
+- **F8 已修（P0-04 复验简单任务不调用第二源）**：`index.ts:6337-6371`、`7351-7359` 和 `orchestrator.ts:2460-2510` 改为规划主导按需最多选一个候选；`check-peer-settle.mjs:777-823` 有三例断言。
+- **F14 延期**：审计原文已标 P1；`orchestrator.ts:3473` 与 `index.ts:6818` 的 maxRounds 差异留到 P1 跟踪。
+- **F2 待修**：`conversation-runner.ts:1647-1658` 与 `submitWorkspace` 入参仍无 `conversationId`／前序分析／证据回链。
+- **F3 待修**：`orchestrator.ts:1099` 仍在验证不全时早退，`:1177` 的 `resumeRepair` 仍传 `review=null`。
+- **F4 待修**：`verification.ts:16` 的写工具集不含 `shell.run`，`:189-197` 仍只识别 `agent.exec` 的外部写。
+- **F5 待修**：`plan-review.ts:42-43`、`task-decomposition.ts:679-686` 与 `verification.ts:16`、`review.ts:222` 的写工具分类仍不一致。
+- **F6 待修**：`orchestrator.ts:3189` 仍只用 commit + dirty 计数，`eco.ts:482-511` 未比文件级 hash。
+- **F7 待修**：`dmoca.ts:384-406` 的 `roleEligibility`／`formalRoleHolders` 无生产调用，`orchestrator.ts:3442-3444` 只把 `formalRolesBlocked` 写进 reasons。
+- **F9 待修**：`conversation-runner.ts:1989-1990` 的 shadow hook 仍不看 routing 结果。
+- **F10 待修**：`index.ts:1438-1441` 摘要仍可能回退到未勾选模型；`contextStateFor` 与 `entry-policy.ts` 的 `cli` scope 未接通。
+- **F11 待修**：`workspace.ts:241-244` 仍把 `off` 归一成 `on`。
+- **F12 待修**：`review.ts:81,805,864,880` 的 issueId 仍带后端来源前缀。
+- **F13 待修**：`conversation-runner.ts:1640,2030` 追问期间仍是 `answered`，无中间态。
+- **F15 待修**：`conversation-runner.ts:1635-1638,1686-1689,1773` 对无 `workspaceRoot` 的遗留工程会话不 `awaitUser`，落入旧研究链。
+
+后续顺序按此清单：先 F2/F3（F1 同场复验），再 F5→F4、F6→F7，然后 F9–F13、F15；F14 留 P1。
 
 ## 模块级状态（V3 治理层）
 

@@ -7,12 +7,12 @@
 
 - [active/V4-FLOW-CONVERGENCE-TASK-BOOK.md](active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)：
    **V4.0.0 流程收敛、工程路由整改与开发计划重排（2026-11-30，当前 P0 主线）**，
-   基线 `main@0cf8dda`：P0-01 路由收敛 → P0-02 全局调用链复核 → P0-03 主链稳定 →
+   计划基线 `main@0cf8dda`，当前实现基线 `main@e5414bc`：P0-01 路由收敛 → P0-02 全局调用链复核 → P0-03 主链稳定 →
    P0-04 定向验收 → P1 工程能力推进；≥2 小时生产验收暂缓，不阻塞 P1。
 - [active/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md](active/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)：
    P0-01 的有限整改任务书，覆盖普通问答直答、只读工程分析、项目记忆范围与汇总记忆传递。
 - [V4-IMPLEMENTATION-PLAN.md](V4-IMPLEMENTATION-PLAN.md)：**V4.0.0 正式功能实施计划（当前主线）**，
-  基线 `main@0cf8dda`，P0 架构事实统一 → P1 Engineering Runtime 与长任务（按 M1/M2/M3 里程碑交付）→
+  计划基线 `main@0cf8dda`，当前实现基线 `main@e5414bc`，P0 架构事实统一 → P1 Engineering Runtime 与长任务（按 M1/M2/M3 里程碑交付）→
   P2 质量治理 → P3 Goal–Evidence 闭环 → P4 三场景 → P5 Native/External → P6 工作台与验收。
   不含实现状态，状态见 [`../STATUS.md`](../STATUS.md)；阶段编号与 V3 计划**不是同一套**。
 - [../audits/V4-P0-CODE-FACT-AUDIT.md](../audits/V4-P0-CODE-FACT-AUDIT.md)：
