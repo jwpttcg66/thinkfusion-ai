@@ -1,5 +1,5 @@
 /** 工程任务视图投影：Renderer 只读这一份派生结果，不自行拼业务状态。 */
-import type { AgentEvent, PlanPreview } from './contracts';
+import type { AgentEvent, ModelCallPurpose, PlanPreview } from './contracts';
 import {
   EMPTY_TASK_STREAM,
   reduceTaskMembers,
@@ -52,8 +52,8 @@ export interface TaskView {
       diagnostics: { status: 'passed' | 'failed' | 'skipped'; errors: number; warnings: number; source?: string; detail?: string };
     };
   } | null;
-  /** 按轮次保存的模型思考/输出历史，刷新后可从事件重建。 */
-  modelTrace: Array<{ roundId: string; reasoning: string; text: string }>;
+  /** 按逻辑调用保存模型思考/输出历史；同一轮的目标理解与计划生成各自一条。 */
+  modelTrace: Array<{ roundId: string; callId?: string; purpose?: ModelCallPurpose; reasoning: string; text: string }>;
   diagnostics: TaskDiagnosticCard[];
   /**
    * 改动文件。没有 before/after 的（fs.writeFile 只回路径+字节）也要留下来：
@@ -363,22 +363,38 @@ export function verificationIsComplete(verification: TaskView['verification']): 
 
 export function projectTaskView(events: readonly AgentEvent[]): TaskView {
   let view: TaskView = EMPTY_TASK_VIEW;
-  const trace = new Map<string, { roundId: string; reasoning: string; text: string }>();
+  const trace = new Map<string, { roundId: string; callId?: string; purpose?: ModelCallPurpose; reasoning: string; text: string }>();
   const settledRounds = new Set<string>();
+  const settledCalls = new Set<string>();
 
   for (const event of events) {
     view = applyTaskViewEvent(view, event);
     if (event.type === 'plan.debated' && view.plan && view.plan.planId === event.planId) {
       view = { ...view, plan: { ...view.plan, debate: event.debate } };
     }
-    if (event.type === 'round.delta' && event.roundId && !settledRounds.has(event.roundId)) {
-      const entry = trace.get(event.roundId) ?? { roundId: event.roundId, reasoning: '', text: '' };
-      const mode = event.mode ?? 'snapshot';
-      if (event.reasoning) entry.reasoning = mode === 'delta' ? entry.reasoning + event.reasoning : event.reasoning;
-      if (event.text) entry.text = mode === 'delta' ? entry.text + event.text : event.text;
-      trace.set(event.roundId, entry);
+    if (event.type === 'round.delta' && event.roundId) {
+      const callId = event.modelCallId ?? event.streamId;
+      if (!settledRounds.has(event.roundId) && !(callId && settledCalls.has(callId))) {
+        const key = callId ?? event.roundId;
+        const entry = trace.get(key) ?? {
+          roundId: event.roundId,
+          ...(callId ? { callId } : {}),
+          ...(event.purpose ? { purpose: event.purpose } : {}),
+          reasoning: '',
+          text: ''
+        };
+        const mode = event.mode ?? 'snapshot';
+        if (event.reasoning) entry.reasoning = mode === 'delta' ? entry.reasoning + event.reasoning : event.reasoning;
+        if (event.text) entry.text = mode === 'delta' ? entry.text + event.text : event.text;
+        trace.set(key, entry);
+      }
     }
-    if (event.type === 'round.answer') settledRounds.add(event.roundId);
+    if (event.type === 'round.answer') {
+      const callId = event.modelCallId;
+      if (callId) settledCalls.add(callId);
+      else settledRounds.add(event.roundId);
+    }
+    if (event.type === 'task.model.call.finished') settledCalls.add(event.callId);
     // 报告与评审由 applyTaskViewEvent 统一处理：全量与增量同源，在线时也看得见。
   }
 

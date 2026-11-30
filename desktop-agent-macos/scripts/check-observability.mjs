@@ -20,6 +20,12 @@ test('AgentEvent 投影：reasoning 与 tool 分类/阶段/身份正确', () => 
   assert.equal(tool.category, 'tool');
   assert.equal(tool.phase, 'preparing');
   assert.equal(tool.callId, 's1');
+
+  const answer = fromAgentEvent({
+    type: 'round.answer', at: 12, taskId: 't', roundId: 'r', modelCallId: 'goal',
+    text: '目标回复', purpose: 'goal_analysis', eventId: 'e3', sequence: 3, runId: 't'
+  });
+  assert.equal(answer.callId, 'goal');
 });
 
 test('模型调用事件投影保留用途、终态与成员身份', () => {

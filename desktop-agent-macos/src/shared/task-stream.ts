@@ -3,15 +3,19 @@
  *
  * 规则：
  * - reasoning 与 assistant text 分开保存，界面分开展示，绝不混合；
- * - 事件必须带 roundId；旧轮次或已结算轮次的迟到 delta 直接丢弃；
+ * - 事件必须带 roundId；旧轮次或已结算调用的迟到 delta 直接丢弃；
  * - Provider/Adapter 负责说明这是 snapshot（累计全文）还是 delta（增量）；
- * - 新一轮开始、回答到达或任务终态都清理临时流。
+ * - 新一轮开始或任务终态清理临时流；带 modelCallId 的回答只收口对应调用。
  */
+
+import type { ModelCallPurpose } from './contracts';
 
 export interface TaskStreamEvent {
   type: string;
   roundId?: string;
   streamId?: string;
+  modelCallId?: string;
+  callId?: string;
   text?: string;
   reasoning?: string;
   reset?: boolean;
@@ -25,6 +29,8 @@ export interface TaskStreamState {
   roundId: string | null;
   streamId: string | null;
   settledRoundId: string | null;
+  /** 本轮已收口的全部逻辑调用；同一轮第二跳继续输出时，第一跳的迟到 delta 仍须丢弃。 */
+  settledCallIds: string[];
   /** 模型接口实际返回的 reasoning 原文。 */
   reasoning: string;
   /** 模型正常 assistant 输出原文。 */
@@ -38,6 +44,7 @@ export const EMPTY_TASK_STREAM: TaskStreamState = {
   roundId: null,
   streamId: null,
   settledRoundId: null,
+  settledCallIds: [],
   reasoning: '',
   text: '',
   providerId: null,
@@ -66,31 +73,60 @@ export function reduceTaskStream(
       if (!roundId) return state;
       if (state.roundId !== roundId) return state;
       if (state.settledRoundId === roundId) return state;
+      const callId = event.modelCallId ?? event.streamId;
+      if (callId && state.settledCallIds.includes(callId)) return state;
       // 同一轮可能有多个成员在流式输出。live 只保留第一路：把两路 delta 拼进
       // 同一个字符串，界面上就会看到 A 的思考接在 B 的回答后面——这不是显示
-      // 问题，是内容错误。其余成员各自在 `reduceTaskMembers` 里。
-      if (state.streamId && event.streamId && state.streamId !== event.streamId) return state;
+      // 问题，是内容错误。其余成员各自在 `reduceTaskMembers` 里。若上一跳已经
+      // answer 收口，则同一轮的新 streamId 是第二次真实调用，允许接续。
+      const streamId = event.streamId ?? event.modelCallId ?? state.streamId;
+      const switchingCall = Boolean(state.streamId && streamId && state.streamId !== streamId);
+      const currentStreamSettled = state.streamId !== null
+        && state.settledCallIds.includes(state.streamId);
+      if (switchingCall && !currentStreamSettled) return state;
+      const base = switchingCall
+        ? { ...state, reasoning: '', text: '', providerId: null, modelId: null }
+        : state;
       const reset = event.reset === true;
       const mode = event.mode ?? 'snapshot';
       return {
-        ...state,
-        streamId: event.streamId ?? state.streamId,
-        reasoning: reset ? (event.reasoning ?? '') : apply(state.reasoning, event.reasoning, mode),
-        text: reset ? (event.text ?? '') : apply(state.text, event.text, mode),
-        providerId: event.providerId ?? state.providerId,
-        modelId: event.modelId ?? state.modelId,
+        ...base,
+        streamId,
+        reasoning: reset ? (event.reasoning ?? '') : apply(base.reasoning, event.reasoning, mode),
+        text: reset ? (event.text ?? '') : apply(base.text, event.text, mode),
+        providerId: event.providerId ?? base.providerId,
+        modelId: event.modelId ?? base.modelId,
         updatedAt: event.at ?? state.updatedAt
       };
     }
-    case 'round.answer':
+    case 'round.answer': {
+      const roundId = event.roundId ?? state.roundId;
+      const callId = event.modelCallId ?? event.streamId;
       return {
         ...state,
-        roundId: event.roundId ?? state.roundId,
-        settledRoundId: event.roundId ?? state.settledRoundId,
+        roundId,
+        settledRoundId: callId ? null : roundId,
+        settledCallIds: callId && !state.settledCallIds.includes(callId)
+          ? [...state.settledCallIds, callId]
+          : state.settledCallIds,
         reasoning: '',
         text: '',
         updatedAt: event.at ?? state.updatedAt
       };
+    }
+    case 'task.model.call.finished':
+      if (event.roundId === state.roundId && event.callId === state.streamId) {
+        return {
+          ...state,
+          settledCallIds: event.callId && !state.settledCallIds.includes(event.callId)
+            ? [...state.settledCallIds, event.callId]
+            : state.settledCallIds,
+          reasoning: '',
+          text: '',
+          updatedAt: event.at ?? state.updatedAt
+        };
+      }
+      return state;
     case 'task.completed':
     case 'task.failed':
     case 'task.cancelled':
@@ -105,6 +141,7 @@ export function isLive(state: TaskStreamState): boolean {
   return (
     state.roundId !== null &&
     state.settledRoundId !== state.roundId &&
+    !state.settledCallIds.includes(state.streamId ?? '') &&
     (state.reasoning.length > 0 || state.text.length > 0)
   );
 }
@@ -151,6 +188,8 @@ export interface TaskMemberUsage {
 
 export interface TaskMemberStream {
   memberId: string;
+  /** 同一轮的目标理解与计划生成是两次真实调用，分卡保留。 */
+  purpose?: ModelCallPurpose;
   label: string;
   status: TaskMemberStatus;
   roundId: string | null;
@@ -168,6 +207,11 @@ export interface TaskMemberStream {
   reasoningSupported: boolean;
   /** 是否给过 token 用量。CLI 与网页通常没有，这是事实。 */
   tokenSupported: boolean;
+}
+
+/** 成员卡的稳定身份：同一模型在同一轮的目标理解与计划生成是两路输出。 */
+export function taskMemberKey(member: Pick<TaskMemberStream, 'roundId' | 'memberId' | 'purpose'>): string {
+  return `${member.roundId ?? 'no-round'}::${member.memberId}::${member.purpose ?? 'legacy'}`;
 }
 
 /** 成员事件的最小形状：`reduceTaskMembers` 不依赖完整 AgentEvent，便于测试。 */
@@ -189,6 +233,9 @@ export interface TaskMemberEvent {
   usage?: TaskMemberUsage | null;
   streamId?: string;
   modelCallId?: string;
+  callId?: string;
+  /** 其它 AgentEvent 也有同名 purpose 字段；这里只取模型调用用途。 */
+  purpose?: string;
   reset?: boolean;
   mode?: 'snapshot' | 'delta';
 }
@@ -196,14 +243,16 @@ export interface TaskMemberEvent {
 function upsertMember(
   members: readonly TaskMemberStream[],
   memberId: string,
-  patch?: Partial<TaskMemberStream>
+  patch?: Partial<TaskMemberStream>,
+  purpose?: ModelCallPurpose
 ): TaskMemberStream[] {
-  const index = members.findIndex(item => item.memberId === memberId);
+  const index = members.findIndex(item => item.memberId === memberId && item.purpose === purpose);
   if (index < 0) {
     return [
       ...members,
       {
         memberId,
+        purpose,
         label: memberId,
         status: 'preparing',
         roundId: null,
@@ -234,7 +283,7 @@ function ordered(members: readonly TaskMemberStream[]): TaskMemberStream[] {
 }
 
 /**
- * 把事件折成「每个成员一张卡」。
+ * 把事件折成「每个成员每次真实调用一张卡」。
  *
  * 为什么不是增量 reducer 的 Map：渲染层拿到的是完整事件列表（刷新后要重建），
  * 而 Map 在 React 里做不可变更新又容易漏；这里统一返回数组，排序稳定。
@@ -247,6 +296,7 @@ export function reduceTaskMembers(
   event: TaskMemberEvent
 ): TaskMemberStream[] {
   const at = event.at ?? Date.now();
+  const purpose = event.purpose as ModelCallPurpose | undefined;
   if (event.type === 'round.started') {
     // 新一轮开始：上一轮的卡片属于上一轮，清掉，避免同一成员被两次回答混在一起。
     return [];
@@ -263,7 +313,7 @@ export function reduceTaskMembers(
         startedAt: event.startedAt ?? at,
         updatedAt: at,
         error: null
-      });
+      }, purpose);
     }
     if (status === 'answered') {
       return upsertMember(members, memberId, {
@@ -274,7 +324,7 @@ export function reduceTaskMembers(
         durationMs: event.durationMs ?? null,
         usage: event.usage ?? null,
         tokenSupported: Boolean(event.usage)
-      });
+      }, purpose);
     }
     if (status === 'failed' || status === 'cancelled') {
       return upsertMember(members, memberId, {
@@ -283,7 +333,7 @@ export function reduceTaskMembers(
         error: event.error ?? null,
         updatedAt: at,
         durationMs: event.durationMs ?? null
-      });
+      }, purpose);
     }
     return [...members];
   }
@@ -292,7 +342,7 @@ export function reduceTaskMembers(
     // 旧事件没有 participantId：归到「单成员」语义，由 live 那一份负责，
     // 这里不凭空造一个叫 undefined 的成员。
     if (!memberId) return [...members];
-    const current = members.find(item => item.memberId === memberId);
+    const current = members.find(item => item.memberId === memberId && item.purpose === purpose);
     const mode = event.mode ?? 'snapshot';
     const reset = event.reset === true;
     const merge = (existing: string, incoming: string | undefined): string => {
@@ -315,12 +365,12 @@ export function reduceTaskMembers(
       modelId: event.modelId ?? current?.modelId ?? null,
       reasoningSupported: current?.reasoningSupported === true || Boolean(event.reasoning),
       label: current?.label ?? event.modelId ?? event.providerId ?? memberId
-    });
+    }, purpose);
   }
   if (event.type === 'round.answer') {
     const memberId = event.participantId;
     if (!memberId) return [...members];
-    const current = members.find(item => item.memberId === memberId);
+    const current = members.find(item => item.memberId === memberId && item.purpose === purpose);
     return upsertMember(members, memberId, {
       status: 'completed',
       // round.answer 是这一轮的最终回答；同一成员的 delta 可能已经把全文拼好了，
@@ -328,7 +378,27 @@ export function reduceTaskMembers(
       text: event.text ?? current?.text ?? '',
       updatedAt: at,
       durationMs: current?.startedAt ? at - current.startedAt : current?.durationMs ?? null
-    });
+    }, purpose);
+  }
+  if (event.type === 'task.model.call.finished') {
+    const memberId = event.participantId;
+    if (!memberId) return [...members];
+    const current = members.find(item => item.memberId === memberId && item.purpose === purpose);
+    if (!current) return [...members];
+    const status: TaskMemberStatus = event.status === 'completed'
+      ? 'completed'
+      : event.status === 'cancelled'
+        ? 'cancelled'
+        : event.status === 'interrupted'
+          ? 'interrupted'
+          : 'failed';
+    return upsertMember(members, memberId, {
+      status,
+      error: event.error ?? null,
+      modelCallId: event.callId ?? current.modelCallId,
+      updatedAt: at,
+      durationMs: current.startedAt ? at - current.startedAt : current.durationMs
+    }, purpose);
   }
   if (event.type === 'task.cancelled') {
     return members.map(member =>

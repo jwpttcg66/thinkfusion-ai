@@ -2631,11 +2631,11 @@ export default function App() {
                 {derived.modelTrace.some(item => item.reasoning.trim()) && (
                   <details className="card reasoning-history">
                     <summary>
-                      思考过程（{derived.modelTrace.filter(item => item.reasoning.trim()).length} 轮）
+                      思考过程（{derived.modelTrace.filter(item => item.reasoning.trim()).length} 次调用）
                     </summary>
                     {derived.modelTrace.filter(item => item.reasoning.trim()).map(item => (
-                      <section key={item.roundId}>
-                        <h5>{item.roundId.slice(0, 8)}</h5>
+                      <section key={item.callId ?? item.roundId}>
+                        <h5>{(item.callId ?? item.roundId).slice(0, 8)}</h5>
                         <pre>{item.reasoning}</pre>
                       </section>
                     ))}
@@ -3097,10 +3097,10 @@ export default function App() {
 
             {activeTask && workbenchTab === 'output' && derived.modelTrace.some(item => item.reasoning.trim()) && (
               <details className="card reasoning-history">
-                <summary>模型思考记录（{derived.modelTrace.filter(item => item.reasoning.trim()).length} 轮）</summary>
+                <summary>模型思考记录（{derived.modelTrace.filter(item => item.reasoning.trim()).length} 次调用）</summary>
                 {derived.modelTrace.filter(item => item.reasoning.trim()).map(item => (
-                  <section key={item.roundId}>
-                    <h5>{item.roundId.slice(0, 8)}</h5>
+                  <section key={item.callId ?? item.roundId}>
+                    <h5>{(item.callId ?? item.roundId).slice(0, 8)}</h5>
                     <pre>{item.reasoning}</pre>
                   </section>
                 ))}

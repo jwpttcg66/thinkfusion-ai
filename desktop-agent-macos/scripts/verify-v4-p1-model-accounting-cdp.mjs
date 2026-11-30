@@ -1,9 +1,9 @@
 /**
- * P1 模型调用/Token 记账真机验收（默认数据目录，CDP 9333）。
+ * V4 目标优先两阶段调用 + P1 模型调用/Token 记账真机验收（默认数据目录，CDP 9333）。
  *
  * 两条短探针：
- * - qoder：设计类任务，走 planning → 五段/辩论（若模型给辩题）→ execution review；
- * - cloud：简单只读任务，走 planning，验证 Provider 真实 token 汇总。
+ * - qoder：设计类任务，走 goal_analysis（用户原话）→ planning → 五段/辩论 → execution review；
+ * - cloud：简单只读任务，走 goal_analysis → planning，验证两跳 Provider 真实 token 汇总。
  *
  * 不设置输出上限，不改提示词，不跑 2 小时长任务。脚本读取真实事件/预算/统计页，
  * 只保存判定汇总，不落原始事件或截图；跑完删除探针任务、会话与临时工作区。
@@ -16,17 +16,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect, sleep } from './lib/cdp.mjs';
+import { isLive, projectTaskMembers, taskMemberKey } from '../out/shared/task-stream.js';
+import { projectTaskView } from '../out/shared/task-view.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const MODE = process.env.ACCOUNTING_MODE ?? 'qoder';
 const TIMEOUT_MS = Number(process.env.ACCOUNTING_TIMEOUT_MS ?? (MODE === 'qoder' ? 1_800_000 : 360_000));
 const OUT_DIR = process.env.ACCOUNTING_OUT_DIR
-  ?? path.join(ROOT, '..', 'docs', 'implementation', 'acceptance', 'v4-p1-model-accounting-20261130', MODE);
-const WORKSPACE = path.join(os.tmpdir(), `tf-p1-accounting-${MODE}-${String(Date.now())}`);
-const TITLE = `P1 记账真机探针（${MODE}）`;
+  ?? path.join(ROOT, '..', 'docs', 'implementation', 'acceptance', 'v4-goal-first-flow-20261130', MODE);
+const WORKSPACE = path.join(os.tmpdir(), `tf-goal-first-${MODE}-${String(Date.now())}`);
+const TITLE = `V4 目标优先真机探针（${MODE}）`;
 
 if (!['qoder', 'cloud'].includes(MODE)) throw new Error(`ACCOUNTING_MODE 只支持 qoder/cloud，收到 ${MODE}`);
 
@@ -41,6 +44,7 @@ const evidence = {
   budget: null,
   task: null,
   ui: null,
+  cleanup: null,
   error: null
 };
 let cdp;
@@ -58,7 +62,9 @@ function summary() {
     stopReason: evidence.stopReason ?? null,
     taskStatus: evidence.task?.status ?? null,
     budget: evidence.budget ?? null,
+    callDurations: evidence.callDurations ?? null,
     ui: evidence.ui ?? null,
+    cleanup: evidence.cleanup ?? null,
     checks: evidence.checks,
     error: evidence.error
   };
@@ -89,7 +95,7 @@ function makeWorkspace() {
   fs.mkdirSync(path.join(WORKSPACE, 'src'), { recursive: true });
   fs.mkdirSync(path.join(WORKSPACE, 'test'), { recursive: true });
   fs.writeFileSync(path.join(WORKSPACE, 'package.json'), JSON.stringify({
-    name: 'p1-accounting-fixture', private: true, type: 'module', scripts: { test: 'node --test' }
+    name: 'goal-first-fixture', private: true, type: 'module', scripts: { test: 'node --test' }
   }, null, 2) + '\n');
   fs.writeFileSync(path.join(WORKSPACE, 'src', 'str.js'), [
     'export function capitalize(text) {',
@@ -177,10 +183,11 @@ try {
   }
   evidence.executionConfig = executionConfig;
   evidence.prompt = prompt;
+  const permissionPreset = MODE === 'qoder' ? 'workspace-write' : 'read-only';
 
   const submitted = await ev(`window.agentAPI.submitConversation(${JSON.stringify({
     text: prompt,
-    permissionPreset: MODE === 'qoder' ? 'workspace-write' : 'read-only',
+    permissionPreset,
     workspaceRoot: WORKSPACE,
     workspaceMode: 'engineering',
     executionConfig,
@@ -289,6 +296,65 @@ try {
     if (typeof usage?.totalTokens === 'number') return sum + usage.totalTokens;
     return sum;
   }, 0);
+  evidence.callDurations = Object.fromEntries(startedIds.map(callId => {
+    const start = started.find(event => event.callId === callId);
+    const end = finished.find(event => event.callId === callId);
+    return [callId, {
+      purpose: start?.purpose ?? null,
+      durationMs: start && end ? end.at - start.at : null
+    }];
+  }));
+
+  const goalStarts = started.filter(event => event.purpose === 'goal_analysis');
+  const expectedInputHash = createHash('sha256').update(prompt).digest('hex');
+  note('goal-input-verbatim', goalStarts.length > 0 && goalStarts.every(event =>
+    event.inputChars === prompt.length && event.inputHash === expectedInputHash),
+  `chars=${String(prompt.length)} hash=${expectedInputHash} actual=${JSON.stringify(goalStarts.map(event => ({ chars: event.inputChars, hash: event.inputHash })))}`);
+  note('goal-response-before-plan', (() => {
+    const goal = finished.find(event => event.purpose === 'goal_analysis' && event.status === 'completed');
+    const plan = started.find(event => event.purpose === 'planning');
+    const answer = evidence.events.find(event => event.type === 'round.answer'
+      && event.taskId === taskId && event.purpose === 'goal_analysis');
+    const ready = evidence.events.find(event => event.type === 'plan.ready' && event.taskId === taskId);
+    return Boolean(goal && plan && answer && ready && goal.at <= answer.at && answer.at <= plan.at && plan.at <= ready.at);
+  })(), `calls=${JSON.stringify(evidence.callDurations)}`);
+  note('plan-input-carries-goal-response', (() => {
+    const roundId = goalStarts[0]?.roundId;
+    const goalCall = finished.find(event => event.purpose === 'goal_analysis'
+      && event.roundId === roundId && event.status === 'completed');
+    const answer = evidence.events.find(event => event.type === 'round.answer'
+      && event.taskId === taskId && event.roundId === roundId && event.purpose === 'goal_analysis');
+    const planningStarts = started.filter(event => event.purpose === 'planning' && event.roundId === roundId);
+    if (!goalCall || !answer) return false;
+    const responseHash = createHash('sha256').update(answer.text).digest('hex');
+    evidence.planResponseHash = responseHash;
+    return answer.modelCallId === goalCall.callId
+      && planningStarts.some(event => event.leadResponseHash === responseHash);
+  })(), `responseHash=${evidence.planResponseHash ?? 'missing'} answerCall=${evidence.events.find(event => event.type === 'round.answer' && event.purpose === 'goal_analysis')?.modelCallId ?? 'missing'}`);
+  note('two-stage-events-tagged', (() => {
+    const roundId = goalStarts[0]?.roundId;
+    const peers = evidence.events.filter(event => event.type === 'round.peer'
+      && event.taskId === taskId && event.roundId === roundId && event.status === 'started');
+    const answers = evidence.events.filter(event => event.type === 'round.answer'
+      && event.taskId === taskId && event.roundId === roundId);
+    return peers.some(event => event.purpose === 'goal_analysis')
+      && peers.some(event => event.purpose === 'planning')
+      && answers.length === 1 && answers[0].purpose === 'goal_analysis';
+  })(), `round=${goalStarts[0]?.roundId ?? 'missing'}`);
+  const taskEvents = evidence.events.filter(event => event.taskId === taskId);
+  const firstRoundId = goalStarts[0]?.roundId;
+  const firstRoundEvents = taskEvents.filter(event =>
+    !('roundId' in event) || !event.roundId || event.roundId === firstRoundId);
+  const projectedMembers = projectTaskMembers(firstRoundEvents);
+  const goalCard = projectedMembers.find(member => member.roundId === firstRoundId && member.purpose === 'goal_analysis');
+  const planCard = projectedMembers.find(member => member.roundId === firstRoundId && member.purpose === 'planning');
+  const goalAnswer = taskEvents.find(event => event.type === 'round.answer' && event.roundId === firstRoundId && event.purpose === 'goal_analysis');
+  note('member-cards-purpose-scoped', Boolean(goalCard && planCard
+    && goalCard.status === 'completed' && planCard.status === 'completed'
+    && goalCard.text === goalAnswer?.text
+    && taskMemberKey(goalCard) !== taskMemberKey(planCard)),
+  `cards=${JSON.stringify(projectedMembers.map(member => ({ purpose: member.purpose, status: member.status, chars: member.text.length })))}`);
+  note('planning-live-settled', !isLive(projectTaskView(taskEvents).live), '第二跳 finished 后 live 必须收口');
 
   note('sample-reached-target', stopReason === (MODE === 'qoder' ? 'review.ready' : 'plan.ready'), `stop=${stopReason} status=${evidence.task?.status ?? 'unknown'}`);
   note('logical-calls-paired', startedIds.length > 0 && unsettled.length === 0 && startedIds.length === finishedIds.length,
@@ -299,14 +365,15 @@ try {
     `expected=${expectedSource} actual=${JSON.stringify([...new Set(started.map(event => event.sourceType))])}`);
   if (MODE === 'qoder') {
     const completedPurposes = new Set(finished.filter(event => event.status === 'completed').map(event => event.purpose));
-    note('planning-and-review-recorded', completedPurposes.has('planning') && completedPurposes.has('execution_review'),
+    note('goal-planning-and-review-recorded', completedPurposes.has('goal_analysis') && completedPurposes.has('planning') && completedPurposes.has('execution_review'),
       `purposes=${JSON.stringify([...completedPurposes])}`);
     note('cli-token-unknown', evidence.budget?.state?.usage?.tokens === null,
       `tokens=${JSON.stringify(evidence.budget?.state?.usage?.tokens ?? null)}`);
   } else {
-    const planning = finished.find(event => event.purpose === 'planning' && event.status === 'completed');
-    note('provider-token-known', typeof planning?.usage?.inputTokens === 'number' && typeof planning?.usage?.outputTokens === 'number',
-      `usage=${JSON.stringify(planning?.usage ?? null)}`);
+    const core = finished.filter(event => event.status === 'completed' && ['goal_analysis', 'planning'].includes(event.purpose));
+    note('provider-token-known', core.length === 2 && core.every(event =>
+      typeof event.usage?.inputTokens === 'number' && typeof event.usage?.outputTokens === 'number'),
+      `usage=${JSON.stringify(core.map(event => ({ purpose: event.purpose, usage: event.usage })))}`);
     note('budget-token-sum-matches', evidence.budget?.state?.usage?.tokens === tokenSum,
       `budget=${JSON.stringify(evidence.budget?.state?.usage?.tokens ?? null)} sum=${String(tokenSum)}`);
   }
@@ -314,26 +381,32 @@ try {
     && evidence.ui.rows.some(row => row.includes('模型调用') && row.includes(String(startedIds.length)))
     && evidence.ui.rows.some(row => row.includes('Token') && (MODE === 'qoder' ? row.includes('未记账') : row.includes(String(tokenSum)))),
     `ui=${JSON.stringify(evidence.ui).slice(0, 700)}`);
-
-  fs.writeFileSync(path.join(OUT_DIR, 'summary.json'), JSON.stringify(summary(), null, 2));
 } catch (error) {
   evidence.error = error instanceof Error ? error.stack ?? error.message : String(error);
   console.error(evidence.error);
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(path.join(OUT_DIR, 'summary.json'), JSON.stringify(summary(), null, 2));
   process.exitCode = 1;
 } finally {
+  let taskDeleted = taskId ? false : true;
+  let conversationDeleted = conversationId ? false : true;
   if (cdp) {
     if (taskId) {
       await ev(`window.agentAPI.cancelTask(${JSON.stringify(taskId)})`).catch(() => null);
       await sleep(500);
       await ev(`window.agentAPI.deleteTask(${JSON.stringify(taskId)})`).catch(() => null);
+      taskDeleted = !(await ev(`window.agentAPI.getTask(${JSON.stringify(taskId)})`).catch(() => null));
     }
     if (conversationId) {
       await ev(`window.agentAPI.deleteConversation(${JSON.stringify(conversationId)})`).catch(() => null);
+      conversationDeleted = !(await ev(`window.agentAPI.getConversation(${JSON.stringify(conversationId)})`).catch(() => null));
     }
   }
   fs.rmSync(WORKSPACE, { recursive: true, force: true });
+  const workspaceDeleted = !fs.existsSync(WORKSPACE);
+  evidence.cleanup = { taskDeleted, conversationDeleted, workspaceDeleted };
+  note('probe-cleaned', taskDeleted && conversationDeleted && workspaceDeleted,
+    `task=${String(taskDeleted)} conversation=${String(conversationDeleted)} workspace=${String(workspaceDeleted)}`);
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(path.join(OUT_DIR, 'summary.json'), JSON.stringify(summary(), null, 2));
   cdp?.close();
 }
 

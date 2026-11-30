@@ -45,6 +45,72 @@ test('流式 live 并进已有的主导卡，不再另起一张 lead 卡', () =>
   assert.equal(members[0].status, 'streaming');
 });
 
+test('目标回复与计划生成分开成卡，第二跳结束不再把主导卡留在输出中', () => {
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'user_prompt'),
+    peer(1100, 'r1', 'lead', '主导', 'started', { purpose: 'goal_analysis' }),
+    { type: 'task.model.call.started', at: 1101, taskId: task, roundId: 'r1', callId: 'goal', requestId: 'goal', purpose: 'goal_analysis', sourceType: 'cloud', participantId: 'lead' },
+    { type: 'round.delta', at: 1200, taskId: task, roundId: 'r1', participantId: 'lead', streamId: 'goal', text: '目标回复', purpose: 'goal_analysis' },
+    { type: 'task.model.call.finished', at: 1300, taskId: task, roundId: 'r1', callId: 'goal', requestId: 'goal', purpose: 'goal_analysis', sourceType: 'cloud', participantId: 'lead', status: 'completed' },
+    { type: 'round.answer', at: 1301, taskId: task, roundId: 'r1', participantId: 'lead', modelCallId: 'goal', text: '目标回复', purpose: 'goal_analysis' },
+    peer(1400, 'r1', 'lead', '主导', 'started', { purpose: 'planning' }),
+    { type: 'task.model.call.started', at: 1401, taskId: task, roundId: 'r1', callId: 'plan', requestId: 'plan', purpose: 'planning', sourceType: 'cloud', participantId: 'lead' },
+    { type: 'round.delta', at: 1500, taskId: task, roundId: 'r1', participantId: 'lead', streamId: 'plan', text: '计划原文', purpose: 'planning' },
+    { type: 'task.model.call.finished', at: 1600, taskId: task, roundId: 'r1', callId: 'plan', requestId: 'plan', purpose: 'planning', sourceType: 'cloud', participantId: 'lead', status: 'completed' }
+  ]);
+  const members = entries.filter(entry => entry.kind === 'member');
+  assert.equal(members.length, 2);
+  assert.deepEqual(members.map(member => member.purpose), ['goal_analysis', 'planning']);
+  assert.deepEqual(members.map(member => member.text), ['目标回复', '计划原文']);
+  assert.ok(members.every(member => member.status === 'completed'));
+});
+
+test('目标 answer 不压制同轮计划调的 live 快照', () => {
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'user_prompt'),
+    peer(1100, 'r1', 'lead', '主导', 'started', { purpose: 'goal_analysis' }),
+    { type: 'round.answer', at: 1200, taskId: task, roundId: 'r1', participantId: 'lead', modelCallId: 'goal', text: '目标回复', purpose: 'goal_analysis' },
+    peer(1300, 'r1', 'lead', '主导', 'started', { purpose: 'planning' }),
+    { type: 'round.delta', at: 1400, taskId: task, roundId: 'r1', participantId: 'lead', streamId: 'plan', text: '计划旧快照', purpose: 'planning' }
+  ], {
+    live: { roundId: 'r1', streamId: 'plan', text: '计划新快照', reasoning: '规划推理', providerId: null, modelId: null }
+  });
+  const plan = entries.find(entry => entry.kind === 'member' && entry.purpose === 'planning');
+  assert.equal(plan?.text, '计划新快照');
+  assert.equal(plan?.reasoning, '规划推理');
+  assert.equal(plan?.status, 'streaming');
+});
+
+test('多成员 live 按 streamId 归属，不把旁听文本写进主导卡', () => {
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'user_prompt'),
+    peer(1100, 'r1', 'lead', '主导', 'started', { purpose: 'planning' }),
+    peer(1200, 'r1', 'peer', '旁听', 'started', { purpose: 'planning' }),
+    { type: 'round.delta', at: 1300, taskId: task, roundId: 'r1', participantId: 'lead', streamId: 'lead-call', text: '主导原文', purpose: 'planning' },
+    { type: 'round.delta', at: 1400, taskId: task, roundId: 'r1', participantId: 'peer', streamId: 'peer-call', text: '旁听旧快照', purpose: 'planning' }
+  ], {
+    live: { roundId: 'r1', streamId: 'peer-call', text: '旁听新快照', reasoning: '旁听推理', providerId: null, modelId: null }
+  });
+  const lead = entries.find(entry => entry.kind === 'member' && entry.memberId === 'lead');
+  const peerCard = entries.find(entry => entry.kind === 'member' && entry.memberId === 'peer');
+  assert.equal(lead?.text, '主导原文');
+  assert.equal(peerCard?.text, '旁听新快照');
+  assert.equal(peerCard?.reasoning, '旁听推理');
+});
+
+test('普通规划轮同 purpose 的 delta 与 answer 只收一张卡', () => {
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'plan_repair'),
+    peer(1100, 'r1', 'lead', '主导', 'started', { purpose: 'plan_repair' }),
+    { type: 'round.delta', at: 1200, taskId: task, roundId: 'r1', participantId: 'lead', text: '半份计划', purpose: 'plan_repair' },
+    { type: 'round.answer', at: 1300, taskId: task, roundId: 'r1', participantId: 'lead', text: '最终计划', purpose: 'plan_repair' }
+  ]);
+  const members = entries.filter(entry => entry.kind === 'member');
+  assert.equal(members.length, 1);
+  assert.equal(members[0].status, 'completed');
+  assert.equal(members[0].text, '最终计划');
+});
+
 test('两轮同名成员各留一条：第 2 轮不覆盖第 1 轮', () => {
   const entries = buildTaskConversation([
     roundStart(1000, 'r1', 1, 'user_prompt'),

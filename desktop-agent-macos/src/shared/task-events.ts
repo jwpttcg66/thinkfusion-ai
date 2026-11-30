@@ -21,8 +21,10 @@ export function phaseOfEvent(event: AgentEvent['type'] | AgentEvent): TaskEventP
   const type = typeof event === 'string' ? event : event.type;
   if (typeof event !== 'string' &&
       (event.type === 'task.model.call.started' || event.type === 'task.model.call.finished')) {
+    if (event.purpose === 'goal_analysis') return 'understanding';
     return event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' : 'review';
   }
+  if (typeof event !== 'string' && 'purpose' in event && event.purpose === 'goal_analysis') return 'understanding';
   switch (type) {
     case 'task.updated': return 'understanding';
     case 'round.started':

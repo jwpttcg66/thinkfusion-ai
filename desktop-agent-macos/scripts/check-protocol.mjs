@@ -240,6 +240,19 @@ test('initial prompt carries ids, tools and workspace', () => {
   assert.match(prompt, /基准目录/);
 });
 
+test('计划提示把主导模型回复作为数据，保留用户原话与协议契约', () => {
+  const prompt = buildInitialPrompt({
+    prompt: '用户原话', taskId: TASK, roundId: ROUND,
+    permissionPreset: 'read-only', workspaceRoot: '/tmp/ws',
+    allowedTools: ['fs.readFile'], maxSteps: 30,
+    leadResponse: '主导模型先理解了目标，建议读取 README。'
+  });
+  assert.match(prompt, /主导模型回复/);
+  assert.match(prompt, /主导模型先理解了目标，建议读取 README。/);
+  assert.match(prompt, /用户任务：\n用户原话/);
+  assert.match(prompt, /desktop-agent\/v1/);
+});
+
 test('report prompt embeds the structured report', () => {
   const prompt = buildReportPrompt({
     taskId: TASK,

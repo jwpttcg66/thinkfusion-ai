@@ -1,0 +1,155 @@
+{
+  "startedAt": "2026-11-30T03:59:43.735Z",
+  "mode": "qoder",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "timeoutMs": 1200000,
+  "taskId": "3fbc6809-040d-4143-8df8-e5bc76566016",
+  "conversationId": "d41f80e4-b146-45ea-bdd2-4f6240eeac42",
+  "stopReason": "review.ready",
+  "taskStatus": "cancelled",
+  "budget": {
+    "budget": {
+      "maxRounds": 20
+    },
+    "state": {
+      "exceeded": [],
+      "unknowns": [],
+      "tokenAccounting": "unknown",
+      "usage": {
+        "rounds": 2,
+        "modelCalls": 7,
+        "tokens": null
+      },
+      "limits": {
+        "maxRounds": 20,
+        "maxModelCalls": null,
+        "maxTokens": null
+      }
+    },
+    "gate": {
+      "ok": true,
+      "reason": "轮数 2/20",
+      "blockedBy": []
+    }
+  },
+  "callDurations": {
+    "acfb0a29-0a87-4fb6-a25c-37340906c9dd": {
+      "purpose": "goal_analysis",
+      "durationMs": 82554
+    },
+    "adec30ce-5c68-41d0-ad22-54ec5849da67": {
+      "purpose": "planning",
+      "durationMs": 75576
+    },
+    "42e395db-5966-4e60-a6cd-281a3b94119e": {
+      "purpose": "plan_review_lead",
+      "durationMs": 36821
+    },
+    "2ef378b5-0731-436d-8f20-82d116e6dc5e": {
+      "purpose": "debate_analysis",
+      "durationMs": 83956
+    },
+    "56a42510-73ba-4354-b20f-871a535d0ce8": {
+      "purpose": "debate_challenge",
+      "durationMs": 120029
+    },
+    "494feefa-61c9-4a09-b0ae-edaae8227f5c": {
+      "purpose": "execution_review",
+      "durationMs": 35423
+    },
+    "d567fe22-9315-44f7-95fd-3795e7e8f8e6": {
+      "purpose": "planning",
+      "durationMs": 836
+    }
+  },
+  "ui": {
+    "selected": true,
+    "tabOpened": true,
+    "cardFound": true,
+    "text": "预算 仍可开新一轮 轮数 2/20 模型调用 7 Token 未记账 判定用的数 轮数 1/20",
+    "rows": [
+      "轮数 2/20",
+      "模型调用 7",
+      "Token 未记账",
+      "判定用的数 轮数 1/20"
+    ]
+  },
+  "cleanup": {
+    "taskDeleted": true,
+    "conversationDeleted": true,
+    "workspaceDeleted": true
+  },
+  "checks": {
+    "goal-input-verbatim": {
+      "ok": true,
+      "detail": "chars=295 hash=a314100fda3a6622f48b2c64204ee13f1ef10f2265bf4a5a697bc57f13fd383a actual=[{\"chars\":295,\"hash\":\"a314100fda3a6622f48b2c64204ee13f1ef10f2265bf4a5a697bc57f13fd383a\"}]",
+      "at": "2026-11-30T04:12:07.080Z"
+    },
+    "goal-response-before-plan": {
+      "ok": true,
+      "detail": "calls={\"acfb0a29-0a87-4fb6-a25c-37340906c9dd\":{\"purpose\":\"goal_analysis\",\"durationMs\":82554},\"adec30ce-5c68-41d0-ad22-54ec5849da67\":{\"purpose\":\"planning\",\"durationMs\":75576},\"42e395db-5966-4e60-a6cd-281a3b94119e\":{\"purpose\":\"plan_review_lead\",\"durationMs\":36821},\"2ef378b5-0731-436d-8f20-82d116e6dc5e\":{\"purpose\":\"debate_analysis\",\"durationMs\":83956},\"56a42510-73ba-4354-b20f-871a535d0ce8\":{\"purpose\":\"debate_challenge\",\"durationMs\":120029},\"494feefa-61c9-4a09-b0ae-edaae8227f5c\":{\"purpose\":\"execution_review\",\"durationMs\":35423},\"d567fe22-9315-44f7-95fd-3795e7e8f8e6\":{\"purpose\":\"planning\",\"durationMs\":836}}",
+      "at": "2026-11-30T04:12:07.080Z"
+    },
+    "plan-input-carries-goal-response": {
+      "ok": true,
+      "detail": "responseHash=e2ee16f03301c4f60ff7bf8ff01eaa643ffe263e05524715b54d8d44301c5c1e answerCall=acfb0a29-0a87-4fb6-a25c-37340906c9dd",
+      "at": "2026-11-30T04:12:07.080Z"
+    },
+    "two-stage-events-tagged": {
+      "ok": true,
+      "detail": "round=195f6eae-6b04-4ee4-b948-c54ba00a7f92",
+      "at": "2026-11-30T04:12:07.080Z"
+    },
+    "member-cards-purpose-scoped": {
+      "ok": true,
+      "detail": "cards=[{\"purpose\":\"goal_analysis\",\"status\":\"completed\",\"chars\":1950},{\"purpose\":\"planning\",\"status\":\"completed\",\"chars\":7876},{\"status\":\"completed\",\"chars\":1534}]",
+      "at": "2026-11-30T04:12:07.080Z"
+    },
+    "planning-live-settled": {
+      "ok": true,
+      "detail": "第二跳 finished 后 live 必须收口",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "sample-reached-target": {
+      "ok": true,
+      "detail": "stop=review.ready status=cancelled",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "logical-calls-paired": {
+      "ok": true,
+      "detail": "started=7 finished=7 unsettled=[]",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "budget-count-matches-events": {
+      "ok": true,
+      "detail": "budget={\"rounds\":2,\"modelCalls\":7,\"tokens\":null} events=7",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "source-type-truthful": {
+      "ok": true,
+      "detail": "expected=cli actual=[\"cli\"]",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "goal-planning-and-review-recorded": {
+      "ok": true,
+      "detail": "purposes=[\"goal_analysis\",\"planning\",\"plan_review_lead\",\"debate_analysis\",\"execution_review\"]",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "cli-token-unknown": {
+      "ok": true,
+      "detail": "tokens=null",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "stats-card-reads-authoritative-budget": {
+      "ok": true,
+      "detail": "ui={\"selected\":true,\"tabOpened\":true,\"cardFound\":true,\"text\":\"预算 仍可开新一轮 轮数 2/20 模型调用 7 Token 未记账 判定用的数 轮数 1/20\",\"rows\":[\"轮数 2/20\",\"模型调用 7\",\"Token 未记账\",\"判定用的数 轮数 1/20\"]}",
+      "at": "2026-11-30T04:12:07.081Z"
+    },
+    "probe-cleaned": {
+      "ok": true,
+      "detail": "task=true conversation=true workspace=true",
+      "at": "2026-11-30T04:12:07.972Z"
+    }
+  },
+  "error": null
+}

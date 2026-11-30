@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { reduceTaskMembers, projectTaskMembers } from '../out-test/shared/task-stream.js';
+import { reduceTaskMembers, projectTaskMembers, taskMemberKey } from '../out-test/shared/task-stream.js';
 
 /**
  * 多成员独立输出（V2.1 §10.1-2/3/4/11）。
@@ -89,6 +90,42 @@ test('有 usage 时 tokenSupported 为真；有 reasoning 时 reasoningSupported
   assert.equal(m.tokenSupported, true);
   assert.equal(m.usage.totalTokens, 42);
   assert.equal(n.reasoningSupported, true);
+});
+
+test('修复、报告与补充回答轮的同 purpose 输出只收一张卡', () => {
+  for (const [inputType, purpose] of [
+    ['plan_repair', 'plan_repair'],
+    ['execution_report', 'planning'],
+    ['clarification_answer', 'planning']
+  ]) {
+    const members = projectTaskMembers([
+      { type: 'round.started', at: 0, roundId: 'r', inputType },
+      { type: 'round.peer', at: 1, roundId: 'r', memberId: 'lead', label: 'Lead', status: 'started', purpose },
+      { type: 'round.delta', at: 2, roundId: 'r', participantId: 'lead', text: '半份计划', purpose },
+      { type: 'round.answer', at: 3, roundId: 'r', participantId: 'lead', text: '最终计划', purpose }
+    ]);
+    assert.equal(members.length, 1, `${inputType} 不应出现第二张无 purpose 卡`);
+    assert.equal(members[0].status, 'completed');
+    assert.equal(members[0].text, '最终计划');
+  }
+});
+
+test('成员卡 key 区分同轮用途，不随 modelCallId 变化', () => {
+  const goal = { roundId: 'r', memberId: 'lead', purpose: 'goal_analysis', modelCallId: 'goal' };
+  const plan = { roundId: 'r', memberId: 'lead', purpose: 'planning', modelCallId: 'plan' };
+  assert.notEqual(taskMemberKey(goal), taskMemberKey(plan));
+  assert.equal(taskMemberKey(goal), taskMemberKey({ ...goal, modelCallId: 'goal-retry' }));
+});
+
+test('成员卡与统计 UI 使用 purpose 稳定 key，并标明用途', () => {
+  const grid = readFileSync(new URL('../src/renderer/src/components/engineering/ModelOutputGrid.tsx', import.meta.url), 'utf8');
+  const stats = readFileSync(new URL('../src/renderer/src/components/engineering/TaskStats.tsx', import.meta.url), 'utf8');
+  assert.match(grid, /key=\{taskMemberKey\(member\)\}/);
+  assert.match(grid, /PURPOSE_LABEL\[member\.purpose\]/);
+  assert.doesNotMatch(grid, /key=\{member\.memberId\}/);
+  assert.match(stats, /key=\{taskMemberKey\(member\)\}/);
+  assert.match(stats, /按输出通道/);
+  assert.doesNotMatch(stats, /key=\{member\.memberId\}/);
 });
 
 test('新一轮清空上一轮卡片', () => {

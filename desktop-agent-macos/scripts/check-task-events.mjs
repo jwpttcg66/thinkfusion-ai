@@ -22,10 +22,14 @@ test('模型调用事件按真实用途归入规划或评审阶段', () => {
     sourceType: 'cloud', purpose: 'planning'
   };
   assert.equal(phaseOfEvent(call), 'planning');
+  assert.equal(phaseOfEvent({ ...call, purpose: 'goal_analysis' }), 'understanding');
   assert.equal(phaseOfEvent({ ...call, purpose: 'plan_repair' }), 'planning');
   assert.equal(phaseOfEvent({ ...call, purpose: 'plan_review_lead' }), 'review');
   assert.equal(phaseOfEvent({ ...call, purpose: 'debate_challenge' }), 'review');
   assert.equal(phaseOfEvent({ ...call, purpose: 'execution_review' }), 'review');
+  assert.equal(phaseOfEvent({ type: 'round.answer', purpose: 'goal_analysis' }), 'understanding');
+  assert.equal(phaseOfEvent({ type: 'round.delta', purpose: 'goal_analysis' }), 'understanding');
+  assert.equal(phaseOfEvent({ type: 'round.peer', purpose: 'planning' }), 'planning');
 });
 
 test('phase 映射覆盖关键阶段', () => {

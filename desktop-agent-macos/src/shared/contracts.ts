@@ -1894,6 +1894,7 @@ export interface OrphanCleanup {
 }
 
 export type ModelCallPurpose =
+  | 'goal_analysis'
   | 'planning'
   | 'plan_repair'
   | 'plan_review_lead'
@@ -1925,6 +1926,12 @@ export type AgentEvent = AgentEventBase &
         sourceType: ModelCallSourceType;
         providerId?: string;
         modelId?: string;
+        participantId?: string;
+        /** 实际送入模型的字符数与 SHA-256；用于核对原话直达，不复制 prompt。 */
+        inputChars?: number;
+        inputHash?: string;
+        /** 计划生成调用所依据的主导回复哈希；不复制回复正文。 */
+        leadResponseHash?: string;
       }
     | {
         type: 'task.model.call.finished';
@@ -1943,11 +1950,12 @@ export type AgentEvent = AgentEventBase &
         outputChars?: number;
         reasoningChars?: number;
         error?: string;
+        participantId?: string;
       }
     | { type: 'task.updated'; task: AgentTask }
     | { type: 'round.started'; taskId: string; roundId: string; roundNumber: number; inputType: AgentRound['inputType']; modelCallId?: string }
-    | { type: 'round.answer'; taskId: string; roundId: string; text: string; modelCallId?: string }
-    | { type: 'round.delta'; taskId: string; roundId: string; streamId?: string; modelCallId?: string; text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string }
+    | { type: 'round.answer'; taskId: string; roundId: string; text: string; modelCallId?: string; purpose?: ModelCallPurpose }
+    | { type: 'round.delta'; taskId: string; roundId: string; streamId?: string; modelCallId?: string; text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string; purpose?: ModelCallPurpose }
     /**
      * 并行参与本轮提问的成员（主导之外的模型 / CLI / 网页通道）。
      *
@@ -1978,6 +1986,8 @@ export type AgentEvent = AgentEventBase &
         providerId?: string;
         modelId?: string;
         usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | null;
+        /** 同一轮内区分目标理解与计划生成；旧事件没有此字段。 */
+        purpose?: ModelCallPurpose;
       }
     | { type: 'plan.ready'; taskId: string; roundId: string; plan: PlanPreview }
     | { type: 'plan.invalid'; taskId: string; roundId: string; error: string }

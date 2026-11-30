@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentEvent, AgentTask } from '../../../../shared/contracts';
+import type { AgentEvent, AgentTask, ModelCallPurpose } from '../../../../shared/contracts';
 import type { ObservabilityEvent } from '../../../../shared/observability';
-import { TASK_MEMBER_STATUS_LABEL, type TaskMemberStream } from '../../../../shared/task-stream';
+import { TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '../../../../shared/task-stream';
 import { BUDGET_DIMENSION_TEXT } from '../../../../shared/task-budget';
 import type { TaskBudgetView } from '../../../../shared/task-budget-api';
 import { autoContinueOf } from '../../../../shared/task-continue';
@@ -13,6 +13,12 @@ import { autoContinueOf } from '../../../../shared/task-continue';
  * 估算，也不把「没给的数据」补成 0。CLI 与网页不返回 token，那就写「未提供」；
  * 一个 0 会被读成「这个模型没花 token」，那是假话。
  */
+
+const PURPOSE_LABEL: Partial<Record<ModelCallPurpose, string>> = {
+  goal_analysis: '目标理解',
+  planning: '计划生成',
+  plan_repair: '计划修正'
+};
 
 const STATUS_LABEL: Record<AgentTask['status'], string> = {
   created: '已创建',
@@ -311,20 +317,22 @@ export function TaskStats(props: {
 
       <section className="card">
         <div className="card-head">
-          <h2>按模型</h2>
-          <span className="muted">{members.length} 个成员 · 合计 {totalChars} 字符 · {tokenKnown ? `${String(tokens)} tokens` : 'Token：未提供'}</span>
+          <h2>按输出通道</h2>
+          <span className="muted">{members.length} 路输出 · 合计 {totalChars} 字符 · {tokenKnown ? `${String(tokens)} tokens` : 'Token：未提供'}</span>
         </div>
         {members.length === 0 ? (
           <p className="muted">这一轮没有成员身份字段（旧事件），无法按模型分开统计。</p>
         ) : (
           <table className="stats-table">
             <thead>
-              <tr><th>成员</th><th>状态</th><th>耗时</th><th>输出</th><th>Token</th></tr>
+              <tr><th>用途 / 模型</th><th>状态</th><th>耗时</th><th>输出</th><th>Token</th></tr>
             </thead>
             <tbody>
               {members.map(member => (
-                <tr key={member.memberId}>
-                  <td title={member.memberId}>{member.label}</td>
+                <tr key={taskMemberKey(member)}>
+                  <td title={member.memberId}>
+                    {member.purpose && PURPOSE_LABEL[member.purpose] ? `${PURPOSE_LABEL[member.purpose]} · ` : ''}{member.label}
+                  </td>
                   <td>{TASK_MEMBER_STATUS_LABEL[member.status]}</td>
                   <td>{member.durationMs === null ? '未提供' : formatDuration(member.durationMs)}</td>
                   <td>{member.text.length} 字符</td>

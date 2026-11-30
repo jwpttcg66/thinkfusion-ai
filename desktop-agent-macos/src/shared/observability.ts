@@ -62,13 +62,13 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
   if (!taskId) return null;
   const roundId = 'roundId' in event ? event.roundId : undefined;
   const stepId = 'stepId' in event ? event.stepId : undefined;
-  const callId = 'callId' in event ? event.callId : stepId;
+  const callId = 'callId' in event ? event.callId : 'modelCallId' in event ? event.modelCallId : stepId;
   const streamId = 'streamId' in event ? event.streamId : undefined;
   const provider = 'providerId' in event ? event.providerId : undefined;
   const model = 'modelId' in event ? event.modelId : undefined;
   const isModelCall = event.type === 'task.model.call.started' || event.type === 'task.model.call.finished';
   const category = isModelCall
-    ? event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' as const : 'review' as const
+    ? event.purpose === 'goal_analysis' || event.purpose === 'planning' || event.purpose === 'plan_repair' ? 'planning' as const : 'review' as const
     : inferCategory(event.type);
   const isTool = category === 'tool';
   // 成员身份：round.peer 自带 label；其它事件只有 participantId。两者都要能

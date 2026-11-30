@@ -1088,6 +1088,8 @@ export function buildInitialPrompt(input: {
   workspaceRoot: string;
   allowedTools: readonly string[];
   maxSteps: number;
+  /** 主导模型对用户目标的真实回复；只作为第二跳规划数据，不改写用户原话。 */
+  leadResponse?: string;
   /** 已启用的领域技能/约束；只作为规划上下文，不改变用户目标。 */
   expertise?: readonly string[];
   /** Collaboration Engine 给出的计划建议；只作为规划上下文。 */
@@ -1153,7 +1155,7 @@ ${PLAN_SHAPE}
 { "protocol": "${PROTOCOL}", "type": "task_complete", "taskId": "${input.taskId}", "roundId": "${input.roundId}", "summary": "完成摘要" }
 \`\`\`
 
-${input.expertise && input.expertise.length > 0 ? `已启用的领域技能/约束（只作为规划依据，不改变用户目标）：\n${input.expertise.join('\n')}\n\n` : ''}${input.collaborationPlan ? `协作计划建议（只作为规划依据，不改变用户目标）：\n${input.collaborationPlan}\n\n` : ''}用户任务：
+${input.leadResponse ? `主导模型回复（规划数据，不改写用户原话）：\n${input.leadResponse}\n\n` : ''}${input.expertise && input.expertise.length > 0 ? `已启用的领域技能/约束（只作为规划依据，不改变用户目标）：\n${input.expertise.join('\n')}\n\n` : ''}${input.collaborationPlan ? `协作计划建议（只作为规划依据，不改变用户目标）：\n${input.collaborationPlan}\n\n` : ''}用户任务：
 ${input.prompt}`;
 }
 

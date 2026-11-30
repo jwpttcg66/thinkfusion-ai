@@ -537,11 +537,12 @@ export class AgentOrchestrator {
       this.debateAgents.set(task.taskId, input.debateAgentIds);
     }
 
-    // The round id is part of the prompt, so create the round first and then
-    // persist the text it was actually driven with.
-    const round = this.tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
-    const prompt = buildInitialPrompt({
+    // V4：第一跳只发用户原话，让主导模型先理解目标并回复；拿到真实回复后才
+    // 组装 desktop-agent/v1 计划契约。计划 prompt 不再是用户消息本身。
+    const round = this.tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: input.prompt });
+    const buildPlan = (leadResponse: string) => buildInitialPrompt({
       prompt: input.prompt,
+      leadResponse,
       taskId: task.taskId,
       roundId: round.roundId,
       permissionPreset: input.permissionPreset,
@@ -551,9 +552,8 @@ export class AgentOrchestrator {
       collaborationPlan: input.collaborationPlan,
       maxSteps: task.maxSteps
     });
-    this.tasks.updateRound(round.roundId, { requestText: prompt });
 
-    void this.driveRound(task.taskId, round.roundId, prompt).catch(error => this.fail(task.taskId, error));
+    void this.driveRound(task.taskId, round.roundId, input.prompt, buildPlan).catch(error => this.fail(task.taskId, error));
     return this.tasks.get(task.taskId);
   }
 
@@ -2221,14 +2221,15 @@ export class AgentOrchestrator {
     roundId: string,
     requestId: string,
     adapter: PlanningAdapter,
-    participantId?: string
+    participantId?: string,
+    purpose: ModelCallPurpose = this.planningPurpose(roundId)
   ) {
     return {
       taskId,
       roundId,
       callId: requestId,
       requestId,
-      purpose: this.planningPurpose(roundId),
+      purpose,
       sourceType: adapter.sourceType ?? 'web' as ModelCallSourceType,
       ...(participantId ? { participantId } : {}),
       ...(adapter.contextMeta?.providerId ? { providerId: adapter.contextMeta.providerId } : {}),
@@ -2256,6 +2257,7 @@ export class AgentOrchestrator {
     requestId: string;
     adapter: PlanningAdapter;
     participantId?: string;
+    purpose?: ModelCallPurpose;
     text: string;
     error?: unknown;
   }): void {
@@ -2266,7 +2268,7 @@ export class AgentOrchestrator {
     try {
       let meta: PlanningCallMeta | undefined;
       try { meta = input.adapter.callMeta?.(input.requestId); } catch { /* 记账不能打断任务 */ }
-      const identity = this.planningCallIdentity(input.taskId, input.roundId, input.requestId, input.adapter, input.participantId);
+      const identity = this.planningCallIdentity(input.taskId, input.roundId, input.requestId, input.adapter, input.participantId, input.purpose);
       const detail = stopped?.error ?? (input.error instanceof Error ? input.error.message : input.error === undefined ? undefined : String(input.error));
       safeEmit(event => this.deps.emit(event), modelCallFinished({
         ...identity,
@@ -2283,7 +2285,12 @@ export class AgentOrchestrator {
     } catch { /* 身份/事件构造失败也不能改变模型调用结果 */ }
   }
 
-  private async driveRound(taskId: string, roundId: string, prompt: string): Promise<void> {
+  private async driveRound(
+    taskId: string,
+    roundId: string,
+    prompt: string,
+    buildPlan?: (leadResponse: string) => string
+  ): Promise<void> {
     const task = this.tasks.get(taskId);
     if (task.status === 'cancelled' || task.status === 'failed') return;
     this.busy.add(taskId);
@@ -2296,6 +2303,7 @@ export class AgentOrchestrator {
       // 超时从排队前开始计时：队列被旧请求占住时也必须能失败收敛。
       let timer: ReturnType<typeof setTimeout> | undefined;
       let answer: string;
+      let goalResponse: { text: string; callId: string } | undefined;
       // 规划看门狗只看「多久没有新输出」：模型一直在流正文/推理时，
       // 每一块都重置计时；只有连续静默才中止。声明自管超时的适配器
       // （Provider 流式空闲 / CLI 非流式总时限）不再叠加外层静默看门狗。
@@ -2309,7 +2317,50 @@ export class AgentOrchestrator {
           if (planningRun.signal.aborted || this.taskIsStopping(queued.status)) {
             throw planningRun.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
           }
-          return this.askRound(taskId, roundId, prompt, planningRun);
+          if (!buildPlan) return this.askRound(taskId, roundId, prompt, planningRun);
+
+          const lead = this.plannerMembers.get(taskId)?.[0];
+          const leadId = lead?.id ?? `lead:${this.adapterFor(taskId).siteLabel}`;
+          const leadLabel = lead?.label ?? this.adapterFor(taskId).siteLabel;
+          this.deps.emit({
+            type: 'round.peer', at: Date.now(), taskId, roundId,
+            memberId: leadId, label: leadLabel, status: 'started', participantId: leadId,
+            purpose: 'goal_analysis'
+          });
+          const rawRequestId = randomUUID();
+          this.tasks.updateRound(roundId, { requestId: rawRequestId, status: 'sending' });
+          const response = await this.askPage(taskId, roundId, prompt, planningRun, leadId, {
+            purpose: 'goal_analysis', useContext: false
+          });
+          if (!response.trim()) {
+            const error = '主导模型没有回复用户目标，未生成计划';
+            this.deps.emit({
+              type: 'round.peer', at: Date.now(), taskId, roundId,
+              memberId: leadId, label: leadLabel, status: 'failed', error,
+              participantId: leadId, purpose: 'goal_analysis'
+            });
+            throw new Error(error);
+          }
+          const responseCallId = this.tasks.getRound(roundId)?.requestId ?? rawRequestId;
+          goalResponse = { text: response, callId: responseCallId };
+          this.tasks.updateRound(roundId, { status: 'answer_ready', answerText: response, completedAt: Date.now() });
+          this.deps.emit({
+            type: 'round.answer', at: Date.now(), taskId, roundId,
+            text: response, modelCallId: responseCallId, participantId: leadId,
+            purpose: 'goal_analysis'
+          });
+          this.emitCycleStage(taskId, 'GOAL_REASONING', 'completed');
+
+          const planPrompt = buildPlan(response);
+          this.tasks.updateRound(roundId, { requestText: planPrompt, requestId: randomUUID(), status: 'sending' });
+          return this.askRound(
+            taskId,
+            roundId,
+            planPrompt,
+            planningRun,
+            'planning',
+            createHash('sha256').update(response).digest('hex')
+          );
         });
         if (idleMs <= 0) {
           answer = await Promise.race([work, planningRun.stopped]);
@@ -2352,12 +2403,17 @@ export class AgentOrchestrator {
         });
         return;
       }
-      this.tasks.updateRound(roundId, { status: 'answer_ready', answerText: answer, completedAt: Date.now() });
-      // 同一轮的答案要能对回是哪一次模型调用：streamId/modelCallId 都是这个 requestId。
-      const answerCallId = this.tasks.getRound(roundId)?.requestId;
-      // 主导成员也带上 participantId：工作台按成员分列时，主卡片不能没有名字。
-      const leadMember = this.plannerMembers.get(taskId)?.[0];
-      this.deps.emit({ type: 'round.answer', at: Date.now(), taskId, roundId, text: answer, ...(answerCallId ? { modelCallId: answerCallId } : {}), ...(leadMember ? { participantId: leadMember.id } : {}) });
+      if (!goalResponse) {
+        this.tasks.updateRound(roundId, { status: 'answer_ready', answerText: answer, completedAt: Date.now() });
+        // 同一轮的答案要能对回是哪一次模型调用：streamId/modelCallId 都是这个 requestId。
+        const answerCallId = this.tasks.getRound(roundId)?.requestId;
+        // 主导成员也带上 participantId：工作台按成员分列时，主卡片不能没有名字。
+        const leadMember = this.plannerMembers.get(taskId)?.[0];
+        this.deps.emit({ type: 'round.answer', at: Date.now(), taskId, roundId, text: answer, purpose: this.planningPurpose(roundId), ...(answerCallId ? { modelCallId: answerCallId } : {}), ...(leadMember ? { participantId: leadMember.id } : {}) });
+      } else {
+        // 用户看到的是第一跳真实回复；第二跳不发 round.answer，计划卡以 plan.ready 为准。
+        this.tasks.updateRound(roundId, { status: 'answer_ready', completedAt: Date.now() });
+      }
 
       await this.handleAnswer(taskId, roundId, answer);
     } finally {
@@ -2399,10 +2455,17 @@ export class AgentOrchestrator {
     return result.kind !== 'none' && result.kind !== 'invalid' && result.kind !== 'conflict';
   }
 
-  private async askRound(taskId: string, roundId: string, prompt: string, run: PlanningRun): Promise<string> {
+  private async askRound(
+    taskId: string,
+    roundId: string,
+    prompt: string,
+    run: PlanningRun,
+    purpose: ModelCallPurpose = this.planningPurpose(roundId),
+    leadResponseHash?: string
+  ): Promise<string> {
     const members = this.plannerMembers.get(taskId) ?? [];
     const [lead, ...peers] = members;
-    if (!lead) return this.askPage(taskId, roundId, prompt, run);
+    if (!lead) return this.askPage(taskId, roundId, prompt, run, undefined, { purpose, leadResponseHash });
     // 主导先报「开始」：无论有没有旁听，工作台都要有它这张卡片。
     this.deps.emit({
       type: 'round.peer',
@@ -2412,10 +2475,11 @@ export class AgentOrchestrator {
       memberId: lead.id,
       label: lead.label,
       status: 'started',
-      participantId: lead.id
+      participantId: lead.id,
+      purpose
     });
-    if (peers.length === 0) return this.askPage(taskId, roundId, prompt, run, lead.id);
-    return this.askWithPeers(taskId, roundId, prompt, lead, peers, run);
+    if (peers.length === 0) return this.askPage(taskId, roundId, prompt, run, lead.id, { purpose, leadResponseHash });
+    return this.askWithPeers(taskId, roundId, prompt, lead, peers, run, purpose, leadResponseHash);
   }
 
   private async askWithPeers(
@@ -2424,12 +2488,14 @@ export class AgentOrchestrator {
     prompt: string,
     lead: PlannerMember,
     peers: readonly PlannerMember[],
-    run: PlanningRun
+    run: PlanningRun,
+    purpose: ModelCallPurpose,
+    leadResponseHash?: string
   ): Promise<string> {
     // 主导的「开始」已经在 askRound 里报过；这里只发旁听。
     // 旁听者与主导并行发；它们的回答不影响主线，失败也只落到自己卡片上。
-    const peerRuns = peers.map(peer => this.askPeer(taskId, roundId, prompt, peer, run));
-    const leadOutcome = this.askPage(taskId, roundId, prompt, run, lead.id).then(
+    const peerRuns = peers.map(peer => this.askPeer(taskId, roundId, prompt, peer, run, purpose));
+    const leadOutcome = this.askPage(taskId, roundId, prompt, run, lead.id, { purpose, leadResponseHash }).then(
       text => ({ ok: true as const, text }),
       (error: unknown) => ({ ok: false as const, error })
     );
@@ -2458,7 +2524,8 @@ export class AgentOrchestrator {
           label: lead.label,
           status: 'failed',
           error: `${lead.label} 的回答不能作为计划（缺少协议字段），本轮改用 ${label} 的回答`,
-          participantId: lead.id
+          participantId: lead.id,
+          purpose
         });
         return result.text;
       }
@@ -2488,7 +2555,8 @@ export class AgentOrchestrator {
       error: fallback === null
         ? leadError
         : `${lead.label} 没给出可用计划（${leadError}），本轮改用 ${fallbackLabel} 的回答`,
-      participantId: lead.id
+      participantId: lead.id,
+      purpose
     });
     if (fallback !== null) return fallback;
     throw leadResult.error;
@@ -2503,7 +2571,8 @@ export class AgentOrchestrator {
     roundId: string,
     prompt: string,
     peer: PlannerMember,
-    run: PlanningRun
+    run: PlanningRun,
+    purpose: ModelCallPurpose
   ): Promise<{ ok: boolean; text: string; error?: string }> {
     if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
     const requestId = randomUUID();
@@ -2519,9 +2588,10 @@ export class AgentOrchestrator {
         memberId: peer.id,
         label: peer.label,
         status: 'started',
-        participantId: peer.id
+        participantId: peer.id,
+        purpose
       });
-      safeEmit(event => this.deps.emit(event), modelCallStarted(this.planningCallIdentity(taskId, roundId, requestId, peer.adapter, peer.id)));
+      safeEmit(event => this.deps.emit(event), modelCallStarted(this.planningCallIdentity(taskId, roundId, requestId, peer.adapter, peer.id, purpose)));
       let text = '';
       let callError: unknown;
       try {
@@ -2537,6 +2607,7 @@ export class AgentOrchestrator {
               streamId: requestId,
               modelCallId: requestId,
               participantId: peer.id,
+              purpose,
               ...(chunk.text ? { text: chunk.text } : {}),
               ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}),
               ...(chunk.reset ? { reset: true } : {}),
@@ -2557,7 +2628,7 @@ export class AgentOrchestrator {
         callError = error;
         throw error;
       } finally {
-        this.finishPlanningCall({ taskId, roundId, requestId, adapter: peer.adapter, participantId: peer.id, text, ...(callError !== undefined ? { error: callError } : {}) });
+        this.finishPlanningCall({ taskId, roundId, requestId, adapter: peer.adapter, participantId: peer.id, purpose, text, ...(callError !== undefined ? { error: callError } : {}) });
       }
       this.deps.emit({
         type: 'round.peer',
@@ -2569,7 +2640,8 @@ export class AgentOrchestrator {
         status: 'answered',
         text,
         durationMs: Date.now() - startedAt,
-        participantId: peer.id
+        participantId: peer.id,
+        purpose
       });
       return { ok: true, text };
     } catch (error) {
@@ -2585,7 +2657,8 @@ export class AgentOrchestrator {
         status: cancelled ? 'cancelled' : 'failed',
         error: detail,
         durationMs: Date.now() - startedAt,
-        participantId: peer.id
+        participantId: peer.id,
+        purpose
       });
       return { ok: false, text: '', error: detail };
     } finally {
@@ -2685,21 +2758,36 @@ export class AgentOrchestrator {
     }
   }
 
-  private async askPage(taskId: string, roundId: string, prompt: string, run: PlanningRun, participantId?: string): Promise<string> {
+  private async askPage(
+    taskId: string,
+    roundId: string,
+    prompt: string,
+    run: PlanningRun,
+    participantId?: string,
+    options?: { purpose?: ModelCallPurpose; useContext?: boolean; leadResponseHash?: string }
+  ): Promise<string> {
+    const purpose = options?.purpose ?? this.planningPurpose(roundId);
     const attempt = async (requestId: string) => {
       if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
-      const adapter = await this.adapterWithContext(taskId, prompt);
+      const adapter = options?.useContext === false
+        ? this.adapterFor(taskId)
+        : await this.adapterWithContext(taskId, prompt);
       if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
       this.planningRequests.add(`${taskId}:${requestId}`);
       let text = '';
       let callError: unknown;
       try {
-        safeEmit(event => this.deps.emit(event), modelCallStarted(this.planningCallIdentity(taskId, roundId, requestId, adapter, participantId)));
+        safeEmit(event => this.deps.emit(event), modelCallStarted({
+          ...this.planningCallIdentity(taskId, roundId, requestId, adapter, participantId, purpose),
+          inputChars: prompt.length,
+          inputHash: createHash('sha256').update(prompt).digest('hex'),
+          ...(options?.leadResponseHash ? { leadResponseHash: options.leadResponseHash } : {})
+        }));
         const operation = (async () => {
           const { snapshotBefore } = await adapter.sendMessage(prompt, requestId, chunk => {
             if (run.signal.aborted) return;
             this.touchPlanning(taskId);
-            this.deps.emit({ type: 'round.delta', at: Date.now(), taskId, roundId, streamId: requestId, modelCallId: requestId, ...(participantId ? { participantId } : {}), ...(chunk.text ? { text: chunk.text } : {}), ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}), ...(chunk.reset ? { reset: true } : {}), ...(chunk.mode ? { mode: chunk.mode } : {}), ...(chunk.providerId ? { providerId: chunk.providerId } : {}), ...(chunk.modelId ? { modelId: chunk.modelId } : {}) });
+            this.deps.emit({ type: 'round.delta', at: Date.now(), taskId, roundId, streamId: requestId, modelCallId: requestId, purpose, ...(participantId ? { participantId } : {}), ...(chunk.text ? { text: chunk.text } : {}), ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}), ...(chunk.reset ? { reset: true } : {}), ...(chunk.mode ? { mode: chunk.mode } : {}), ...(chunk.providerId ? { providerId: chunk.providerId } : {}), ...(chunk.modelId ? { modelId: chunk.modelId } : {}) });
           });
           this.tasks.updateRound(roundId, { status: 'awaiting_answer' });
           let lastPartialAt = 0;
@@ -2722,6 +2810,7 @@ export class AgentOrchestrator {
               this.deps.emit({
                 type: 'round.delta', at: now, taskId, roundId,
                 streamId: requestId, modelCallId: requestId,
+                purpose,
                 ...(participantId ? { participantId } : {}),
                 text: partial, mode: 'snapshot'
               });
@@ -2734,7 +2823,7 @@ export class AgentOrchestrator {
         callError = error;
         throw error;
       } finally {
-        this.finishPlanningCall({ taskId, roundId, requestId, adapter, ...(participantId ? { participantId } : {}), text, ...(callError !== undefined ? { error: callError } : {}) });
+        this.finishPlanningCall({ taskId, roundId, requestId, adapter, ...(participantId ? { participantId } : {}), purpose, text, ...(callError !== undefined ? { error: callError } : {}) });
         this.planningRequests.delete(`${taskId}:${requestId}`);
         this.planningStops.delete(`${taskId}:${requestId}`);
       }

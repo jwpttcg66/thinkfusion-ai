@@ -18,6 +18,7 @@ import type {
   AgentEvent,
   DiffFileStat,
   ExecutionReport,
+  ModelCallPurpose,
   PlanDebate,
   PlanDebateResultSlice,
   PlanPreview,
@@ -118,6 +119,8 @@ export type ConversationEntry =
   | (ConversationEntryBase & {
       kind: 'member';
       memberId: string;
+      /** 同一轮的目标理解与计划生成是两次真实调用，不能互相覆盖。 */
+      purpose?: ModelCallPurpose;
       label: string;
       status: 'streaming' | 'completed' | 'failed' | 'cancelled';
       text: string;
@@ -674,6 +677,8 @@ interface MemberAcc {
   key: string;
   roundId: string;
   memberId: string;
+  purpose?: ModelCallPurpose;
+  modelCallId?: string | null;
   label: string;
   status: 'streaming' | 'completed' | 'failed' | 'cancelled';
   text: string;
@@ -705,6 +710,7 @@ export function buildTaskConversation(
     /** 运行中最后一段流式文本：还没有 `round.answer` 时也要能看到字在出。 */
     live?: {
       roundId: string | null;
+      streamId?: string | null;
       text: string;
       reasoning: string;
       providerId: string | null;
@@ -768,6 +774,7 @@ export function buildTaskConversation(
     roundId: acc.roundId,
     roundNumber: roundNumber(acc.roundId),
     memberId: acc.memberId,
+    purpose: acc.purpose,
     label: acc.label,
     status: acc.status,
     text: acc.text,
@@ -778,18 +785,24 @@ export function buildTaskConversation(
     protocol: protocolKind(acc.text)
   });
 
+  const memberKey = (roundId: string, memberId: string, purpose?: ModelCallPurpose) =>
+    purpose ? `${roundId}::${memberId}::${purpose}` : `${roundId}::${memberId}`;
+
   const upsertMember = (
     roundId: string,
     memberId: string,
-    patch: Partial<Omit<MemberAcc, 'key' | 'roundId' | 'memberId'>>
+    patch: Partial<Omit<MemberAcc, 'key' | 'roundId' | 'memberId' | 'purpose'>>,
+    purpose?: ModelCallPurpose
   ): MemberAcc => {
-    const key = `${roundId}::${memberId}`;
+    const key = memberKey(roundId, memberId, purpose);
     let acc = members.get(key);
     if (!acc) {
       acc = {
         key,
         roundId,
         memberId,
+        purpose,
+        modelCallId: null,
         label: memberId,
         status: 'streaming',
         text: '',
@@ -850,7 +863,7 @@ export function buildTaskConversation(
           label: event.label || event.modelId || event.providerId || memberId,
           status: 'streaming',
           startedAt: event.at
-        });
+        }, event.purpose);
       } else if (event.status === 'answered') {
         upsertMember(roundId, memberId, {
           label: event.label || event.modelId || event.providerId || memberId,
@@ -861,14 +874,14 @@ export function buildTaskConversation(
           reasoning: event.reasoning ?? '',
           reasoningSupported: Boolean(event.reasoning),
           durationMs: event.durationMs ?? null
-        });
+        }, event.purpose);
       } else {
         upsertMember(roundId, memberId, {
           label: event.label || event.modelId || event.providerId || memberId,
           status: event.status === 'failed' ? 'failed' : 'cancelled',
           error: event.error ?? null,
           durationMs: event.durationMs ?? null
-        });
+        }, event.purpose);
       }
       continue;
     }
@@ -878,7 +891,7 @@ export function buildTaskConversation(
       if (!roundId) continue;
       // 没有 participantId 的旧事件属于主导这一路：用 `lead` 收，和 round.answer 对齐。
       const memberId = event.participantId ?? 'lead';
-      const existing = members.get(`${roundId}::${memberId}`);
+      const existing = members.get(memberKey(roundId, memberId, event.purpose));
       const mode = event.mode ?? 'snapshot';
       upsertMember(roundId, memberId, {
         label: existing?.label ?? event.modelId ?? event.providerId ?? (memberId === 'lead' ? '本轮主导模型' : memberId),
@@ -886,8 +899,9 @@ export function buildTaskConversation(
         text: event.reset === true ? (event.text ?? '') : appendText(existing?.text ?? '', event.text, mode),
         reasoning: event.reset === true ? (event.reasoning ?? '') : appendText(existing?.reasoning ?? '', event.reasoning, mode),
         reasoningSupported: existing?.reasoningSupported === true || Boolean(event.reasoning),
+        modelCallId: event.modelCallId ?? event.streamId ?? existing?.modelCallId ?? null,
         startedAt: existing?.startedAt ?? event.at
-      });
+      }, event.purpose);
       continue;
     }
 
@@ -895,14 +909,31 @@ export function buildTaskConversation(
       const roundId = event.roundId ?? currentRoundId;
       if (!roundId) continue;
       const memberId = event.participantId ?? 'lead';
-      const existing = members.get(`${roundId}::${memberId}`);
+      const existing = members.get(memberKey(roundId, memberId, event.purpose));
       upsertMember(roundId, memberId, {
         status: 'completed',
         // `round.answer` 是落盘前最后一份原文，以它为准。
         text: event.text,
         durationMs: existing ? Math.max(0, event.at - existing.startedAt) : null,
         startedAt: existing?.startedAt ?? event.at
-      });
+      }, event.purpose);
+      continue;
+    }
+
+    if (event.type === 'task.model.call.finished') {
+      if (!event.participantId || !event.roundId) continue;
+      const existing = members.get(memberKey(event.roundId, event.participantId, event.purpose));
+      if (!existing) continue;
+      const status = event.status === 'completed'
+        ? 'completed'
+        : event.status === 'cancelled'
+          ? 'cancelled'
+          : 'failed';
+      upsertMember(event.roundId, event.participantId, {
+        status,
+        error: event.error ?? null,
+        durationMs: Math.max(0, event.at - existing.startedAt)
+      }, event.purpose);
       continue;
     }
 
@@ -1523,18 +1554,24 @@ export function buildTaskConversation(
     });
   }
 
-  // 还没结算的流式文本：只在最后一路、且这一轮没有 round.answer 时补一条。
+  // 还没结算的流式文本：只在最后一路、且对应调用既无 answer 也未 finished 时补一条。
   const live = options.live ?? null;
   if (live && live.roundId && (live.text || live.reasoning)) {
-    const settled = ordered.some(event => event.type === 'round.answer' && event.roundId === live.roundId);
+    const settled = ordered.some(event => 'roundId' in event && event.roundId === live.roundId && (
+      (event.type === 'round.answer' && (!live.streamId || !event.modelCallId || event.modelCallId === live.streamId))
+      || (event.type === 'task.model.call.finished' && live.streamId !== null
+        && live.streamId !== undefined && event.callId === live.streamId)
+    ));
     if (!settled) {
       // 主导的 participantId 带 provider 前缀（如 `lead:OpenCode Go · deepseek-v4.1-flash`），
       // 不能硬编码 'lead' 另起一张卡——否则同一模型在界面上出现两张「输出中」。
       // 先找这一轮已经由 round.peer/delta 建好的流式成员，把 live 并进那一张。
       const prefix = `${live.roundId}::`;
-      const liveAcc = [...members.values()].find(
-        acc => acc.roundId === live.roundId && acc.status === 'streaming'
-      ) ?? [...members.values()].find(acc => acc.key.startsWith(prefix) && acc.status !== 'completed');
+      const liveAcc = (live.streamId
+        ? [...members.values()].find(acc => acc.roundId === live.roundId && acc.modelCallId === live.streamId)
+        : null) ?? [...members.values()].find(
+          acc => acc.roundId === live.roundId && acc.status === 'streaming'
+        ) ?? [...members.values()].find(acc => acc.key.startsWith(prefix) && acc.status !== 'completed');
       const memberId = liveAcc?.memberId ?? 'lead';
       upsertMember(live.roundId, memberId, {
         label: liveAcc?.label ?? live.modelId ?? live.providerId ?? '本轮主导模型',
@@ -1545,7 +1582,7 @@ export function buildTaskConversation(
         reasoning: live.reasoning || liveAcc?.reasoning || '',
         reasoningSupported: liveAcc?.reasoningSupported === true || Boolean(live.reasoning),
         startedAt: liveAcc?.startedAt ?? lastAt
-      });
+      }, liveAcc?.purpose);
     }
   }
 

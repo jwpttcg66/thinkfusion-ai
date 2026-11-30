@@ -147,6 +147,13 @@ Provider 已回报的 Token 可汇总。Qoder 7 次逻辑调用与云端 11380 T
 [验收记录](acceptance/v4-p1-model-accounting-20261130/README.md)。P1-03 通道选择门禁（设置里
 指定关闭的通道其真实落点不得被上游提交门禁绕开）仍待处理。
 
+V4 目标优先工程入口已 `IMPLEMENTED / AUTOMATED_TESTED / VERIFIED（短时真机）`：新任务先把用户原话逐字交给主导模型
+（`goal_analysis`，无 system/context/工具契约），拿到真实回复后才生成带 `desktop-agent/v1` 契约的计划（`planning`）。
+两跳进入同一任务账本；计划调用记录 `leadResponseHash`，真机可核对第二跳确实依据第一跳回复。成员卡按用途分路，
+live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡兼容。最终 `npm run verify` 全绿；默认数据目录云端
+14 项、Qoder 14 项判定全部通过，探针任务/会话/工作区均自动删除，见
+[目标优先验收汇总](acceptance/v4-goal-first-flow-20261130/README.md)。网页主导、≥2 小时长跑与输出上限不在本批范围。
+
 ## 目标契约证据闭环（GCE）
 
 | 项 | 状态 | 事实 |
@@ -200,7 +207,7 @@ Provider 已回报的 Token 可汇总。Qoder 7 次逻辑调用与云端 11380 T
     已随启动扫描清掉），探针目标 `goal:36ea5531…`/`goal:9487adcf…` 在删任务后不再存在；
     `test:pause-checkpoint` 的「目标回收只认『最后一条绑定任务被删』」用例守住多任务共用同一目标时不误删。
 11. **模型调用与 Token 记账**（P1-02，`IMPLEMENTED / TESTED / VERIFIED（短时真机）`）：新增
-    `task.model.call.started/finished` 原始事实与单一 reducer，覆盖规划/旁听、计划修正、五段、
+    `task.model.call.started/finished` 原始事实与单一 reducer，覆盖目标理解、规划/旁听、计划修正、五段、
     方案评审辩论、执行审核；失败/超时/取消也计调用，started 无 finished 计 interrupted，任一
     调用 Token 未知则任务 `tokens=null`。`TaskManager.budgetView/extendBudget`、预算门禁和统计页
     共用同一读数，事件跨重启重放且不裁剪。路由、上下文压缩、coding team、`agent.exec` 内部多轮

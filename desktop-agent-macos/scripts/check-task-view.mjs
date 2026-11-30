@@ -62,6 +62,22 @@ test('回答到达后流状态结算，迟到 delta 不复活', () => {
   assert.equal(view.modelTrace[0].text, 'hello');
 });
 
+test('同一轮目标回复收口后，计划调 reasoning 保留且 finished 收口 live', () => {
+  const view = projectTaskView([
+    event({ type: 'round.started', taskId: 't', roundId: 'r1', roundNumber: 1, inputType: 'user_prompt' }),
+    event({ type: 'round.delta', taskId: 't', roundId: 'r1', streamId: 'goal', modelCallId: 'goal', purpose: 'goal_analysis', text: '目标回复', reasoning: '目标推理' }),
+    event({ type: 'round.answer', taskId: 't', roundId: 'r1', modelCallId: 'goal', purpose: 'goal_analysis', text: '目标回复' }),
+    event({ type: 'round.delta', taskId: 't', roundId: 'r1', streamId: 'plan', modelCallId: 'plan', purpose: 'planning', text: '计划半句', reasoning: '规划推理' }),
+    event({ type: 'task.model.call.finished', taskId: 't', roundId: 'r1', callId: 'plan', requestId: 'plan', purpose: 'planning', sourceType: 'cloud', status: 'completed' }),
+    event({ type: 'round.delta', taskId: 't', roundId: 'r1', streamId: 'plan', modelCallId: 'plan', purpose: 'planning', text: '迟到计划', reasoning: '迟到推理' })
+  ]);
+  assert.deepEqual(view.modelTrace.map(item => item.callId), ['goal', 'plan']);
+  assert.equal(view.modelTrace[1].reasoning, '规划推理');
+  assert.equal(view.modelTrace[1].text, '计划半句');
+  assert.equal(view.live.text, '');
+  assert.equal(view.live.reasoning, '');
+});
+
 // 2026-11-22 真机：任务跑完、验证也通过了，交付卡整块不渲染——因为在线事件
 // 走的是 applyTaskViewEvent，而它当初只处理了轮次 / 计划 / 回答，报告与评审
 // 只在全量重算里落地，用户得重新点开这条任务才看得见验证结果。

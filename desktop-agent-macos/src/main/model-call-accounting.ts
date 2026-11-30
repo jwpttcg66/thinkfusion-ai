@@ -17,6 +17,9 @@ export interface ModelCallIdentity {
   providerId?: string;
   modelId?: string;
   participantId?: string;
+  inputChars?: number;
+  inputHash?: string;
+  leadResponseHash?: string;
 }
 
 export interface ModelCallCompletion {
@@ -44,7 +47,10 @@ export function modelCallStarted(input: ModelCallIdentity): AgentEvent {
     purpose: input.purpose,
     sourceType: input.sourceType,
     ...(input.providerId ? { providerId: input.providerId } : {}),
-    ...(input.modelId ? { modelId: input.modelId } : {})
+    ...(input.modelId ? { modelId: input.modelId } : {}),
+    ...(input.inputChars !== undefined ? { inputChars: input.inputChars } : {}),
+    ...(input.inputHash ? { inputHash: input.inputHash } : {}),
+    ...(input.leadResponseHash ? { leadResponseHash: input.leadResponseHash } : {})
   };
 }
 

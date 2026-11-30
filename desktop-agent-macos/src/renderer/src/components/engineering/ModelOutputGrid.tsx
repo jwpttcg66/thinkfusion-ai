@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { TASK_MEMBER_STATUS_LABEL, type TaskMemberStream } from '../../../../shared/task-stream';
+import type { ModelCallPurpose } from '../../../../shared/contracts';
+import { TASK_MEMBER_STATUS_LABEL, taskMemberKey, type TaskMemberStream } from '../../../../shared/task-stream';
 
 /**
- * 每个成员一张卡（V2.1 §5.2）。
+ * 每个成员的每次真实调用一张卡；同一轮目标理解与计划生成不互相覆盖。
  *
  * 这里只画已经发生的：没有 reasoning 的来源写「未提供」，没有 token 写
  * 「未提供」，不拿 0 冒充「用了 0 个 token」。卡片是并排的，因为把它们合成
@@ -10,6 +11,11 @@ import { TASK_MEMBER_STATUS_LABEL, type TaskMemberStream } from '../../../../sha
  */
 
 const STATUS_LABEL = TASK_MEMBER_STATUS_LABEL;
+const PURPOSE_LABEL: Partial<Record<ModelCallPurpose, string>> = {
+  goal_analysis: '目标理解',
+  planning: '计划生成',
+  plan_repair: '计划修正'
+};
 
 export type MemberLayout = 'one' | 'two' | 'three';
 
@@ -58,6 +64,7 @@ function MemberCard(props: {
       <header className="member-card-head">
         <div className="member-card-title">
           <b title={member.memberId}>{member.label}</b>
+          {member.purpose && PURPOSE_LABEL[member.purpose] && <span className="muted">{PURPOSE_LABEL[member.purpose]}</span>}
           {member.modelId && member.modelId !== member.label && <span className="muted">{member.modelId}</span>}
         </div>
         <span className={`member-pill is-${member.status}`}>
@@ -109,9 +116,13 @@ export function ModelOutputGrid(props: {
     return () => clearInterval(timer);
   }, [hasLive]);
 
+  React.useEffect(() => {
+    if (focused && !props.members.some(item => taskMemberKey(item) === focused)) setFocused(null);
+  }, [focused, props.members]);
+
   if (props.members.length === 0) return <>{props.fallback ?? null}</>;
 
-  const focusedMember = focused ? props.members.find(item => item.memberId === focused) : undefined;
+  const focusedMember = focused ? props.members.find(item => taskMemberKey(item) === focused) : undefined;
   const visible = focusedMember ? [focusedMember] : props.members;
 
   return (
@@ -135,11 +146,11 @@ export function ModelOutputGrid(props: {
       <div className={`member-grid is-${focused ? 'one' : layout}`}>
         {visible.map(member => (
           <MemberCard
-            key={member.memberId}
+            key={taskMemberKey(member)}
             member={member}
             now={now}
-            focused={focused === member.memberId}
-            onFocus={() => setFocused(current => (current === member.memberId ? null : member.memberId))}
+            focused={focused === taskMemberKey(member)}
+            onFocus={() => setFocused(current => (current === taskMemberKey(member) ? null : taskMemberKey(member)))}
           />
         ))}
       </div>
