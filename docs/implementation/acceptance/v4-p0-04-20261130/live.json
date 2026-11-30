@@ -4,43 +4,61 @@
   "dataDirectory": "default (~/Library/Application Support/thinkfusion-ai)",
   "executionMode": "cloud",
   "answerSource": "cli:qoder",
-  "completed": [
+  "passed": [
     {
       "item": "路由五场景",
       "checks": 27,
-      "passed": 27,
       "evidence": "../v4-p0-routing-20261130/live.json"
     },
     {
       "item": "普通问答结果投影",
       "checks": 9,
-      "passed": 9,
       "evidence": "../v4-simple-answer-fix-20261130/live.json"
     },
     {
       "item": "追问回链（F1/F2 同场）",
       "checks": 10,
-      "passed": 10,
       "evidence": "../v4-p0-main-chain-20261130/live.json"
+    },
+    {
+      "item": "追问期间事件/审核流（矩阵旁证）",
+      "observed": [
+        "cycle.decision.created",
+        "review.ready",
+        "review.disposition",
+        "重判定 verified=false",
+        "continueWithUserInstruction 开出第 8/10 轮，gate=true"
+      ],
+      "evidence": "run2/run3 的探针输出"
     }
   ],
   "incomplete": {
     "item": "工程任务矩阵 simple/normal/complex/risky",
-    "reason": "simple 只读场景下 Qoder CLI 多次产出含写入的计划被权限门禁拒绝，plan.invalid 后持续重规划；约 15 分钟后渲染进程对 CDP Runtime.evaluate 超时（连 1+1 都超时），探针被终止。",
-    "observed": [
-      "task.approve 报「计划包含写入或系统操作，但当前权限为「仅可查看」」——只读门禁确实生效",
-      "plan.invalid → work.breakdown.replanned 多次重复",
-      "getTaskEvents 三次 120s CDP 超时",
-      "渲染进程对简单表达式 1+1 的 Runtime.evaluate 同样超时"
+    "attempts": [
+      {
+        "run": "initial",
+        "scenario": "simple",
+        "reason": "只读权限下 Qoder CLI 多次产出含写入的计划，task.approve 正确拒绝；plan.invalid 后反复重规划，约 15 分钟后渲染进程对 Runtime.evaluate 超时（连 1+1）"
+      },
+      {
+        "run": "run2",
+        "scenario": "normal",
+        "reason": "跑到第 10 轮仍 plan.invalid×5、重判定 verified=false；探针只叫 resumeRepair 被正确拒绝后原地循环"
+      },
+      {
+        "run": "run3",
+        "scenario": "normal",
+        "reason": "探针已修正为在「不需要继续修复」时回落 continueWithUserInstruction，真开出第 8/10 轮且 gate=true；但 Qoder CLI 仍未收敛到可交付，dev 会话 900 秒超时终止"
+      }
     ],
     "notCovered": [
       "Fast/Standard/Deep 三档对比",
       "真实辩论收敛",
       "高风险独立审核",
       "写成功交付与目标物",
-      "验证失败修复轮",
       "暂停/取消/恢复"
     ],
-    "claim": "不宣称 P0-04 定向验收通过；需在稳定 CDP 会话重跑。"
+    "cleanup": "探针遗留的 3 个任务已 cancelTask + deleteTask，getTaskHistory 复验为 0",
+    "claim": "不宣称 P0-04 定向验收通过；需在可收敛模型样本和稳定 CDP 会话下重跑。"
   }
 }

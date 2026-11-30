@@ -1,6 +1,6 @@
 # P0-04 定向验收（2026-11-30）
 
-状态：**部分完成，不宣称通过**。原始结果见 [live.json](live.json)。
+状态：**部分完成，不宣称通过**。原始结果与三次尝试见 [live.json](live.json)。
 
 ## 已通过（默认数据目录，`npm run dev:local` + CDP 9333）
 
@@ -12,10 +12,10 @@
 
 ## 未完成
 
-工程任务矩阵 `p0-path-compare-live.mjs simple normal complex risky` 在 simple 场景卡住：
+工程任务矩阵 `p0-path-compare-live.mjs` 三次尝试均未收敛：
 
-1. 只读权限下 Qoder CLI 仍多次产出含写入的计划，`task.approve` 正确拒绝；
-2. `plan.invalid` 后反复 `work.breakdown.replanned`，没有收敛；
-3. 约 15 分钟后渲染进程对 `Runtime.evaluate` 超时，连 `1+1` 都无法求值，探针被 SIGTERM 终止。
+1. **simple（只读）**：Qoder CLI 多次产出含写入的计划，`task.approve` 正确拒绝；`plan.invalid` 后反复重规划，渲染进程最终对 CDP `Runtime.evaluate` 超时。
+2. **normal，run2**：跑到第 10 轮仍 `plan.invalid`×5、`重判定 verified=false`；探针只调用 `resumeRepair`，被产品以「这一轮已经完成全部检查，不需要继续修复」正确拒绝后原地循环。
+3. **normal，run3**：探针已修正为在该错误分支回落 `continueWithUserInstruction`，真开出第 8/10 轮且 `gate=true`；但模型仍未交付可验证结果，dev 会话 900 秒超时终止。这是**模型样本不收敛**，不是「验证已通过」的证据。
 
-这是探针与运行时卡死的证据，**不是产品通过证据**。Fast/Standard/Deep、真实辩论、高风险审核、写成功交付、修复轮、暂停/取消/恢复均未完成，待稳定 CDP 会话重跑。
+Fast/Standard/Deep、真实辩论收敛、高风险审核、写成功交付、暂停/取消/恢复均未覆盖。探针遗留的 3 个任务已取消并删除（复验 `getTaskHistory` 为 0）。

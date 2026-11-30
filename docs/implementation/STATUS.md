@@ -54,7 +54,7 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 | P0-01 协作判断与计划生成状态 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 同轮同模型的协作判断、证据请求、计划生成按真实调用用途独立显示，已完成判断不会因计划开始重新显示为输出中。Typecheck 与 229 项专项回归通过。使用 `npm run dev:local`、默认数据目录及新建只读计划任务，真机确认两次调用 ID 不同，协作判断为已完成，计划卡无上一条调用的 JSON。 |
 | P0-02 全局调用链复核 | `IMPLEMENTED / TESTED（审计）` | 已按生产调用点核对触发者、输入输出、新证据、决策影响、重复工作、跳过与终止条件，见 [流程收敛调用链审计](audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md)。确认 15 项缺口；当前逐项处置见下方“F1–F15 处置清单”。审计基线 `main@0cf8dda` 与历史 SHA 保持不变，审计不改历史快照。 |
 | P0-03 工程主链稳定 | `IMPLEMENTED / TESTED` | 既有 Fast / Standard / Deep、辩论、独立审核、写入验证与恢复链路保留；F1–F13/F15 代码缺口已逐项修复并合入，F14 按审计结论留 P1。定向真机矩阵未完成的事实见 P0-04，不据此宣称全部场景真机通过。 |
-| P0-04 定向验收 | `PARTIAL` | **已通过**：路由五场景 27/27（`acceptance/v4-p0-routing-20261130/live.json`）、普通问答 9/9（`v4-simple-answer-fix-20261130`）、追问回链 10/10（`v4-p0-main-chain-20261130/live.json`，F1/F2 同场复验）。**未完成**：simple/normal/complex/risky 工程矩阵；simple 只读场景在 Qoder CLI 反复产出含写入的计划后被权限门禁拒绝并持续重规划，约 15 分钟后渲染进程对 CDP `Runtime.evaluate`（连 `1+1`）超时，探针被终止。结果记 `acceptance/v4-p0-04-20261130/live.json`，状态 `incomplete`，不冒充通过。Fast/Standard/Deep、真实辩论、高风险审核、写成功交付、暂停/取消/恢复的定向真机仍待稳定 CDP 会话。 |
+| P0-04 定向验收 | `PARTIAL` | **已通过**：路由五场景 27/27、普通问答 9/9、追问回链 10/10（F1/F2 同场）。**未完成**：simple/normal/complex/risky 工程矩阵。两次重跑的证据：simple 只读场景 Qoder CLI 反复产出含写入的计划，被「仅可查看」门禁拒绝后 `plan.invalid`→重规划循环，最终渲染进程对 CDP `Runtime.evaluate` 超时；normal 场景跑到第 10 轮仍 `plan.invalid`×5、`重判定 verified=false`，旧 `resumeRepair` 被产品正确拒绝，探针修正后走 `continueWithUserInstruction` 真开出第 8/10 轮（`gate=true`），但模型仍未收敛到可交付，dev 会话 900 秒超时终止。结果记 `acceptance/v4-p0-04-20261130/live.json`，状态 `incomplete`，不冒充通过。Fast/Standard/Deep 对比、真实辩论收敛、高风险审核、写成功交付、暂停/取消/恢复仍待稳定 CDP 会话与可收敛模型样本。探针遗留的 3 个任务已取消并删除。 |
 | P0 文档收口 | `IMPLEMENTED` | 新任务书、计划索引、V4 阶段重排、P0 任务书与 STATUS 基线已同步；审计与验收记录随实施结果继续补齐。 |
 | P1 终验脚本与夹具 | `IMPLEMENTED / TESTED / VERIFIED（smoke）` | 真实 Git 夹具 + 分阶段 CDP 入口 + 纯判定器；`test:p1-final-acceptance` 6/6、`verify` 981/981。smoke 真机 `p1Accepted=false`（`exit=1`），只验证接线与清理，不冒充 ≥2 小时终验。见 `acceptance/v4-p1-final-acceptance-harness/README.md`。 |
 | P1-06 自主选规划主导 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 决策见 [ADR 0013](../../adr/0013-autonomous-planning-lead-assignment.md)。用户点名 → 执行档/勾选名单/探活合法池 → 来源类别能力 + 任务信号排序 → `selectionReason` 随两条提交入口落 `log` 事件。排序不扩池、不跨类、不改用户原话；CLI 点名不再被模型池排序覆盖；云端勾选模型探活失败仍失败关闭。`test:lead-assignment` 10/10，默认数据目录真机 8/8，见 `acceptance/v4-p1-06-lead-assignment/README.md`。 |
@@ -65,7 +65,7 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 
 - **F1 已修 / VERIFIED**：`permissionPreset` 持久化，追问继承 `conversation.permissionPreset ?? 'read-only'`；追问回链真机 10/10 确认同场只读继承。
 - **F2 已修 / VERIFIED**：追问转交把 `conversationId`、前序回答/附件/工程证据路径作为 `sourceFacts` 数据交给 `submitWorkspace`；规划提示只当规划数据。同场真机 10/10 通过。
-- **F3 已修 / TESTED**：验证不全不再早退绕过 `Cycle Decision`；`resumeRepair` 从落库 `review.ready` 恢复上轮审核意见后交给统一出口。专项守卫通过，真机矩阵未完成。
+- **F3 已修 / VERIFIED（矩阵事件）**：验证不全不再早退绕过 `Cycle Decision`；`resumeRepair` 从落库 `review.ready` 恢复上轮审核意见后交给统一出口。矩阵真机观察到 `cycle.decision.created`、`review.disposition`、`重判定 verified=false` 与「验证已全」时 `resumeRepair` 被正确拒绝后 `continueWithUserInstruction` 开出新轮（`gate=true`）；但整条任务未收敛到交付，P0-04 仍记未完成。
 - **F4 / F5 已修 / TESTED**：写工具统一到 `workspace-write-tools`；`shell.run` 执行前后拍工作区快照，`changedPaths` 进入验证器，识别 `agent.exec` 与 `shell.run` 的真实写盘。全量 `verify` 975/975。
 - **F6 / F7 已修 / TESTED**：`repoStateFor()` 对脏文件按“状态 + 路径 + 内容摘要”取指纹，内容变化即让 ECO 旧包过期；派发前检查 `formalRolesBlocked`，正式角色被摘时清空 `debateAgentIds` 并失败关闭评审。
 - **F8 已收敛**：规划主导按需最多选一个候选；专项回归三例断言。
