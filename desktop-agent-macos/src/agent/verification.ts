@@ -12,8 +12,9 @@
 
 import type { StepResult, ExecutionReport } from '../shared/contracts';
 import { stepEvidenceKinds, type EvidenceKind } from '../shared/verification-evidence';
+import { WORKSPACE_WRITE_TOOLS } from '../shared/workspace-write-tools';
 
-const WRITE_TOOLS = new Set(['fs.writeFile', 'fs.edit', 'fs.applyPatch', 'fs.remove', 'fs.move', 'fs.copy']);
+const WRITE_TOOLS = WORKSPACE_WRITE_TOOLS;
 
 export type CheckStatus = 'passed' | 'failed' | 'skipped';
 
@@ -186,7 +187,8 @@ export function verifyExecution(results: readonly StepResult[]): ExecutionVerifi
   const externalChanged = [
     ...new Set(
       results
-        .filter(item => item.tool === 'agent.exec' && item.status === 'completed')
+        .filter(item =>
+          (item.tool === 'agent.exec' || item.tool === 'shell.run') && item.status === 'completed')
         .flatMap(item => {
           const result = item.result as { changedPaths?: unknown } | null;
           return Array.isArray(result?.changedPaths)

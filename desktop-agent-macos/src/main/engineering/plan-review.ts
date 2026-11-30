@@ -3,6 +3,7 @@ import type { EcoEvidenceSummary } from '../../shared/eco';
 import { defaultPolicyForRisk } from '../../shared/dmoca';
 import { ensurePlanDecomposition } from '../../shared/task-decomposition';
 import { planHasObservableEvidence, stepEvidenceKinds } from '../../shared/verification-evidence';
+import { WORKSPACE_WRITE_TOOLS as WRITE_TOOLS } from '../../shared/workspace-write-tools';
 import {
   buildLeadSummaryQuestion,
   hasDebateTopicsSection,
@@ -37,11 +38,6 @@ export function approvalWindowExpired(
 ): boolean {
   return now > (stored.approvalOpenedAt ?? stored.createdAt) + PLAN_APPROVAL_WINDOW_MS;
 }
-
-/** 会改动工作区的工具；与 PlanPreview 的 isWrite 保持同一口径。 */
-const WRITE_TOOLS = new Set([
-  'fs.writeFile', 'fs.mkdir', 'fs.edit', 'fs.remove', 'fs.move', 'fs.copy'
-]);
 
 /** 数据类能力：查询本身带结果集大小风险。 */
 const DATA_TOOLS = new Set(['csv.summary', 'sqlite.query', 'code.run']);

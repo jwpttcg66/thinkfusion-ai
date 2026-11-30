@@ -23,6 +23,7 @@ import type { EvidenceRef } from '../../shared/engineering-evidence';
 import { planHasObservableEvidence, stepEvidenceKinds } from '../../shared/verification-evidence';
 import { defaultPolicyForRisk } from '../../shared/dmoca';
 import { assessCollaborationRisk, checkPlanCapabilities } from './plan-review';
+import { WORKSPACE_WRITE_TOOLS as WRITE_TOOLS } from '../../shared/workspace-write-tools';
 
 type CommandRef = Extract<EvidenceRef, { kind: 'command' }>;
 
@@ -219,7 +220,6 @@ export function reviewConclusion(text: string): 'pass' | 'fix' | 'unclear' {
 const NOT_AN_ISSUE =
   /(无明显|没有问题|未发现|不存在|无潜在|没有发现|未引入明显|不构成|不影响|无需|不必|可以接受|足以|不是错误|并非错误|不算错误|不视为|符合预期|说明无|未产生|没有引入)/;
 
-const WRITE_TOOLS = new Set(['fs.writeFile', 'fs.edit', 'fs.applyPatch', 'fs.remove', 'fs.move', 'fs.copy']);
 const OBSERVING_TOOLS = new Set(['code.diagnostics', 'screen.capture']);
 /** 命令类工具：只有这些的 `args.command` 值得拿去核对命令形状。 */
 const COMMAND_TOOLS = new Set(['shell.run', 'test.run', 'code.run', 'term.send', 'agent.exec']);

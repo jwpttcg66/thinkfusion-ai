@@ -25,6 +25,7 @@ import type { TaskGrant } from '../../shared/contracts';
 import { resolveGrantedPath } from '../policy';
 import { startJob, type JobMeta } from './jobs';
 import { wrapWithSandbox } from './sandbox';
+import { snapshotWorkspace, changedPathsBetween } from './workspace-snapshot';
 
 const MAX_OUTPUT = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -91,6 +92,8 @@ export interface ShellRunResult {
   /** 用户取消导致的中断，与 timedOut 区分开。 */
   interrupted: boolean;
   truncated: boolean;
+  /** 运行前后工作区快照差集；命令是否写盘由它决定，不由命令文本猜。 */
+  changedPaths?: string[];
   /** 后台运行时存在，此时没有退出码。 */
   job?: JobMeta;
 }
@@ -179,6 +182,8 @@ export async function runShell(
     };
   }
 
+  // 命令是否真的写盘不靠命令文本猜：前后各拍一次工作区快照，用差集回答。
+  const beforeSnapshot = snapshotWorkspace(cwd);
   const timeoutMs = Math.min(Math.max(args.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS);
   const started = Date.now();
   // spawn 之前包：沙箱不可用时原样返回命令，但 sandboxed 会如实为 false。
@@ -257,6 +262,8 @@ export async function runShell(
   if (cancelTimer) clearInterval(cancelTimer);
   if (graceTimer) clearTimeout(graceTimer);
 
+  const changedPaths = changedPathsBetween(beforeSnapshot, snapshotWorkspace(cwd), cwd);
+
   return {
     command: args.command,
     cwd,
@@ -271,6 +278,7 @@ export async function runShell(
     durationMs: Date.now() - started,
     timedOut,
     interrupted,
-    truncated
+    truncated,
+    changedPaths
   };
 }
