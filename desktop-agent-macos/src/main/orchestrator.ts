@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import type {
   AgentEvent,
@@ -3196,8 +3197,9 @@ export class AgentOrchestrator {
   /**
    * 代码指纹：不是 git 仓库时只写「绑定过工作区」，不伪造提交号。
    *
-   * 只取 HEAD 与 dirty 文件数，不算 diff 哈希：这里每次计划评审都会调用，
-   * 拿整个 `git diff --binary` 去换一个哈希会在大仓库上明显拖慢规划。
+   * 脏文件数量不够：同一个文件改了内容但 dirty 仍是 1 时，旧 ECO 包会被当成还有效。
+   * 这里给每个脏文件的路径 + 状态 + 内容算一个短摘要，脏文件多时也能在毫秒级完成；
+   * 干净工作树直接写 clean，不为没改动的文件付读盘成本。
    */
   private repoStateFor(workspaceRoot?: string): EngineeringContextPackage['repository'] {
     if (!workspaceRoot) return undefined;
@@ -3209,10 +3211,23 @@ export class AgentOrchestrator {
       };
       const commit = execFileSync('git', ['-C', workspaceRoot, 'rev-parse', 'HEAD'], options).trim();
       const status = execFileSync('git', ['-C', workspaceRoot, 'status', '--porcelain'], options);
-      const dirty = status.split('\n').filter(line => line.trim().length > 0).length;
+      const lines = status.split('\n').filter(line => line.trim().length > 0);
+      if (lines.length === 0) return { ...(commit ? { commit } : {}), workingTreeState: 'clean' };
+      const digest = createHash('sha256');
+      for (const line of lines) {
+        digest.update(line);
+        const rawPath = line.slice(3).split(' -> ').pop() ?? '';
+        if (!rawPath) continue;
+        try {
+          digest.update(fsSync.readFileSync(path.join(workspaceRoot, rawPath)));
+        } catch {
+          // 删除或重命名来源：状态码已经进摘要，读不到文件时如实标缺失。
+          digest.update('<missing>');
+        }
+      }
       return {
         ...(commit ? { commit } : {}),
-        workingTreeState: dirty > 0 ? `dirty:${String(dirty)}` : 'clean'
+        workingTreeState: `dirty:${String(lines.length)}:${digest.digest('hex').slice(0, 16)}`
       };
     } catch {
       return { workingTreeState: 'bound' };
@@ -3516,7 +3531,16 @@ export class AgentOrchestrator {
     try {
       const live = this.tasks.get(taskId);
       // DMOCA 决策驱动派发：只请决策里留下的人；用户钉住的不裁。
-      const dispatchedIds = dispatchedParticipantIds(participation, live.debateAgentIds);
+      let dispatchedIds = dispatchedParticipantIds(participation, live.debateAgentIds);
+      if (participation.ecoGate?.formalRolesBlocked) {
+        // 正式角色被摘掉时，原来的 participant id 不能在 debatePlan 里被重新指派为
+        // 主导/辩手/裁决者。空名单会让评审失败关闭，而不是假装评审过。
+        dispatchedIds = [];
+        this.deps.emit({
+          type: 'log', at: Date.now(), taskId, level: 'warn',
+          message: `ECO ${participation.ecoGate.sufficiency}：${participation.ecoGate.reason}；正式评审未派发，不把旁听当正式结论`
+        });
+      }
       const reviewSignal = this.taskSignal(taskId);
       const result = await this.deps.debatePlan({
         taskId, roundId, planId: stored.planId, plan: stored.plan,

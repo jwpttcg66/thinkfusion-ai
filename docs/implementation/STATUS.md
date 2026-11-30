@@ -66,10 +66,10 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 - **F14 延期**：审计原文已标 P1；`orchestrator.ts:3473` 与 `index.ts:6818` 的 maxRounds 差异留到 P1 跟踪。
 - **F2 已修（真机待复验）**：追问转交把 `conversationId`、前序回答/附件/工程证据路径作为 `sourceFacts` 数据交给 `submitWorkspace`；`AgentTask` 记录 `conversationId/sourceFacts`，规划提示只把它当规划数据，不写角色话术。`check-runner` 有同场回归；默认数据目录探针脚本已备，本轮 CDP 未起，真机结果未采。
 - **F3 已修（真机待复验）**：验证不全不再早退绕过 `Cycle Decision`；`resumeRepair` 从落库 `review.ready` 恢复上轮审核意见后交给统一出口。源码守卫与专项 104/104 通过；`cycle.decision.created` + 上轮审核进修复轮的真机矩阵留到 P0-04。
-- **F4 待修**：`verification.ts:16` 的写工具集不含 `shell.run`，`:189-197` 仍只识别 `agent.exec` 的外部写。
-- **F5 待修**：`plan-review.ts:42-43`、`task-decomposition.ts:679-686` 与 `verification.ts:16`、`review.ts:222` 的写工具分类仍不一致。
-- **F6 待修**：`orchestrator.ts:3189` 仍只用 commit + dirty 计数，`eco.ts:482-511` 未比文件级 hash。
-- **F7 待修**：`dmoca.ts:384-406` 的 `roleEligibility`／`formalRoleHolders` 无生产调用，`orchestrator.ts:3442-3444` 只把 `formalRolesBlocked` 写进 reasons。
+- **F4 已修（真机待复验）**：`shell.run` 执行前后拍工作区快照，`changedPaths` 进入验证；验证器同时识别 `agent.exec` 与 `shell.run` 的真实写盘，不再说“无写操作”。
+- **F5 已修（真机待复验）**：写工具统一到 `workspace-write-tools`，评审、任务分解、验证器、规则审核共用一份口径（`applyPatch`/`mkdir` 不再分歧）。
+- **F6 已修（真机待复验）**：`repoStateFor()` 对脏文件逐条取“状态 + 路径 + 内容摘要”，dirty 数不变但内容变化也会让 `workingTreeState` 变化，ECO 旧包判过期。
+- **F7 已修（真机待复验）**：派发前检查 `formalRolesBlocked`；正式角色被摘时清空 `debateAgentIds` 并写日志，评审失败关闭而不是把旁听当正式结论。
 - **F9 待修**：`conversation-runner.ts:1989-1990` 的 shadow hook 仍不看 routing 结果。
 - **F10 待修**：`index.ts:1438-1441` 摘要仍可能回退到未勾选模型；`contextStateFor` 与 `entry-policy.ts` 的 `cli` scope 未接通。
 - **F11 待修**：`workspace.ts:241-244` 仍把 `off` 归一成 `on`。
