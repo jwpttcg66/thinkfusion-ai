@@ -12,13 +12,14 @@
  * - **不经过 shell。** argv 数组直接交给 spawn，任务原文作为单个参数，不做引号拼接。
  */
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CliAgentConfig, CliModelIdentity, CliRunResult } from '../../shared/cli-agents';
 import { classifyCliError } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
 import { redactSecrets } from '../../shared/redact';
+import { snapshotWorkspace, changedPathsBetween, type WorkspaceSnapshot } from './workspace-snapshot';
 
 /** 每个流最多留 2 MB；再多就不是「输出」，是把日志塞进内存。 */
 const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
@@ -110,70 +111,6 @@ function collector(limit: number): { push: (chunk: Buffer | string) => void; don
       return { text, bytes, truncated };
     }
   };
-}
-
-interface WorkspaceSnapshot {
-  git: boolean;
-  head: string | null;
-  /** path → `status|size|mtimeMs`。状态相同但内容变了的文件也能看出来。 */
-  entries: Map<string, string>;
-}
-
-function runGit(cwd: string, args: string[]): string | null {
-  const run = spawnSync('git', ['-C', cwd, ...args], {
-    encoding: 'utf8',
-    maxBuffer: 8 * 1024 * 1024
-  });
-  return run.status === 0 ? String(run.stdout) : null;
-}
-
-function snapshotWorkspace(cwd: string): WorkspaceSnapshot {
-  const raw = runGit(cwd, ['status', '--porcelain=v1', '-z']);
-  if (raw === null) return { git: false, head: null, entries: new Map() };
-  const parts = raw.split('\0').filter(Boolean);
-  const entries = new Map<string, string>();
-  for (let index = 0; index < parts.length; index += 1) {
-    const entry = parts[index];
-    if (entry.length < 4) continue;
-    const status = entry.slice(0, 2);
-    const file = entry.slice(3);
-    let size = -1;
-    let mtime = -1;
-    try {
-      const stat = fs.statSync(path.join(cwd, file));
-      size = stat.size;
-      mtime = stat.mtimeMs;
-    } catch {
-      // 删除的文件 stat 不到，状态码本身已经说明它变了。
-    }
-    entries.set(file, `${status}|${size}|${mtime}`);
-    // 重命名/复制会多带一条来源路径，它也是这次改动的一部分。
-    if (status[0] === 'R' || status[0] === 'C') {
-      const from = parts[index + 1];
-      if (from) entries.set(from, `${status}|-1|-1`);
-      index += 1;
-    }
-  }
-  return { git: true, head: runGit(cwd, ['rev-parse', 'HEAD'])?.trim() ?? null, entries };
-}
-
-function changedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceSnapshot, cwd: string): string[] {
-  if (!before.git || !after.git) return [];
-  const changed = new Set<string>();
-  for (const [file, signature] of after.entries) {
-    if (before.entries.get(file) !== signature) changed.add(file);
-  }
-  for (const file of before.entries.keys()) {
-    if (!after.entries.has(file)) changed.add(file);
-  }
-  if (before.head && after.head && before.head !== after.head) {
-    // CLI 自己提交了：把提交涉及的路径也算进来，否则报告会说「什么都没改」。
-    const diff = runGit(cwd, ['diff', '--name-only', before.head, after.head]);
-    for (const line of (diff ?? '').split('\n')) {
-      if (line.trim()) changed.add(line.trim());
-    }
-  }
-  return [...changed].sort();
 }
 
 function modelFrom(parsed: Record<string, unknown> | null): Omit<CliModelIdentity, 'cliId' | 'cliVersion'> {

@@ -6,6 +6,7 @@
  */
 
 import type { AgentEvent, PlanPreview } from './contracts';
+import { TARGET_WRITE_TOOLS } from './workspace-write-tools';
 
 export const WORK_TASK_STATUSES = [
   'pending',
@@ -674,16 +675,6 @@ export interface PlanDecompositionResult {
   /** 模型给的 decomposition 没覆盖到的步骤；有值说明树里会挂在 L1 下。 */
   uncoveredStepIds: string[];
 }
-
-/** 会产生文件/目录结构变化的工具：它们的目标路径是划分 L2 的唯一可靠依据。 */
-const TARGET_WRITE_TOOLS: ReadonlySet<string> = new Set([
-  'fs.writeFile',
-  'fs.edit',
-  'fs.mkdir',
-  'fs.move',
-  'fs.copy',
-  'fs.remove'
-]);
 
 function stepPath(step: { args: Record<string, unknown> }): string | null {
   const raw = (step.args as { path?: unknown }).path;

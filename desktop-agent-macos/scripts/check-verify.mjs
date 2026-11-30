@@ -16,6 +16,17 @@ const checks = (over = {}) => ({
 
 const step = (tool, status, result = null, args = undefined) => ({ stepId: tool, tool, status, result, durationMs: 1, ...(args ? { args } : {}) });
 
+test('shell.run 真实写盘带 changedPaths 时算写操作，不再说“无需验证”', () => {
+  const outcome = verifyExecution([
+    step('shell.run', 'completed', { exitCode: 0, changedPaths: ['src/new.ts'] }, { command: 'printf hi > src/new.ts' }),
+    step('test.run', 'completed', { exitCode: 0 }, { command: 'npm test' })
+  ]);
+  assert.equal(outcome.changedFiles, 1);
+  assert.deepEqual(outcome.checks.changedFiles, ['src/new.ts']);
+  assert.equal(outcome.verified, true, '有写盘且测试通过，不能再报“无需验证”');
+  assert.equal(outcome.fullyVerified, false, '代码改动仍要求编译/运行/诊断齐全，不能只靠测试放行');
+});
+
 test('改了文件 + 成功的测试：算已验证', () => {
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'a.ts' }),
