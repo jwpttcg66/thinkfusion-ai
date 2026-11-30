@@ -465,6 +465,17 @@ test('模型提出的无依据建议不得自动成为阻塞问题（§6.4）', 
 // A05：意见身份跨轮稳定 + 处置回流
 // ---------------------------------------------------------------------------
 
+test('issueId 不随审核后端变化：用户处置跨 rules/model 仍命中', () => {
+  const issue = '缺少备份证据';
+  const rules = structureReviewIssues([issue], 'rules')[0];
+  const model = structureReviewIssues([issue], 'model')[0];
+  const fallback = structureReviewIssues([issue], 'rules-fallback')[0];
+  assert.equal(rules.issueId, model.issueId);
+  assert.equal(rules.issueId, fallback.issueId);
+  assert.equal(rules.source, 'rules');
+  assert.equal(model.source, 'model');
+});
+
 test('issueId 不带时间戳：同一条问题跨轮同一身份', () => {
   const issues = ['缺少回归测试：parse 边界未覆盖'];
   const first = structureReviewIssues(issues, 'rules');
@@ -477,7 +488,7 @@ test('issueId 不带时间戳：同一条问题跨轮同一身份', () => {
   assert.notEqual(reordered[0].issueId, reordered[1].issueId);
 });
 
-test('审核结论里的身份也要稳定：rules / model / rules-fallback 互不覆盖', async () => {
+test('审核结论里的身份不随后端漂移，来源另记在 issue.source', async () => {
   const p = plan([{ id: '1', tool: 'fs.remove', args: { path: 'src/legacy.ts' } }]);
   const r = report([step('fs.remove', { path: 'src/legacy.ts' })], {
     verification: { ...passedChecks, verified: false, reasons: ['缺少可观察的检查'] }
@@ -487,7 +498,7 @@ test('审核结论里的身份也要稳定：rules / model / rules-fallback 互�
   const idOf = list => list.issueDetails.find(item => /缺少备份/.test(item.description))?.issueId;
   assert.ok(idOf(first), '模型问题应带身份');
   assert.equal(idOf(first), idOf(second));
-  assert.match(idOf(first), /^model:/);
+  assert.equal(idOf(first), 'issue:缺少备份说明', 'issueId 不再带后端前缀，用户处置跨轮/跨后端都命中');
 });
 
 test('用户点过的拒绝/暂缓要能叠回本轮问题列表（A05 根因）', () => {

@@ -1568,6 +1568,11 @@ export class ConversationRunner {
       throw new Error('上一轮还在等回答。等它结束，或先点「停止等待」，再发下一句。');
     }
 
+    // 追问已受理但回答还没落库：先落中间态，界面不再显示空闲/可再次提交。
+    conversation.status = 'thinking';
+    conversation.updatedAt = Date.now();
+    this.save(conversation);
+
     // 附件同样在写消息之前读：读不出来就不该留下一个「问过了」的气泡。
     const attachments = await this.attachmentTexts(attachmentPaths);
     const outgoing = composeQuestionWithAttachments(question, attachments);
@@ -1650,10 +1655,11 @@ export class ConversationRunner {
         meta: { code: routing.taskKind, ...(routing.readsProject === undefined ? {} : { readsProject: routing.readsProject }) }
       });
       // 用户显式「按实施」，或模型/规则分流为实施 → 转交 Planner。
-      if (
-        (taskKindOverride === 'execution' || routing.taskKind === 'engineering_execution') &&
-        conversation.workspaceRoot
-      ) {
+      const wantsExecution = taskKindOverride === 'execution' || routing.taskKind === 'engineering_execution';
+      if (wantsExecution && !conversation.workspaceRoot) {
+        return this.awaitUser(conversation, '这一轮要实施，但会话没有绑定项目目录。请先选择项目，再明确继续；不会拿旧研究链代替工程执行。');
+      }
+      if (wantsExecution && conversation.workspaceRoot) {
         try {
           conversation.status = 'answered';
           conversation.updatedAt = Date.now();
@@ -2006,7 +2012,9 @@ export class ConversationRunner {
       await this.runActive(conversation, question, pool);
       return;
     }
-    if (this.deps.collaborationMode?.() === 'shadow' && this.deps.onShadowPlan) {
+    const plainAnswer = conversation.routing?.taskKind === 'answer'
+      || (!conversation.routing && conversation.intent === 'answer');
+    if (this.deps.collaborationMode?.() === 'shadow' && this.deps.onShadowPlan && !plainAnswer) {
       void this.recordShadowPlan(conversation, question, pool);
     }
     // 默认（含 parallel）仍走原来的 MasterAgent，老路径零风险。只有显式选了

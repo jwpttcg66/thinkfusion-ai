@@ -1668,6 +1668,28 @@ test('追问转交把前序分析和会话 id 作为数据交给工程任务', a
   assert.ok(handed.sourceFacts?.some(fact => fact.includes('src/index.ts')), '工程证据路径要随转交');
 });
 
+test('追问期间会话先落中间态，不再显示空闲', async () => {
+  const { runner } = makeRunner([fakeChannel('a', () => answer('回答'))]);
+  const started = await runner.start({ text: '什么是连接池' });
+  await settle(runner, started.conversationId);
+  const pending = runner.followup(started.conversationId, '再问一句');
+  const immediate = runner.get(started.conversationId);
+  assert.equal(immediate.status, 'thinking', '追问已受理但回答未落库时必须是进行中');
+  await pending;
+  await settle(runner, started.conversationId);
+});
+
+test('遗留工程会话没有项目目录时，明确实施追问先要用户选项目', async () => {
+  const { runner } = makeRunner([fakeChannel('a', () => answer('x'))]);
+  const started = await runner.start({
+    text: '分析这个项目的架构', workspaceMode: 'engineering'
+  });
+  assert.equal(started.status, 'awaiting_user', '没有项目目录时首问就该拦下');
+  const followed = await runner.followup(started.conversationId, '按刚才的分析修复', {}, 'execution');
+  assert.equal(followed.status, 'awaiting_user');
+  assert.ok(!followed.taskId, '脏数据下不能把实施追问送进旧研究链');
+});
+
 test('V2.1：用户手动改判优先于规则', async () => {
   const { runner } = makeRunner(execChannels());
   const conversation = await runner.start({
@@ -1678,7 +1700,7 @@ test('V2.1：用户手动改判优先于规则', async () => {
   assert.equal(conversation.routing?.source, 'user_selected');
 });
 
-test('旧 off 不再关闭辩论：仍发起交锋', async () => {
+test('用户明确关闭辩论时不再发起交锋', async () => {
   const channels = execChannels();
   const seen = [];
   let debateCalls = 0;
@@ -1696,8 +1718,8 @@ test('旧 off 不再关闭辩论：仍发起交锋', async () => {
     executionConfig: { executionMode: 'local', debateMode: 'off' }
   });
   await settle(runner, conversation.conversationId);
-  assert.equal(debateCalls, 1, 'off 已归一为 on，必须辩论');
-  assert.equal(seen.length, 1, '只做一次汇总');
+  assert.equal(debateCalls, 0, 'off 是用户明确关闭，不能再替他发起辩论');
+  assert.equal(seen.length, 1, '仍做一次汇总');
   const system = store.listMessages(conversation.conversationId)
     .filter(message => message.role === 'system').map(message => message.text).join('\n');
   assert.doesNotMatch(system, /关闭了辩论/);
@@ -1810,7 +1832,7 @@ test('工程分析叠加网页提取时，工程证据与页面正文同时到�
   assert.ok(asked[0].question.includes('【工程证据'));
 });
 
-test('shadow 模式：旧路径照常回答，同时记录一份计划', async () => {
+test('shadow 模式：普通问答不再误建影子计划', async () => {
   const plans = [];
   const { runner } = makeRunner(
     [
@@ -1827,9 +1849,8 @@ test('shadow 模式：旧路径照常回答，同时记录一份计划', async (
   const started = await runner.start({ text: '什么是连接池' });
   const done = await settle(runner, started.conversationId);
   assert.equal(done.status, 'answered');
-  await waitFor(() => plans.length === 1);
-  assert.equal(plans[0].conversationId, started.conversationId);
-  assert.ok(plans[0].plan.tasks.length >= 2);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(plans.length, 0, '普通问答只回答问题，不建影子 Goal/Plan');
 });
 
 test('active 模式：走注入的 activeRunner，落 channel + synthesis', async () => {

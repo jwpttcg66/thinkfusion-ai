@@ -59,9 +59,8 @@ test('工作区列表：坏条目跳过、同目录去重、名字取目录末�
   assert.equal(list[1].name, 'two');
 });
 
-test('辩论开关移除 off：只有 auto/on，旧 off 与非 auto 一律 on', () => {
-  // 对齐 7bca56c「默认辩论，移除 off 例外」：旧数据里的 off 不再关闭辩论。
-  assert.equal(normalizeDebateMode('off'), 'on');
+test('辩论开关三态：off 是用户明确关闭，非法值仍回 on', () => {
+  assert.equal(normalizeDebateMode('off'), 'off');
   assert.equal(normalizeDebateMode('on'), 'on');
   assert.equal(normalizeDebateMode('auto'), 'auto');
   assert.equal(normalizeDebateMode(undefined), 'on');

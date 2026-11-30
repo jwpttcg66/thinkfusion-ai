@@ -239,8 +239,8 @@ export function normalizeWorkspaceMode(value: unknown): WorkspaceMode {
 }
 
 export function normalizeDebateMode(value: unknown): DebateMode {
-  // 旧数据里的 off 不再关闭辩论；保留 auto，其余一律 on。
-  return value === 'auto' ? 'auto' : 'on';
+  // off 是用户明确关闭可选辩论；auto/on 与非法值维持历史兼容。
+  return value === 'off' ? 'off' : value === 'auto' ? 'auto' : 'on';
 }
 
 // --- 工程意图 ---------------------------------------------------------------
