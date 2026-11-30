@@ -469,6 +469,16 @@ test('用户取消执行后审核时，审核信号必须被 abort，不能继�
   assert.equal(reviewSignal.aborted, true);
   assert.equal(tasks.get(task.taskId).status, 'cancelled');
 });
+test('验证不全也走唯一 Cycle Decision，修复续轮带上轮审核意见', () => {
+  const main = read('src/main/orchestrator.ts');
+  const finish = main.slice(main.indexOf('async finishPlanExecution'), main.indexOf('async reject('));
+  assert.equal(/if\s*\(!autoRepair\)\s*return/.test(finish), false, '非完全权限不能以早退绕过 Cycle Decision');
+  assert.match(finish, /continueAfterReport\(task\.taskId, report, review\)/, '验证不全时把审核一并收口到唯一出口');
+  const resume = main.slice(main.indexOf('async resumeRepair'), main.indexOf('async continueWithUserInstruction'));
+  assert.match(resume, /lastReviewFor\(taskId\)/, '修复续轮要带上上一轮审核意见，而不是传 null');
+  assert.equal(/continueAfterReport\(taskId, report, null\)/.test(resume), false);
+});
+
 test('存储：解释停止原因的那几条事件不许被 800 条窗口挤掉', () => {
   const main = read('src/main/store.ts');
   const region = main.slice(main.indexOf('const KEEP_FOREVER'), main.indexOf(']);', main.indexOf('const KEEP_FOREVER')));

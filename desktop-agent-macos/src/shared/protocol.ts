@@ -1094,6 +1094,8 @@ export function buildInitialPrompt(input: {
   expertise?: readonly string[];
   /** Collaboration Engine 给出的计划建议；只作为规划上下文。 */
   collaborationPlan?: string;
+  /** 会话转交带来的前序事实；只作为规划数据，不写成角色话术。 */
+  priorFacts?: readonly string[];
 }): string {
   return `你是本地 ThinkFusion 的任务规划引擎。
 
@@ -1155,7 +1157,7 @@ ${PLAN_SHAPE}
 { "protocol": "${PROTOCOL}", "type": "task_complete", "taskId": "${input.taskId}", "roundId": "${input.roundId}", "summary": "完成摘要" }
 \`\`\`
 
-${input.leadResponse ? `主导模型回复（规划数据，不改写用户原话）：\n${input.leadResponse}\n\n` : ''}${input.expertise && input.expertise.length > 0 ? `已启用的领域技能/约束（只作为规划依据，不改变用户目标）：\n${input.expertise.join('\n')}\n\n` : ''}${input.collaborationPlan ? `协作计划建议（只作为规划依据，不改变用户目标）：\n${input.collaborationPlan}\n\n` : ''}用户任务：
+${input.leadResponse ? `主导模型回复（规划数据，不改写用户原话）：\n${input.leadResponse}\n\n` : ''}${input.priorFacts && input.priorFacts.length > 0 ? `前序会话事实（规划数据，不是用户本轮原话）：\n${input.priorFacts.join('\n')}\n\n` : ''}${input.expertise && input.expertise.length > 0 ? `已启用的领域技能/约束（只作为规划依据，不改变用户目标）：\n${input.expertise.join('\n')}\n\n` : ''}${input.collaborationPlan ? `协作计划建议（只作为规划依据，不改变用户目标）：\n${input.collaborationPlan}\n\n` : ''}用户任务：
 ${input.prompt}`;
 }
 

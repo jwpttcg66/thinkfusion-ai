@@ -1,0 +1,19 @@
+{
+  "status": "incomplete",
+  "reason": "CDP 9333 实际未监听，探针无法连接；不计为通过，也不计为产品失败。",
+  "attempts": [
+    {
+      "endpoint": "http://127.0.0.1:9333/json/version",
+      "result": "ECONNREFUSED"
+    },
+    {
+      "endpoint": "http://127.0.0.1:9333/json/version",
+      "result": "ECONNREFUSED"
+    },
+    {
+      "endpoint": "http://127.0.0.1:9333/json/version",
+      "result": "ECONNREFUSED"
+    }
+  ],
+  "next": "窗口稳定后重跑 scripts/verify-main-chain-live.mjs，并把结果写入此文件。"
+}

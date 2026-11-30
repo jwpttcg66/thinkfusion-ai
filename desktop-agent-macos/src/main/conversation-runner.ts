@@ -181,6 +181,10 @@ export interface ConversationDeps {
      * 缺省时退回上面的三个字段（老调用方不受影响）。
      */
     executionConfig?: ConversationExecutionConfig;
+    /** 来源会话 id：任务与 trace/记忆桥接靠它回链。 */
+    conversationId?: string;
+    /** 前序会话事实（用户原话、回答、工程证据路径），只作为规划数据。 */
+    sourceFacts?: readonly string[];
   }) => Promise<AgentTask>;
   /**
    * V2.1 Model Router（产品定义第 8 节）：这一轮用哪些模型、为什么。
@@ -1568,6 +1572,20 @@ export class ConversationRunner {
     const attachments = await this.attachmentTexts(attachmentPaths);
     const outgoing = composeQuestionWithAttachments(question, attachments);
 
+    // 当前用户消息尚未写入时才取前序事实，避免把这一句当“刚才的分析”重复交给 Planner。
+    const priorFacts = this.deps.store.listMessages(conversationId)
+      .filter(message => ['user', 'channel', 'synthesis'].includes(message.role) && message.channelId !== '__routing__')
+      .slice(-8)
+      .map(message => `${message.role}: ${(message.text ?? '').trim().slice(0, 800)}`)
+      .filter(Boolean);
+    const priorPaths = (conversation.attachments ?? []).map(item => item.path);
+    const evidencePaths = (conversation.engineeringEvidence ?? []).map(item => `${item.path}:${item.line}`);
+    const sourceFacts = [
+      ...priorFacts,
+      ...(priorPaths.length > 0 ? [`会话附件：${priorPaths.join('、')}`] : []),
+      ...(evidencePaths.length > 0 ? [`已读工程证据：${evidencePaths.join('、')}`] : [])
+    ];
+
     if (executionConfig) {
       // 整份替换，不做合并：界面里的「研究设置」本身就是完整的一份，合并会把
       // 用户刚清掉的选项（比如从 Kimi 改回「自动」）从旧配置里悄悄带回来。
@@ -1648,6 +1666,8 @@ export class ConversationRunner {
             prompt: outgoing,
             permissionPreset: conversation.permissionPreset ?? 'read-only',
             workspaceRoot: conversation.workspaceRoot,
+            conversationId,
+            sourceFacts,
             planDebate: followConfig.debateMode ?? 'auto',
             executionConfig: followConfig,
             executionMode: followConfig.executionMode,
