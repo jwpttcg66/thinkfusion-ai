@@ -1,0 +1,63 @@
+{
+  "startedAt": "2026-11-30T15:30:22.363Z",
+  "mode": "默认数据目录 / 附着已运行的 ThinkFusion / CDP 9333",
+  "checks": [
+    {
+      "name": "Qoder CLI 可用",
+      "ok": true,
+      "detail": "qoder"
+    },
+    {
+      "name": "工程任务已创建",
+      "ok": true,
+      "detail": "2302992e-c9fe-43a0-b51a-d7ebe37c1bd0"
+    },
+    {
+      "name": "主导选择理由落盘",
+      "ok": true,
+      "detail": "主导选择：按任务信号「code」任务带工作区或写权限（17 字）：选中 cli:qoder（匹配 code/tools）；其余无（合法池仅 1 个候选）"
+    },
+    {
+      "name": "理由写明选中 CLI",
+      "ok": true,
+      "detail": "主导选择：按任务信号「code」任务带工作区或写权限（17 字）：选中 cli:qoder（匹配 code/tools）；其余无（合法池仅 1 个候选）"
+    },
+    {
+      "name": "理由写明命中实施信号",
+      "ok": true,
+      "detail": "主导选择：按任务信号「code」任务带工作区或写权限（17 字）：选中 cli:qoder（匹配 code/tools）；其余无（合法池仅 1 个候选）"
+    },
+    {
+      "name": "理由点名落选候选",
+      "ok": true,
+      "detail": "主导选择：按任务信号「code」任务带工作区或写权限（17 字）：选中 cli:qoder（匹配 code/tools）；其余无（合法池仅 1 个候选）"
+    },
+    {
+      "name": "用户点名不被排序覆盖",
+      "ok": true,
+      "detail": "主导选择：用户点名 cli:qoder，不参与排序"
+    },
+    {
+      "name": "勾选模型不可用时失败关闭，不跨类兜底",
+      "ok": true,
+      "detail": "Error: Error invoking remote method 'task:submit': Error: 云端 Planner 不可用（cloud:not-installed-p1-06、cli:qoder）：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。"
+    }
+  ],
+  "logMessage": "主导选择：按任务信号「code」任务带工作区或写权限（17 字）：选中 cli:qoder（匹配 code/tools）；其余无（合法池仅 1 个候选）",
+  "cleanupTasks": [
+    {
+      "taskId": "2302992e-c9fe-43a0-b51a-d7ebe37c1bd0",
+      "removed": true
+    },
+    {
+      "taskId": "e1e74fb2-1a29-40a4-b865-0d3ec3f04b72",
+      "removed": true
+    }
+  ],
+  "restoredDefaults": true,
+  "finishedAt": "2026-11-30T15:30:27.480Z",
+  "summary": {
+    "ok": 8,
+    "fail": 0
+  }
+}

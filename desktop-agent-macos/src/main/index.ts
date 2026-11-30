@@ -246,6 +246,7 @@ import {
   summarizePlanDebate
 } from './engineering/plan-review';
 import { planningHealthShortlist, uniqueByProvider } from './engineering/planning-health';
+import { assignPlanningLead } from './engineering/lead-assignment';
 import { compactPlanDebateResult } from './engineering/plan-debate-result';
 import {
   normalizeWorkspaceState,
@@ -608,13 +609,20 @@ function planningAdapter(): ChatPageDriver {
  * 规划」的问题不能有两套答案，这里把装配函数里那份递出来给两条路共用。
  * 没装配上之前为 `null`，那时新建任务保持原来的网页行为。
  */
+type LeadMember = PlannerMember & { selectionReason?: string };
+
 let planningLeadPicker: ((input: {
   executionMode?: 'web' | 'local' | 'cloud' | 'hybrid';
   plannerAgentId?: string;
   selectedCloudModels?: string[];
   selectedCliAgents?: string[];
   selectedWebChannels?: string[];
-}) => Promise<PlannerMember | null>) | null = null;
+  /** 任务信号只用于排序，不拼进提示词。 */
+  prompt?: string;
+  workspaceRoot?: string;
+  permissionPreset?: string;
+  strategy?: string;
+}) => Promise<LeadMember | null>) | null = null;
 
 let planningCandidatePicker: ((input: {
   mode: ConversationExecutionConfig['executionMode'];
@@ -3609,7 +3617,11 @@ function registerIpc() {
         ...(config?.leadAgentId ? { plannerAgentId: config.leadAgentId } : {}),
         ...(config?.selectedCloudModels ? { selectedCloudModels: config.selectedCloudModels } : {}),
         ...(config?.selectedCliAgents ? { selectedCliAgents: config.selectedCliAgents } : {}),
-        ...(config?.selectedWebChannels !== undefined ? { selectedWebChannels: config.selectedWebChannels } : {})
+        ...(config?.selectedWebChannels !== undefined ? { selectedWebChannels: config.selectedWebChannels } : {}),
+        prompt: input.prompt,
+        ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
+        ...(input.permissionPreset ? { permissionPreset: input.permissionPreset } : {}),
+        ...(config?.strategy ? { strategy: config.strategy } : {})
       })
       : null;
     if (!lead) {
@@ -3625,7 +3637,7 @@ function registerIpc() {
       );
     }
     const candidates = config ? (planningCandidatePicker?.({ mode, config, leadId: lead.id }) ?? []) : [];
-    return orchestrator.submit({
+    const task = await orchestrator.submit({
       ...input,
       planners: [lead],
       collaborationCandidates: mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
@@ -3635,6 +3647,13 @@ function registerIpc() {
       // 于是界面上选了「关闭」也照样强制评审——同一个开关不能两条入口各判一套。
       planDebate: config?.debateMode ?? 'auto'
     });
+    if (lead.selectionReason) {
+      emit({
+        type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
+        message: `主导选择：${lead.selectionReason}`
+      });
+    }
+    return task;
   });
 
   ipcMain.handle('task:get', (event, taskId: unknown) => {
@@ -6255,13 +6274,38 @@ app.whenReady().then(async () => {
     selectedCloudModels?: string[];
     selectedCliAgents?: string[];
     selectedWebChannels?: string[];
-  }): Promise<PlannerMember | null> {
+    prompt?: string;
+    workspaceRoot?: string;
+    permissionPreset?: string;
+    strategy?: string;
+  }): Promise<LeadMember | null> {
     if (!input.executionMode || input.executionMode === 'web') return pickWebPlanningLead(input);
-    const asMember = (agent: (typeof extraAgents)[number]): PlannerMember => ({
+    const signal: Parameters<typeof assignPlanningLead>[1] = {
+      prompt: input.prompt ?? '',
+      ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
+      ...(input.permissionPreset ? { permissionPreset: input.permissionPreset } : {}),
+      ...(input.strategy ? { strategy: input.strategy } : {})
+    };
+    const asMember = (
+      agent: (typeof extraAgents)[number],
+      selectionReason?: string
+    ): LeadMember => ({
       id: agent.id,
       label: agent.label,
-      adapter: new ProviderPlanningAdapter(agent)
+      adapter: new ProviderPlanningAdapter(agent),
+      ...(selectionReason ? { selectionReason } : {})
     });
+    // 只在这个池内排序：池已经过执行档、勾选名单与探活过滤，排序不扩池、不跨类。
+    const rank = (agents: readonly (typeof extraAgents)[number][]): LeadMember | null => {
+      const assignment = assignPlanningLead(
+        agents.map(agent => ({ id: agent.id, label: agent.label, sourceType: agent.sourceType })),
+        signal
+      );
+      const chosen = assignment.selectedId
+        ? agents.find(agent => agent.id === assignment.selectedId)
+        : undefined;
+      return chosen ? asMember(chosen, assignment.reason) : null;
+    };
     // 只探可能当主导的那几个，并按 Provider 去重：OpenCode 挂 30 个模型时，
     // 旧逻辑串行打 30 次 /models，转交后空等十几秒。
     const shortlist = planningHealthShortlist(
@@ -6292,38 +6336,65 @@ app.whenReady().then(async () => {
     const available = shortlist
       .filter(item => healthByProvider.get(item.providerId ?? item.id) === true)
       .map(item => item.agent);
+    // 点名也可能是 CLI：它不在 extraAgents 里，旧逻辑只在模型池里找，
+    // 于是设置里点名 Qoder CLI 仍被排序/兜底改写。先认点名的 CLI，再认模型。
+    if (input.plannerAgentId) {
+      const pinnedCli = cliAnswerAgents.find(agent =>
+        agent.id === input.plannerAgentId &&
+        (!Array.isArray(input.selectedCliAgents) || input.selectedCliAgents.includes(agent.id))
+      );
+      if (pinnedCli) {
+        try {
+          if ((await pinnedCli.health()).available) {
+            return {
+              id: pinnedCli.id,
+              label: pinnedCli.label,
+              adapter: new SubAgentPlanningAdapter(pinnedCli),
+              selectionReason: `用户点名 ${input.plannerAgentId}，不参与排序`
+            };
+          }
+        } catch {
+          // 点名的 CLI 不可用就失败关闭，不悄悄换成别的来源。
+          return null;
+        }
+      }
+    }
     const lead = input.plannerAgentId
       ? available.find(agent => agent.id === input.plannerAgentId)
       : undefined;
-    if (lead) return asMember(lead);
+    if (lead) return asMember(lead, `用户点名 ${input.plannerAgentId}，不参与排序`);
     if (input.executionMode === 'cloud') {
-      const cloud = available.find(agent =>
+      const cloud = available.filter(agent =>
         agent.sourceType === 'cloud' &&
         (!input.selectedCloudModels || input.selectedCloudModels.includes(agent.id))
       );
-      if (cloud) return asMember(cloud);
+      const chosen = rank(cloud);
+      if (chosen) return chosen;
       // 用户勾了具体云端模型却探活失败：死等失败，不跳 CLI / 未勾选的其他家。
       if (input.selectedCloudModels && input.selectedCloudModels.length > 0) return null;
-      return pickCliLead(input.selectedCliAgents);
+      return pickCliLead(input.selectedCliAgents, signal);
     }
     if (input.executionMode === 'local') {
-      const local = available.find(agent => agent.sourceType === 'local');
-      return local ? asMember(local) : null;
+      return rank(available.filter(agent => agent.sourceType === 'local'));
     }
-    const hybridSelected = available.find(agent =>
-      agent.sourceType === 'cloud' &&
-      (!input.selectedCloudModels || input.selectedCloudModels.includes(agent.id))
+    const hybridPool = available.filter(agent =>
+      agent.sourceType === 'local' ||
+      (agent.sourceType === 'cloud' &&
+        (!input.selectedCloudModels || input.selectedCloudModels.includes(agent.id)))
     );
-    const hybrid = hybridSelected
-      ?? available.find(agent => agent.sourceType === 'local');
-    if (hybrid) return asMember(hybrid);
+    const chosen = rank(hybridPool);
+    if (chosen) return chosen;
     if (input.selectedCloudModels && input.selectedCloudModels.length > 0) return null;
-    const cli = await pickCliLead(input.selectedCliAgents);
+    const cli = await pickCliLead(input.selectedCliAgents, signal);
     return cli ?? pickWebPlanningLead(input);
   }
 
-  /** 云端档的兜底：开着的、可用的 CLI 里挑第一个。 */
-  async function pickCliLead(selected?: string[]): Promise<PlannerMember | null> {
+  /** 合法池内的 CLI 排序：先收敛探活结果，再交给纯函数，不扩大勾选范围。 */
+  async function pickCliLead(
+    selected?: string[],
+    signal?: Parameters<typeof assignPlanningLead>[1]
+  ): Promise<LeadMember | null> {
+    const healthy: Array<(typeof cliAnswerAgents)[number]> = [];
     for (const agent of cliAnswerAgents) {
       if (Array.isArray(selected) && !selected.includes(agent.id)) continue;
       try {
@@ -6331,9 +6402,20 @@ app.whenReady().then(async () => {
       } catch {
         continue;
       }
-      return { id: agent.id, label: agent.label, adapter: new SubAgentPlanningAdapter(agent) };
+      healthy.push(agent);
     }
-    return null;
+    if (healthy.length === 0) return null;
+    const assignment = assignPlanningLead(
+      healthy.map(agent => ({ id: agent.id, label: agent.label, sourceType: 'cli' })),
+      signal ?? { prompt: '' }
+    );
+    const chosen = healthy.find(agent => agent.id === assignment.selectedId) ?? healthy[0];
+    return {
+      id: chosen.id,
+      label: chosen.label,
+      adapter: new SubAgentPlanningAdapter(chosen),
+      selectionReason: assignment.reason
+    };
   }
 
   // 递出去给「工程里新建任务」共用（见 `planningLeadPicker`）：清单已建好，
@@ -7340,7 +7422,11 @@ app.whenReady().then(async () => {
           ? { selectedCloudModels: input.selectedCloudModels ?? executionConfig.selectedCloudModels }
           : {}),
         ...(executionConfig.selectedCliAgents !== undefined ? { selectedCliAgents: executionConfig.selectedCliAgents } : {}),
-        ...(executionConfig.selectedWebChannels !== undefined ? { selectedWebChannels: executionConfig.selectedWebChannels } : {})
+        ...(executionConfig.selectedWebChannels !== undefined ? { selectedWebChannels: executionConfig.selectedWebChannels } : {}),
+        prompt: input.prompt,
+        ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
+        ...(input.permissionPreset ? { permissionPreset: input.permissionPreset } : {}),
+        ...(executionConfig.strategy ? { strategy: executionConfig.strategy } : {})
       });
       if (!lead) {
         const named = [...new Set([
@@ -7355,7 +7441,7 @@ app.whenReady().then(async () => {
         );
       }
       const candidates = planningCandidates({ mode, config: executionConfig, leadId: lead.id });
-      return orchestrator.submit({
+      const task = await orchestrator.submit({
         prompt: input.prompt,
         permissionPreset: input.permissionPreset as PermissionPreset,
         workspaceRoot: input.workspaceRoot,
@@ -7368,6 +7454,13 @@ app.whenReady().then(async () => {
         collaborationCandidates: mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
         debateAgentIds: [lead.id, ...candidates.map(candidate => candidate.id)]
       });
+      if (lead.selectionReason) {
+        emit({
+          type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
+          message: `主导选择：${lead.selectionReason}`
+        });
+      }
+      return task;
     }
   });
 

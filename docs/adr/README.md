@@ -16,5 +16,6 @@
 | 0010 | 上下文检查点存储：独立文件 + Journal 指针 | Accepted / IMPLEMENTED |
 | 0011 | 目标契约驱动的证据闭环 | Accepted（P1–P4 已接线、P5 UI 已接线；完成度与缺口见 [`../implementation/STATUS.md`](../implementation/STATUS.md) 的 GCE 段） |
 | 0012 | 流程触发治理：修订 63ae383 的强制评审/审核 | Accepted / IMPLEMENTED（P0-A/B/C 已随 `v4/p0-flow-simplify` 合入 `main`，合并点 `634fcaa`；四类任务真机对比见 P0-D，补记第 7 条系统/模型责任边界） |
+| 0013 | 规划主导的自主分配 | Accepted（最小实现：点名 → 执行档合法池 → 能力/任务信号排序 → 落理由；不扩池、不跨类、不改用户问题） |
 
 更早的 Gate 0 材料见 git 提交历史。
