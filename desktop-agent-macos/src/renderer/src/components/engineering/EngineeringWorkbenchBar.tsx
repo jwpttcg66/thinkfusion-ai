@@ -49,6 +49,7 @@ const TERMINAL = new Set<AgentTask['status']>(['completed', 'failed', 'cancelled
 
 export function EngineeringWorkbenchBar(props: {
   task: AgentTask;
+  hideTabs?: boolean;
   tab: WorkbenchTab;
   onTab: (tab: WorkbenchTab) => void;
   activeTasks: readonly AgentTask[];
@@ -96,7 +97,7 @@ export function EngineeringWorkbenchBar(props: {
           ))}
         </div>
       )}
-      <nav className="wb-tabs" role="tablist" aria-label="工程工作台">
+      {!props.hideTabs && <nav className="wb-tabs" role="tablist" aria-label="工程工作台">
         {WORKBENCH_TABS.map(item => (
           <button
             key={item.id}
@@ -110,7 +111,7 @@ export function EngineeringWorkbenchBar(props: {
             {item.label}
           </button>
         ))}
-      </nav>
+      </nav>}
     </div>
   );
 }

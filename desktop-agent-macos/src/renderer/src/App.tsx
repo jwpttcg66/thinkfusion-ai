@@ -409,12 +409,12 @@ export default function App() {
   const [researchOpen, setResearchOpen] = useState(false);
   const [researchTab, setResearchTab] = useState<'mode' | 'collab' | 'debate' | 'report'>('mode');
   /** 对话 / 轨迹 / 统计。页签在 topbar 下、滚动区外，切会话时回到对话。 */
-  const [conversationTab, setConversationTab] = useState<'chat' | 'trajectory' | 'stats'>('chat');
+  const [conversationTab, setConversationTab] = useState<'chat' | 'output' | 'trajectory' | 'stats'>('chat');
   /**
    * 工程工作台的当前页。切页只切渲染：事件订阅在 App 顶层，不随页签卸载，
    * 所以切到「统计」再切回来，流仍是连着的（V2.1 §16.7-19）。
    */
-  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('conversation');
+  const [taskTab, setTaskTab] = useState<WorkbenchTab>('conversation');
   const [executionConfig, setExecutionConfig] = useState<ConversationExecutionConfig>(DEFAULT_EXECUTION_CONFIG);
   /**
    * 跨会话默认值（主导人、参与的云端模型）。
@@ -659,7 +659,13 @@ export default function App() {
   const handoffPending = Boolean(activeConversation?.taskId && (
     activeConversation.taskId !== activeTask?.taskId
   ));
-  const showingConversation = activeConversation !== null && (!activeConversation.taskId || handoffPending);
+  const showingConversation = activeConversation !== null;
+  const linkedTask = Boolean(activeTask && activeTask.taskId === activeConversation?.taskId);
+  const workbenchTab = linkedTask ? (conversationTab === 'chat' ? 'conversation' : conversationTab) : taskTab;
+  function setWorkbenchTab(tab: WorkbenchTab) {
+    if (linkedTask) setConversationTab(tab === 'conversation' ? 'chat' : tab);
+    else setTaskTab(tab);
+  }
   /**
    * 路由预览：纯函数算出来，不产生任何副作用（不发问、不建会话）。
    * 输入框里显示「这句话会怎么走」，用户就能在发送前改判。
@@ -712,7 +718,7 @@ export default function App() {
 
   // 知识问答 + 工程时序流：正文自动下拉。用户明显上翻（gap>160）时不抢。
   useEffect(() => {
-    if (!scrollEl) return;
+    if (!scrollEl || activeConversation?.taskId) return;
     const engPanel = Boolean(activeTask && workbenchTab === 'conversation');
     const streamLive = conversationBusy || engineeringStreamBusy;
     if (!streamLive && !conversationResult && !engPanel) return;
@@ -724,6 +730,7 @@ export default function App() {
     }
   }, [
     scrollEl,
+    activeConversation?.taskId,
     conversationBusy,
     conversationResult,
     messages,
@@ -1136,6 +1143,12 @@ export default function App() {
     setDiagChannelId(id);
     setRepairReport(null);
     void refreshDiagnostics(id);
+  }
+
+  async function openTask(taskId: string) {
+    setActiveConversationId(null);
+    setTaskTab('conversation');
+    await selectTask(taskId);
   }
 
   async function selectTask(taskId: string) {
@@ -2316,6 +2329,28 @@ export default function App() {
       ? '就绪'
       : (activeChannel?.detail ?? '未就绪');
 
+  const taskBar = activeTask && (
+    <EngineeringWorkbenchBar
+      task={activeTask}
+      hideTabs={linkedTask}
+      tab={workbenchTab}
+      onTab={setWorkbenchTab}
+      activeTasks={tasks}
+      onSelectTask={taskId => void openTask(taskId)}
+      onExport={async () => {
+        try {
+          const file = await window.agentAPI.exportTaskDiagnostics(activeTask.taskId);
+          setNotice(`诊断包：${file}`);
+        } catch (e) {
+          setError(errorText(e));
+        }
+      }}
+      onCancel={() => void cancel()}
+      onPause={() => void pauseTask()}
+      onResume={() => void resumeTask()}
+    />
+  );
+
   return (
     <div className="app">
       <TaskSidebar
@@ -2329,7 +2364,7 @@ export default function App() {
         onRemoveWorkspace={removeWorkspace}
         tasks={tasks}
         activeId={activeId}
-        onSelect={selectTask}
+        onSelect={openTask}
         onDelete={deleteTask}
         conversations={conversations}
         activeConversationId={activeConversationId}
@@ -2468,29 +2503,20 @@ export default function App() {
             >
               统计
             </button>
+            {linkedTask && (
+              <button
+                role="tab"
+                aria-selected={conversationTab === 'output'}
+                className={conversationTab === 'output' ? 'is-active' : undefined}
+                onClick={() => setConversationTab('output')}
+              >
+                输出
+              </button>
+            )}
           </nav>
         )}
 
-        {activeTask && (
-          <EngineeringWorkbenchBar
-            task={activeTask}
-            tab={workbenchTab}
-            onTab={setWorkbenchTab}
-            activeTasks={tasks}
-            onSelectTask={taskId => void selectTask(taskId)}
-            onExport={async () => {
-              try {
-                const file = await window.agentAPI.exportTaskDiagnostics(activeTask.taskId);
-                setNotice(`诊断包：${file}`);
-              } catch (e) {
-                setError(errorText(e));
-              }
-            }}
-            onCancel={() => void cancel()}
-            onPause={() => void pauseTask()}
-            onResume={() => void resumeTask()}
-          />
-        )}
+        {!linkedTask && taskBar}
 
         <div className="scroll-with-rail">
           {showingConversation &&
@@ -2550,6 +2576,7 @@ export default function App() {
                 debate={debateLive}
                 busy={conversationBusy}
                 suppressStructuredResult={Boolean(conversationResult)}
+                preserveScroll={Boolean(activeConversation.taskId)}
               />
             )}
             {/* 进度改挂 dock 任务规划胶囊，正文里不再插 ProgressPanel。 */}
@@ -2583,7 +2610,7 @@ export default function App() {
                 <button type="button" className="btn ghost" onClick={() => {
                   if (activeConversation?.taskId) void selectTask(activeConversation.taskId);
                 }}>
-                  打开任务
+                  重试载入
                 </button>
               </div>
             )}
@@ -2600,6 +2627,8 @@ export default function App() {
                 </p>
               </section>
             )}
+
+            {linkedTask && taskBar}
 
             {activeTask && workbenchTab === 'conversation' && (
               <>
@@ -2618,7 +2647,7 @@ export default function App() {
                       ...(activeTask.workspaceRoot ? { workspaceRoot: activeTask.workspaceRoot } : {}),
                       goalId: activeTask.goalId ?? engineeringWorkbench?.goal.goalId ?? `goal:${activeTask.taskId}`
                     });
-                    await selectTask(created.taskId);
+                    await openTask(created.taskId);
                     setNotice(
                       created.goalVersion
                         ? `已在目标 v${String(created.goalVersion)} 下新建任务「${created.title}」。`
@@ -2631,6 +2660,7 @@ export default function App() {
                   task={activeTask}
                   events={events}
                   live={derived.live}
+                  showPrompt={!linkedTask}
                 />
                 {/* 思考过程默认收起，不压在流式正文前。 */}
                 {derived.modelTrace.some(item => item.reasoning.trim()) && (
@@ -2776,7 +2806,7 @@ export default function App() {
               </div>
             )}
 
-            {workspaceMode === 'engineering' && !showingConversation && workbenchTab === 'output' && (activeTask?.workspaceRoot || workspace) && (
+            {workspaceMode === 'engineering' && workbenchTab === 'output' && (activeTask?.workspaceRoot || workspace) && (
               <CodeIndexPanel root={activeTask?.workspaceRoot ?? workspace} />
             )}
 
@@ -3282,7 +3312,7 @@ export default function App() {
                 onChange: next => changeExecutionConfig({ selectedCliAgents: next })
               }}
               // 写着「追问《…》」的时候，这一句会进那条会话；点「新对话」就换一条。
-              followupTitle={showingConversation && activeConversation ? activeConversation.title : null}
+              followupTitle={activeConversation && !activeConversation.taskId ? activeConversation.title : null}
               inputRef={composerRef}
               onNewConversation={startNewConversation}
               attachments={attachments}

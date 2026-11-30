@@ -892,7 +892,7 @@ export class ConversationRunner {
         conversation.updatedAt = Date.now();
         this.addMessage(conversation, {
           role: 'system',
-          text: '已判定为工程任务，正在生成计划并转入工程工作空间；计划、评审与执行都会在那里按时间线显示。'
+          text: '已判定为工程任务，正在准备计划；计划、评审与执行记录会继续显示在本对话中。'
         });
         this.save(conversation);
 
@@ -936,7 +936,7 @@ export class ConversationRunner {
         this.save(conversation);
         this.addMessage(conversation, {
           role: 'system',
-          text: `${label}，已转交执行计划（任务 ${task.taskId.slice(0, 8)}）${expertise.length > 0 ? `，已加载 ${String(expertise.length)} 项技能` : ''}。左侧会显示计划与审批；未审批前不会改动任何文件。`
+          text: `${label}，已转交执行计划（任务 ${task.taskId.slice(0, 8)}）${expertise.length > 0 ? `，已加载 ${String(expertise.length)} 项技能` : ''}。计划与审批会继续显示在本对话中；未审批前不会改动任何文件。`
         });
         trace?.event({
           stage: 'execute',
@@ -1641,7 +1641,7 @@ export class ConversationRunner {
           conversation.updatedAt = Date.now();
           this.addMessage(conversation, {
             role: 'system',
-            text: '已转交执行计划，正在生成计划并进入工程工作空间。'
+            text: '正在准备执行计划，进度会继续显示在本对话中。'
           });
           this.save(conversation);
           const task = await this.deps.submitWorkspace({
@@ -1661,7 +1661,7 @@ export class ConversationRunner {
           this.save(conversation);
           this.addMessage(conversation, {
             role: 'system',
-            text: `已转交执行计划（任务 ${task.taskId.slice(0, 8)}）。左侧会显示计划与审批；未审批前不会改动任何文件。`
+            text: `已转交执行计划（任务 ${task.taskId.slice(0, 8)}）。计划与审批会继续显示在本对话中；未审批前不会改动任何文件。`
           });
           trace?.event({
             stage: 'execute',
