@@ -33,7 +33,10 @@ export class ExecutionPool implements SubAgentPool {
     private readonly executorIds: ReadonlySet<string>,
     cliAgents: readonly SubAgent[] = [],
     /** LT-P4：调用方按 task.memory 生成上下文状态；未配置时零变化。 */
-    private readonly contextProvider?: (task: SubAgentTask) => SubAgentTask['contextState'] | undefined
+    private readonly contextProvider?: (
+      task: SubAgentTask,
+      sourceType: string
+    ) => SubAgentTask['contextState'] | undefined
   ) {
     for (const agent of extra) this.extraById.set(agent.id, agent);
     for (const agent of cliAgents) this.cliById.set(agent.id, agent);
@@ -95,7 +98,9 @@ export class ExecutionPool implements SubAgentPool {
     if (!agent) return this.base.ask(agentId, task);
     const candidate = task.contextState
       ? task
-      : { ...task, ...(this.contextProvider?.(task) ? { contextState: this.contextProvider!(task) } : {}) };
+      : { ...task, ...(this.contextProvider?.(task, agent.sourceType ?? 'web')
+          ? { contextState: this.contextProvider!(task, agent.sourceType ?? 'web') }
+          : {}) };
     const hook = attachFromTask(candidate, { sourceType: agent.sourceType ?? 'web', agentId });
     try {
       const meta = {
@@ -133,7 +138,9 @@ export class ExecutionPool implements SubAgentPool {
     }
     const candidate = task.contextState
       ? task
-      : { ...task, ...(this.contextProvider?.(task) ? { contextState: this.contextProvider!(task) } : {}) };
+      : { ...task, ...(this.contextProvider?.(task, agent.sourceType ?? 'web')
+          ? { contextState: this.contextProvider!(task, agent.sourceType ?? 'web') }
+          : {}) };
     const hook = attachFromTask(candidate, { sourceType: agent.sourceType ?? 'web', agentId });
     try {
       const meta = {
