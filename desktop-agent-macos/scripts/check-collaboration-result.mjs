@@ -9,6 +9,7 @@
  * Run with: npm run test:collaboration-result
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -20,22 +21,64 @@ import {
 
 const taskId = 'task-u1';
 
-test('普通问答没有综合文本时不显示协作结果卡', () => {
+test('普通问答即使没有综合消息，也要用真实回答当最终结论', () => {
   const conversation = {
     conversationId: 'c-plain',
     title: '3+3',
     status: 'answered',
-    channels: ['a', 'b'],
+    channels: ['a'],
     workspaceMode: 'knowledge'
   };
   const messages = [
     { role: 'user', text: '3+3' },
-    { role: 'channel', channelId: 'a', text: '6' },
-    { role: 'channel', channelId: 'b', text: '6' }
+    { role: 'channel', channelId: 'a', text: '3+3=6' }
   ];
   const view = projectConversationCollaborationResult({ conversation, messages });
-  assert.equal(view.conclusion, undefined);
-  assert.equal(isConversationResultDisplayable(view), false, '只有回答气泡、没有综合时不能弹结果卡');
+  assert.equal(view.conclusion?.text, '3+3=6', '结论只取真实回答原文，不编“已通过/核心结论”');
+  assert.equal(view.conclusion?.facts.includes('回答者 1 位'), true);
+  assert.equal(view.conclusion?.sourceRefs[0]?.label, '回答原文');
+  assert.equal(isConversationResultDisplayable(view), true, '任何已收口会话都要有可展示的结论卡');
+  assert.deepEqual(view.deliverables, [], '问答没有交付文件，不能伪造目标物');
+});
+
+test('多个回答者时结论取全部回答原文，不挑一个冒充综合', () => {
+  const conversation = {
+    conversationId: 'c-multi',
+    title: '分析问题',
+    status: 'answered',
+    channels: ['a', 'b'],
+    workspaceMode: 'general'
+  };
+  const messages = [
+    { role: 'user', text: '分析问题' },
+    { role: 'channel', channelId: 'a', text: '甲的看法' },
+    { role: 'channel', channelId: 'b', text: '乙的看法' }
+  ];
+  const view = projectConversationCollaborationResult({ conversation, messages });
+  assert.equal(view.conclusion?.text, '甲的看法\n\n乙的看法');
+  assert.equal(view.conclusion?.facts.includes('回答者 2 位'), true);
+});
+
+test('结果面板标题是「结果」，不再写「核心结论」', () => {
+  const panel = readFileSync(new URL('../src/renderer/src/components/CollaborationResultPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /<h3>结果<\/h3>/);
+  assert.match(panel, /aria-label="结果"/);
+  assert.equal(panel.includes('核心结论'), false, '标题不该冒充结论');
+  assert.match(panel, /没有记录到交付文件/, '目标物栏必须保留');
+});
+
+test('失败/取消会话也有结论，且写明真实停法', () => {
+  const base = { conversationId: 'c-stop', title: 'x', channels: [], workspaceMode: 'general' };
+  const failed = projectConversationCollaborationResult({
+    conversation: { ...base, status: 'failed', error: '通道连不上' }, messages: []
+  });
+  assert.match(failed.conclusion?.text ?? '', /会话失败：通道连不上/);
+  assert.equal(failed.conclusion?.tone, 'warn');
+  const cancelled = projectConversationCollaborationResult({
+    conversation: { ...base, status: 'cancelled' }, messages: []
+  });
+  assert.match(cancelled.conclusion?.text ?? '', /会话已取消/);
+  assert.equal(isConversationResultDisplayable(cancelled), true);
 });
 
 test('Engineering：review.ready 投影出可追溯问题，默认未决定处理', () => {
