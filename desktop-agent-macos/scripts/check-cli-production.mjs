@@ -181,7 +181,7 @@ test('buildEffectiveExecution 展开真实 cwd、argv 与权限，并脱敏任�
     risk: 'danger'
   });
   assert.equal(effective.cwd, '/repo-worktrees/t1/src');
-  assert.equal(effective.permissionMode, 'accept_edits');
+  assert.equal(effective.permissionMode, 'bypass_permissions');
   assert.equal(effective.allowsWrites, true);
   assert.ok(effective.argv[0].endsWith('qoder'));
   assert.ok(!effective.argv.join(' ').includes('oc_sk_abcdefghijklmnop'), 'argv 必须已脱敏');
