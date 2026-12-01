@@ -18,6 +18,7 @@ import {
   cancelAllCliRuns,
   cancelCliRuns,
   cliAgentConfigError,
+  cliPermissionArgsFor,
   runCliAgent
 } from '../out-test/agent/tools/cli-agent.js';
 import { assertGrant } from '../out-test/agent/policy.js';
@@ -407,4 +408,14 @@ test('有独立工作树时，agent.exec 在树内执行；cwd 越界被拒绝',
       ),
     /越过外部 Agent 的独立工作树/
   );
+});
+
+// 会话权限 → CLI 权限映射：单源，不发明未实测模式名。
+test('cliPermissionArgsFor：会话三档映射 CLI 权限参数', () => {
+  const config = { permissionArgs: ['--permission-mode', 'accept_edits'] };
+  assert.deepEqual(cliPermissionArgsFor('read-only', config), [], 'read-only 不追加任何 CLI 写权限参数');
+  assert.deepEqual(cliPermissionArgsFor('workspace-write', config), ['--permission-mode', 'accept_edits']);
+  assert.deepEqual(cliPermissionArgsFor('danger-full-access', config), ['--permission-mode', 'accept_edits'],
+    'danger 不额外发明未核对的高危模式，仍用 CLI 已验证参数');
+  assert.deepEqual(cliPermissionArgsFor('danger-full-access', {}), [], '没有配置 permissionArgs 时不编造');
 });

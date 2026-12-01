@@ -12,6 +12,7 @@ import path from 'node:path';
 import { effectivePermissionMode, redactArgv, type EffectiveExecution } from '../shared/redact';
 import type { TaskGrant } from '../shared/contracts';
 import type { CliAgentConfig } from '../shared/cli-agents';
+import { cliPermissionArgsFor } from './tools/cli-agent';
 
 export interface EffectiveInput {
   tool: string;
@@ -34,10 +35,11 @@ export function resolveStepCwd(grant: TaskGrant, relativeCwd: unknown): string {
  * 与 `cli-agent.ts` 里的启动逻辑必须一致：`{task}` 是唯一占位符，权限参数
  * 追加在末尾，任务文本原样作为一个 argv 项，不经过 shell。
  */
-export function expandCliArgv(config: CliAgentConfig, task: string): string[] {
+export function expandCliArgv(config: CliAgentConfig, task: string, permissionPreset?: TaskGrant['permissionPreset']): string[] {
   const argv: string[] = [];
   for (const item of config.args) argv.push(item === '{task}' ? task : item);
-  argv.push(...(config.permissionArgs ?? []));
+  // 与 cli-agent.buildArgs 一致：给了会话权限就按会话三档映射，否则用配置 permissionArgs。
+  argv.push(...(permissionPreset ? cliPermissionArgsFor(permissionPreset, config) : (config.permissionArgs ?? [])));
   return argv;
 }
 
@@ -61,11 +63,12 @@ export function buildEffectiveExecution(input: EffectiveInput): EffectiveExecuti
   }
 
   const task = typeof input.args.task === 'string' ? input.args.task : '';
-  const permission = effectivePermissionMode(config.permissionArgs);
+  const permissionPreset = input.grant.permissionPreset;
+  const permission = effectivePermissionMode(permissionPreset ? cliPermissionArgsFor(permissionPreset, config) : config.permissionArgs);
   return {
     ...base,
     cli: config.label,
-    argv: redactArgv([config.command, ...expandCliArgv(config, task)]),
+    argv: redactArgv([config.command, ...expandCliArgv(config, task, input.grant.permissionPreset)]),
     ...(permission.mode ? { permissionMode: permission.mode } : {}),
     allowsWrites: permission.allowsWrites,
     highRisk: permission.highRisk || base.highRisk === true,
