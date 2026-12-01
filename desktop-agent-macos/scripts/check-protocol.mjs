@@ -251,6 +251,26 @@ test('只读档提示明确禁止写入计划，避免模型按规则 2 规划�
     '必须明确告诉模型只读档不能规划写步骤，而不是只靠「列表外的别写」');
 });
 
+test('报告轮与修复轮的只读档同样禁止越权写入计划', () => {
+  // GDC 判定 REPLAN 后走的是 buildReportPrompt，计划不合规修复走 buildPlanRepairPrompt；
+  // 这两条路径此前完全没有权限档，只读任务的重规划轮于是又产出写入计划被门禁拒绝。
+  const report = buildReportPrompt({
+    taskId: TASK, roundId: ROUND,
+    report: { protocol: 'desktop-agent/v1', type: 'execution_report', taskId: TASK, roundId: ROUND,
+      planId: 'p', status: 'completed', createdAt: 1, nextAction: 'continue', errors: [], results: [] },
+    permissionPreset: 'read-only',
+    allowedTools: ['fs.list', 'fs.readFile']
+  });
+  assert.match(report, /只读档.*(禁止|不要).*(写入|修改|删除|创建)/, '报告轮必须带只读硬约束');
+  assert.match(report, /当前权限：read-only/);
+
+  const repair = buildPlanRepairPrompt({
+    taskId: TASK, roundId: ROUND, error: '缺 completion', userPrompt: '只读列出文件',
+    permissionPreset: 'read-only', allowedTools: ['fs.list', 'fs.readFile']
+  });
+  assert.match(repair, /只读档.*(禁止|不要).*(写入|修改|删除|创建)/, '修复轮必须带只读硬约束');
+});
+
 test('计划提示把主导模型回复作为数据，保留用户原话与协议契约', () => {
   const prompt = buildInitialPrompt({
     prompt: '用户原话', taskId: TASK, roundId: ROUND,

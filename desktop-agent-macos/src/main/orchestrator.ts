@@ -1242,7 +1242,9 @@ export class AgentOrchestrator {
       taskId,
       roundId: round.roundId,
       report,
-      userDirective: { instruction, means }
+      userDirective: { instruction, means },
+      permissionPreset: this.tasks.get(taskId).permissionPreset,
+      allowedTools: allowedToolsForPreset(this.tasks.get(taskId).permissionPreset)
     });
     this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
     this.deps.emit({
@@ -4418,7 +4420,9 @@ export class AgentOrchestrator {
       noProgress: cycleDecision.noProgressCause
         ? { reason: cycleDecision.reason, commands: repeats.slice(0, 8) }
         : null,
-      ...(subtaskScope ? { subtaskScope } : {})
+      ...(subtaskScope ? { subtaskScope } : {}),
+      permissionPreset: this.tasks.get(taskId).permissionPreset,
+      allowedTools: allowedToolsForPreset(this.tasks.get(taskId).permissionPreset)
     });
     this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
 

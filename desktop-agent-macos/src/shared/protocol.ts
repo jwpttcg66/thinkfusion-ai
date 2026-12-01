@@ -790,6 +790,17 @@ export function describePlanIssues(
 // Prompt templates
 // ---------------------------------------------------------------------------
 
+/**
+ * 只读档硬约束，单源供首轮/报告轮/修复轮共用。
+ *
+ * 规则 2 是为可写档写的（「别因为可能被拒绝就降级」），照搬到只读档会让模型规划写入步骤，
+ * 审批门再拒绝、白白烧一轮。只在 `read-only` 注入，不改用户原话、不改其它档位行为。
+ */
+export function readOnlyConstraint(preset: PermissionPreset | undefined): string {
+  if (preset !== 'read-only') return '';
+  return `\n只读档（read-only）硬性约束：本次只允许只读工具。禁止在计划里写入任何修改、创建、删除、移动文件或执行命令的步骤；规则 2 在这里不适用，不要因为「可能被拒绝就降级」而硬塞写入步骤——只读就是本次的终态。需要写入才能完成的任务，返回 clarification_required 说明需要提升权限，不要规划越权步骤。\n`;
+}
+
 const PLAN_SHAPE = `{
   "protocol": "${PROTOCOL}",
   "type": "plan",
@@ -1097,12 +1108,6 @@ export function buildInitialPrompt(input: {
   /** 会话转交带来的前序事实；只作为规划数据，不写成角色话术。 */
   priorFacts?: readonly string[];
 }): string {
-  // 只读档要给一条比规则 2 更具体的约束：规则 2 是为可写档写的（「别因为可能被拒
-  // 绝就降级」），照搬到只读档会让模型规划写入步骤，审批门再拒绝，白白烧一轮。
-  // 这条只按权限档注入，不改用户原话、不改其它档位行为。
-  const readOnlyRule = input.permissionPreset === 'read-only'
-    ? `\n只读档（read-only）硬性约束：本次只允许只读工具。禁止在计划里写入任何修改、创建、\n删除、移动文件或执行命令的步骤；规则 2 在这里不适用，不要因为「可能被拒绝就降级」而\n硬塞写入步骤——只读就是本次的终态。需要写入才能完成的任务，返回 clarification_required\n说明需要提升权限，不要规划越权步骤。\n`
-    : '';
   return `你是本地 ThinkFusion 的任务规划引擎。
 
 请分析下面的用户任务，并输出一份符合 ${PROTOCOL} 协议的执行计划。
@@ -1113,7 +1118,7 @@ export function buildInitialPrompt(input: {
 2. 需要在本机做任何事时（跑命令、跑一段代码、截屏、开应用、改/移/删文件、读剪贴板、
    发通知、抓网页、搜资料、起后台任务），直接把对应工具写进计划——不要因为「可能被拒绝」
    就降级成让用户自己去做，也不要用文字描述代替真实动作。权限不足时 Runtime 会明确拒绝，
-   并告诉你原因。${readOnlyRule}
+   并告诉你原因。${readOnlyConstraint(input.permissionPreset)}
 3. 只能使用下面列出的工具，参数必须完整且符合格式。
 4. 计划最多 ${input.maxSteps} 步。
 5. 必须使用指定的 JSON 结构，放在一个 \`\`\`json 代码块中。
@@ -1202,6 +1207,9 @@ export function buildReportPrompt(input: {
    * 模型下一轮看到的还是同一份报告，很容易原样再交一遍；点名之后，重复没重复能核对。
    */
   userDirective?: { instruction: string; means: string[] } | null;
+  /** 权限档与本轮可用工具；用于给下一轮计划加只读/权限约束，不改既有行为。 */
+  permissionPreset?: PermissionPreset;
+  allowedTools?: readonly string[];
 }): string {
   const review = input.review;
   const noProgress = input.noProgress;
@@ -1275,6 +1283,11 @@ ${JSON.stringify(input.report, null, 2)}
 taskId：${input.taskId}
 roundId：${input.roundId}
 
+${input.permissionPreset
+  ? `当前权限：${input.permissionPreset}${input.allowedTools && input.allowedTools.length > 0
+      ? `\n本次可用工具（不在这个列表里的不要写进计划）：${input.allowedTools.join('、')}`
+      : ''}\n`
+  : ''}${readOnlyConstraint(input.permissionPreset)}
 只输出一个 JSON 对象，taskId 与 roundId 必须逐字使用上面这两个值；不要复用对话历史里其他消息中的 id。`;
 }
 
@@ -1317,7 +1330,7 @@ ${TOOL_SPEC}
 计划 JSON 结构：
 ${PLAN_SHAPE}
 
-${scope}taskId：${input.taskId}
+${scope}${readOnlyConstraint(input.permissionPreset)}taskId：${input.taskId}
 roundId：${input.roundId}`;
 }
 
