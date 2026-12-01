@@ -1,7 +1,7 @@
 # 本地能力对齐：对照 DeepSeek Harness 工具目录
 
 > 文档状态：HISTORICAL。本文是基于指定日期/外部版本的研究或设计记录；不代表当前代码能力或外部服务现状。
-> 当前项目实现以 `docs/implementation/STATUS.md`、代码和测试为准。
+> 当前项目实现以 `docs/delivery/STATUS.md`、代码和测试为准。
 
 
 > 参照物：`~/data/dsh-src` 的 `docs/tool-catalog.zh.md`（提交 `ce7073d5`，包版本 0.2.2-alpha.2），

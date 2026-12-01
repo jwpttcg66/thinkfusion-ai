@@ -5,18 +5,18 @@
 本版已按 2026-11-26 审核意见修订：明确事件源与投影的分层、补齐稳定身份与双状态语义、纠正 diff 数据来源、增加聚合连续性规则与流式 Markdown 约束、把子 Agent 与 TDL 概念分开。
 
 **代码基线（V1.1 重新核对，2026-11-26）**：`main@2538104`。阶段 A/B 已落地并有单测
-（A 另有 `docs/spec/evidence/stage-a/` 真机证据），本轮不重复实现；待办见 §3：
+（A 另有 `docs/delivery/verification/evidence/stage-a/` 真机证据），本轮不重复实现；待办见 §3：
 阶段 1 逐文件 Diff 数据 → C1/C2/C3/C4 → D1，D2 独立立项。真机验收以 `AGENTS.md` §10
 为准（见 §5）。
 
 > **落地进度（2026-11-26）**：
-> - 阶段 A / B：`IMPLEMENTED / TESTED`，A 另有真机证据（`docs/spec/evidence/stage-a/`）。
+> - 阶段 A / B：`IMPLEMENTED / TESTED`，A 另有真机证据（`docs/delivery/verification/evidence/stage-a/`）。
 > - 阶段 1（逐文件 Diff）：`IMPLEMENTED / TESTED`——`parseNumstat` 一次解析同时产出
 >   总数与 `diffFiles`；`contracts`/`schemas` 放行；未跟踪文件导致明细不完整时标
 >   `diffFilesAvailable:false`，不伪造清单。
 > - C1（subtype 映射）/ C2（连续 step 聚合）/ C3a 胶囊 / C3b 变更块 / C3c 产物卡片 /
 >   C4（MarkdownBody，流式降级）：`IMPLEMENTED / TESTED`，接线断言守住渲染层真的调用；
->   真机冒烟见 `docs/spec/evidence/stage-c/`（样本未触发 diff/表格数据，边界如实记录）。
+>   真机冒烟见 `docs/delivery/verification/evidence/stage-c/`（样本未触发 diff/表格数据，边界如实记录）。
 > - D1 子 Agent 卡片：`IMPLEMENTED / TESTED`——投影层从 `code.team.run` 的真实
 >   `proposals` 抽 `kind:'agent'`（agentId / role / durationMs / text / failure / patches /
 >   context），无 proposals 不出卡；WorkTask 只在 `agentTaskId` / `assignedAgent` 真实命中时关联。
@@ -24,9 +24,9 @@
 >   各通道真实回答与流式增量；App 侧独立浮层，不占主流位置，点条目跳主流锚点，
 >   中断复用 `cancel()`；只有真实回答才出线，提问名单不冒充并行对话。
 > - `npm run typecheck` / `npm run build` 通过，`test:task-conversation` 65 条全绿。
-> - 真机冒烟见 `docs/spec/evidence/stage-d1d2/`（默认数据目录，sha 前后一致）；
+> - 真机冒烟见 `docs/delivery/verification/evidence/stage-d1d2/`（默认数据目录，sha 前后一致）；
 >   样本没有 `code.team.run` 与多通道并行回答，D1/D2 的实际渲染由单测覆盖，边界如实记录。
-> 实现状态以 [STATUS](../implementation/STATUS.md) 为准，
+> 实现状态以 [STATUS](../delivery/STATUS.md) 为准，
 > 本节行号是写作时的工作树快照，实施时按实际文件核对。
 
 对照来源：2026-11-26 的六个界面截图（已完成态、执行中态、富文本态、diff 胶囊、侧边浮层、文件变更块与交付产物）。核心结论：所谓「流式输出」不是字符逐个吐出，而是**一棵带类型的事件树，通过三条更新轨道持续演进**。
@@ -168,7 +168,7 @@ interface AggregateEntry {
 > `buildStreamLandmarks` / `landmarkTone` / `streamAnchorId` / `activeLandmarkId` /
 > `shouldShowLandmarkRail` / `stepElapsedMs` / `liveElapsedText` / `needsLiveTimer`。
 > 测试入口 `npm run test:task-conversation`（当前 48 条，其中 7 条是这批接口、
-> 1 条守住「渲染层真的调了」）。真机证据在 `docs/spec/evidence/stage-a/`：
+> 1 条守住「渲染层真的调了」）。真机证据在 `docs/delivery/verification/evidence/stage-a/`：
 > `01/02` 执行中秒数、`04` 定位轨跳转，见该目录 `EVIDENCE.md`。
 
 **A1 定位轨接线**
@@ -257,12 +257,12 @@ interface ExecutionReport {
   投影 `DiffSummary.fileStats / filesAvailable` 透传，明细不完整不出 `fileStats`。
 
 验收：55 条单测覆盖新字段、逐文件之和=总数、未跟踪文件不伪造、旧事件兼容、
-聚合位置不变、投影可重复计算；真机见 `docs/spec/evidence/stage-c/`。
+聚合位置不变、投影可重复计算；真机见 `docs/delivery/verification/evidence/stage-c/`。
 
 ### 阶段 C · 呈现层改造（保持原始输出与历史事件不变）
 
 > **状态（2026-11-26）：C1 / C2 / C3a / C3b / C3c / C4 已落地，`IMPLEMENTED / TESTED`。**
-> 真机冒烟见 `docs/spec/evidence/stage-c/`；本轮任务样本未触发 diff 改动与 Markdown 表格，
+> 真机冒烟见 `docs/delivery/verification/evidence/stage-c/`；本轮任务样本未触发 diff 改动与 Markdown 表格，
 > 相关边界在该证据里如实标注，未冒充已验证。
 
 **C1 类型 × 状态驱动**

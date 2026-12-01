@@ -1,10 +1,10 @@
 # P4 证据与质量设计
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
 文档角色：证据与质量目标设计；本文不声明实现状态。
-当前实现见 [STATUS](../../../implementation/STATUS.md)；证据类型与插件约束见 [spec 索引](../../../spec/README.md)。
+当前实现见 [STATUS](../../../delivery/STATUS.md)；证据类型与插件约束见 [spec 索引](../../../spec/README.md)。
 
 原则：**不新建 EvidenceStore**。`EvidenceRef` 是现有 `EvidencePack` 条目的引用视图；
 P4 只补映射、验证、质量与回放。
@@ -150,7 +150,7 @@ Fixture：
 - 网页文本 fixture；假 CLI 覆盖成功/失败/超时；
 - live 无登录态时明确跳过，不假装通过。
 
-场景：10 General + 10 Knowledge + 20 Engineering（见 [TASK-BOOK](../../implementation/legacy-v3/TASK-BOOK.md)）。
+场景：10 General + 10 Knowledge + 20 Engineering（见 [TASK-BOOK](../../delivery/legacy-v3/TASK-BOOK.md)）。
 
 ---
 

@@ -5,8 +5,8 @@
 - 代码基线：`main@783c604`
 - 相关裁决：`63ae383`（2026-11-25 23:57「fix(v3): 辩题/辩论/审核一定由模型决定，工程正文贴底」——**本 ADR 修订其触发部分，保留其余**）
    · `ee2e3f9`（2026-11-25 同日更早，第一次做协作预算简化，被 `63ae383` 整批回退）
-- 相关文档：[V4 P0 流程触发审计](../implementation/audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
-   · [V4 P0 流程简化任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
+- 相关文档：[V4 P0 流程触发审计](../delivery/audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
+   · [V4 P0 流程简化任务书](../archive/delivery/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
    · [V4.0.0 外部能力插件与后续扩展路线图](../architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md)
    · AGENTS.md §8（可观测性第一原则）、§9.1（源归属）
 
@@ -18,7 +18,7 @@
 1. **方案评审必调模型。** `plan-review.ts:285-302` 的 `shouldDebatePlan()` 对 `auto` 与 `on` 一律
    返回 `debate: true`，`assessCollaborationRisk()` 算出的等级只进 `reason` 文案，不参与是否调用；
    调用点 `orchestrator.ts:2626` 前面没有任何复杂度门禁。真机实测一条 1 步只读 L0 计划，
-   五段总结耗时 5744 ms（`docs/implementation/acceptance/v4-p1-m3-4-20261128/fault.cloud-unreachable.json:631`），
+   五段总结耗时 5744 ms（`docs/delivery/verification/reports/v4-p1-m3-4-20261128/fault.cloud-unreachable.json:631`），
    超时上限 120 s（`synthesis/lead-stage.ts:39`）。
 2. **执行后审核必调模型。** `review.ts:318-331` 的 `shouldModelReviewExecution()` 恒返回 `model: true`，
    并且形参在 `63ae383` 里被改名成 `_ruleIssues`——规则审核的结论被**主动从门禁里摘掉**；
@@ -84,7 +84,7 @@
 | `src/shared/dmoca.ts:199` | 注释「debate / modelReview 不得标 skip」 | 修订为「按风险可 skip，但必须留痕」 |
 | `src/shared/contracts.ts:1496` | 注释「老任务…按 `auto` 处理（小计划不辩）」与代码相反 | 与实现同步 |
 | `src/renderer/src/components/ResearchPanel.tsx:479-487` | 只提供 `auto`/`on`，文案「不再提供关闭」 | 恢复三档，并说明 `off` 不关哪五项 |
-| `scripts/collab-budget-live.mjs:8`、`docs/archive/implementation/dmoca/V3-DMOCA-P0-ARCHITECTURE-AUDIT.md:17` | 仍在说「验证通过时不调模型」，与当前代码相反 | 标注为历史材料，不作为现状依据 |
+| `scripts/collab-budget-live.mjs:8`、`docs/archive/delivery/dmoca/V3-DMOCA-P0-ARCHITECTURE-AUDIT.md:17` | 仍在说「验证通过时不调模型」，与当前代码相反 | 标注为历史材料，不作为现状依据 |
 
 ### 修订项落地状态（2026-11-28）
 
@@ -129,7 +129,7 @@
 
 ## 真机采样的补记（2026-11-29，P0-D）
 
-裁决本身没改，改的是它对验收的要求。六批真机数据（[验收目录](../implementation/acceptance/v4-p0-flow-20261128/EVIDENCE.md)）
+裁决本身没改，改的是它对验收的要求。六批真机数据（[验收目录](../delivery/verification/reports/v4-p0-flow-20261128/EVIDENCE.md)）
 暴露出三条只看代码看不出来的事实：
 
 1. **「必要评审可达」有一个隐含前提：被接受的计划里真的有写盘或设计步骤。**
@@ -211,13 +211,13 @@
 - 普通问答不注入项目记忆；真实工程分析才带 `projectId`。汇总、最终意见和追加研究汇总
   必须继续携带记忆范围，CLI/Web 的既有跳过边界不变。
 
-实施与验收见 [V4 流程收敛任务书](../implementation/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)
-和 [P0-01 路由整改任务书](../archive/implementation/plans/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)。
+实施与验收见 [V4 流程收敛任务书](../delivery/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)
+和 [P0-01 路由整改任务书](../archive/delivery/plans/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)。
 ≥2 小时无人值守生产验收暂缓，不阻塞 P1 工程能力开发。
 
 ## 验收口径
 
-见 [V4 P0 流程简化任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：
+见 [V4 P0 流程简化任务书](../archive/delivery/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：
 简单任务不进无必要的完整评审（P0-A01）、真实分歧仍能触发辩论（P0-A04）、无分歧不辩论（P0-A05）、
 低风险且验证通过不强制模型审核（P0-A06）、高风险独立审核仍在（P0-A07）、
 验证失败不得直接判完成（P0-A09）。调用次数下降本身不算通过，必须同时交付四类任务的真实证据。

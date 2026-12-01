@@ -1,6 +1,6 @@
 # ThinkFusion V3 主活动区与协作结果表达重构实施任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 版本：V1.0 · 类型：正式功能实施任务书 · 原基准：`cdc8308`（已过时）
@@ -480,12 +480,12 @@ Engineering 可以增加工程专属展示组件，但必须复用统一的 Opin
 
 | 文档 | 更新要求 |
 | --- | --- |
-| `docs/PRODUCT.md` | 明确主活动区信息层级和用户体验原则 |
+| `docs/product/PRODUCT.md` | 明确主活动区信息层级和用户体验原则 |
 | `docs/architecture/V3-GLOBAL-ARCHITECTURE.md` | 记录结果投影、事件关联和权威数据边界 |
 | `docs/architecture/COLLABORATION_ARCHITECTURE.md` | 明确 Debate、Review、Verification 的职责边界 |
 | `docs/spec/DEBATE_ENGINE_TASK_V1.0.md` | 校正争议驱动、结果表达和验收要求 |
 | `docs/spec/DEBATE_RUNBOOK.md` | 校正实际执行流程和触发条件 |
-| `docs/implementation/STATUS.md` | 同步最新代码基线、实施阶段、测试状态 |
+| `docs/delivery/STATUS.md` | 同步最新代码基线、实施阶段、测试状态 |
 | 新增 UI 重构实施记录 | 记录数据契约、组件改动、测试与验收结果 |
 
 文档更新必须遵循：不把计划写成已完成；不把代码已实现写成端到端已接通；不把单元测试通过写成真机验收通过；不保留过期 SHA 作为最新基线；所有状态必须有对应代码或测试证据。
@@ -577,8 +577,8 @@ Engineering 可以增加工程专属展示组件，但必须复用统一的 Opin
 | 阶段 | 状态 | 基线 / Commit | 备注 |
 | --- | --- | --- | --- |
 | 任务书落盘 | 已完成 | `origin/main@cdc8308` | 本文 |
-| U0 现状审计 | 已完成 | 同上 | `docs/implementation/V3-MAIN-ACTIVITY-U0-AUDIT.md` |
-| U1 统一投影 | 已完成 | 分支 commit 见 git log | `docs/implementation/V3-MAIN-ACTIVITY-U1-RESULT-PROJECTION.md` |
-| U2–U5 | 代码已落地 / 自动化已测 | 同上 | `docs/implementation/V3-MAIN-ACTIVITY-U2-U6-IMPLEMENTATION.md` |
+| U0 现状审计 | 已完成 | 同上 | `docs/delivery/V3-MAIN-ACTIVITY-U0-AUDIT.md` |
+| U1 统一投影 | 已完成 | 分支 commit 见 git log | `docs/delivery/V3-MAIN-ACTIVITY-U1-RESULT-PROJECTION.md` |
+| U2–U5 | 代码已落地 / 自动化已测 | 同上 | `docs/delivery/V3-MAIN-ACTIVITY-U2-U6-IMPLEMENTATION.md` |
 | U3 disposition 真值回写 | DONE | — | `review.disposition` + 修复轮采纳 + IPC/UI；见 STATUS |
 | U6 真机验收 | PARTIAL | — | 自动化见 U6 验收记录；Electron 待用户勾选 |

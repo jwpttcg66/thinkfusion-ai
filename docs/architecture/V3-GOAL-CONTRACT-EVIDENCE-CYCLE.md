@@ -7,9 +7,9 @@
 **核心原则：** 用户目标为最终依据，证据为事实依据，循环决策为推进机制。
 
 > 权威关系：业务契约见 [GOAL_CONTRACT_EVIDENCE_CONTRACTS.md](../spec/GOAL_CONTRACT_EVIDENCE_CONTRACTS.md)；
-> 实施批次见 [V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md](../implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)；
-> 决策记录见 [ADR 0011](../adr/0011-goal-contract-evidence-cycle.md)；当前实现状态只看 [STATUS.md](../implementation/STATUS.md)。
-> 当前代码事实由 [ARCHITECTURE.md](../ARCHITECTURE.md) 维护，本文不复制 as-built 结构图。
+> 实施批次见 [V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md](../delivery/plans/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)；
+> 决策记录见 [ADR 0011](../adr/0011-goal-contract-evidence-cycle.md)；当前实现状态只看 [STATUS.md](../delivery/STATUS.md)。
+> 当前代码事实由 [ARCHITECTURE.md](ARCHITECTURE.md) 维护，本文不复制 as-built 结构图。
 
 ## 一、设计结论
 

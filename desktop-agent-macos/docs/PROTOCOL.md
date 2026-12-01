@@ -1,6 +1,6 @@
 # 通信协议：`desktop-agent/v1`
 
-> **适用范围已收窄。** 这是按需工程执行协议：当工程任务需要本地工具 Runtime 时使用。Planner 可由 Web、Local 或 Cloud adapter 承担；问答、研究和多 AI 综合不要求输出此 JSON 协议。当前代码没有独立的 `thinkfusion/conversation/v1` / `thinkfusion/research/v1` 外部协议；对话结果走共享 TypeScript 契约和持久化事件。见 [../../docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。
+> **适用范围已收窄。** 这是按需工程执行协议：当工程任务需要本地工具 Runtime 时使用。Planner 可由 Web、Local 或 Cloud adapter 承担；问答、研究和多 AI 综合不要求输出此 JSON 协议。当前代码没有独立的 `thinkfusion/conversation/v1` / `thinkfusion/research/v1` 外部协议；对话结果走共享 TypeScript 契约和持久化事件。见 [../../docs/architecture/ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md)。
 >
 > 本文档以下内容不变：解析规则、回声剥离、回答归属，全部继续适用于执行链路。
 

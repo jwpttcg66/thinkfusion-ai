@@ -12,7 +12,7 @@ import { features, figuresIn, negationCount, topicsOf } from '../../shared/synth
  * 1. 不判断谁支持谁。抽取器一旦知道关系，它就会开始「为了凑成一组关系」而切句。
  * 2. 不判断哪句是对的。它只记录「这句话带了什么」——类型、前提、数字、出处痕迹。
  *
- * 规则而不是模型：`docs/ARCHITECTURE.md` 11.6 的顺序是「V1/V2 纯 TypeScript」。
+ * 规则而不是模型：`docs/architecture/ARCHITECTURE.md` 11.6 的顺序是「V1/V2 纯 TypeScript」。
  * 一个模型说「这句是建议」，错了没人能复核；一条正则说「这句里有『建议』」，
  * 任何人都能打开原话指着它同意或反驳。
  */

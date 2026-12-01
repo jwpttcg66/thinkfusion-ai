@@ -1,10 +1,10 @@
 # P6 发布与运维设计
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
 文档角色：发布与运维目标设计；本文不声明发布门禁已通过。
-当前缺口见 [STATUS](../../../implementation/STATUS.md)；可执行检查清单见 [RELEASE_CHECKLIST.md](../../../operations/RELEASE_CHECKLIST.md)。
+当前缺口见 [STATUS](../../../delivery/STATUS.md)；可执行检查清单见 [RELEASE_CHECKLIST.md](../../../operations/RELEASE_CHECKLIST.md)。
 
 P6 不是产品功能阶段，而是把 V3 交付给真实用户所需的发布、迁移、备份、诊断与回滚。
 

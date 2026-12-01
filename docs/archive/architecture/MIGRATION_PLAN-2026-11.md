@@ -1,6 +1,6 @@
 # 迁移计划
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 状态：**方向确认（2026-11-18）；P0 门禁未过；未实施。**
@@ -8,7 +8,7 @@
 [协作架构 V1](v3-v1-proposals/COLLABORATION_ARCHITECTURE.md) 与
 [工程工作空间 V1](v3-v1-proposals/ENGINEERING_WORKSPACE.md)，**不重写、不新建第二套基础设施**。
 
-定位见 [PRODUCT.md](../../PRODUCT.md)。
+定位见 [PRODUCT.md](../../product/PRODUCT.md)。
 
 ---
 

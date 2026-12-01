@@ -5,7 +5,7 @@
 **总设计：** [V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md](V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md)  
 **UI 规格：** [GOAL_CONTRACT_UI.md](../spec/GOAL_CONTRACT_UI.md)  
 **恢复契约：** [LONG_TASK_CONTEXT_CONTRACTS.md](../spec/LONG_TASK_CONTEXT_CONTRACTS.md)  
-**任务：** [GCE-P5](../implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md#8-gce-p5ui-与长任务验收)
+**任务：** [GCE-P5](../delivery/plans/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md#8-gce-p5ui-与长任务验收)
 
 ## 1. 目标
 

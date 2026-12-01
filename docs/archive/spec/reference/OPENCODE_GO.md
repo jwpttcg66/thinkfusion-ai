@@ -1,7 +1,7 @@
 # OpenCode Go：唯一的 OpenCode 云端源
 
 > 文档状态：HISTORICAL。本文是基于指定日期/外部版本的研究或设计记录；不代表当前代码能力或外部服务现状。
-> 当前项目实现以 `docs/implementation/STATUS.md`、代码和测试为准。
+> 当前项目实现以 `docs/delivery/STATUS.md`、代码和测试为准。
 
 
 日期 2026-11-09。一句话：**OpenCode 这一栏现在只接订阅制的 Go**，预设 id 是

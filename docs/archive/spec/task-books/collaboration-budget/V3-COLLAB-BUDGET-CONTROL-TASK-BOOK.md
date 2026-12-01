@@ -1,6 +1,6 @@
 # V3 辩论与审核按需触发、去重及预算控制
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 基线：`main@6a15b9a` · 分支：`feat/v3-collab-budget-control`

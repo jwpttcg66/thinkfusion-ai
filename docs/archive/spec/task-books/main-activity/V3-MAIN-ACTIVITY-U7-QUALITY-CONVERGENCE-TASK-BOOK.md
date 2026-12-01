@@ -1,6 +1,6 @@
 # ThinkFusion V3 主活动区 U7 质量收敛与最终验收任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 版本：V1.0 · 类型：收尾实施任务书  

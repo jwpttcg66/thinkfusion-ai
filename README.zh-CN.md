@@ -8,9 +8,9 @@ ThinkFusion 是一个多模型协作工作平台：用户提出目标，系统�
 
 产品愿景与当前实现分开维护：
 
-- **产品方向**：[docs/PRODUCT.md](docs/PRODUCT.md)
-- **当前实现、测试和已知缺口（唯一状态来源）**：[docs/implementation/STATUS.md](docs/implementation/STATUS.md)
-- **代码架构与调用边界**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **产品方向**：[docs/product/PRODUCT.md](docs/product/PRODUCT.md)
+- **当前实现、测试和已知缺口（唯一状态来源）**：[docs/delivery/STATUS.md](docs/delivery/STATUS.md)
+- **代码架构与调用边界**：[docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)
 - **完整文档地图**：[docs/README.md](docs/README.md)
 
 ThinkFusion 提供通用协作、知识学习和工程工作空间。工程执行由单独的 UtilityProcess Runtime 处理；网页文本作为不可信输入，执行报告和验证结果保留来源。上下文检查点能力存在，但默认关闭，受运维配置控制。具体支持范围与限制以状态板为准。
@@ -35,7 +35,7 @@ npm run dev
 desktop-agent-macos/  Electron 主进程、Preload、React Renderer 与隔离 Runtime
 packages/            可复用组件
 scripts/             仓库维护脚本
-docs/                产品、架构、契约、ADR、实施状态与验收证据
+docs/                产品、架构、契约、ADR、交付状态与验收证据
 ```
 
 ## 重要边界

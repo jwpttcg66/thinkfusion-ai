@@ -1,12 +1,12 @@
 # ThinkFusion V3 全局架构
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 状态：设计冻结（全局一致性）  
 基线：`main@6f871e2` · 2026-11-24  
-任务书：[V3-GLOBAL-CONSISTENCY-TASK-BOOK.md](../implementation/global-consistency/V3-GLOBAL-CONSISTENCY-TASK-BOOK.md)<br>
-状态板：[STATUS.md](../../implementation/STATUS.md)
+任务书：[V3-GLOBAL-CONSISTENCY-TASK-BOOK.md](../delivery/global-consistency/V3-GLOBAL-CONSISTENCY-TASK-BOOK.md)<br>
+状态板：[STATUS.md](../../delivery/STATUS.md)
 
 > 本文只做全局一致性收敛，不重复各模块的详细设计。
 > 产品方向见 `PRODUCT.md`，协作见 `COLLABORATION_ARCHITECTURE.md`，

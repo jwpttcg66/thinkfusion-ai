@@ -7,9 +7,9 @@ ThinkFusion is a multi-model collaboration work platform. Users state a goal; th
 ## Documentation
 
 - [中文 README](README.zh-CN.md) — quick start and repository overview
-- [Product direction](docs/PRODUCT.md)
-- [As-built architecture](docs/ARCHITECTURE.md)
-- [Current implementation status and gaps](docs/implementation/STATUS.md) — the only status authority
+- [Product direction](docs/product/PRODUCT.md)
+- [As-built architecture](docs/architecture/ARCHITECTURE.md)
+- [Current implementation status and gaps](docs/delivery/STATUS.md) — the only status authority
 - [Documentation map](docs/README.md)
 - [Application IPC and protocol docs](desktop-agent-macos/docs/README.md)
 

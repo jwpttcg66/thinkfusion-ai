@@ -2,7 +2,7 @@
  * V3 协作引擎的核心契约。
  *
  * 这里是“目标契约”，P1 才接线；当前 legacy 路径不引用。
- * 详细语义见 docs/implementation/P1-002-DOMAIN-RUNTIME-CONTRACT.md。
+ * 详细语义见 docs/delivery/P1-002-DOMAIN-RUNTIME-CONTRACT.md。
  */
 
 export type ModelScope = 'local' | 'remote' | 'hybrid';

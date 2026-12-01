@@ -2,7 +2,7 @@
  * Phase K：项目书列出的 17 项稳定性场景。
  *
  * 这一组是逻辑级回归，用真实模块 + 注入的失败，不依赖真机。真机结果另见
- * `docs/testing/TEST_REPORT.md`。没跑的场景在报告里如实标注，不标通过。
+ * `docs/delivery/verification/reports/`。没跑的场景在报告里如实标注，不标通过。
  *
  * Run with: npm run test:scenarios
  */

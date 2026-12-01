@@ -1,6 +1,6 @@
 # M2 · 全局记忆真机 CDP 验收任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 > **目标**：把 `GLOBAL_MEMORY_STATUS.md` 里两项 ⚠️「未真机」变成 ✅：
@@ -32,7 +32,7 @@
 | 数据备份 | **先备份** `~/Library/Application Support/ThinkFusion/memory.sqlite`（含 `-wal`/`-shm`）与 `settings.json`，记下备份路径 |
 | 干净起点 | 验收使用**测试数据**；结束必须删除（见 §6） |
 | CDP | 启动参数 `--remote-debugging-port=9333`，只监听 127.0.0.1 |
-| 截图 | 存 `docs/spec/evidence/M2/`，命名见 §5 |
+| 截图 | 存 `docs/delivery/verification/evidence/M2/`，命名见 §5 |
 
 启动命令（在 `desktop-agent-macos/` 下）：
 
@@ -163,7 +163,7 @@ for (const c of await m.listCandidates('all')) {
 目录：
 
 ```
-docs/spec/evidence/M2/
+docs/delivery/verification/evidence/M2/
   01-settings-overview.png … 25-disabled.png
   30-degraded.png
   99-cleanup.png

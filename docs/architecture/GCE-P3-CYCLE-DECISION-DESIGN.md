@@ -4,7 +4,7 @@
 **基线：** `main@9026e0e`  
 **总设计：** [V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md](V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md)  
 **契约：** [GOAL_CONTRACT_EVIDENCE_CONTRACTS.md](../spec/GOAL_CONTRACT_EVIDENCE_CONTRACTS.md)  
-**任务：** [GCE-P3](../implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md#6-gce-p3cycle-生命周期与决策引擎)
+**任务：** [GCE-P3](../delivery/plans/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md#6-gce-p3cycle-生命周期与决策引擎)
 
 ## 1. 目标
 

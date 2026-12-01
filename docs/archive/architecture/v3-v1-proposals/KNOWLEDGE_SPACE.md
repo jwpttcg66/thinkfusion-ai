@@ -1,12 +1,12 @@
 # P2 知识学习空间设计
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
 文档角色：知识学习空间目标设计；本文不声明实现状态。
-当前能力与缺口见 [STATUS](../../../implementation/STATUS.md)；记忆契约见 [GLOBAL_MEMORY.md](../../../spec/GLOBAL_MEMORY.md)。
+当前能力与缺口见 [STATUS](../../../delivery/STATUS.md)；记忆契约见 [GLOBAL_MEMORY.md](../../../spec/GLOBAL_MEMORY.md)。
 
-定位见 [PRODUCT.md](../../../PRODUCT.md)。知识空间是 `CollaborationEngine` 上的一类任务 +
+定位见 [PRODUCT.md](../../../product/PRODUCT.md)。知识空间是 `CollaborationEngine` 上的一类任务 +
 能力 + 存储，**不是独立 Engine**。
 
 ---

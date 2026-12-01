@@ -11,7 +11,7 @@ import { connect, findAppTarget, sleep } from './lib/cdp.mjs';
 
 const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const OUT_DIR = process.env.P1_06_DIR
-  ?? path.resolve('../docs/implementation/acceptance/v4-p1-06-lead-assignment');
+  ?? path.resolve('../docs/delivery/verification/reports/v4-p1-06-lead-assignment');
 const TEMP_ROOT = '/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/opencode';
 const TIMEOUT_MS = Number(process.env.P1_06_TIMEOUT_MS ?? 60_000);
 

@@ -1,6 +1,6 @@
 # ThinkFusion AI 真理发现与多模型辩论引擎 · Codex 实施任务书 V1.0
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 > **2026-11-18 方向更新**：辩论已降级为按需协作行为，不再是产品主线，也不再给用户提供

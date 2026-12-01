@@ -6,9 +6,9 @@
 - 适用版本：ThinkFusion V4.0.0 及后续版本
 - 规划原则：Native-First、External-Enhanced、按需接入、渐进演进
 - 基线：`main@783c604`
-- 相关：[V4.0.0 产品架构基准](../PRODUCT_ARCHITECTURE_BASELINE_V4.md)
+- 相关：[V4.0.0 产品架构基准](../product/PRODUCT_ARCHITECTURE_BASELINE_V4.md)
   · [架构决议 0012：流程触发治理](../adr/0012-flow-trigger-governance.md)
-  · [V4 P0 流程简化任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
+  · [V4 P0 流程简化任务书](../archive/delivery/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
   · [V3 目标契约驱动的证据闭环](./V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md)
   · [架构索引](./README.md)
 
@@ -363,4 +363,4 @@ ThinkFusion 的最终目标是**帮助用户开发出自己想要制造的系统
 
 ## 附：与配套文档的关系
 
-总体架构定义系统**必须是什么**，本路线图定义未来**可以增强什么、什么时候增强**。当前仍以 P0 流程简化（[任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)、[裁决](../adr/0012-flow-trigger-governance.md)）和 P1 核心工程能力闭合为主，不把这些插件提前塞进当前实施任务。本文件不维护运行时状态，实际进度见 [STATUS.md](../implementation/STATUS.md)。
+总体架构定义系统**必须是什么**，本路线图定义未来**可以增强什么、什么时候增强**。当前仍以 P0 流程简化（[任务书](../archive/delivery/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)、[裁决](../adr/0012-flow-trigger-governance.md)）和 P1 核心工程能力闭合为主，不把这些插件提前塞进当前实施任务。本文件不维护运行时状态，实际进度见 [STATUS.md](../delivery/STATUS.md)。

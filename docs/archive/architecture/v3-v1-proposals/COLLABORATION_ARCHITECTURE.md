@@ -1,13 +1,13 @@
 # 协作架构 V1
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
-文档角色：协作领域架构设计；当前实现状态见 [STATUS](../../../implementation/STATUS.md)。
+文档角色：协作领域架构设计；当前实现状态见 [STATUS](../../../delivery/STATUS.md)。
 范围：统一协作引擎的职责、任务模型、动态调度、异构 Agent、证据接口与验证交付。
 不涉及具体 UI 与视觉稿。
 
-定位见 [PRODUCT.md](../../../PRODUCT.md)，迁移步骤见 [MIGRATION_PLAN.md](../MIGRATION_PLAN-2026-11.md)。
+定位见 [PRODUCT.md](../../../product/PRODUCT.md)，迁移步骤见 [MIGRATION_PLAN.md](../MIGRATION_PLAN-2026-11.md)。
 
 ### 与 GDC（目标驱动循环）的关系
 
@@ -164,7 +164,7 @@ Understand → Plan → Dispatch → Observe → Adapt → Verify → Deliver
 
 网页模型不能接收 system 指令，这是 Adapter 的技术限制，不是可以靠架构统一掉的差异。
 
-`AgentCapabilities` 的权威定义见 [P1-002 §3.2](../../implementation/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)；
+`AgentCapabilities` 的权威定义见 [P1-002 §3.2](../../delivery/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)；
 这里只列分配规则。
 
 任务分配规则：
@@ -213,7 +213,7 @@ Understand → Plan → Dispatch → Observe → Adapt → Verify → Deliver
 
 ### 7.1 统一引用
 
-`EvidenceRef` 的权威定义见 [P1-002 §3.6](../../implementation/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)；
+`EvidenceRef` 的权威定义见 [P1-002 §3.6](../../delivery/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)；
 本文不重复接口。
 
 规则：
@@ -253,7 +253,7 @@ Understand → Plan → Dispatch → Observe → Adapt → Verify → Deliver
 
 ## 9. 数据契约
 
-**唯一权威定义：[P1-002 领域与运行时契约](../../implementation/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)。**
+**唯一权威定义：[P1-002 领域与运行时契约](../../delivery/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)。**
 本文不重复 TypeScript 接口，避免与契约文档漂移。
 
 对象与职责速查：

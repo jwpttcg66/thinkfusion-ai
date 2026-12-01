@@ -1,6 +1,6 @@
 # 长任务上下文管理器：启用、诊断与回退
 
-当前实现状态见 [STATUS.md](../implementation/STATUS.md)。这份手册只描述**现行开关**；早期 `off/shadow/active` 多阶段灰度提案已归档，当前代码没有 `shadow` 模式。
+当前实现状态见 [STATUS.md](../delivery/STATUS.md)。这份手册只描述**现行开关**；早期 `off/shadow/active` 多阶段灰度提案已归档，当前代码没有 `shadow` 模式。
 
 ## 开关优先级
 

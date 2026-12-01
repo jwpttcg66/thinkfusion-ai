@@ -1,7 +1,7 @@
 # 全局记忆系统 · 实施基线 V3.0
 
 > 文档角色：全局记忆的数据模型、注入边界与治理规范；本文不维护实现状态。
-> 当前能力状态见 [implementation/STATUS.md](../implementation/STATUS.md)。早期审计/验收材料已归档，不作为当前代码基线。
+> 当前能力状态见 [delivery/STATUS.md](../delivery/STATUS.md)。早期审计/验收材料已归档，不作为当前代码基线。
 
 本文只写**实现必须遵守的判据**。不做架构讨论；不新增第二套 Runtime / Journal / Verifier / EvidenceStore。
 

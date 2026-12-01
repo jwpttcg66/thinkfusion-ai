@@ -3,8 +3,8 @@
 **文档版本：** V1.0  
 **文档性质：** 产品设计与系统架构说明书  
 **适用范围：** ThinkFusion V3 Engineering（General/Knowledge 可选轻量分解）  
-**文档角色：** TDL 目标架构设计；当前实现状态见 [STATUS](../implementation/STATUS.md)。<br>
-**设计快照：** 2026-11-25；当前代码状态见 [STATUS](../implementation/STATUS.md)<br>
+**文档角色：** TDL 目标架构设计；当前实现状态见 [STATUS](../delivery/STATUS.md)。<br>
+**设计快照：** 2026-11-25；当前代码状态见 [STATUS](../delivery/STATUS.md)<br>
 **任务书：** [`docs/spec/V3-TASK-DECOMPOSITION-TASK-BOOK.md`](../archive/spec/task-books/task-decomposition/V3-TASK-DECOMPOSITION-TASK-BOOK.md)<br>
 **相关：** [`V3-GOAL-DRIVEN-ITERATIVE-ENGINEERING.md`](V3-GOAL-DRIVEN-ITERATIVE-ENGINEERING.md)、[工程可观测性约束](../../AGENTS.md#8-工程可观测性第一原则)
 
@@ -17,7 +17,7 @@
 ## 0. 当前实现对照（2026-11-26，先读这一节）
 
 > 本文 §1 是 2026-11-25 的设计快照，其中「WorkTask 尚未实现」已经过时。
-> 现状以本节与 [STATUS](../implementation/STATUS.md) 为准。
+> 现状以本节与 [STATUS](../delivery/STATUS.md) 为准。
 
 | 项 | 现状 |
 | --- | --- |

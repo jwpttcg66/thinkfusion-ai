@@ -3,8 +3,8 @@
 - 日期为 2026-12-01。
 - 文档性质为后续架构规划，归属流程收敛任务书的 P1-07 外部能力增强。
 - 本次核对范围为 `main@700ae83d44bf412d5948ff833abafe8f898293c2` 的相关代码与文档。
-- 实现状态统一查看 [STATUS.md](../implementation/STATUS.md)，本文件只维护设计、依赖和验收要求。
-- 配套文档包括 [流程收敛任务书](../implementation/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md) 与 [外部能力路线图](V4-EXTERNAL-CAPABILITY-ROADMAP.md)。
+- 实现状态统一查看 [STATUS.md](../delivery/STATUS.md)，本文件只维护设计、依赖和验收要求。
+- 配套文档包括 [流程收敛任务书](../delivery/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md) 与 [外部能力路线图](V4-EXTERNAL-CAPABILITY-ROADMAP.md)。
 
 ## 1. 开发顺序与启动条件
 

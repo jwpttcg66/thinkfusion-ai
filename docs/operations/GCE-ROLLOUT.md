@@ -3,9 +3,9 @@
 **状态：** `DESIGN`，未执行生产灰度。  
 **基线：** `main@9026e0e`  
 **设计：** [V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md](../architecture/V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md)  
-**测试：** [GCE-TEST-PLAN.md](../implementation/GCE-TEST-PLAN.md)
+**测试：** [GCE-TEST-PLAN.md](../delivery/plans/GCE-TEST-PLAN.md)
 
-本文定义上线策略和兼容边界，不代表功能已存在。当前状态以 [STATUS.md](../implementation/STATUS.md) 为准。
+本文定义上线策略和兼容边界，不代表功能已存在。当前状态以 [STATUS.md](../delivery/STATUS.md) 为准。
 
 ## 1. 兼容原则
 

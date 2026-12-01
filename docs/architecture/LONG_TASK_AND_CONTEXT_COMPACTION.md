@@ -3,7 +3,7 @@
 本文说明上下文管理在现有任务/会话链路中的职责和流程，不重定义任务状态、事件类型或检查点 schema。
 规范唯一来源见 [LONG_TASK_CONTEXT_CONTRACTS.md](../spec/LONG_TASK_CONTEXT_CONTRACTS.md)，存储决策见
 [ADR 0010](../adr/0010-context-checkpoint-storage.md)，当前实现状态见
-[implementation/STATUS.md](../implementation/STATUS.md)。
+[delivery/STATUS.md](../delivery/STATUS.md)。
 
 ## 1. 设计边界
 
@@ -56,5 +56,5 @@ Context Manager；进入评审前须等本轮并行模型收尾，避免未完�
 - Context Manager 默认关闭；运维环境变量优先于 `context-manager.json`，默认值保持关闭。
 - 未知 Provider 上下文窗口仍按保守策略处理，但不显示伪造使用率。
 - Web 与 CLI 按原话/无 system turn 契约执行，不注入内部历史。
-- 功能状态、测试与剩余缺口统一见 [STATUS.md](../implementation/STATUS.md)；详细的早期设计快照归档于
+- 功能状态、测试与剩余缺口统一见 [STATUS.md](../delivery/STATUS.md)；详细的早期设计快照归档于
   [`../archive/architecture/`](../archive/architecture)。

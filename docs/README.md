@@ -1,55 +1,66 @@
 # ThinkFusion 文档入口
 
-本仓库的文档按**用途与权威层级**组织，不把愿景、运行时事实、实施计划和验收证据混写。
+文档按**读者要回答的问题**分组，不把愿景、架构、契约、实施状态和验收证据混在一起。
 
-## 唯一事实来源
+## 我要知道什么，去哪找
 
 | 问题 | 权威位置 |
 | --- | --- |
-| 产品总目标与总体架构约束 | [PRODUCT_ARCHITECTURE_BASELINE_V4.md](PRODUCT_ARCHITECTURE_BASELINE_V4.md)（V4.0.0 基准） |
-| 产品目标与取舍（V3 时期说明） | [PRODUCT.md](PRODUCT.md) |
-| 当前代码架构 | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| 优先级顺序（不维护实现状态） | [ROADMAP.md](ROADMAP.md) |
-| 当前实现、测试、已知缺口 | [implementation/STATUS.md](implementation/STATUS.md) |
-| 领域架构与设计方向 | [architecture/README.md](architecture/README.md) |
-| 机器可读契约与行为规范 | [spec/README.md](spec/README.md) |
-| 技术决策及其状态 | [adr/README.md](adr/README.md) |
-| 实施计划、验收记录 | [implementation/README.md](implementation/README.md) |
-| 发布与运行维护 | [operations/](operations) |
-| 测试与安全 | [testing/](testing) |
-| 已完成工作的历史材料 | [archive/README.md](archive/README.md) |
+| 产品要做什么、为什么、优先级 | [product/](product/README.md) |
+| 系统怎么设计、当前代码架构 | [architecture/](architecture/README.md) |
+| 接口与行为的硬性契约 | [spec/](spec/README.md) |
+| 某个技术决定为什么这么做 | [adr/](adr/README.md) |
+| **现在做到哪、还缺什么** | [delivery/STATUS.md](delivery/STATUS.md)（唯一状态来源） |
+| 接下来做什么 | [delivery/plans/](delivery/plans/README.md) |
+| 某个场景真机验过没有、证据在哪 | [delivery/verification/](delivery/verification/README.md) |
+| 怎么发布、怎么运维 | [operations/](operations/README.md) |
+| 怎么改代码、怎么提交、怎么测 | [contributing/](contributing/README.md) |
+| 已经结束的历史材料 | [archive/](archive/README.md) |
 
-**实现状态只以 `implementation/STATUS.md` 为准。** 架构/规格文档可以描述目标和不变量；
-它们不代表对应能力已经上线。验收报告只证明报告中写明的场景，不替代当前状态板。
+**实现状态只以 `delivery/STATUS.md` 为准。** 架构与规格描述目标和不变量，不代表能力已上线；
+验收报告只证明报告里写明的场景。
 
-## 目录地图
+## 目录
 
 ```text
 docs/
-├── PRODUCT_ARCHITECTURE_BASELINE_V4.md      产品总目标与总体架构基准（V4.0.0）
-├── PRODUCT.md, ARCHITECTURE.md, ROADMAP.md   产品、代码架构、优先级
-├── architecture/                            领域设计与目标架构
-├── spec/                                    契约、行为及技术规范
-├── adr/                                     架构决策记录
-├── implementation/
-│   ├── STATUS.md                            唯一实现状态
-│   ├── plans/                               当前实施计划
-│   ├── features/                            能力专项说明
-│   ├── acceptance/                          验收报告
-│   ├── audits/                              现状审计
-│   └── evidence/                            可核对的测试/真机证据
-├── operations/                              发布、兼容、运维
-├── testing/                                 测试和安全
-└── archive/                                 明确标记为历史的材料
+├── README.md                 入口（本文件）
+├── product/                  产品：目标、优先级、总体基准
+├── architecture/             架构：当前代码架构 + 领域设计
+├── spec/                     契约：行为、接口、协议规范
+├── adr/                      决策记录（ADR）
+├── delivery/                 交付：状态、计划、能力说明、审计、验收
+│   ├── STATUS.md             唯一实现状态
+│   ├── plans/                实施计划与任务书（active/ 为未闭合项）
+│   ├── features/             已落地能力边界
+│   ├── audits/               代码范围审计
+│   └── verification/
+│       ├── reports/          人写的验收报告
+│       └── evidence/         机器产出的原始证据
+├── operations/               发布、部署、兼容、支持
+├── contributing/             协作规范：Git 工作流、测试策略
+└── archive/                  明确标记为历史的材料（按原层级镜像）
 ```
 
-应用内部的 IPC、协议、CLI Agent 和测试手册位于
+应用内部的 IPC、协议、CLI Agent 与测试手册在
 [desktop-agent-macos/docs/README.md](../desktop-agent-macos/docs/README.md)。
 
-## 文档维护规则
+## 分不清时怎么判断
+
+| 情况 | 归属 |
+| --- | --- |
+| 描述「应该怎样」，且会被代码或测试引用 | `spec/` |
+| 描述「打算怎么做」，做完了就过期 | `delivery/plans/` |
+| 描述「现在是什么样」 | `delivery/STATUS.md` |
+| 描述「为什么这样选」，之后不再改 | `adr/` |
+| 一次验收跑出来的结论 | `delivery/verification/reports/` |
+| 验收跑出来的 JSON / 截图 / 日志 | `delivery/verification/evidence/` |
+| 已经不再有效、但需要追溯 | `archive/`（保持原层级镜像） |
+
+## 维护规则
 
 1. 一个主题只保留一个规范性来源；其他页面只链接，不复制整段契约、状态表或类型定义。
-2. 代码/测试事实改动时更新 `implementation/STATUS.md`；无需在产品介绍、架构说明和验收记录中复制同一状态表。
-3. 实施计划不能冒充运行时事实；完成的任务书移入 `archive/` 或验收目录，并标明其历史范围。
-4. 真机报告必须包含任务/运行配置/可核对证据；不把未执行的场景写成通过。
-5. 新增文档先说明它约束的代码、行为或运维流程；否则应并入已有文档。
+2. 代码/测试事实变化时更新 `delivery/STATUS.md`；不在产品介绍、架构说明、验收报告里复制同一张状态表。
+3. 计划不能冒充运行时事实；完成的任务书移入 `archive/`，并保留其历史时点的状态标记。
+4. 真机报告必须写清任务、运行配置和可核对证据；未执行的场景不写成通过。
+5. 新增文档先说明它约束的代码、行为或运维流程；说不出就不建，并入已有文档。

@@ -12,7 +12,7 @@ import { isConversationResultDisplayable, projectConversationCollaborationResult
 
 const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const OUT_DIR = process.env.SIMPLE_ANSWER_DIR
-  ?? path.resolve('../docs/implementation/acceptance/v4-simple-answer-fix-20261130');
+  ?? path.resolve('../docs/delivery/verification/reports/v4-simple-answer-fix-20261130');
 const TIMEOUT_MS = Number(process.env.SIMPLE_ANSWER_TIMEOUT_MS ?? 300_000);
 
 const targets = await (await fetch(ENDPOINT)).json();
