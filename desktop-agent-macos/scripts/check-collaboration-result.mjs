@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  analysisHandoffOf,
   disputeFromPlanDebate,
   isConversationResultDisplayable,
   projectConversationCollaborationResult,
@@ -20,6 +21,60 @@ import {
 } from '../out-test/shared/collaboration-result.js';
 
 const taskId = 'task-u1';
+
+// --- 第5项：分析移交建议 -------------------------------------------------------
+
+test('第5项：answer_only 移交建议只给答案，不替用户进实施', () => {
+  const view = analysisHandoffOf({ recommendation: 'answer_only', sources: ['channel:a'] });
+  assert.equal(view?.recommendation, 'answer_only');
+  assert.match(view?.text ?? '', /明确说出要改什么/);
+  assert.equal(view?.sourceCount, 1);
+});
+
+test('第5项：ready_to_implement 也必须写「由你确认」，不自行升格', () => {
+  const view = analysisHandoffOf({ recommendation: 'ready_to_implement', sources: [] });
+  assert.match(view?.text ?? '', /由你确认/);
+  assert.equal(view?.sourceCount, 0);
+});
+
+test('第5项：need_clarification 说明要先澄清，无名无来源不伪造', () => {
+  const view = analysisHandoffOf({ recommendation: 'need_clarification' });
+  assert.match(view?.text ?? '', /澄清/);
+  assert.equal(view?.sourceCount, 0);
+  assert.equal(analysisHandoffOf(undefined), null, '普通问答不挂移交建议');
+});
+
+test('第5项：会话投影从 conversation.analysis 派生移交建议', () => {
+  const conversation = {
+    conversationId: 'c-analysis', title: '研究 Redis', status: 'answered',
+    channels: ['a'], intent: 'research',
+    analysis: { needed: true, sources: ['channel:a', 'page:https://x'], recommendation: 'answer_only' }
+  };
+  const view = projectConversationCollaborationResult({
+    conversation,
+    messages: [{ role: 'channel', channelId: 'a', text: 'Redis 是内存库' }]
+  });
+  assert.equal(view.handoff?.recommendation, 'answer_only');
+  assert.equal(view.handoff?.sourceCount, 2);
+});
+
+test('第5项：没有 analysis 的老会话投影 handoff 为 null', () => {
+  const view = projectConversationCollaborationResult({
+    conversation: { conversationId: 'c-old', title: '老会话', status: 'answered', channels: ['a'] },
+    messages: [{ role: 'channel', channelId: 'a', text: '答案' }]
+  });
+  assert.equal(view.handoff, null);
+});
+
+test('第5项：面板只渲染投影给的移交建议文本，不自行写死建议口径', () => {
+  const source = readFileSync(new URL('../src/renderer/src/components/CollaborationResultPanel.tsx', import.meta.url), 'utf8');
+  assert.match(source, /result\.handoff/);
+  assert.match(source, /分析建议/);
+  assert.match(source, /\{result\.handoff\.text\}/, '文案由投影提供');
+  assert.match(source, /result\.handoff\.sourceCount/, '来源数如实取自投影');
+  // 面板不得自己写「可以实施 / 进入实施」这类替用户决定的话。
+  assert.equal(/进入工程实施(?!由你确认)/.test(source.slice(source.indexOf('result.handoff') - 200, source.indexOf('result.handoff') + 400)), false);
+});
 
 test('普通问答即使没有综合消息，也要用真实回答当最终结论', () => {
   const conversation = {

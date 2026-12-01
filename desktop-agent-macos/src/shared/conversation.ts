@@ -199,6 +199,16 @@ export interface Conversation {
    */
   deliverable?: 'answer' | 'implementation';
   /**
+   * 第5项：分析阶段的产物与移交建议。
+   *
+   * 提交时由 resolveWorkItem 声明（needed / recommendation，sources 为空，因为此时
+   * 回答还没发生）；回答收口时由 collectAnalysisProduct 用真实来源回填 sources
+   * （回答通道 / 抓取页面 / 读过的文件 / claim 引用）。
+   * recommendation 只是建议，是否进实施由用户确认或明确的实施动词决定——分析不能自行升格。
+   * 老会话没有这个字段，读取方按 intent + workspaceMode 现算，不写迁移。
+   */
+  analysis?: import('./work-item').WorkItemAnalysis;
+  /**
    * 这条会话是「直接辩论」建出来的：没有第一轮问答，五段进度条不适用。
    * 老会话没有这个字段，按普通问答处理。
    */

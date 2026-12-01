@@ -16,7 +16,7 @@ import {
   type TaskRouting,
   type WorkspaceMode
 } from '../shared/workspace';
-import { resolveWorkItem } from '../shared/work-item';
+import { collectAnalysisProduct, resolveWorkItem } from '../shared/work-item';
 import { engineeringMaterial, type ProjectScan } from './engineering/project';
 import { createHash } from 'node:crypto';
 import { mainCapabilities } from './capabilities';
@@ -742,6 +742,8 @@ export class ConversationRunner {
       intent: intent.kind,
       intentReason: intent.reason,
       deliverable: workItem.deliverable,
+      // 第5项：提交时先记分析声明（sources 为空，回答还没发生）；收口时再回填真实来源。
+      ...(workItem.analysis ? { analysis: workItem.analysis } : {}),
       status: 'thinking',
       channels: [],
       createdAt: now,
@@ -3073,6 +3075,22 @@ export class ConversationRunner {
       this.deps.emit({ type: 'synthesis.ready', at: Date.now(), conversationId, synthesis });
       void message;
     }
+
+    // 第5项第二步：回答收口时用真实产物回填 analysis.sources。提交时 sources 为空
+    // （回答还没发生），此刻才有 answered 通道、抓回页面、读过的文件与 claim 引用。
+    // 没有 analysis 声明的普通问答返回 undefined，保持最快路径；recommendation 仍是
+    // 提交时路由给出的建议，分析产物不把答案自行升格成实施。
+    const analysisProduct = collectAnalysisProduct({
+      analysis: conversation.analysis,
+      answeredChannels: conversation.answered,
+      ...(conversation.pageEvidence?.url ? { pageUrl: conversation.pageEvidence.url } : {}),
+      evidencePaths: conversation.engineeringEvidence?.map(item => item.path),
+      claimMessageIds: synthesis
+        ? [...synthesis.consensus, ...synthesis.unique]
+            .flatMap(claim => claim.sources.map(source => source.messageId))
+        : undefined
+    });
+    if (analysisProduct) conversation.analysis = analysisProduct;
 
     this.setStatus(conversation, 'answered');
   }

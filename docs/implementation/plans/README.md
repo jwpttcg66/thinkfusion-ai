@@ -6,9 +6,10 @@
 ## 当前计划
 
 - [active/V4-ITEM5-ANALYSIS-INTEGRATION-DESIGN.md](active/V4-ITEM5-ANALYSIS-INTEGRATION-DESIGN.md)：
-  **七项清单第 5 项「整合分析与实施流程」的前置设计**（用户要求实施前先定流程结构与空间命名）。
+  **七项清单第 5 项「整合分析与实施流程」的设计 + 实施进度索引**（用户要求实施前先定流程结构与空间命名）。
   定统一目标入口（answer / implementation 两种出口）、分析阶段职责、五类意图接入、
-  空间两值不动（分析是阶段不是空间）、知识资产独立管理；`DESIGN / NOT STARTED`。
+  空间两值不动（分析是阶段不是空间）、知识资产独立管理。四步已全部落地（统一入口 /
+  分析产物回填 / UI 移交建议 / 知识复用评估）；实现状态见 [`../STATUS.md`](../STATUS.md)「第5项」行。
 - [../../architecture/V4-RUNTIME-MCP-ROADMAP.md](../../architecture/V4-RUNTIME-MCP-ROADMAP.md)：
   Runtime API、独立 Host 与双向 MCP 的后续规划，归属 P1-07。先整理现有验收、完成主链定向验收与流程整合，按外部调用需求启动服务化；当前实现状态见 STATUS。
 - [active/V4-FLOW-CONVERGENCE-TASK-BOOK.md](active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)：

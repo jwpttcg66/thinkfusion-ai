@@ -489,6 +489,16 @@ export function CollaborationResultPanel(props: {
           <p className="muted">还没有可展示的结果文本。</p>
         )}
 
+        {/* 第5项：分析阶段的移交建议。只陈述建议，不替用户决定进实施。 */}
+        {result.handoff && (
+          <p className="muted collab-result-handoff" aria-label="分析移交建议">
+            分析建议：{result.handoff.text}
+            {result.handoff.sourceCount > 0
+              ? `（依据 ${String(result.handoff.sourceCount)} 项真实来源）`
+              : '（尚未采集到可核对的来源）'}
+          </p>
+        )}
+
         <div className="plan-facts collab-result-completion">
           <div>
             <span className="muted">完成状态</span>

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { resolveWorkItem } from '../out-test/shared/work-item.js';
+import { collectAnalysisProduct, resolveWorkItem } from '../out-test/shared/work-item.js';
 
 // --- 知识空间五类意图：一律 answer，不进 Runtime -------------------------------
 
@@ -133,6 +133,68 @@ test('空间值只认 engineering，其余归一到 knowledge（既有归一化�
 });
 
 // --- 源码守卫：不复制分类规则、不建第二套空间 ---------------------------------
+
+// --- 第二步：回答完成后的分析产物汇总 ----------------------------------------
+
+test('collectAnalysisProduct：无 analysis 声明时返回 undefined，追问不慢下来', () => {
+  assert.equal(collectAnalysisProduct({ answeredChannels: ['cloud:flash'] }), undefined);
+  assert.equal(collectAnalysisProduct({
+    analysis: { needed: false, sources: [], recommendation: 'answer_only' },
+    answeredChannels: ['cloud:flash']
+  }), undefined);
+});
+
+test('collectAnalysisProduct：汇总真实来源并按前缀去重排序', () => {
+  const item = resolveWorkItem({ text: '研究一下 Redis 连接数', workspaceMode: 'knowledge' });
+  const product = collectAnalysisProduct({
+    analysis: item.analysis,
+    answeredChannels: ['cloud:flash', 'web:deepseek', 'cloud:flash'],
+    pageUrl: 'https://example.com/redis',
+    evidencePaths: ['src/a.ts', 'src/a.ts'],
+    claimMessageIds: ['m1', 'm2', 'm1']
+  });
+  assert.equal(product?.needed, true);
+  assert.equal(product?.recommendation, 'answer_only', '分析产物不自行升格实施');
+  assert.deepEqual(product?.sources, [
+    'channel:cloud:flash',
+    'channel:web:deepseek',
+    'file:src/a.ts',
+    'message:m1',
+    'message:m2',
+    'page:https://example.com/redis'
+  ]);
+});
+
+test('collectAnalysisProduct：没有来源时 sources 仍为空，不伪造引用', () => {
+  const item = resolveWorkItem({ text: '比较 React 和 Vue', workspaceMode: 'knowledge' });
+  const product = collectAnalysisProduct({ analysis: item.analysis });
+  assert.deepEqual(product?.sources, []);
+});
+
+test('collectAnalysisProduct：need_clarification 建议保持不变', () => {
+  const product = collectAnalysisProduct({
+    analysis: { needed: true, sources: [], recommendation: 'need_clarification' },
+    answeredChannels: ['web:chatgpt']
+  });
+  assert.equal(product?.recommendation, 'need_clarification');
+});
+
+test('collectAnalysisProduct：空白来源被丢弃，不生产空引用', () => {
+  const product = collectAnalysisProduct({
+    analysis: { needed: true, sources: [], recommendation: 'answer_only' },
+    answeredChannels: ['', '   ', 'cloud:flash'],
+    pageUrl: '   ',
+    evidencePaths: ['  ']
+  });
+  assert.deepEqual(product?.sources, ['channel:cloud:flash']);
+});
+
+test('源码守卫：collectAnalysisProduct 不读盘、不调模型，只收敛既有事实', () => {
+  const source = fs.readFileSync(new URL('../src/shared/work-item.ts', import.meta.url), 'utf8');
+  const fn = source.slice(source.indexOf('export function collectAnalysisProduct'));
+  assert.equal(/readFile|fetch\(|invoke\(/.test(fn), false);
+  assert.match(fn, /recommendation:\s*input\.analysis\.recommendation/, '建议只透传，不重算');
+});
 
 test('源码守卫：work-item 只调 routeTask/classifyIntent，不自行认动词', () => {
   const source = fs.readFileSync(new URL('../src/shared/work-item.ts', import.meta.url), 'utf8');
