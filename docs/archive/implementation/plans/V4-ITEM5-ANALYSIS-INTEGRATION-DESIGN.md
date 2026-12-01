@@ -1,12 +1,16 @@
 # 第5项 整合分析与实施流程——具体设计
 
-- 文档版本：V1.0（设计完成，待实施）
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
+- 文档版本：V1.0（HISTORICAL；四步已全部实施落地，见 STATUS「第5项」行）
 - 制定日期：2026-12-01
 - 基线：`main@f4523a2`
-- 上游：用户确认的七项清单第 5 项（[原文见 opencode 会话 `ses_de46ae981ffeDYCke0RRIYfjjw`](../../STATUS.md)），
+- 上游：用户确认的七项清单第 5 项（[原文见 opencode 会话 `ses_de46ae981ffeDYCke0RRIYfjjw`](../../../implementation/STATUS.md)），
   其要求「实施前先形成具体设计（流程结构与空间命名）」。
-- 状态口径：本文只定结构与职责，不含实现状态；实现/测试/真机只写 [`../../STATUS.md`](../../STATUS.md)。
-- 代码事实底稿：[`../../audits/V4-P0-CODE-FACT-AUDIT.md`](../../audits/V4-P0-CODE-FACT-AUDIT.md)。
+- 状态口径：本文只定结构与职责，不含实现状态；实现/测试/真机只写 [`../../STATUS.md`](../../../implementation/STATUS.md)。
+- 代码事实底稿：[`../../audits/V4-P0-CODE-FACT-AUDIT.md`](../../../implementation/audits/V4-P0-CODE-FACT-AUDIT.md)。
 
 ---
 
@@ -150,7 +154,7 @@ Main index.ts:4263 conversation:classify ┘
 ## 7. 实施进度索引（状态只写 STATUS）
 
 本文只定结构与职责，逐步落地的实现/测试/真机状态统一记在
-[`../../STATUS.md`](../../STATUS.md) 的「第5项」行，不在这里维护完成度表。分步对应：
+[`../../STATUS.md`](../../../implementation/STATUS.md) 的「第5项」行，不在这里维护完成度表。分步对应：
 
 | 步骤 | 落地内容 | 状态出处 |
 |---|---|---|

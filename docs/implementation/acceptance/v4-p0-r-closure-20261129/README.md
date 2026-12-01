@@ -6,7 +6,7 @@
 - 代码基线：`main@3653265`
 - 环境：默认 `~/Library/Application Support/thinkfusion-ai`，`npm run dev:local`，CDP 9333
 - 结论：P0-A04（真实分歧触发辩论）与 P0-A07（高风险独立模型审核）真机正向链通过。
-- 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md 第 13 章](../plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md#第-13-章-p0-r源归属与规划可靠性收尾2026-11-29)
+- 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md 第 13 章](../../../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md#第-13-章-p0-r源归属与规划可靠性收尾2026-11-29)
 
 ## 验收项
 

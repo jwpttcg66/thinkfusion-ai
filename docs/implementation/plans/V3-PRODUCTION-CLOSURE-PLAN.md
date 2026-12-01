@@ -8,7 +8,7 @@
 
 > 本文是**方向性总计划**，只定义目标、架构、阶段边界和验收口径，不维护实现状态。
 > 当前实现、测试、已知缺口只以 [`../STATUS.md`](../STATUS.md) 为准；阶段任务书见
-> [`active/P0-VERSION-RECOVERY-TASK-BOOK.md`](active/P0-VERSION-RECOVERY-TASK-BOOK.md)。
+> [`P0-VERSION-RECOVERY-TASK-BOOK.md`](../../archive/implementation/plans/P0-VERSION-RECOVERY-TASK-BOOK.md)。
 > 每阶段的具体缺口以当时的只读审计为准，不从本文的阶段编号推断完成度。
 
 ## 0. 与已有实施轨道的关系（本地核对结论）
@@ -557,7 +557,7 @@ Cycle Engine 需要具备明确的决策出口。
 - 应用崩溃后可以正确恢复或明确阻断。
 
 > P0 的详细任务、现状证据、验收与回退见
-> [`active/P0-VERSION-RECOVERY-TASK-BOOK.md`](active/P0-VERSION-RECOVERY-TASK-BOOK.md)。
+> [`P0-VERSION-RECOVERY-TASK-BOOK.md`](../../archive/implementation/plans/P0-VERSION-RECOVERY-TASK-BOOK.md)。
 
 ## P1：AQC 动态质量控制与反空转
 
@@ -967,6 +967,6 @@ ThinkFusion V3 完成生产闭环后，必须能够通过以下完整场景：
 
 ## 本轮执行决定（2026-11-27）
 
-- 已按建议完成第一步：本文落地 + [`active/P0-VERSION-RECOVERY-TASK-BOOK.md`](active/P0-VERSION-RECOVERY-TASK-BOOK.md) P0 详细任务书。
+- 已按建议完成第一步：本文落地 + [`P0-VERSION-RECOVERY-TASK-BOOK.md`](../../archive/implementation/plans/P0-VERSION-RECOVERY-TASK-BOOK.md) P0 详细任务书。
 - 本轮**不改生产代码**；实施阶段从最新 `main` 建独立 worktree/任务分支（AGENTS.md §5）。
 - 每一阶段完成后更新 [`../STATUS.md`](../STATUS.md)，并在真机验证后才标 `VERIFIED`。

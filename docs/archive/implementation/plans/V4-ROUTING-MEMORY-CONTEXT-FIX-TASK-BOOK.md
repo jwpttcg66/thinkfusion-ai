@@ -1,6 +1,10 @@
 # V4 P0-Routing 普通问答与工程生命周期解耦任务书
 
-- 状态：ACTIVE（生产代码与专项回归已落地；全量回归、独立复审、真机验收待完成）
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
+- 状态：HISTORICAL / COMPLETED（原记录 ACTIVE；生产代码、专项回归与真机验收均已完成）
 - 日期：2026-11-30
 - 基线：`main@0cf8dda`
 - 工作树：`/Users/yalla/.local/share/opencode/worktree/7a89f3/v4-routing-memory-context-fix`

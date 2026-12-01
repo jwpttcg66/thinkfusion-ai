@@ -1,5 +1,9 @@
 # V4 通道选择门禁任务书
 
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
 - 状态：IMPLEMENTED / AUTOMATED_TESTED / VERIFIED（短时真机）
 - 日期：2026-11-30
 - 基线：`main@60e04a5`
@@ -46,4 +50,4 @@
 
 - `IMPLEMENTED`：新增纯网页规划源选择器，接入 `pickPlanningAdapter`；两条入口都传本轮 `selectedWebChannels`，不再默认 adapter 兜底。
 - `AUTOMATED_TESTED`：`test:planning-source-gate` 11 项、`test:cli-answer` 26 项、最终 `npm run verify` 全绿。
-- `VERIFIED（短时真机）`：默认数据目录 5 项判定全部通过；关闭源在两条入口均被点名拒绝，空名单被拒绝，无任务创建，默认值与源开关恢复，探针会话删除。见[验收汇总](../acceptance/v4-channel-selection-gate-20261130/README.md)。
+- `VERIFIED（短时真机）`：默认数据目录 5 项判定全部通过；关闭源在两条入口均被点名拒绝，空名单被拒绝，无任务创建，默认值与源开关恢复，探针会话删除。见[验收汇总](../../../implementation/acceptance/v4-channel-selection-gate-20261130/README.md)。

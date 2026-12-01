@@ -1,17 +1,21 @@
 # ThinkFusion V4 P0 工程流程简化与执行效率治理实施任务书
 
-- 状态：ACTIVE（P0-A～P0-R 已合入；2026-11-30 P0 流程收敛与路由整改收口中）
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
+- 状态：HISTORICAL / COMPLETED（原记录 ACTIVE；本计划已合入 `main`，合并点 `634fcaa`）
 - 日期：2026-11-29（2026-11-30 更新）
 - 原始代码基线：`main@3653265`；当前复核基线：`main@0cf8dda`
 - 实施工作树：`/Users/yalla/.local/share/opencode/worktree/7a89f3/v4-p0-r-closure`，分支 `v4/p0-r-closure`
 - 优先级：P0
 - 任务性质：现有工程流程整改，**不是**新建一套流程管理系统
-- 事实底稿：[V4 P0 流程触发审计](../../audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
+- 事实底稿：[V4 P0 流程触发审计](../../../implementation/audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
 - 决策依据：[ADR 0012：流程触发治理](../../../adr/0012-flow-trigger-governance.md)
 - 后续边界：[V4.0.0 外部能力插件与后续扩展路线图](../../../architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md)
 - 产品目标：帮助用户开发出自己想要制造的系统
 
-本文件只定义要做的事与验收口径。实现状态一律写在 [`../../STATUS.md`](../../STATUS.md)。
+本文件只定义要做的事与验收口径。实现状态一律写在 [`../../STATUS.md`](../../../implementation/STATUS.md)。
 
 ---
 
@@ -146,7 +150,7 @@ diff 规模（`withDiffStats`，diff-stats.ts:157）、目标标准承接（`Goa
 ## 第 4 章 P0-01 真实调用链审计与流程收敛（阶段 A，已完成）
 
 审计范围、当前/目标调用链、冗余清单、保留清单、受影响文件、回归测试清单
-均已落在 [V4-P0-FLOW-TRIGGER-AUDIT.md](../../audits/V4-P0-FLOW-TRIGGER-AUDIT.md)。
+均已落在 [V4-P0-FLOW-TRIGGER-AUDIT.md](../../../implementation/audits/V4-P0-FLOW-TRIGGER-AUDIT.md)。
 删除与收敛规则沿用原任务书：同一事实不得被多模块重复计算；同一决策不得由多个 Orchestrator
 各自决定；不产生新证据、不改变决策、不影响执行的重复调用应删除；
 已有规则能明确判定的事项不必再调模型；**不能证明价值的环节不因历史存在而默认保留**。
@@ -554,7 +558,7 @@ Task DAG 与动态调度、Execution 独立生命周期、Evidence 与 Goal Comp
 
 ## 第 14 章 P0-Routing：普通问答与工程生命周期解耦（2026-11-30）
 
-当前 P0 总任务书见 [V4 流程收敛、工程路由整改与开发计划重排](V4-FLOW-CONVERGENCE-TASK-BOOK.md)；
+当前 P0 总任务书见 [V4 流程收敛、工程路由整改与开发计划重排](../../../implementation/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)；
 本章只记录既有 P0 简化任务中的路由整改边界。
 
 用户裁决：这是当前 V4 流程复杂化的 P0 阻塞项，但只做有限整改，不重建路由引擎。
@@ -577,7 +581,7 @@ Task DAG 与动态调度、Execution 独立生命周期、Evidence 与 Goal Comp
 - 模糊修改要求：必要时澄清，不擅自执行。
 - 高风险工程修改：仍触发必要独立审核。
 - 本批不替代真实辩论、高风险审核、写任务成功交付等 P0-F1～F4 真机缺口；最终 P0 收尾必须与它们一起验收。
-- 本批完成不等于 P0-02/P0-03 完成；[流程收敛调用链审计](../../audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md) 记录的 F1–F15 需另行整改与验收。
+- 本批完成不等于 P0-02/P0-03 完成；[流程收敛调用链审计](../../../implementation/audits/V4-P0-FLOW-CONVERGENCE-AUDIT-20261130.md) 记录的 F1–F15 需另行整改与验收。
 
 ## 最终工程原则
 

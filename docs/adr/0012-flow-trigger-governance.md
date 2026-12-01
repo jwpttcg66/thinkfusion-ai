@@ -6,7 +6,7 @@
 - 相关裁决：`63ae383`（2026-11-25 23:57「fix(v3): 辩题/辩论/审核一定由模型决定，工程正文贴底」——**本 ADR 修订其触发部分，保留其余**）
    · `ee2e3f9`（2026-11-25 同日更早，第一次做协作预算简化，被 `63ae383` 整批回退）
 - 相关文档：[V4 P0 流程触发审计](../implementation/audits/V4-P0-FLOW-TRIGGER-AUDIT.md)
-   · [V4 P0 流程简化任务书](../implementation/plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
+   · [V4 P0 流程简化任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
    · [V4.0.0 外部能力插件与后续扩展路线图](../architecture/V4-EXTERNAL-CAPABILITY-ROADMAP.md)
    · AGENTS.md §8（可观测性第一原则）、§9.1（源归属）
 
@@ -212,12 +212,12 @@
   必须继续携带记忆范围，CLI/Web 的既有跳过边界不变。
 
 实施与验收见 [V4 流程收敛任务书](../implementation/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)
-和 [P0-01 路由整改任务书](../implementation/plans/active/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)。
+和 [P0-01 路由整改任务书](../archive/implementation/plans/V4-ROUTING-MEMORY-CONTEXT-FIX-TASK-BOOK.md)。
 ≥2 小时无人值守生产验收暂缓，不阻塞 P1 工程能力开发。
 
 ## 验收口径
 
-见 [V4 P0 流程简化任务书](../implementation/plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：
+见 [V4 P0 流程简化任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第十章：
 简单任务不进无必要的完整评审（P0-A01）、真实分歧仍能触发辩论（P0-A04）、无分歧不辩论（P0-A05）、
 低风险且验证通过不强制模型审核（P0-A06）、高风险独立审核仍在（P0-A07）、
 验证失败不得直接判完成（P0-A09）。调用次数下降本身不算通过，必须同时交付四类任务的真实证据。

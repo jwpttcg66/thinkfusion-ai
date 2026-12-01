@@ -6,7 +6,7 @@
 - 范围：仅 P0 涉及的调用链——计划轮方案评审、执行后审核、ECO 准备、统一决策入口，
   以及锁定这些行为的测试与文档。不审计整个工程（AGENTS.md §7）。
 - 依据：[架构决议 0012：流程触发治理](../../adr/0012-flow-trigger-governance.md)
-  · [实施任务书](../plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
+  · [实施任务书](../../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
 - 证据来源：源码逐行核对 + 上一次真机验收事件流
   [`../acceptance/v4-p1-m3-4-20261128/`](../acceptance/v4-p1-m3-4-20261128/)
 

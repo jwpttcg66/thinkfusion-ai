@@ -5,6 +5,9 @@
 
 ## 分类
 
+- `implementation/plans/`：V3/V4 已完成或已被新任务取代的阶段任务书（版本恢复、远程整改、
+  通道门禁、目标优先流程、第5项分析整合、P0 流程简化、P1 终验/记账、路由整改）。
+  每份顶部有 `HISTORICAL` 横幅；当前状态见 [`../implementation/STATUS.md`](../implementation/STATUS.md)。
 - `implementation/legacy-v3/`：早期 P0–P6 任务书、旧完成度审计和早期运行时记录。
 - `architecture/`：2026-11-24 的长任务/检查点详细设计快照、旧 V3 全局架构/迁移计划和 V1 领域设计；当前 `docs/ARCHITECTURE.md`、`docs/architecture/README.md` 与 `spec/` 契约为现行入口。
 - `implementation/audits/`：已完成的设计评审、迁移审计与回滚演练。
