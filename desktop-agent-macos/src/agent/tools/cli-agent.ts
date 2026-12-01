@@ -15,6 +15,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { PermissionPreset } from '../../shared/contracts';
 import type { CliAgentConfig, CliModelIdentity, CliRunResult } from '../../shared/cli-agents';
 import { classifyCliError } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
@@ -53,6 +54,26 @@ export interface CliRunRequest {
    * 也不该让一个 `accept_edits` 参数把问答变成一次写盘授权。
    */
   withPermissionArgs?: boolean;
+  /** 当前会话权限档。传了就按 `cliPermissionArgsFor` 映射 CLI 权限参数；不传保持原行为。 */
+  permissionPreset?: PermissionPreset;
+}
+
+/**
+ * 会话权限 → CLI 权限参数。单源，可单测。
+ *
+ * 不发明未实测的 CLI「完全放行」模式名：CLI 自身权限仍用每个 CLI 已验证的
+ * `config.permissionArgs`（Qoder `accept_edits`、Claude `acceptEdits`）。三档里：
+ * - `read-only`：不追加任何 CLI 写权限参数（且 `agent.exec` 本就不在此档放行）；
+ * - `workspace-write`：追加 CLI 的已验证 `permissionArgs`；
+ * - `danger-full-access`：会话完全放行已由 `agent.exec` 门禁确认，CLI 仍用已验证
+ *   `permissionArgs`，不再额外加一层未核对的高危模式。
+ */
+export function cliPermissionArgsFor(
+  preset: PermissionPreset,
+  config: Pick<CliAgentConfig, 'permissionArgs'>
+): string[] {
+  if (preset === 'read-only') return [];
+  return [...(config.permissionArgs ?? [])];
 }
 
 export function cliAgentConfigError(config: CliAgentConfig | undefined): string | null {
@@ -67,9 +88,17 @@ export function cliAgentConfigError(config: CliAgentConfig | undefined): string 
   return null;
 }
 
-function buildArgs(config: CliAgentConfig, task: string, withPermissionArgs: boolean): string[] {
+function buildArgs(
+  config: CliAgentConfig,
+  task: string,
+  withPermissionArgs: boolean,
+  permissionPreset?: PermissionPreset
+): string[] {
   const args = config.args.map(arg => arg.split('{task}').join(task));
-  if (withPermissionArgs) args.push(...(config.permissionArgs ?? []));
+  if (!withPermissionArgs) return args;
+  // 会话权限带过去：给了 permissionPreset 就按会话三档映射 CLI 权限；否则保持原行为。
+  const extra = permissionPreset ? cliPermissionArgsFor(permissionPreset, config) : (config.permissionArgs ?? []);
+  args.push(...extra);
   return args;
 }
 
@@ -194,7 +223,7 @@ export function runCliAgent(config: CliAgentConfig, request: CliRunRequest): Pro
 
   const before = snapshotWorkspace(request.cwd);
   const started = Date.now();
-  const args = buildArgs(config, request.task, request.withPermissionArgs !== false);
+  const args = buildArgs(config, request.task, request.withPermissionArgs !== false, request.permissionPreset);
   const env = buildEnv(config);
   const stdout = collector(MAX_CAPTURE_BYTES);
   const stderr = collector(MAX_CAPTURE_BYTES);
