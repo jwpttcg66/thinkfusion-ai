@@ -5,7 +5,7 @@
 
 状态：设计冻结，未实施  
 基线：`main` · `e336ae4` · 2026-11-24  
-相关：[架构快照](../architecture/LONG_TASK_AND_CONTEXT_COMPACTION-2026-11-24.md) · [存储快照](../architecture/CONTEXT_CHECKPOINT_STORAGE-2026-11-24.md) · [历史测试计划](../implementation/long-task-context/LONG-TASK-CONTEXT-TEST-PLAN.md) · [历史任务书](../implementation/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)
+相关：[架构快照](../architecture/LONG_TASK_AND_CONTEXT_COMPACTION-2026-11-24.md) · [存储快照](../architecture/CONTEXT_CHECKPOINT_STORAGE-2026-11-24.md) · [历史测试计划](../delivery/long-task-context/LONG-TASK-CONTEXT-TEST-PLAN.md) · [历史任务书](../delivery/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)
 
 ## 1. 目标
 

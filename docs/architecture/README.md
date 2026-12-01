@@ -1,6 +1,14 @@
 # 架构文档
 
-本目录只保留仍适用于当前 V3 的领域设计和实现架构；旧 V1 领域设计已归档。它不是运行状态板。当前代码是否已实现某项设计，只看 [`../implementation/STATUS.md`](../implementation/STATUS.md)。V1 领域设计快照见 [`../archive/architecture/v3-domain-v1/`](../archive/README.md)。
+本目录只保留仍适用于当前 V3 的领域设计和实现架构；旧 V1 领域设计已归档。它不是运行状态板。
+当前代码是否已实现某项设计，只看 [`../delivery/STATUS.md`](../delivery/STATUS.md)。
+V1 领域设计快照见 [`../archive/architecture/v3-domain-v1/`](../archive/README.md)。
+
+## 当前代码架构
+
+| 文档 | 唯一职责 |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 当前代码的分层、模块边界与关键数据流（描述现状，不是目标设计） |
 
 ## 当前架构专题
 

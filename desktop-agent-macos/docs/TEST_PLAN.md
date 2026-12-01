@@ -44,7 +44,7 @@ npm run dev:local
 
 ## 3. 验收记录
 
-专项真实验收证据集中在 `../../docs/implementation/acceptance/` 和 `../../docs/implementation/evidence/`；当前能力状态及未完成项只看 `../../docs/implementation/STATUS.md`。
+专项真实验收证据集中在 `../../docs/delivery/verification/reports/` 和 `../../docs/delivery/verification/evidence/`；当前能力状态及未完成项只看 `../../docs/delivery/STATUS.md`。
 
 每份新验收记录写明：
 

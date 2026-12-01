@@ -22,7 +22,7 @@ const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const WORKSPACE = process.argv[2] ?? path.join(os.tmpdir(), 'tf-v3-tdl-live');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 420000);
 const REPORT = process.env.TDL_REPORT
-  ?? path.resolve('../docs/implementation/evidence/V3-TDL-ENGINEERING-LIVE.json');
+  ?? path.resolve('../docs/delivery/verification/evidence/V3-TDL-ENGINEERING-LIVE.json');
 
 fs.mkdirSync(WORKSPACE, { recursive: true });
 fs.writeFileSync(path.join(WORKSPACE, 'readme.txt'), 'tdl-live-readme\n');

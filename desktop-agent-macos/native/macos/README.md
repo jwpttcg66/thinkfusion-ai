@@ -18,4 +18,4 @@ Requires macOS and Xcode Command Line Tools. The helper binary is built into the
 - Keypresses use an allow-listed key map; this is not an unrestricted keyboard/shell interface.
 - Runtime evidence and status are defined by the tool result/ExecutionReport; do not infer success from a helper process exit code alone.
 
-The helper implements real actions as well as read-only inspection. Its current capabilities and known limitations are reflected in [implementation status](../../../docs/implementation/STATUS.md) and the [security model](../../SECURITY.md).
+The helper implements real actions as well as read-only inspection. Its current capabilities and known limitations are reflected in [implementation status](../../../docs/delivery/STATUS.md) and the [security model](../../SECURITY.md).

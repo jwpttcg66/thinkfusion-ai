@@ -1,6 +1,6 @@
 # 长任务与上下文压缩 · UI 规格
 
-文档角色：上下文 UI 的展示与可追溯性规范；当前实现状态见 [STATUS.md](../implementation/STATUS.md)。<br>
+文档角色：上下文 UI 的展示与可追溯性规范；当前实现状态见 [STATUS.md](../delivery/STATUS.md)。<br>
 相关：[契约](LONG_TASK_CONTEXT_CONTRACTS.md) · [架构](../archive/architecture/LONG_TASK_AND_CONTEXT_COMPACTION-2026-11-24.md)
 
 ## 1. 原则

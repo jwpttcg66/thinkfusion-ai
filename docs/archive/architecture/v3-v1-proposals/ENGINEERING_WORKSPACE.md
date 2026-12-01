@@ -1,12 +1,12 @@
 # 工程工作空间 V1
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
-文档角色：工程工作空间目标设计；当前实现状态见 [STATUS](../../../implementation/STATUS.md)。
+文档角色：工程工作空间目标设计；当前实现状态见 [STATUS](../../../delivery/STATUS.md)。
 范围：工程空间的定位、能力地图、任务生命周期、证据与状态、CLI Agent 协作与安全边界。
 
-定位见 [PRODUCT.md](../../../PRODUCT.md)，协作机制见
+定位见 [PRODUCT.md](../../../product/PRODUCT.md)，协作机制见
 [COLLABORATION_ARCHITECTURE.md](COLLABORATION_ARCHITECTURE.md)，迁移步骤见
 [MIGRATION_PLAN.md](../MIGRATION_PLAN-2026-11.md)。
 

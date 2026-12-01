@@ -1,7 +1,7 @@
 # 规范与契约
 
 `spec/` 只放仍有约束力的行为、接口和领域规则。实现状态见
-[STATUS](../implementation/STATUS.md)；已完成任务书和旧研究见
+[STATUS](../delivery/STATUS.md)；已完成任务书和旧研究见
 [archive 索引](../archive/README.md)。
 
 ## 能力与通道

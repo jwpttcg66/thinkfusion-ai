@@ -1,8 +1,8 @@
 # 目标契约与证据闭环规范
 
-**状态：** `DESIGN`；规范定义，不表示当前代码已实现。实现状态见 [STATUS.md](../implementation/STATUS.md)。  
+**状态：** `DESIGN`；规范定义，不表示当前代码已实现。实现状态见 [STATUS.md](../delivery/STATUS.md)。  
 **设计说明：** [V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md](../architecture/V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md)  
-**实施任务：** [V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md](../implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)  
+**实施任务：** [V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md](../delivery/plans/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)  
 **基线：** `main@9026e0e`
 
 本文只定义字段、状态、事件与不变量。设计理由和流程图不在这里重复；现有 `AgentStore`/Journal 仍是事实权威，不新建平行存储。

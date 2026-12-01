@@ -1,6 +1,6 @@
 # ThinkFusion V3 动态多模型协作与贡献对齐架构及实施任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 **文档版本：** V1.0  

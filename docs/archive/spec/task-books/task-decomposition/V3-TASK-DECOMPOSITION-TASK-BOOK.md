@@ -1,11 +1,11 @@
 # ThinkFusion V3 分层任务分解（TDL）实施任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 版本：V1.0 · 基线：`main@6a15b9a` · 分支：`feat/v3-task-decomposition`  
 架构：[`V3-TASK-DECOMPOSITION-LAYER.md`](../../../../architecture/V3-TASK-DECOMPOSITION-LAYER.md)<br>
-进度：[`V3-TDL-PROGRESS.md`](../../../implementation/task-decomposition/V3-TDL-PROGRESS.md)<br>
+进度：[`V3-TDL-PROGRESS.md`](../../../delivery/task-decomposition/V3-TDL-PROGRESS.md)<br>
 相关：GDC [`V3-GOAL-DRIVEN-CYCLE-TASK-BOOK.md`](../gdc/V3-GOAL-DRIVEN-CYCLE-TASK-BOOK.md)、过程可见性 [`PROGRESS_VISIBILITY.md`](../../reference/PROGRESS_VISIBILITY.md)
 
 > **约束：** 薄协调 + 投影；不另建 Runtime；不套任务提示词；不冻结流程基线；进度只投影真实状态。  
@@ -96,8 +96,8 @@ P5 可在 P3 有最小写入后并行打磨 UI（用夹具事件）。
 
 每阶段完成时更新：
 
-- [`STATUS.md`](../../../../implementation/STATUS.md) 能力行<br>
-- [`V3-TDL-PROGRESS.md`](../../../implementation/task-decomposition/V3-TDL-PROGRESS.md)<br>
+- [`STATUS.md`](../../../../delivery/STATUS.md) 能力行<br>
+- [`V3-TDL-PROGRESS.md`](../../../delivery/task-decomposition/V3-TDL-PROGRESS.md)<br>
 - 必要时交叉引用 GDC 说明书 §七「多任务与多层循环」：指向本架构为 WorkTask 正式落点  
 
 ## 8. 回滚

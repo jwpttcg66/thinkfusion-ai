@@ -1,6 +1,6 @@
 # M3 · CodeIndex 记忆写入路由切换任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 > **目标**：让 `CodeIndexPanel` 新建的记忆进入**独立记忆库**（`memory.sqlite`），

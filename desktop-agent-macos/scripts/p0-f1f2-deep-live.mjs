@@ -31,7 +31,7 @@ const READ_TIMEOUT_MS = Number(process.env.P0_READ_TIMEOUT_MS ?? 90000);
 const ATTACH_TASK_ID = process.env.P0_F12_ATTACH ?? null;
 const CLI_ID = process.env.P0_F12_CLI_ID ?? null;
 const OUT_DIR = process.env.P0_F12_DIR
-  ?? path.resolve('../docs/implementation/acceptance/v4-p0-flow-20261128/run-f1f2-deep');
+  ?? path.resolve('../docs/delivery/verification/reports/v4-p0-flow-20261128/run-f1f2-deep');
 const ROOT = process.env.P0_F12_WS ?? path.join(os.tmpdir(), 'tf-v4-p0-f12');
 
 const PROMPT = [

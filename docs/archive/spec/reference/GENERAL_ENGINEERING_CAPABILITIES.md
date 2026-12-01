@@ -1,14 +1,14 @@
 # 通用工程能力：整体设计
 
 > 文档状态：HISTORICAL。本文是基于指定日期/外部版本的研究或设计记录；不代表当前代码能力或外部服务现状。
-> 当前项目实现以 `docs/implementation/STATUS.md`、代码和测试为准。
+> 当前项目实现以 `docs/delivery/STATUS.md`、代码和测试为准。
 
 
 > 2026-11-10。设计对象是工程空间的**通用工程能力层**：它要覆盖 DeepSeek Harness
 > （`~/data/dsh-src`，提交 `ce7073d5`，包版本 0.2.2-alpha.2，`docs/tool-catalog.zh.md`）
 > 的**全部 76 条工具 schema（71 个唯一名字）**，以及本仓库已有的 94 个能力插件（2026-11-11 增加 8 个代码智能/多 Agent 工具 + 1 个还原本轮）。
 >
-> 相关文档：[ARCHITECTURE](../../../ARCHITECTURE.md)（五层）、
+> 相关文档：[ARCHITECTURE](../../../architecture/ARCHITECTURE.md)（五层）、
 > [CAPABILITY_PLUGINS](../../../spec/CAPABILITY_PLUGINS.md)（能力插件与清单）、
 > [LOCAL_HARNESS_TOOLS](LOCAL_HARNESS_TOOLS.md)（本机工具对齐）。
 >

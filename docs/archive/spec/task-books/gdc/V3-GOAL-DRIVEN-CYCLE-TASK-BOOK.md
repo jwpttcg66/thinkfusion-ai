@@ -1,11 +1,11 @@
 # ThinkFusion V3 Goal-Driven Cycle（GDC）实施任务书
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 版本：V1.0 · 基线：`main@d152137` · 分支：`feat/v3-goal-driven-cycle`  
 架构：[`V3-GOAL-DRIVEN-ITERATIVE-ENGINEERING.md`](../../../../architecture/V3-GOAL-DRIVEN-ITERATIVE-ENGINEERING.md)<br>
-审计：[`V3-GDC-P0-ARCHITECTURE-AUDIT.md`](../../../implementation/gdc/V3-GDC-P0-ARCHITECTURE-AUDIT.md)
+审计：[`V3-GDC-P0-ARCHITECTURE-AUDIT.md`](../../../delivery/gdc/V3-GDC-P0-ARCHITECTURE-AUDIT.md)
 
 > **约束：** 薄协调 + 投影；不另建 Runtime；不套任务提示词；不冻结流程基线。
 

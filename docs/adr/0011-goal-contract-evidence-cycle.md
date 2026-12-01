@@ -1,11 +1,11 @@
 # ADR 0011：目标契约驱动的证据闭环
 
-- 状态：Accepted（设计冻结；未实现，运行时状态见 `docs/implementation/STATUS.md`）
+- 状态：Accepted（设计冻结；未实现，运行时状态见 `docs/delivery/STATUS.md`）
 - 日期：2026-11-27
 - 设计基线：`main@9026e0e`
 - 相关：[架构设计](../architecture/V3-GOAL-CONTRACT-EVIDENCE-CYCLE.md)
   · [契约](../spec/GOAL_CONTRACT_EVIDENCE_CONTRACTS.md)
-  · [实施任务书](../implementation/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)
+  · [实施任务书](../delivery/plans/V3-GOAL-CONTRACT-EVIDENCE-TASK-BOOK.md)
 
 ## 背景
 

@@ -2,7 +2,7 @@
 
 - 状态：Accepted / IMPLEMENTED
 - 决策日期：2026-11-24
-- 当前运行状态：[implementation/STATUS.md](../implementation/STATUS.md)
+- 当前运行状态：[delivery/STATUS.md](../delivery/STATUS.md)
 - 规范字段：[LONG_TASK_CONTEXT_CONTRACTS.md](../spec/LONG_TASK_CONTEXT_CONTRACTS.md)
 
 ## 背景
@@ -33,7 +33,7 @@ Journal，会增加写放大；若检查点文件和 Journal 没有明确提交�
 ## 实现与验证
 
 实现位于 `desktop-agent-macos/src/main/context/checkpoint/`、`context/recovery/` 和 `main/store.ts`。
-自动化与真实任务记录见 [长任务验收](../implementation/acceptance/long-task-context/ACCEPTANCE.md)。
+自动化与真实任务记录见 [长任务验收](../delivery/verification/reports/long-task-context/ACCEPTANCE.md)。
 
 ## 后续运维事项
 

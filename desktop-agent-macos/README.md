@@ -1,6 +1,6 @@
 # ThinkFusion macOS 应用
 
-> 仓库整体产品方向与当前能力：[根目录 README](../README.zh-CN.md)；唯一当前实现状态：[STATUS](../docs/implementation/STATUS.md)。
+> 仓库整体产品方向与当前能力：[根目录 README](../README.zh-CN.md)；唯一当前实现状态：[STATUS](../docs/delivery/STATUS.md)。
 
 此目录是 ThinkFusion 的 Electron 应用：主进程负责路由、协作和存储；Preload 暴露受限 IPC；Renderer 展示真实任务/会话事件；工程工具由独立 UtilityProcess Runtime 执行。
 
@@ -24,7 +24,7 @@ npm run dev
 - **General / Knowledge**：ConversationRunner 按执行配置选择 Web、Local、Cloud、CLI 参与者，结果和运行事件持久化后投影到 UI。
 - **Engineering**：模型路由 → 计划 schema 校验 → 审批/授权 → UtilityProcess 逐步执行 → ExecutionReport → 验证/评审/交付。
 - Web 输出、模型回答和工具结果都是不可信数据；计划经 schema 校验、授权后才能交给 Runtime。
-- 当前工程功能、限制和已知缺口统一见 [状态板](../docs/implementation/STATUS.md)，不在此复制工具数量或状态矩阵。
+- 当前工程功能、限制和已知缺口统一见 [状态板](../docs/delivery/STATUS.md)，不在此复制工具数量或状态矩阵。
 
 ## 应用层文档
 

@@ -2,7 +2,7 @@
 
 - 状态：Accepted（最小实现）
 - 日期：2026-11-30
-- 关联：[0008 参与者数量由任务决定](0008-participant-selection.md)、[0009 网页通道角色](0009-web-roles.md)、[V4 P1-06](../implementation/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)、`AGENTS.md` §2/§6/§8
+- 关联：[0008 参与者数量由任务决定](0008-participant-selection.md)、[0009 网页通道角色](0009-web-roles.md)、[V4 P1-06](../delivery/plans/active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)、`AGENTS.md` §2/§6/§8
 
 ## 背景
 

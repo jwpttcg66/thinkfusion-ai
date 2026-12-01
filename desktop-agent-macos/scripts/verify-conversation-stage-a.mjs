@@ -3,7 +3,7 @@
  *
  * 为什么必须真机：这两条都只在真实 DOM + 真实事件流里成立——投影函数有单测，
  * 「渲染层真的画出来、秒数真的在走」只有跑起来才知道。截图会留在
- * `docs/spec/evidence/stage-a/`，作为 IMPLEMENTED/TESTED 之外的真机证据。
+ * `docs/delivery/verification/evidence/stage-a/`，作为 IMPLEMENTED/TESTED 之外的真机证据。
  *
  * 一条脚本跑完（不要分开调，dev 进程会随命令结束被回收）：
  *   隔离 userData → 起 dev → 连 CDP → 真跑一个工程任务（npm test 故意睡 8 秒，

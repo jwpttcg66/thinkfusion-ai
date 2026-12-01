@@ -3,7 +3,7 @@
 - 状态：Accepted
 - 日期：2026-11-18
 - 决策者：用户
-- 相关：`AGENTS.md` 第 2/6 节、[P1-002](../archive/implementation/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)、
+- 相关：`AGENTS.md` 第 2/6 节、[P1-002](../archive/delivery/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)、
   [AGENTS.md](../../AGENTS.md) §2
 
 ## 背景

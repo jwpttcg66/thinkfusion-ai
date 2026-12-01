@@ -7,7 +7,7 @@ import type { AgentTask, PlanStep } from './contracts';
  * 一律写成终态 `failed`，其中「模型连续 N 秒没有输出」「请求超时」这类是**通道**的问题，
  * 不是任务做错了。而 `failed` 在状态表里没有出边：用户换了网络、换了模型之后除了重新提问
  * 什么都做不了，前面几轮的产物与检查点就此作废。真机留证：
- * `docs/implementation/acceptance/v4-p1-m3-3-20261128/events.after-budget-exhausted.json`
+ * `docs/delivery/verification/reports/v4-p1-m3-3-20261128/events.after-budget-exhausted.json`
  * 里用户正在取消（`cancelling`），一条「请求超时」把任务判成了 `failed`。
  *
  * 这里只做**分类与措辞**，不落状态：迁移、发事件、写错误都是主进程那一处的事。

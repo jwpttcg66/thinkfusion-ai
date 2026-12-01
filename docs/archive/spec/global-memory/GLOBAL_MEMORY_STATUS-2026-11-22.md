@@ -1,6 +1,6 @@
 # 全局记忆 · 四态验收矩阵
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 > 对应 `docs/spec/GLOBAL_MEMORY.md`。四态是**单向证据链**，不许跳级：
@@ -42,11 +42,11 @@
 | 守门：声明支持却丢 system → `failed/provider-capability` | ✅ | ✅ | ✅ | ✅ | MEM-14、`check-memory-usage.mjs` |
 | 治理（supersede / refute / expire / archive / 删除留审计 / 冲突裁决） | ✅ | ✅ | ✅ | ✅ | `memory/service.ts`、`check-memory-governance.mjs` 13 条 |
 | 设置持久化与 `degraded` 降级 | ✅ | ✅ | ✅ | ✅ | `check-memory-governance.mjs`、`check-memory-store.mjs` |
-| 设置页面板（状态 / 开关 / 候选 / 记录 / 冲突 / 审计 / 导出） | ✅ | ✅ | ✅ | ✅ | 真机 S1–S14 全过，`docs/spec/evidence/M2/M2-REPORT.md` |
+| 设置页面板（状态 / 开关 / 候选 / 记录 / 冲突 / 审计 / 导出） | ✅ | ✅ | ✅ | ✅ | 真机 S1–S14 全过，`docs/delivery/verification/evidence/M2/M2-REPORT.md` |
 | 对话页注入卡（命中/跳过/失败 + 三哈希） | ✅ | ✅ | ✅ | ✅ | 真机 D1–D6 全过（含 D3 web-verbatim、D4 cli-no-system-turn） |
 | Debate 入口注入（M4，辩手发言） | ✅ | ✅ | ✅ | ✅ | `debate/orchestrator.ts` 按 `debateId` 存 scope；`check-memory-debate-scope.mjs` 2 条（并发不交叉） |
 | `code-index:remember` 写入路由切换（M3） | ✅ | ✅ | ✅ | ✅ | `code-index/memory-adapter.ts`、`check-memory-codeindex-route.mjs` 8 条（R1–R8） |
-| 真机 CDP 端到端留档 | ✅ | — | — | ✅ | 28 张截图 + `M2-REPORT.md`（`docs/spec/evidence/M2/`） |
+| 真机 CDP 端到端留档 | ✅ | — | — | ✅ | 28 张截图 + `M2-REPORT.md`（`docs/delivery/verification/evidence/M2/`） |
 
 ---
 
@@ -59,7 +59,7 @@ M1–M5 五个阶段逐一签字收口，全部为 ✅，全局记忆按本次�
 | 阶段 | 完成标准 | 当前 | 任务书 |
 |---|---|---|---|
 | **M1** | 483 项测试全绿；记忆核心链路（存储/迁移/抽取/召回/注入/送达/治理）已验证 | ✅ | 本文件 §1、§2 |
-| **M2** | 设置页与对话页**真机实际操作**通过（含降级场景），证据存 `docs/spec/evidence/` | ✅ | `GLOBAL_MEMORY_M2_ACCEPTANCE.md`，结果见 `docs/spec/evidence/M2/M2-REPORT.md` |
+| **M2** | 设置页与对话页**真机实际操作**通过（含降级场景），证据存 `docs/delivery/verification/evidence/` | ✅ | `GLOBAL_MEMORY_M2_ACCEPTANCE.md`，结果见 `docs/delivery/verification/evidence/M2/M2-REPORT.md` |
 | **M3** | `CodeIndexPanel` 新写入进入独立记忆库；旧 `code_memory_facts` 零新增；新写入可跨会话召回 | ✅ | `GLOBAL_MEMORY_M3_CODEINDEX_ROUTE.md`（已实施，见 §1 矩阵与 R1–R8） |
 | **M4** | `MemoryTaskScope` 按 `DebateRun` 透传；两个不同项目并发辩论不串记忆；取消/超时/重试不污染下一次 | ✅ | 辩手发言已注入；`check-memory-debate-scope.mjs` 2 条 |
 | **M5** | 全部 MEM 用例 + 新增隔离/路由用例通过；三套写入收敛为一套 | ✅ | 旧表零新增（R1）、路由唯一出口、辩论按 id 隔离 |
@@ -98,7 +98,7 @@ M1–M5 五个阶段逐一签字收口，全部为 ✅，全局记忆按本次�
 
 ### 1. 真机 CDP 验收（M2，全绿）
 
-- **已执行**：设置页 S1–S14 全通过；对话页 D1/D2（`provider-confirmed`，L1=L2=L3）/D5（`no-recall`）/D6（`memory-disabled`）通过；降级界面通过。28 张截图 + 报告在 `docs/spec/evidence/M2/`。
+- **已执行**：设置页 S1–S14 全通过；对话页 D1/D2（`provider-confirmed`，L1=L2=L3）/D5（`no-recall`）/D6（`memory-disabled`）通过；降级界面通过。28 张截图 + 报告在 `docs/delivery/verification/evidence/M2/`。
 - **真机发现并修复 5 个缺陷**：`status()` 用启动快照、候选计数含已处理、`remember` 返回 null 不报错、`ExecutionPool` 未接记忆（工程链路 usage 全空）、`MemoryTraceCard` 不刷新。详见报告 §5。
 - **D3/D4 已补齐（2026-11-23 09:5x）**：
   - D3 网页通道：知识空间 + 网页主导 → `web-verbatim`、三哈希「—」、`req_0_chatgpt_466782`；

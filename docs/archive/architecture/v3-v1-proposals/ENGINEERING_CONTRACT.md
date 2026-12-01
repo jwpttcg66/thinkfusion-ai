@@ -1,10 +1,10 @@
 # P3 工程空间契约
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
 文档角色：工程任务/执行契约的设计说明；本文不声明实现状态。
-当前实现见 [STATUS](../../../implementation/STATUS.md)；代码调用边界见 [as-built 架构](../../../ARCHITECTURE.md)。
+当前实现见 [STATUS](../../../delivery/STATUS.md)；代码调用边界见 [as-built 架构](../../../architecture/ARCHITECTURE.md)。
 
 工程空间是 `CollaborationEngine` 的任务类型 + 能力 + 状态 + 交付协议，
 **不是 EngineeringEngine**。
@@ -14,7 +14,7 @@
 ## 1. 领域类型（唯一权威）
 
 `EngineeringContext` 的权威定义见
-[P1-002 §3.4](../../implementation/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)，这里不重复。
+[P1-002 §3.4](../../delivery/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)，这里不重复。
 本文件补充 P3 专用的状态与报告类型；字段名冲突时以 P1-002 为准。
 
 ```ts

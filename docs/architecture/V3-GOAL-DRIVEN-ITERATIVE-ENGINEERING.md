@@ -3,8 +3,8 @@
 **文档版本：** V1.0  
 **文档性质：** 产品设计与系统架构说明书  
 **适用范围：** ThinkFusion V3  
-**文档角色：** Goal-Driven Iterative Engineering 目标架构；当前实现状态见 [STATUS](../implementation/STATUS.md)。<br>
-**设计快照：** 2026-11-25；当前代码状态见 [STATUS](../implementation/STATUS.md)<br>
+**文档角色：** Goal-Driven Iterative Engineering 目标架构；当前实现状态见 [STATUS](../delivery/STATUS.md)。<br>
+**设计快照：** 2026-11-25；当前代码状态见 [STATUS](../delivery/STATUS.md)<br>
 **核心机制：** Goal-Driven Iterative Engineering Collaboration  
 **设计原则：** 用户目标驱动、循环式协作、证据驱动决策、持续迭代、全过程可追溯
 

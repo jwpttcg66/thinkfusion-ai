@@ -1,18 +1,18 @@
 # ThinkFusion 长任务执行与上下文压缩架构
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 状态：设计冻结，未实施  
 设计基线：`jwpttcg66/thinkfusion-ai` · `main` · `e336ae434978211138879688031a9d40c1a27cd7`  
 日期：2026-11-24  
-实施任务书：[LONG-TASK-CONTEXT-TASK-BOOK.md](../implementation/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)<br>
-文档集：[LONG-TASK-CONTEXT-README.md](../implementation/long-task-context/LONG-TASK-CONTEXT-README.md)<br>
-唯一状态板：[STATUS.md](../../implementation/STATUS.md)<br>
+实施任务书：[LONG-TASK-CONTEXT-TASK-BOOK.md](../delivery/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)<br>
+文档集：[LONG-TASK-CONTEXT-README.md](../delivery/long-task-context/LONG-TASK-CONTEXT-README.md)<br>
+唯一状态板：[STATUS.md](../../delivery/STATUS.md)<br>
 契约：[LONG_TASK_CONTEXT_CONTRACTS.md](../../spec/LONG_TASK_CONTEXT_CONTRACTS.md)<br>
 存储：[CONTEXT_CHECKPOINT_STORAGE.md](CONTEXT_CHECKPOINT_STORAGE-2026-11-24.md)<br>
 UI：[LONG_TASK_CONTEXT_UI.md](../../spec/LONG_TASK_CONTEXT_UI.md)<br>
-测试：[LONG-TASK-CONTEXT-TEST-PLAN.md](../implementation/long-task-context/LONG-TASK-CONTEXT-TEST-PLAN.md)<br>
+测试：[LONG-TASK-CONTEXT-TEST-PLAN.md](../delivery/long-task-context/LONG-TASK-CONTEXT-TEST-PLAN.md)<br>
 灰度：[LONG-TASK-CONTEXT-ROLLOUT.md](../operations/LONG-TASK-CONTEXT-ROLLOUT-PLAN-2026-11.md)
 
 > 本文是架构决议，不是实施记录。实施前必须重新核对届时最新的远程 `main`；
@@ -46,7 +46,7 @@ Evidence、Memory 之上新增 **Context Manager**，负责模型请求前的上
 
 重点核对：
 
-- `docs/implementation/UNIFIED-TASK-RUNTIME.md`
+- `docs/delivery/UNIFIED-TASK-RUNTIME.md`
 - `docs/architecture/COLLABORATION_ARCHITECTURE.md`
 - `docs/architecture/ENGINEERING_WORKSPACE.md`
 - `docs/spec/GLOBAL_MEMORY.md`
@@ -149,7 +149,7 @@ system。两者都不是上下文压缩。
 - 对未完成步骤重新调度；
 - 恢复后继续使用原任务上下文。
 
-> 注：`docs/implementation/UNIFIED-TASK-RUNTIME.md` 把“重启恢复”列为已完成，
+> 注：`docs/delivery/UNIFIED-TASK-RUNTIME.md` 把“重启恢复”列为已完成，
 > 与当前 `reconcileInterrupted()` 的实际行为不一致。本设计以代码事实为准，
 > 在任务书中单独修正这一项。
 
@@ -890,7 +890,7 @@ Diff 与待审查问题。
 | P6 | UI 与全链路验证 | 真实长任务可执行、压缩、恢复、交付 |
 
 详细任务、依赖、验收与回滚见
-[LONG-TASK-CONTEXT-TASK-BOOK.md](../implementation/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)。
+[LONG-TASK-CONTEXT-TASK-BOOK.md](../delivery/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)。
 
 ## 十二、正式决议
 

@@ -1,6 +1,6 @@
 # 长任务与上下文压缩 · 契约冻结
 
-文档角色：共享类型、状态机、事件和错误语义的规范来源。运行实现状态见 [STATUS.md](../implementation/STATUS.md)。<br>
+文档角色：共享类型、状态机、事件和错误语义的规范来源。运行实现状态见 [STATUS.md](../delivery/STATUS.md)。<br>
 上游设计：[LONG_TASK_AND_CONTEXT_COMPACTION.md](../archive/architecture/LONG_TASK_AND_CONTEXT_COMPACTION-2026-11-24.md)<br>
 存储设计：[CONTEXT_CHECKPOINT_STORAGE.md](../architecture/CONTEXT_CHECKPOINT_STORAGE.md)
 

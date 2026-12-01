@@ -3,7 +3,7 @@ import type { Claim, Dispute, Gap, Synthesis } from './conversation';
 /**
  * 观点融合的协议。
  *
- * 这里是 `docs/ARCHITECTURE.md` 第 11.3 节那份协议的落地版本，只落地了能被本地
+ * 这里是 `docs/architecture/ARCHITECTURE.md` 第 11.3 节那份协议的落地版本，只落地了能被本地
  * 算法算出来的部分：抽取（含类型与原文位置）、聚类、关系、证据分维度。
  *
  * 与 `conversation.ts` 里那份 `Claim` 的关系是「长大」而不是「替换」：

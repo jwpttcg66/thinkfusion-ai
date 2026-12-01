@@ -3,7 +3,7 @@
 本文记录已接受并实现的存储决策。schema 见
 [长任务契约](../spec/LONG_TASK_CONTEXT_CONTRACTS.md)，ADR 与决策理由见
 [ADR 0010](../adr/0010-context-checkpoint-storage.md)，当前实现状态见
-[STATUS.md](../implementation/STATUS.md)。
+[STATUS.md](../delivery/STATUS.md)。
 
 ## 1. 存储布局
 

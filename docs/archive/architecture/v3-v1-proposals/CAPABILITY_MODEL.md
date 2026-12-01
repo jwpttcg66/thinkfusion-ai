@@ -1,10 +1,10 @@
 # P5 能力与通道路由设计
 
-> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/ARCHITECTURE.md`，状态见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文属于 2026-11 V3 P0–P6 V1 方向设计；其对象模型、阶段计划和实现状态均不能作为当前接口或完成度依据。当前架构见 `docs/architecture/ARCHITECTURE.md`，状态见 `docs/delivery/STATUS.md`。
 
 
 文档角色：能力与通道路由的目标设计；本文不声明实现状态。
-当前实现见 [STATUS](../../../implementation/STATUS.md)；参与者/网页边界见 [ADR 0008](../../../adr/0008-participant-selection.md) 与 [ADR 0009](../../../adr/0009-web-roles.md)。
+当前实现见 [STATUS](../../../delivery/STATUS.md)；参与者/网页边界见 [ADR 0008](../../../adr/0008-participant-selection.md) 与 [ADR 0009](../../../adr/0009-web-roles.md)。
 
 两个维度：
 
@@ -19,7 +19,7 @@
 ## 1. 能力
 
 `CapabilityId` 与 `Capability` 的权威定义见
-[P1-002 §3.2](../../implementation/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)；这里只列任务到能力的映射。
+[P1-002 §3.2](../../delivery/audits/P1-002-DOMAIN-RUNTIME-CONTRACT.md)；这里只列任务到能力的映射。
 
 | 任务 | 需要能力 |
 | --- | --- |

@@ -1,11 +1,11 @@
 # 上下文检查点存储设计
 
-> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/implementation/STATUS.md`。
+> 文档状态：HISTORICAL。本文仅保留历史决策/实现证据；不得作为当前实现状态、契约或验收结论。当前事实见 `docs/delivery/STATUS.md`。
 
 
 状态：设计冻结，待 `LT-P0-03` 正式评审  
 基线：`main` · `e336ae4` · 2026-11-24  
-相关：[契约](../../spec/LONG_TASK_CONTEXT_CONTRACTS.md) · [架构](LONG_TASK_AND_CONTEXT_COMPACTION-2026-11-24.md) · [任务书](../implementation/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)
+相关：[契约](../../spec/LONG_TASK_CONTEXT_CONTRACTS.md) · [架构](LONG_TASK_AND_CONTEXT_COMPACTION-2026-11-24.md) · [任务书](../delivery/long-task-context/LONG-TASK-CONTEXT-TASK-BOOK.md)
 
 > 本文回答一个具体问题：压缩摘要与检查点放在哪里，如何原子提交，
 > 崩溃后如何恢复，旧 Journal 如何兼容。本文推荐方案 B；最终以
