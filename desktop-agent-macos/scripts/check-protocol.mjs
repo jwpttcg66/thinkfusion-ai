@@ -240,6 +240,17 @@ test('initial prompt carries ids, tools and workspace', () => {
   assert.match(prompt, /基准目录/);
 });
 
+test('只读档提示明确禁止写入计划，避免模型按规则 2 规划写步骤后被门禁拒绝', () => {
+  const prompt = buildInitialPrompt({
+    prompt: '只读列出 src 的文件', taskId: TASK, roundId: ROUND,
+    permissionPreset: 'read-only', workspaceRoot: '/tmp/ws',
+    allowedTools: ['fs.list', 'fs.readFile'], maxSteps: 30
+  });
+  assert.match(prompt, /当前权限：read-only/);
+  assert.match(prompt, /只读档.*(禁止|不要).*(写入|修改|删除|创建)/,
+    '必须明确告诉模型只读档不能规划写步骤，而不是只靠「列表外的别写」');
+});
+
 test('计划提示把主导模型回复作为数据，保留用户原话与协议契约', () => {
   const prompt = buildInitialPrompt({
     prompt: '用户原话', taskId: TASK, roundId: ROUND,
@@ -337,6 +348,21 @@ test('计划修复提示带着失败原因和新 id，不夹带上一轮的 id',
   assert.match(prompt, /roundId：round-new/);
   assert.match(prompt, /把 README\.md 改掉/);
   assert.match(prompt, /desktop-agent\/v1/);
+});
+
+test('计划修复提示必须带完整 JSON 结构模板，避免再次产出缺字段的计划', () => {
+  const prompt = buildPlanRepairPrompt({
+    taskId: 'task-fix',
+    roundId: 'round-fix',
+    error: 'steps.0.args.content: Required',
+    userPrompt: '改一下配置'
+  });
+  // 首轮提示词带 PLAN_SHAPE，修复轮此前只有 TOOL_SPEC，模型看不到 completion/step 结构，
+  // 于是重复产出缺 content/path、多写 intent/contract 的计划 → plan.invalid 循环。
+  assert.match(prompt, /"completion"\s*:\s*\{\s*"condition"/, '修复提示必须给出完成条件结构');
+  assert.match(prompt, /"steps"\s*:\s*\[/, '修复提示必须给出 steps 数组结构');
+  assert.match(prompt, /"tool"\s*:\s*"fs\.list"/, '修复提示必须给出步骤的 tool/args 结构');
+  assert.match(prompt, /最多 \d+ 步/, '修复提示必须重申步骤上限');
 });
 
 // ---------------------------------------------------------------------------
