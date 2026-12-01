@@ -16,6 +16,7 @@ import {
   type TaskRouting,
   type WorkspaceMode
 } from '../shared/workspace';
+import { resolveWorkItem } from '../shared/work-item';
 import { engineeringMaterial, type ProjectScan } from './engineering/project';
 import { createHash } from 'node:crypto';
 import { mainCapabilities } from './capabilities';
@@ -724,6 +725,15 @@ export class ConversationRunner {
     const intent: Intent = engineeringRule
       ? this.engineeringIntentFor(engineeringRule, text)
       : classifyIntent(text);
+    // 第5项：统一入口算一次「直答还是实施」，只记录不改写既有分流——
+    // 真正的 handoff/awaitUser 分支仍按 engineeringRule 走，行为零变化。
+    const workItem = resolveWorkItem({
+      text,
+      workspaceMode,
+      ...(input.taskKindOverride ? { override: input.taskKindOverride } : {}),
+      hasProject: !!input.workspaceRoot,
+      attachmentCount: attachments.length
+    });
     // 先建会话再问模型判定：云端判定可到 15 秒，建晚了界面只能空等，还误写成「没有推理」。
     const now = Date.now();
     const conversation: Conversation = {
@@ -731,6 +741,7 @@ export class ConversationRunner {
       title: text.slice(0, TITLE_CHARS),
       intent: intent.kind,
       intentReason: intent.reason,
+      deliverable: workItem.deliverable,
       status: 'thinking',
       channels: [],
       createdAt: now,

@@ -1,0 +1,104 @@
+{
+  "name": "v4-item5-work-item",
+  "startedAt": "2026-12-01T08:34:55.459Z",
+  "finishedAt": "2026-12-01T08:34:55.459Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333"
+  },
+  "checks": [
+    {
+      "name": "知识空间 answer → deliverable=answer",
+      "ok": true,
+      "detail": {
+        "text": "3+3 等于几",
+        "intent": "answer",
+        "deliverable": "answer"
+      }
+    },
+    {
+      "name": "知识空间 answer 不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "知识空间 research → deliverable=answer",
+      "ok": true,
+      "detail": {
+        "text": "研究一下 Redis 连接数的常见做法",
+        "intent": "research",
+        "deliverable": "answer"
+      }
+    },
+    {
+      "name": "知识空间 research 不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "知识空间 compare → deliverable=answer",
+      "ok": true,
+      "detail": {
+        "text": "比较 React 和 Vue 的取舍",
+        "intent": "compare",
+        "deliverable": "answer"
+      }
+    },
+    {
+      "name": "知识空间 compare 不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "工程分析档 → deliverable=answer",
+      "ok": true,
+      "detail": {
+        "intent": "research",
+        "deliverable": "answer"
+      }
+    },
+    {
+      "name": "工程实施档 → deliverable=implementation",
+      "ok": true,
+      "detail": {
+        "intent": "workspace",
+        "deliverable": "implementation"
+      }
+    },
+    {
+      "name": "五条探针会话已提交",
+      "ok": true,
+      "detail": 5
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "265723e9-3baf-4df8-bed7-ec9d31c795c6",
+      "removed": true
+    },
+    {
+      "kind": "conversation",
+      "id": "be250967-8a44-4bf0-99a5-6d3745e61ab1",
+      "removed": true
+    },
+    {
+      "kind": "conversation",
+      "id": "de41eaf7-fbe0-4e0c-99a5-261a32e64e2a",
+      "removed": true
+    },
+    {
+      "kind": "conversation",
+      "id": "c1d69e44-b65e-4592-9d6d-e1107cd69763",
+      "removed": true
+    },
+    {
+      "kind": "conversation",
+      "id": "204c1b0c-4e09-4302-b3d3-5ebaf7a4f2ae",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 9,
+    "fail": 0
+  }
+}

@@ -123,6 +123,16 @@ Main index.ts:4263 conversation:classify ┘
 
 实施顺序：先让三处调用点都调用 `resolveWorkItem`（行为等价、可回退），再逐步把 research/compare/extract 的分析产物接进 `WorkItem.analysis`，最后补移交建议的 UI。每小步独立测试 + 真机，合入 main 保留 worktree（用户清单约束）。
 
+### 4.1 第一步的前提修正（实施时核对代码后确认）
+
+三处调用点**职责不同，不都要接**：
+
+- `conversation-runner.ts` 真正决定「直答还是 handoff 到实施」，是 `deliverable` 的唯一权威落点 → 已接。它原有 `engineeringRule = routeTask(...)` 与模型判定 `engineeringIntentFor` 保持不变，`resolveWorkItem` 只用来在会话上记一个 `deliverable` 字段，行为零变化。
+- `index.ts:4263 conversation:classify` 是无副作用的预览（只回 intent/reason，没有 workspaceMode 上下文），不产出交付决定 → 不接。
+- `App.tsx:1445 classifyIntent` 只用来判断「要不要弹目录选择框」，与交付出口无关 → 不接。
+
+所以第一步不是「三处都接」，而是「接唯一决定交付的那一处」；这是核对代码后的前提修正，不是缩小范围。分析产物接进 `WorkItem.analysis` 与 UI 移交建议仍是后续步骤。
+
 ## 5. 测试与真机验收口径
 
 - 单测 `test:work-item`：五类意图 × 两档空间 = 10 组分流；`answer` 不建 Goal/Task 的守卫；分析不建议自行升格实施的守卫。
