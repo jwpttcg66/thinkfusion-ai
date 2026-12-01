@@ -193,6 +193,12 @@ export interface Conversation {
   /** Why the router chose that intent. Kept so routing can be argued with. */
   intentReason: string;
   /**
+   * 第5项：这条问题最终交付什么（answer 直答 / implementation 进实施）。
+   * 由统一入口 resolveWorkItem 算出并记录，供 UI 解释「为什么这条没走工程实施」。
+   * 老会话没有这个字段，读取方按 intent + workspaceMode 现算，不写迁移。
+   */
+  deliverable?: 'answer' | 'implementation';
+  /**
    * 这条会话是「直接辩论」建出来的：没有第一轮问答，五段进度条不适用。
    * 老会话没有这个字段，按普通问答处理。
    */

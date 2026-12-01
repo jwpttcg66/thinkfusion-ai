@@ -270,6 +270,7 @@
     "test:execution-history": "npm run build:test && node --test scripts/check-execution-history.mjs",
     "test:context-state": "npm run build:test && node --test scripts/check-context-state.mjs",
     "test:goal-view": "npm run build:test && node --test scripts/check-goal-view.mjs",
+    "test:work-item": "npm run build:test && node --test scripts/check-work-item.mjs",
     "test:goal-revision": "npm run build:test && node --test scripts/check-goal-revision.mjs",
     "test:goal-entity": "npm run build:test && node --test scripts/check-goal-entity.mjs",
     "test:goal-decomposition": "npm run build:test && node --test scripts/check-goal-decomposition.mjs",
