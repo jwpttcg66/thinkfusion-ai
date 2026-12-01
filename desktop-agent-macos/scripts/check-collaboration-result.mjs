@@ -67,6 +67,17 @@ test('结果面板标题是「结果」，不再写「核心结论」', () => {
   assert.match(panel, /没有记录到交付文件/, '目标物栏必须保留');
 });
 
+test('会话场景用结果口径，不套工程的「已通过 / 形成结论」', () => {
+  const panel = readFileSync(new URL('../src/renderer/src/components/CollaborationResultPanel.tsx', import.meta.url), 'utf8');
+  const region = panel.slice(
+    panel.indexOf('const conversationScene'),
+    panel.indexOf('function completionToneClass')
+  );
+  assert.match(region, /conversationScene\s*\n\s*\? \(result\.conclusion \? '结果已展示'/, '会话 chip 用结果口径');
+  assert.match(region, /`结果已展示 · \$\{result\.progress\.summary/, '会话完成状态不写已形成结论');
+  assert.match(region, /conversationScene \? undefined : workbench\?\.cycle\.conclusionType/, '会话不套工程结论色调');
+});
+
 test('失败/取消会话也有结论，且写明真实停法', () => {
   const base = { conversationId: 'c-stop', title: 'x', channels: [], workspaceMode: 'general' };
   const failed = projectConversationCollaborationResult({

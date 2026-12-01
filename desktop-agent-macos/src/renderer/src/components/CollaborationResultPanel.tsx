@@ -56,8 +56,11 @@ export function CollaborationResultPanel(props: {
   const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.deliverables.length > 0)
     ? result.conclusion.deliverables
     : result.deliverables.map(item => item.path ?? item.label).filter(Boolean);
+  // 会话（通用/知识）只有结果展示，没有工程 cycle 的「通过/评审结论」语义。
+  // 用 scene 区分，避免把 3+3 这类问答标成「已通过 / 已形成会话结论」。
+  const conversationScene = result.scene !== 'engineering';
   const completionTone = completionToneClass(
-    workbench?.cycle.conclusionType,
+    conversationScene ? undefined : workbench?.cycle.conclusionType,
     Boolean(result.conclusion),
     result.progress.summary
   );
@@ -470,9 +473,11 @@ export function CollaborationResultPanel(props: {
         <div className="collab-result-finale-head">
           <h3>结果</h3>
           <span className="chip">
-            {workbench
-              ? conclusionLabel(workbench.cycle.conclusionType)
-              : (result.conclusion ? '已生成' : '进行中')}
+            {conversationScene
+              ? (result.conclusion ? '结果已展示' : '进行中')
+              : workbench
+                ? conclusionLabel(workbench.cycle.conclusionType)
+                : (result.conclusion ? '已生成' : '进行中')}
           </span>
         </div>
 
@@ -488,29 +493,39 @@ export function CollaborationResultPanel(props: {
           <div>
             <span className="muted">完成状态</span>
             <p>
-              {workbench
-                ? [
-                    conclusionLabel(workbench.cycle.conclusionType),
-                    workbench.cycle.conclusionSummary,
-                    workbench.goal.gceFit
-                      ? `符合度 ${gceFitLabel(workbench.goal.gceFit)}`
-                      : workbench.goal.fit !== 'unknown'
-                        ? `符合度 ${fitLabel(workbench.goal.fit)}`
-                        : null
-                  ].filter(Boolean).join(' · ')
-                : (result.conclusion
-                  ? (result.progress.summary || '已有结果文本')
-                  : (result.progress.summary || '等待收尾'))}
+              {conversationScene
+                ? (result.conclusion
+                    ? `结果已展示 · ${result.progress.summary || '会话已收口'}`
+                    : (result.progress.summary || '等待收尾'))
+                : workbench
+                  ? [
+                      conclusionLabel(workbench.cycle.conclusionType),
+                      workbench.cycle.conclusionSummary,
+                      workbench.goal.gceFit
+                        ? `符合度 ${gceFitLabel(workbench.goal.gceFit)}`
+                        : workbench.goal.fit !== 'unknown'
+                          ? `符合度 ${fitLabel(workbench.goal.fit)}`
+                          : null
+                    ].filter(Boolean).join(' · ')
+                  : (result.conclusion
+                    ? (result.progress.summary || '已有结果文本')
+                    : (result.progress.summary || '等待收尾'))}
             </p>
           </div>
           <div>
             <span className="muted">
-              {result.conclusion?.executionGoal || workbench?.cycle.nextAction ? '执行目标 / 下一步' : '下一步'}
+              {conversationScene
+                ? '追问'
+                : result.conclusion?.executionGoal || workbench?.cycle.nextAction
+                  ? '执行目标 / 下一步'
+                  : '下一步'}
             </span>
             <p>
-              {result.conclusion?.executionGoal
-                ?? workbench?.cycle.nextAction
-                ?? '尚无明确下一步'}
+              {conversationScene
+                ? '可继续追问，或转入工程任务实施'
+                : result.conclusion?.executionGoal
+                  ?? workbench?.cycle.nextAction
+                  ?? '尚无明确下一步'}
             </p>
           </div>
         </div>
