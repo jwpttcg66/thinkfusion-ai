@@ -165,10 +165,47 @@ export interface DeliverableView {
   sourceRefs: SourceReference[];
 }
 
+/**
+ * 第5项：把分析声明渲染成可解释的移交建议（纯函数，便于单测）。
+ *
+ * 红线：三种文案都不替用户决定进实施——`ready_to_implement` 也必须写清「确认后」，
+ * 因为分析阶段没有写权限、不能批准自己的写操作。sources 数量只取真实回填的数组，
+ * 读不到时如实记 0，不把「没采集到」说成「没有依据」。
+ */
+export function analysisHandoffOf(analysis: {
+  recommendation: 'answer_only' | 'ready_to_implement' | 'need_clarification';
+  sources?: readonly string[];
+} | undefined | null): AnalysisHandoffView | null {
+  if (!analysis) return null;
+  const text = analysis.recommendation === 'need_clarification'
+    ? '这份分析还需要你澄清后才能决定下一步。'
+    : analysis.recommendation === 'ready_to_implement'
+      ? '分析认为可以实施；是否进入工程实施由你确认。'
+      : '分析已直接给出答案；若要据此改动项目，请明确说出要改什么。';
+  return {
+    recommendation: analysis.recommendation,
+    text,
+    sourceCount: analysis.sources?.length ?? 0
+  };
+}
+
+/**
+ * 第5项：分析阶段的移交建议。只陈述建议与真实来源，不触发实施。
+ * `recommendation` 来自提交时的路由（不是模型自述），`sourceCount` 来自收口时回填的
+ * 真实产物，两者都读不到时投影为 null——UI 不编造「可以实施」。
+ */
+export interface AnalysisHandoffView {
+  recommendation: 'answer_only' | 'ready_to_implement' | 'need_clarification';
+  text: string;
+  sourceCount: number;
+}
+
 export interface CollaborationResultView {
   taskId: string;
   scene: CollaborationScene;
   conclusion?: ConclusionView;
+  /** 分析阶段的移交建议；普通问答没有这个字段，不占 UI 空间。 */
+  handoff?: AnalysisHandoffView | null;
   keyOpinions: OpinionView[];
   disputes: DisputeView[];
   reviews: ReviewView[];
@@ -938,6 +975,7 @@ export function projectConversationCollaborationResult(input: {
     taskId: subjectId,
     scene,
     conclusion,
+    handoff: analysisHandoffOf(conversation.analysis),
     keyOpinions,
     disputes,
     reviews: [],

@@ -120,3 +120,50 @@ export function resolveWorkItem(input: ResolveWorkItemInput): WorkItem {
     routing
   };
 }
+
+/**
+ * 第5项第二步：分析产物汇总（回答完成后调用，纯函数）。
+ *
+ * 为什么不放在 resolveWorkItem 里：那是会话**提交时**的纯函数，此刻回答还没产生，
+ * 来源必然是空数组——这正是设计文档「本层只声明字段、不采集」的含义。真正的来源
+ * 在收口时才有：回答过的通道、抓回的页面、工程分析读过的文件、Synthesis 里的 claim
+ * 引用。本函数把这些既有事实收敛成 WorkItem.analysis 的形状，不新采集、不读盘、
+ * 不调模型，只去重与排序。
+ *
+ * 硬边界：
+ * - 无 analysis 声明（普通问答）时返回 undefined，保持最快路径不被追问；
+ * - recommendation 只由入口的 routing 决定，分析产物不能把 answer 自行升格成实施；
+ * - 来源字符串一律带前缀（channel:/page:/file:），不把裸文案塞进引用位。
+ */
+export interface AnalysisProductInput {
+  /** resolveWorkItem 在提交时留下的分析声明；没有就是普通问答。 */
+  analysis?: WorkItemAnalysis;
+  /** 真正回答过这条问题的通道 id。 */
+  answeredChannels?: readonly string[];
+  /** extract 意图真正抓回的页面地址。 */
+  pageUrl?: string;
+  /** 工程分析真正读到过的文件路径。 */
+  evidencePaths?: readonly string[];
+  /** Synthesis 中 claim 的来源消息 id。 */
+  claimMessageIds?: readonly string[];
+}
+
+export function collectAnalysisProduct(input: AnalysisProductInput): WorkItemAnalysis | undefined {
+  if (!input.analysis?.needed) return undefined;
+  const sources = new Set<string>();
+  for (const channel of input.answeredChannels ?? []) {
+    if (channel?.trim()) sources.add(`channel:${channel.trim()}`);
+  }
+  if (input.pageUrl?.trim()) sources.add(`page:${input.pageUrl.trim()}`);
+  for (const path of input.evidencePaths ?? []) {
+    if (path?.trim()) sources.add(`file:${path.trim()}`);
+  }
+  for (const messageId of input.claimMessageIds ?? []) {
+    if (messageId?.trim()) sources.add(`message:${messageId.trim()}`);
+  }
+  return {
+    needed: true,
+    sources: [...sources].sort(),
+    recommendation: input.analysis.recommendation
+  };
+}

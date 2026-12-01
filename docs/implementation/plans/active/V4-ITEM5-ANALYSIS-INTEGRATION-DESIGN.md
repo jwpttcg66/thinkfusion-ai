@@ -146,3 +146,25 @@ Main index.ts:4263 conversation:classify ┘
 - 不新增空间枚举、不新增意图类型、不改 P0-01 已验证的直答行为；
 - 不写 Knowledge 索引/记忆、不建第二套分析 Runtime；
 - 未形成设计前不动生产代码——本文件就是那个前置设计。
+
+## 7. 实施进度索引（状态只写 STATUS）
+
+本文只定结构与职责，逐步落地的实现/测试/真机状态统一记在
+[`../../STATUS.md`](../../STATUS.md) 的「第5项」行，不在这里维护完成度表。分步对应：
+
+| 步骤 | 落地内容 | 状态出处 |
+|---|---|---|
+| 第一步 | `resolveWorkItem` 纯函数 + 会话记录 `deliverable`，行为零变化 | STATUS「第5项」第一步证据 |
+| 第二步 | `collectAnalysisProduct` 在回答收口时用真实来源回填 `analysis.sources` | STATUS「第5项」第二步证据 |
+| 第三步 | `CollaborationResultView.handoff` + 结果卡移交建议（只陈述、不升格） | STATUS「第5项」第三步证据 |
+| 第四步 | 知识跨会话复用评估：记忆召回已通过 `memoryScopeFor` 接线；知识索引独立管理，不在本项吞并 | STATUS「第5项」第四步评估 |
+
+### 实施中对设计的两处前提修正
+
+1. **第二步的落点不是"塞回 WorkItem"**：`WorkItem` 是会话**提交时**的瞬时纯函数产物，
+   此刻回答还没产生，`sources` 必然为空（这正是 §3「本层只声明字段、不采集」的含义）。
+   真实来源在回答收口时才存在，因此改为：提交时把 `analysis` 声明落到 `Conversation`，
+   收口时用 `collectAnalysisProduct()` 从既有事实（answered 通道 / 页面 / 读过的文件 /
+   claim 引用）回填 `sources`——不新采集、不读盘、不调模型。
+2. **`ready_to_implement` 只是路由建议，分析产物不得自行升格**：三种移交建议文案都写清
+   「是否实施由你确认」；分析阶段没有写权限，不批准自己的写操作。
