@@ -34,6 +34,7 @@
 
 | 文档 | 唯一职责 |
 | --- | --- |
+| [V4-RUNTIME-MCP-ROADMAP.md](V4-RUNTIME-MCP-ROADMAP.md) | Runtime API、独立 Host、对外 MCP Server 与对内 MCP Client 的长期边界、阶段与验收条件；归属 P1-07 |
 | [V4-EXTERNAL-CAPABILITY-ROADMAP.md](V4-EXTERNAL-CAPABILITY-ROADMAP.md) | 外部能力插件与后续扩展（P0–P7）的方向、边界与「当前不做」清单；不增加当前 P0/P1 开发负担 |
 
 ## 阅读规则

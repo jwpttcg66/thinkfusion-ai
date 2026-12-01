@@ -58,6 +58,7 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 | P0 文档收口 | `IMPLEMENTED` | 新任务书、计划索引、V4 阶段重排、P0 任务书与 STATUS 基线已同步；审计与验收记录随实施结果继续补齐。 |
 | P1 终验脚本与夹具 | `IMPLEMENTED / TESTED / VERIFIED（smoke）` | 真实 Git 夹具 + 分阶段 CDP 入口 + 纯判定器；`test:p1-final-acceptance` 6/6、`verify` 981/981。smoke 真机 `p1Accepted=false`（`exit=1`），只验证接线与清理，不冒充 ≥2 小时终验。见 `acceptance/v4-p1-final-acceptance-harness/README.md`。 |
 | P1-06 自主选规划主导 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 决策见 [ADR 0013](../../adr/0013-autonomous-planning-lead-assignment.md)。用户点名 → 执行档/勾选名单/探活合法池 → 来源类别能力 + 任务信号排序 → `selectionReason` 随两条提交入口落 `log` 事件。排序不扩池、不跨类、不改用户原话；CLI 点名不再被模型池排序覆盖；云端勾选模型探活失败仍失败关闭。`test:lead-assignment` 10/10，默认数据目录真机 8/8，见 `acceptance/v4-p1-06-lead-assignment/README.md`。 |
+| Runtime API / Host / 双向 MCP 后续规划（P1-07） | `DESIGN` | [长期规划](../architecture/V4-RUNTIME-MCP-ROADMAP.md) 已保存并接入规划索引。2026-12-01 用户决定先整理现有验收、完成主链定向验收与流程整合，再按外部接入需求启动服务化。当前 Runtime API、独立 Host 和 MCP 协议适配均未在本任务实施，现有业务模块与 CDP 继续复用。 文档集成检查通过新增链接核对、typecheck、73 项协议回归；使用 `dev:local` 与默认数据目录完成只读窗口/API 冒烟，未提交业务探针。 |
 
 ### F1–F15 处置清单（2026-11-30 代码核验）
 

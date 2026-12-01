@@ -309,6 +309,10 @@ P0 稳定后继续推进工程能力，不因两小时验收冻结 P1。
 OpenViking Context Adapter、Cognee Knowledge Adapter 等。外部工具只能增强 Native 基础能力，
 不能接管 Goal、Task、Execution、Evidence 和 Checkpoint。第二大脑不进入本次 P0。
 
+Runtime API、独立 Host 与双向 MCP 的后续设计见 [Runtime 与 MCP 长期规划](../../../architecture/V4-RUNTIME-MCP-ROADMAP.md)。
+按 2026-12-01 用户决定，先整理现有验收脚本、完成主链定向验收与流程整合，再按外部调用需求启动服务化。
+现阶段继续复用应用接口与 CDP，MCP 的实现和真实验收状态只记在 STATUS。
+
 ---
 
 ## 第 7 章 两小时验收重新安排
