@@ -8,14 +8,18 @@
 id = "user:thinkfusion-dev"
 name = "ThinkFusion Dev"
 kind = "shell"
-command = "npm"
-args = ["run", "dev"]
+# OpenIDEA 自身是 Electron，派生的子进程会继承 ELECTRON_RUN_AS_NODE=1，
+# Electron 于是当普通 Node 跑，out/main/index.js 在 electron.app.setName 处崩溃，
+# 控制台只留下 npm 的 source-map 警告，看起来像「跑不起来」。NODE_OPTIONS 同理会
+# 让 npm 一直尝试读取不存在的 .map。这里显式清掉两个变量再启动。
+command = "env"
+args = ["-u", "ELECTRON_RUN_AS_NODE", "-u", "NODE_OPTIONS", "npm", "run", "dev"]
 cwd = "desktop-agent-macos"
 
 [[configurations]]
 id = "user:thinkfusion-build"
 name = "ThinkFusion Build"
 kind = "shell"
-command = "npm"
-args = ["run", "build"]
+command = "env"
+args = ["-u", "ELECTRON_RUN_AS_NODE", "-u", "NODE_OPTIONS", "npm", "run", "build"]
 cwd = "desktop-agent-macos"
