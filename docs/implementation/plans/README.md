@@ -5,6 +5,8 @@
 
 ## 当前计划
 
+- [../../architecture/V4-RUNTIME-MCP-ROADMAP.md](../../architecture/V4-RUNTIME-MCP-ROADMAP.md)：
+  Runtime API、独立 Host 与双向 MCP 的后续规划，归属 P1-07。先整理现有验收、完成主链定向验收与流程整合，按外部调用需求启动服务化；当前实现状态见 STATUS。
 - [active/V4-FLOW-CONVERGENCE-TASK-BOOK.md](active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)：
    **V4.0.0 流程收敛、工程路由整改与开发计划重排（2026-11-30，当前 P0 主线）**，
    计划基线 `main@0cf8dda`，当前实现基线 `main@e5414bc`：P0-01 路由收敛 → P0-02 全局调用链复核 → P0-03 主链稳定 →
