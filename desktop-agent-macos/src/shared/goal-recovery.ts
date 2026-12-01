@@ -13,7 +13,7 @@ export interface GoalRecoveryInput {
   goalVersion?: number;
   goalCriteria?: readonly string[];
   contract?: GoalContract;
-  tasks?: readonly Pick<WorkTask, 'goalId' | 'goalVersion'>[];
+  tasks?: readonly Pick<WorkTask, 'goalId' | 'goalVersion' | 'status'>[];
 }
 
 export interface GoalRecoveryResult {
@@ -59,6 +59,9 @@ export function reconcileGoalContractOnResume(
       break;
     }
     if (typeof task.goalVersion === 'number' && task.goalVersion !== goalVersion) {
+      // 目标变更时，已完成且不受影响的子任务保留原版本并可继承结论；
+      // 它不是“还要按新目标重跑的旧步骤”。非终态旧版本任务仍要求重规划。
+      if (task.status === 'completed') continue;
       reasons.push(`任务树仍有 v${String(task.goalVersion)} 的任务，当前目标为 v${String(goalVersion)}`);
       break;
     }
