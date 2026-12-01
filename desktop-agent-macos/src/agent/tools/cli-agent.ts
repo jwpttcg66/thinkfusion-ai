@@ -61,19 +61,29 @@ export interface CliRunRequest {
 /**
  * 会话权限 → CLI 权限参数。单源，可单测。
  *
- * 不发明未实测的 CLI「完全放行」模式名：CLI 自身权限仍用每个 CLI 已验证的
- * `config.permissionArgs`（Qoder `accept_edits`、Claude `acceptEdits`）。三档里：
+ * 不给未核对的 CLI 编造「完全放行」模式名。三档里：
  * - `read-only`：不追加任何 CLI 写权限参数（且 `agent.exec` 本就不在此档放行）；
  * - `workspace-write`：追加 CLI 的已验证 `permissionArgs`；
- * - `danger-full-access`：会话完全放行已由 `agent.exec` 门禁确认，CLI 仍用已验证
- *   `permissionArgs`，不再额外加一层未核对的高危模式。
+ * - `danger-full-access`：会话完全放行已由 `agent.exec` 门禁确认；对已验证的
+ *   Qoder CLI，映射到 `qoder --permission-mode bypass_permissions`
+ *   （`qoder --help` 列出的真实模式），覆盖默认 `accept_edits`；
+ *   其他 CLI 仍用自己已验证的 `permissionArgs`，不额外加未核对高危模式。
  */
 export function cliPermissionArgsFor(
   preset: PermissionPreset,
-  config: Pick<CliAgentConfig, 'permissionArgs'>
+  config: Pick<CliAgentConfig, 'permissionArgs'> & Partial<Pick<CliAgentConfig, 'id' | 'command'>>
 ): string[] {
   if (preset === 'read-only') return [];
+  if (preset === 'danger-full-access' && isQoderCli(config)) {
+    return ['--permission-mode', 'bypass_permissions'];
+  }
   return [...(config.permissionArgs ?? [])];
+}
+
+function isQoderCli(config: Partial<Pick<CliAgentConfig, 'id' | 'command'>>): boolean {
+  if (config.id === 'qoder') return true;
+  const command = (config.command ?? '').trim().toLowerCase();
+  return command === 'qoder' || command === 'qodercli' || command.endsWith('/qoder') || command.endsWith('/qodercli');
 }
 
 export function cliAgentConfigError(config: CliAgentConfig | undefined): string | null {

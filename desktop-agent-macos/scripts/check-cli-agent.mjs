@@ -410,12 +410,25 @@ test('有独立工作树时，agent.exec 在树内执行；cwd 越界被拒绝',
   );
 });
 
-// 会话权限 → CLI 权限映射：单源，不发明未实测模式名。
+// 会话权限 → CLI 权限映射：单源，不给未核对 CLI 编造模式名。
 test('cliPermissionArgsFor：会话三档映射 CLI 权限参数', () => {
   const config = { permissionArgs: ['--permission-mode', 'accept_edits'] };
   assert.deepEqual(cliPermissionArgsFor('read-only', config), [], 'read-only 不追加任何 CLI 写权限参数');
   assert.deepEqual(cliPermissionArgsFor('workspace-write', config), ['--permission-mode', 'accept_edits']);
   assert.deepEqual(cliPermissionArgsFor('danger-full-access', config), ['--permission-mode', 'accept_edits'],
-    'danger 不额外发明未核对的高危模式，仍用 CLI 已验证参数');
+    '非 Qoder CLI 不额外发明未核对的高危模式，仍用 CLI 已验证参数');
   assert.deepEqual(cliPermissionArgsFor('danger-full-access', {}), [], '没有配置 permissionArgs 时不编造');
+});
+
+test('cliPermissionArgsFor：danger-full-access 对已验证 Qoder CLI 映射 bypass_permissions', () => {
+  const qoder = { id: 'qoder', command: 'qoder', permissionArgs: ['--permission-mode', 'accept_edits'] };
+  assert.deepEqual(cliPermissionArgsFor('read-only', qoder), [], '只读不追加 Qoder 写权限');
+  assert.deepEqual(cliPermissionArgsFor('workspace-write', qoder), ['--permission-mode', 'accept_edits'],
+    '工作区写入仍用已验证 accept_edits');
+  assert.deepEqual(cliPermissionArgsFor('danger-full-access', qoder), ['--permission-mode', 'bypass_permissions'],
+    '完全权限映射到 Qoder CLI 已验证 bypass_permissions，不再停在 accept_edits');
+  assert.deepEqual(
+    cliPermissionArgsFor('danger-full-access', { id: 'qoder', command: '/Users/me/.qoder/entry/qoder', permissionArgs: ['--permission-mode', 'accept_edits'] }),
+    ['--permission-mode', 'bypass_permissions']
+  );
 });
