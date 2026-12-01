@@ -3,8 +3,8 @@
 验收报告记录特定任务、代码基线和场景；不能替代当前状态板，也不能把一个场景的通过外推为
 整项能力已完成。当前状态以 [STATUS.md](../../STATUS.md) 为准。
 
-每个场景目录里除报告外还有这次运行的原始产物（`live.json`、截图、`dev.log`），报告用相对
-路径引用它们；没有对应报告、按能力主题归档的历史证据在 [evidence/README.md](../evidence/README.md)。
+本目录只放人写的结论 `.md`。同一场景的原始产物（`live.json`、截图、`dev.log`）在
+[`../evidence/<场景>/`](../evidence/README.md)，报告用相对路径 `../../evidence/<场景>/…` 引用。
 
 ## 专项能力
 
@@ -63,7 +63,7 @@
 | 任务 | 报告 |
 | --- | --- |
 | 会话结果展示与结论 | [conversation-result-display-20261201/README.md](conversation-result-display-20261201/README.md) |
-| 七项第5项第一步：统一目标入口 | [v4-item5-20261201/live.json](v4-item5-20261201/live.json) |
+| 七项第5项第一步：统一目标入口（只留原始产物，无报告） | [evidence/v4-item5-20261201/live.json](../evidence/v4-item5-20261201/live.json) |
 | 七项第5项：分析产物回填与移交建议 | [v4-item5-analysis-products-20261201/README.md](v4-item5-analysis-products-20261201/README.md) |
 | 真机验收 harness | [live-harness-20261201/README.md](live-harness-20261201/README.md) |
 | Openidea 运行环境 | [openidea-run-env-20261201/README.md](openidea-run-env-20261201/README.md) |

@@ -1,6 +1,6 @@
 # P0-2 真机验收：needs_replan 从提示升级为硬门禁
 
-**共用探针**：与 [P0-1 验收](../p0-1-version-chain-20261127/EVIDENCE.md) 同一条真实任务，脚本 `scripts/verify-p0-1-cdp.mjs` 一次跑完；原始事件 JSON 见 [evidence.json](../p0-1-version-chain-20261127/evidence.json)。
+**共用探针**：与 [P0-1 验收](../p0-1-version-chain-20261127/EVIDENCE.md) 同一条真实任务，脚本 `scripts/verify-p0-1-cdp.mjs` 一次跑完；原始事件 JSON 见 [evidence.json](../../evidence/p0-1-version-chain-20261127/evidence.json)。
 
 - 启动方式：ThinkFusion Dev（`npm run dev:local` 等价参数），默认数据目录，CDP 9333；未设置 `THINKFUSION_USER_DATA`。
 - 任务 ID：`11941006-4419-4706-8ecc-7b44daa2bd64`（验收后删除，用户任务数 0 → 0）。

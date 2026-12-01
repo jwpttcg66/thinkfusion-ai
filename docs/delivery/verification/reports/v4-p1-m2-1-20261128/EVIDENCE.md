@@ -8,7 +8,7 @@
 - 暂停事件指针：{"contextId":"pause:41d81e2d-836a-4c2d-9107-fdb6a393a716:1795826643342","checkpointId":"cp_02987a71-3473-479b-a788-3f8c748aeb6b","activeRunId":"41d81e2d-836a-4c2d-9107-fdb6a393a716"}
 - 状态序列：created → planning → plan_ready → awaiting_approval → executing → pause_requested → pausing → paused
 - 抹掉指针重启后的恢复打点：{"pointerSource":"events-replay","contextId":"pause:41d81e2d-836a-4c2d-9107-fdb6a393a716:1795826643342","checkpointId":"cp_02987a71-3473-479b-a788-3f8c748aeb6b","reason":"任务指针字段缺失，已按事件流最后一条检查点事件重建指针并校验通过","sideEffects":{"applied":2,"missing":0,"needsReconciliation":1}}
-- store 备份：../docs/delivery/verification/reports/v4-p1-m2-1-20261128/agent-store.before-strip.json
+- store 备份：../docs/delivery/verification/evidence/v4-p1-m2-1-20261128/agent-store.before-strip.json
 
 ## 断言结果
 
@@ -25,7 +25,7 @@
 | late-write-never-happened | 通过 | /var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-m2-1-late-1795826634856.txt |
 | written-file-still-there | 通过 | /var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-m2-1-written-1795826634856.txt |
 | probe-task-selected-in-ui | 通过 | 任务详情页 |
-| pointer-fields-stripped-offline | 通过 | 抹掉的是 {"contextId":"pause:41d81e2d-836a-4c2d-9107-fdb6a393a716:1795826643342","checkpointId":"cp_02987a71-3473-479b-a788-3f8c748aeb6b","activeRunId":"41d81e2d-836a-4c2d-9107-fdb6a393a716"}，备份 ../docs/delivery/verification/reports/v4-p1-m2-1-20261128/agent-store.before-strip.json |
+| pointer-fields-stripped-offline | 通过 | 抹掉的是 {"contextId":"pause:41d81e2d-836a-4c2d-9107-fdb6a393a716:1795826643342","checkpointId":"cp_02987a71-3473-479b-a788-3f8c748aeb6b","activeRunId":"41d81e2d-836a-4c2d-9107-fdb6a393a716"}，备份 ../docs/delivery/verification/evidence/v4-p1-m2-1-20261128/agent-store.before-strip.json |
 | renderer-ready-after-restart | 通过 | CDP 已连接（未重编译，读的是同一份 store） |
 | restarted-still-paused-without-pointer | 通过 | 状态 paused，指针 {"contextId":null,"checkpointId":null,"activeRunId":null} |
 | recovered-event-emitted | 通过 | {"pointerSource":"events-replay","contextId":"pause:41d81e2d-836a-4c2d-9107-fdb6a393a716:1795826643342","checkpointId":"cp_02987a71-3473-479b-a788-3f8c748aeb6b","reason":"任务指针字段缺失，已按事件流最后一条检查点事件重建指针并校验通过","sideEffects":{"applied":2,"missing":0,"needsReconciliation":1}} |

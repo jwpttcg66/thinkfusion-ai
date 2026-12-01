@@ -65,7 +65,7 @@ import { cycleDecisionText, latestCycleDecision, projectGoalDrivenWorkbench } fr
 import { evidenceFacts, repeatedCommands } from '../out-test/shared/repair-loop.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'v4-p1-m3-2-20261128');
+const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'v4-p1-m3-2-20261128');
 const USER_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'thinkfusion-ai');
 const STORE = path.join(USER_DATA, 'agent-store.json');
 const CONFIG = path.join(USER_DATA, 'no-progress.json');

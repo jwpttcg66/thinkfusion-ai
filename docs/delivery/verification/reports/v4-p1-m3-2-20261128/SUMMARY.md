@@ -6,10 +6,10 @@
   + CDP 9333，**同一进程**（AGENTS.md §10.2，未使用 `THINKFUSION_USER_DATA` / `--user-data-dir`）
 - 脚本：`desktop-agent-macos/scripts/verify-v4-p1-m3-2-cdp.mjs`
 - 明细：[EVIDENCE.md](EVIDENCE.md)（18 项判定，17 通过 / 1 未通过 `b-resume-fired`）+ 截图
-  `01-idle-decision-goal-card.png` + `evidence.json` + 三条判定原文
-  （`decision-baseline.json` / `decision-idle.json` / `decision-stop.json`）+ 事件流原文
-  （`events.after-idle.json`、`events.after-stop.json`，均为 A 段静默期后的同一份 267 条）
-- 备份：`agent-store.before.json`（真机前的整份用户 store，**不入库**：`.gitignore:51` 排除，只留本机回滚）
+  `../../evidence/v4-p1-m3-2-20261128/01-idle-decision-goal-card.png` + `../../evidence/v4-p1-m3-2-20261128/evidence.json` + 三条判定原文
+  （`../../evidence/v4-p1-m3-2-20261128/decision-baseline.json` / `../../evidence/v4-p1-m3-2-20261128/decision-idle.json` / `../../evidence/v4-p1-m3-2-20261128/decision-stop.json`）+ 事件流原文
+  （`../../evidence/v4-p1-m3-2-20261128/events.after-idle.json`、`../../evidence/v4-p1-m3-2-20261128/events.after-stop.json`，均为 A 段静默期后的同一份 267 条）
+- 备份：`agent-store.before.json`（真机前的整份用户 store，**不入库**：`.gitignore` 排除，只留本机回滚）
 - 用时：14:55:54 起跑 → 15:54:04 结束（58 分钟，其中第 1 具探针被模型通道打断、重建后跑完）
 - 离线闸门：`npm run verify`（typecheck + 回归脚本）退出 0；本任务相关的
   `npm run test:cycle-decision` 28 项、`npm run test:repair-loop` 11 项全过
@@ -83,7 +83,7 @@
 - 归属：**M3-4（持续循环的用户介入出口）**。`stop_and_wait` 之后需要一条「换手段再来一轮」的用户动作，
   它必须绕开「本轮已验证完」的门禁（要改的是计划与手段，不是补一次验证），并且要留下事件与界面痕迹。
 - 脚本据此改为：接回去被拒就当场记 `b-hot-threshold-pending-m3-4` 并跳过 B 段，不再干等满窗口。
-  这条快败逻辑是 run 5 跑完之后才加的，所以 `evidence.json` 里留下的是
+  这条快败逻辑是 run 5 跑完之后才加的，所以 `../../evidence/v4-p1-m3-2-20261128/evidence.json` 里留下的是
   `等待超时：B 段新增判定 出现第 4 条周期判定`，而不是该标记。
 
 ## 同样跑完之后才加、因此本轮产物**证不到**的一条

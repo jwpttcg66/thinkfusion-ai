@@ -15,7 +15,7 @@
 - 证据：
   - [P0-1 版本链取源](../p0-1-version-chain-20261127/EVIDENCE.md)
   - [P0-2 needs_replan 硬门禁](../p0-2-replan-gate-20261127/EVIDENCE.md)
-  - 原始事件：[evidence.json](../p0-1-version-chain-20261127/evidence.json)
+  - 原始事件：[../../evidence/p0-5-current-baseline-20261127/evidence.json](../../evidence/p0-1-version-chain-20261127/evidence.json)
 - 实测结论：目标修订到 v2 但故意不重打在途任务树后恢复，`version.consistency` 带 `sources` 且判出任务树 v1 过期、`requiresReplan=true`、`actedOnReplan=true`；任务进入 `blocked` 并发 `WAIT_USER`，旧未完成子任务被作废；恢复时间点之后没有新的 `round.started`。
 - 未覆盖：目标变更发生在模型规划轮进行中的竞态；本次用固定工作流暂停后修订目标来模拟。
 
@@ -29,7 +29,7 @@
 - 证据：
   - [P0-3 在途 shell 中断](../p0-3-shell-interrupt-20261127/EVIDENCE.md)
   - [P0-4 暂停状态机与检查点](../p0-4-pause-checkpoint-20261127/EVIDENCE.md)
-  - 截图：[01-pause-checkpoint.png](../p0-4-pause-checkpoint-20261127/01-pause-checkpoint.png)
+  - 截图：[01-pause-checkpoint.png](../../evidence/p0-4-pause-checkpoint-20261127/01-pause-checkpoint.png)
 - 实测结论：长 `shell.run` 在 628ms 内被进程组中断，执行结果标 `COMMAND_INTERRUPTED`，标记文件未出现；暂停状态序列 `created → planning → plan_ready → awaiting_approval → executing → pause_requested → pausing → paused` 有事件；`context.checkpoint.paused` 带目标版本、任务树 revision、工具执行状态和副作用缺口 `needsReconciliation=1`，检查点文件落盘且截图显示侧栏已选中探针任务。
 - 未覆盖：非 shell 写工具在暂停瞬间的逐个磁盘核对；当前通过副作用账本如实标 `needs_reconciliation`，不冒充已核对。
 
@@ -39,9 +39,9 @@
 - 任务 ID：`dc75dbf6-fc29-4593-865b-5cbc82711bb5`（验收后删除，用户任务数 2 → 2）。
 - 证据：
   - [场景③完整结果](EVIDENCE.md)
-  - 原始事件：[evidence.json](evidence.json)
-  - 主进程日志：`dev.log` 本机保留（`*.log` 按仓库规则不入库）；「无网页回退」判定已写进 `evidence.json` 的 `no-web-planner-after-resume`
-  - 截图：[01-restarted-interrupted.png](01-restarted-interrupted.png)
+  - 原始事件：[evidence.json](../../evidence/p0-5-current-baseline-20261127/evidence.json)
+  - 主进程日志：`dev.log` 本机保留（`*.log` 按仓库规则不入库）；「无网页回退」判定已写进 `../../evidence/p0-5-current-baseline-20261127/evidence.json` 的 `no-web-planner-after-resume`
+  - 截图：[01-restarted-interrupted.png](../../evidence/p0-5-current-baseline-20261127/01-restarted-interrupted.png)
   - 验收脚本：`desktop-agent-macos/scripts/verify-p0-5-restart-cdp.mjs`
 - 实测结论：
   - shell 步骤开始后强退，重启后任务为 `interrupted`，侧栏选中探针任务并截图。

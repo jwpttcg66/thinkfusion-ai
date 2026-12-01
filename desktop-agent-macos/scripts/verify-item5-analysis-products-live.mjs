@@ -13,7 +13,7 @@ import path from 'node:path';
 import { openApp, createProbe } from './lib/live-harness.mjs';
 
 const OUT_DIR = process.env.ITEM5_ANALYSIS_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-item5-analysis-products-20261201');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-item5-analysis-products-20261201');
 const TIMEOUT_MS = Number(process.env.ITEM5_ANALYSIS_TIMEOUT_MS ?? 300_000);
 const PROBE_TEXT = '研究一下 Redis 连接数的常见做法';
 

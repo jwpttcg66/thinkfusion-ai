@@ -8,7 +8,7 @@ import path from 'node:path';
 import { openApp, createProbe, captureScreenshot } from './lib/live-harness.mjs';
 
 const OUT_DIR = process.env.RESULT_DISPLAY_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/conversation-result-display-20261201');
+  ?? path.resolve('../docs/delivery/verification/evidence/conversation-result-display-20261201');
 const TIMEOUT_MS = Number(process.env.RESULT_DISPLAY_TIMEOUT_MS ?? 300_000);
 const PROBE_TEXT = '3+3 等于几';
 

@@ -1,6 +1,6 @@
 # P1-06 自主选规划主导
 
-状态：`IMPLEMENTED / TESTED / VERIFIED（短时真机）`。真机 8/8，见 [live.json](live.json)。
+状态：`IMPLEMENTED / TESTED / VERIFIED（短时真机）`。真机 8/8，见 [live.json](../../evidence/v4-p1-06-lead-assignment/live.json)。
 
 ## 实现边界
 

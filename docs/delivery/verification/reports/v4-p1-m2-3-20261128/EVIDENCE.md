@@ -491,11 +491,11 @@
 
 ## 截图
 
-- `01-A-paused-context-card.png`
-- `02-A-resumed-context-card.png`
-- `03-A-context-detail-entries.png`
-- `04-B-no-context-card.png`
-- `05-C-replanned-context-card.png`
+- `../../evidence/v4-p1-m2-3-20261128/01-A-paused-context-card.png`
+- `../../evidence/v4-p1-m2-3-20261128/02-A-resumed-context-card.png`
+- `../../evidence/v4-p1-m2-3-20261128/03-A-context-detail-entries.png`
+- `../../evidence/v4-p1-m2-3-20261128/04-B-no-context-card.png`
+- `../../evidence/v4-p1-m2-3-20261128/05-C-replanned-context-card.png`
 
 ## 中断原因
 

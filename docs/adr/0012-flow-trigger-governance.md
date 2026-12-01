@@ -18,7 +18,7 @@
 1. **方案评审必调模型。** `plan-review.ts:285-302` 的 `shouldDebatePlan()` 对 `auto` 与 `on` 一律
    返回 `debate: true`，`assessCollaborationRisk()` 算出的等级只进 `reason` 文案，不参与是否调用；
    调用点 `orchestrator.ts:2626` 前面没有任何复杂度门禁。真机实测一条 1 步只读 L0 计划，
-   五段总结耗时 5744 ms（`docs/delivery/verification/reports/v4-p1-m3-4-20261128/fault.cloud-unreachable.json:631`），
+   五段总结耗时 5744 ms（`docs/delivery/verification/evidence/v4-p1-m3-4-20261128/fault.cloud-unreachable.json:631`），
    超时上限 120 s（`synthesis/lead-stage.ts:39`）。
 2. **执行后审核必调模型。** `review.ts:318-331` 的 `shouldModelReviewExecution()` 恒返回 `model: true`，
    并且形参在 `63ae383` 里被改名成 `_ruleIssues`——规则审核的结论被**主动从门禁里摘掉**；

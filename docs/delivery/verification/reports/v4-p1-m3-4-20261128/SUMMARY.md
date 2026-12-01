@@ -5,18 +5,18 @@
 - 环境：默认数据目录 `~/Library/Application Support/thinkfusion-ai`，`electron-vite dev`
   + CDP 9334，**同一进程**（AGENTS.md §10.2，未使用 `THINKFUSION_USER_DATA` / `--user-data-dir`）
 - 模型通道：超算网关不可达（`https://api.scnet.cn/api/llm/v1` 连不上，run 8 现场留证
-  `fault.cloud-unreachable.json`），按用户指示改用已实测可用的 Qoder CLI v1.1.101 规划；
+  `../../evidence/v4-p1-m3-4-20261128/fault.cloud-unreachable.json`），按用户指示改用已实测可用的 Qoder CLI v1.1.101 规划；
   网页源保持关闭（`deepseek`/`kimi`/`gemini`/`workbuddy` disabled、`chatgpt` enabled），
   F 段就是拿这条关着的源做样本
 - 脚本：`desktop-agent-macos/scripts/verify-v4-p1-m3-4-cdp.mjs`（采信 run 13；run 11/12 因我把两轮
   并发跑在同一 dev 实例上而作废，见「收尾补做」）
 - 明细：[EVIDENCE.md](EVIDENCE.md)（51 项判定，**未通过 0 项**，跳过 3 项：
   `b-stops-before-round` / `c-auto-open-after-resume` / `f-source-disabled-landing`）+ 截图
-  `01-auto-continue-switch.png` / `02-exit-visible.png` / `03-continue-round.png` /
-  `04-fault-interrupted.png` / `05-default-auto-open.png` / `06-awaiting-next-round.png`
-  + `evidence.json` + 停摆现场
-  `events.after-fault.json`（故障到手后的完整事件流）+ `fault.cloud-unreachable.json`（run 8 超算断链原文）
-- 备份：`agent-store.before.json`（真机前的整份用户 store，**不入库**：`.gitignore:51` 排除，只留本机回滚）
+  `../../evidence/v4-p1-m3-4-20261128/01-auto-continue-switch.png` / `../../evidence/v4-p1-m3-4-20261128/02-exit-visible.png` / `../../evidence/v4-p1-m3-4-20261128/03-continue-round.png` /
+  `../../evidence/v4-p1-m3-4-20261128/04-fault-interrupted.png` / `../../evidence/v4-p1-m3-4-20261128/05-default-auto-open.png` / `../../evidence/v4-p1-m3-4-20261128/06-awaiting-next-round.png`
+  + `../../evidence/v4-p1-m3-4-20261128/evidence.json` + 停摆现场
+  `../../evidence/v4-p1-m3-4-20261128/events.after-fault.json`（故障到手后的完整事件流）+ `../../evidence/v4-p1-m3-4-20261128/fault.cloud-unreachable.json`（run 8 超算断链原文）
+- 备份：`agent-store.before.json`（真机前的整份用户 store，**不入库**：`.gitignore` 排除，只留本机回滚）
 - 用时：13:49:39Z 起跑 → 14:05:44Z 收尾，墙钟 965 秒（约 16 分钟；四条探针同一进程，
   其中 E 段等判定边界就占 301 秒）
 - 离线闸门：`npm run verify`（三份 tsconfig 全量 typecheck + 回归脚本）退出 0，966 项用例；
@@ -96,7 +96,7 @@
    守卫（`check-goal-revision.mjs:103` 把 `KEEP_FOREVER` 钉成「名单里最后一条」，后来人加一项就以
    「M1-3 的卡片丢了」报失败）。
 
-## 真机结论（四条探针、同一进程，判定原文见 `evidence.json` 分段）
+## 真机结论（四条探针、同一进程，判定原文见 `../../evidence/v4-p1-m3-4-20261128/evidence.json` 分段）
 
 探针分工：A+B 共用 `3040c256`（边界与出口）、C 用 `235c063a`（通道停住）、E 用 `71aa36ae`
 （一次开关都没碰的缺省探针）、G 用 `9bdcf62b`（显式拨关的停轮探针）。F 段那条只建出会话、
@@ -114,7 +114,7 @@
 | 「可恢复」不是状态表里的空话 | 点「继续任务」→ `planning`、轮数 1→2；恢复后停在 `awaiting_approval`，脚本代点「确认并执行」→ `report_pending` |
 | 开着无人值守时判定说了算（反例半边） | 判定 `WAIT_USER/stop_and_wait`（目标仅部分达成，0 项部分满足）之后**没有**新轮，出口点击 0 次——开着也不新开轮才算对 |
 | 缺省即开（正向半边） | 没碰过开关、字段从未写过的探针：判定 `REPAIR/open_next_round`「存在待修或未解决评审问题」→ 自动开出 `execution_report` 轮（轮次记录 `1:user_prompt、2:execution_report`），改动事件 0 条、出口点击 0 次、没落「等你点继续」旁注；等这条判定等了 301 秒 |
-| **关掉即停（反向半边，M3-4c 的新落点）** | 显式拨关的探针同一问法：判定仍是 `REPAIR/open_next_round`「存在待修或未解决评审问题」→ 停在 **`awaiting_next_round`**（不是 `report_pending`、不是终态），`task.round.await_user` 带 `purpose`「按评审与验证问题修复」与 `gate`「轮数 1/20」；界面原文「判定要开下一轮，按你的设置停在这里」＋同组四颗按钮 `["继续修复（重新执行验证）","按当前口径重新判定","接受未验证并结束","继续下一轮"]`；出口点击 **0** 次、轮数 **1→1**（没偷开轮）——`06-awaiting-next-round.png` |
+| **关掉即停（反向半边，M3-4c 的新落点）** | 显式拨关的探针同一问法：判定仍是 `REPAIR/open_next_round`「存在待修或未解决评审问题」→ 停在 **`awaiting_next_round`**（不是 `report_pending`、不是终态），`task.round.await_user` 带 `purpose`「按评审与验证问题修复」与 `gate`「轮数 1/20」；界面原文「判定要开下一轮，按你的设置停在这里」＋同组四颗按钮 `["继续修复（重新执行验证）","按当前口径重新判定","接受未验证并结束","继续下一轮"]`；出口点击 **0** 次、轮数 **1→1**（没偷开轮）——`../../evidence/v4-p1-m3-4-20261128/06-awaiting-next-round.png` |
 | `plan.invalid` 不再白烧轮 | 事件尾部 40 条里没有因说明字段判废的计划（`plan.invalid` 本轮 **0 次**，对比 M3-2 一轮里 2 次）；前四个里程碑的真机原文 5 条通道类错误回放当前分类器：落点 `["channel_timeout→interrupted"]`、仍判死 `[]` |
 | 现场不留副作用 | 四条探针 + F 段那条孤儿会话删净（store 任务 **0→0**、会话 **0→0**，探针会话 5 条残留 0）、工作区 `…/tf-m3-4-ws-1795873779456` 已移除；开局还按标题清掉了上一轮遗留的 2 条探针任务 + 2 条探针会话；用户默认数据目录其余内容未动 |
 
@@ -132,7 +132,7 @@ M3-2 的 `b-resume-fired` 未通过项（判定说「停下等你决定」，界
 1. `b-stops-before-round`——**「同一条任务里先拨关、随后判定说要开」这条串联路径没有现场**。
    A/B 那共用探针在等待前就把无人值守拨成关（`b-stopped-before-wait`），但它自己那一轮判成
    `stop_and_wait`，于是停在 `report_pending` 而不是 `awaiting_next_round`。
-   **落点本身已由 G 段独立探针补上真机现场**（见上表「关掉即停」行与 `06-awaiting-next-round.png`）：
+   **落点本身已由 G 段独立探针补上真机现场**（见上表「关掉即停」行与 `../../evidence/v4-p1-m3-4-20261128/06-awaiting-next-round.png`）：
    `awaiting_next_round` 状态、`task.round.await_user` 事件、`continueExitText` 那句界面原文、
    `DELIVERY_CLOSE_STATUSES` 在这个状态下多给的「接受未验证并结束」出口、以及「停住期间不偷开轮」
    五条全部实拍到。剩下的缺口只是「不是同一条任务从开→关→停一路走下来」，
@@ -169,7 +169,7 @@ M3-2 的 `b-resume-fired` 未通过项（判定说「停下等你决定」，界
 1. 超算模型网关不可达，全部探针由 Qoder CLI 驱动（按用户指示）。这不是判定逻辑问题，但它决定了
    本轮能采到哪些落点：`cloud` 档在 run 8 现场的「主导模型五段汇总失败：连不上
    https://api.scnet.cn/api/llm/v1」正是分类器关键词表原来漏中文的那条证据，已存
-   `fault.cloud-unreachable.json`。
+   `../../evidence/v4-p1-m3-4-20261128/fault.cloud-unreachable.json`。
 2. 通道停摆仍然会发生：本轮 C 段是**主动 SIGSTOP 注入**的（走 CLI 通道那条），`模型连续 120 秒没有
    输出` 现场在 M3-2/M3-3 也自然出现过。M3-4d 改的是「停在哪里、说不说得清、接不接得回去」，
    不是让停摆不发生。

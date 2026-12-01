@@ -27,7 +27,7 @@ const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 2700000);
 const STALL_POLLS = Number(process.env.P0_STALL_POLLS ?? 100);
 const READ_TIMEOUT_MS = Number(process.env.P0_READ_TIMEOUT_MS ?? 90000);
 const OUT_DIR = process.env.P0_F3_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-p0-flow-20261128/run-f3-success');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-p0-flow-20261128/run-f3-success');
 const ROOT = process.env.P0_F3_WS ?? path.join(os.tmpdir(), 'tf-v4-p0-f3');
 
 const PROMPT = [

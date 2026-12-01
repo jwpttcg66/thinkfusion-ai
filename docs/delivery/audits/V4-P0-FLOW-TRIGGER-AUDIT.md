@@ -8,7 +8,7 @@
 - 依据：[架构决议 0012：流程触发治理](../../adr/0012-flow-trigger-governance.md)
   · [实施任务书](../../archive/delivery/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)
 - 证据来源：源码逐行核对 + 上一次真机验收事件流
-  [`../verification/reports/v4-p1-m3-4-20261128/`](../verification/reports/v4-p1-m3-4-20261128/)
+  [`../verification/evidence/v4-p1-m3-4-20261128/`](../verification/evidence/v4-p1-m3-4-20261128/)
 
 本文件是「某一时点的观察」。实施后请更新 [`../STATUS.md`](../STATUS.md)，不要改本文件的结论。
 

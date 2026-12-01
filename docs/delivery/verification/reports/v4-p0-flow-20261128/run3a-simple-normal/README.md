@@ -5,7 +5,7 @@
 - App 起法：`npm run dev:local`（CDP 9333，**默认数据目录**，AGENTS.md §10.2），主进程 01:26:04 启动，
   在 `0acd761`（01:25:52）之后，所以读数对应的就是这份代码。
 - 采集命令：
-  `P0_COMPARE_DIR=../docs/delivery/verification/reports/v4-p0-flow-20261128/run3a-simple-normal P0_STALL_POLLS=140 node scripts/p0-path-compare-live.mjs simple normal`
+  `P0_COMPARE_DIR=../docs/delivery/verification/evidence/v4-p0-flow-20261128/run3a-simple-normal P0_STALL_POLLS=140 node scripts/p0-path-compare-live.mjs simple normal`
 - 批次状态：**不完整**。`simple` 跑完（1458.7 s 后判 stalled），`normal` 读到 286 条事件时探针抛出
   `Error: CDP timeout after 20000ms: Runtime.evaluate`（`scripts/lib/cdp.mjs:81` 的 20 秒默认值），
   进程退出码 1；`compare.json` 在脚本最后一行才写，所以整批没有汇总文件，只剩

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { connect, sleep } from './lib/cdp.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'p0-4-pause-checkpoint-20261127');
+const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'p0-4-pause-checkpoint-20261127');
 const USER_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'thinkfusion-ai');
 const STORE = path.join(USER_DATA, 'agent-store.json');
 const PORT = Number(process.env.CDP_PORT ?? 9333);

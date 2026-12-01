@@ -12,7 +12,7 @@ import { connect, findAppTarget, sleep } from './lib/cdp.mjs';
 
 const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const OUT_DIR = process.env.MAIN_CHAIN_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-p0-main-chain-20261130');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-p0-main-chain-20261130');
 const TIMEOUT_MS = Number(process.env.MAIN_CHAIN_TIMEOUT_MS ?? 420_000);
 
 const targets = await (await fetch(ENDPOINT)).json();

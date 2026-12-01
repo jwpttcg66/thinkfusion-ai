@@ -180,8 +180,8 @@
 }
 ```
 
-完整序列见 `events.after-decision-1.json` / `events.after-decision-2.json`，
-逐行 diff 见 `event-stream.diff`，投影见 `projection-digest.json`。
+完整序列见 `../../evidence/v4-p1-m3-1-20261128/events.after-decision-1.json` / `../../evidence/v4-p1-m3-1-20261128/events.after-decision-2.json`，
+逐行 diff 见 `../../evidence/v4-p1-m3-1-20261128/event-stream.diff`，投影见 `../../evidence/v4-p1-m3-1-20261128/projection-digest.json`。
 
 ## 断言结果
 
@@ -200,7 +200,7 @@
 | d2-rounds-distinct | 通过 | 轮次 37a8cfc5-d98e-4e17-9d05-8fc3a5f6c432 → 2daad2a6-28f3-4f76-aa0e-c63771c009c2 |
 | d2-belongs-to-new-round | 通过 | 新轮 b71e64d9-82bf-4178-b725-3d3167c8793b,2daad2a6-28f3-4f76-aa0e-c63771c009c2｜判定轮 2daad2a6-28f3-4f76-aa0e-c63771c009c2（有报告 true）｜事件流轮数 3｜budget.roundUsed 3｜其中 1 轮只开了轮没出报告（b71e64d9） |
 | d2-behaviour-matches-nextaction | 通过 | 落点 finish_completed｜完成 true｜失败 无 |
-| event-stream-diff-stored | 通过 | 第二轮新增 95 行、移除 1 行，落在 event-stream.diff（4919 字节） |
+| event-stream-diff-stored | 通过 | 第二轮新增 95 行、移除 1 行，落在 ../../evidence/v4-p1-m3-1-20261128/event-stream.diff（4919 字节） |
 | ui-shows-probe | 通过 | 侧栏选中探针 |
 | ui-cycle-decision-visible | 通过 | 界面「最近一次周期判定：COMPLETE · 按完成收尾｜执行、验证和目标标准均已满足」 |
 | ui-cycle-decision-matches-newest-event | 通过 | 应为「最近一次周期判定：COMPLETE · 按完成收尾｜执行、验证和目标标准均已满足」｜最新事件 COMPLETE/finish_completed |
@@ -213,7 +213,7 @@
 
 ## 截图
 
-- `01-goal-card-cycle-decision.png`
+- `../../evidence/v4-p1-m3-1-20261128/01-goal-card-cycle-decision.png`
 
 ## 中断原因
 

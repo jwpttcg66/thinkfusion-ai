@@ -6,7 +6,7 @@
   + CDP 9333，**同一进程内**暂停→继续（AGENTS.md §10.2，未使用 `THINKFUSION_USER_DATA` /
   `--user-data-dir`；跨重启的续跑链路已在 M2-2 取过证据，本轮要验的是「界面会不会说」）
 - 脚本：`desktop-agent-macos/scripts/verify-v4-p1-m2-3-cdp.mjs`
-- 明细：[EVIDENCE.md](EVIDENCE.md)（47 项判定，0 项未通过）+ 五张截图 + `evidence.json`
+- 明细：[EVIDENCE.md](EVIDENCE.md)（47 项判定，0 项未通过）+ 五张截图 + `../../evidence/v4-p1-m2-3-20261128/evidence.json`
   + `agent-store.before.json` / `context-checkpoints.before.tgz`（真机前的整份用户 journal 与
   检查点目录备份，**不入库**：里面是用户真实任务原文与证据路径，已在 `.gitignore` 里排除，只留本机回滚）
 

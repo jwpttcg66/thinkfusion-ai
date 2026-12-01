@@ -49,10 +49,10 @@ import { autoContinueOf, continueExitText, isContinueRoundAllowed } from '../out
 import { canOpenRound } from '../out-test/shared/task-budget.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'v4-p1-m3-4-20261128');
+const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'v4-p1-m3-4-20261128');
 const USER_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'thinkfusion-ai');
 const STORE = path.join(USER_DATA, 'agent-store.json');
-const M33_EVENTS = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'v4-p1-m3-3-20261128', 'events.after-budget-exhausted.json');
+const M33_EVENTS = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'v4-p1-m3-3-20261128', 'events.after-budget-exhausted.json');
 const LOG = path.join(OUT_DIR, 'dev.log');
 const PORT = Number(process.env.CDP_PORT ?? 9334);
 /**

@@ -5,7 +5,7 @@
 - 启动配置：本任务树 `desktop-agent-macos` 下 `npm run dev:local`（CDP 9333）
 - 数据目录：默认 `~/Library/Application Support/thinkfusion-ai`
 - 探针：`desktop-agent-macos/scripts/verify-v4-channel-selection-gate-cdp.mjs`
-- 汇总：[summary.json](summary.json)
+- 汇总：[summary.json](../../evidence/v4-channel-selection-gate-20261130/summary.json)
 
 ## 判定
 

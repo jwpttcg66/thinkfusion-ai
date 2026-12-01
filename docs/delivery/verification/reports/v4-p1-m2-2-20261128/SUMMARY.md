@@ -6,7 +6,7 @@
   + CDP 9333，暂停后 **SIGKILL** 强退再重启（AGENTS.md §10.2，未使用
   `THINKFUSION_USER_DATA` / `--user-data-dir`）
 - 脚本：`desktop-agent-macos/scripts/verify-v4-p1-m2-2-cdp.mjs`
-- 明细：[EVIDENCE.md](EVIDENCE.md)（43 项判定，0 项未通过）+ 七张截图 + `evidence.json`
+- 明细：[EVIDENCE.md](EVIDENCE.md)（43 项判定，0 项未通过）+ 七张截图 + `../../evidence/v4-p1-m2-2-20261128/evidence.json`
   + `agent-store.before.json` / `context-checkpoints.before.tgz`（真机前的整份用户 journal 与
   检查点目录备份，**不入库**：里面是用户真实任务原文与证据路径，已在 `.gitignore` 里排除，只留本机回滚）
 

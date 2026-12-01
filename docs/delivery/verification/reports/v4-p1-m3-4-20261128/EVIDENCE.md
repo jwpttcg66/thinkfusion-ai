@@ -514,11 +514,11 @@ CDP 的离线模拟只作用于页面目标（2026-11-28 实测：页面离线�
 
 ## 截图
 
-- `01-auto-continue-switch.png`
-- `02-exit-visible.png`
-- `03-continue-round.png`
-- `04-fault-interrupted.png`
-- `05-default-auto-open.png`
-- `06-awaiting-next-round.png`
+- `../../evidence/v4-p1-m3-4-20261128/01-auto-continue-switch.png`
+- `../../evidence/v4-p1-m3-4-20261128/02-exit-visible.png`
+- `../../evidence/v4-p1-m3-4-20261128/03-continue-round.png`
+- `../../evidence/v4-p1-m3-4-20261128/04-fault-interrupted.png`
+- `../../evidence/v4-p1-m3-4-20261128/05-default-auto-open.png`
+- `../../evidence/v4-p1-m3-4-20261128/06-awaiting-next-round.png`
 
-事件原文：`events.after-fault.json`（通道停住到手后的完整事件流）。
+事件原文：`../../evidence/v4-p1-m3-4-20261128/events.after-fault.json`（通道停住到手后的完整事件流）。

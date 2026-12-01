@@ -30,7 +30,7 @@ const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 2400000);
 // 超算一次模型调用实测要 2.5–3 分钟（P0-D 现场），静默超过这个数才算卡住。
 const STALL_POLLS = Number(process.env.P0_STALL_POLLS ?? 100);
 const OUT_DIR = process.env.P0_COMPARE_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-p0-flow-20261128');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-p0-flow-20261128');
 const ROOT = process.env.P0_COMPARE_WS ?? path.join(os.tmpdir(), 'tf-v4-p0-compare');
 const only = process.argv.slice(2);
 

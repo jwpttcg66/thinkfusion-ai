@@ -1,7 +1,7 @@
 # 简单问答结果投影修复真机验收（2026-11-30）
 
 - 结果：9 项判定，9 通过，0 失败
-- 原始数据：[live.json](live.json)
+- 原始数据：[live.json](../../evidence/v4-simple-answer-fix-20261130/live.json)
 - 运行方式：`npm run dev:local`，默认数据目录，CDP 9333
 - 回答源：Ollama 本地模型 `deepseek-r1:14b`（Qoder CLI 当前未验证非交互能力，按规则不借用）
 

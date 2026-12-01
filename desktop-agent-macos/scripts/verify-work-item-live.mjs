@@ -9,7 +9,7 @@ import path from 'node:path';
 import { openApp, createProbe } from './lib/live-harness.mjs';
 
 const OUT_DIR = process.env.WORK_ITEM_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-item5-20261201');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-item5-20261201');
 
 const probe = createProbe({
   name: 'v4-item5-work-item',

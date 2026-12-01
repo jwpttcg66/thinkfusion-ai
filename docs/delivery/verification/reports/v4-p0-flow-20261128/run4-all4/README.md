@@ -6,7 +6,7 @@
   的事件复算补齐；复算口径与逐条指认见 EVIDENCE §7.1。
 - App 起法：`npm run dev:local`（CDP 9333，**默认数据目录**，AGENTS.md §10.2）。
 - 采集命令：
-  `P0_COMPARE_DIR=../docs/delivery/verification/reports/v4-p0-flow-20261128/run4-all4 node scripts/p0-path-compare-live.mjs simple normal complex risky`
+  `P0_COMPARE_DIR=../docs/delivery/verification/evidence/v4-p0-flow-20261128/run4-all4 node scripts/p0-path-compare-live.mjs simple normal complex risky`
 - 批次状态：**不完整，且探针在第四场炸掉**。`compare.json`（exit 钩子写的）只含三场。
 
 | 场 | taskId | 停在哪 | 墙钟 | 事件 | 计划接受轮 | plan.invalid / 写盘轮（复算） |

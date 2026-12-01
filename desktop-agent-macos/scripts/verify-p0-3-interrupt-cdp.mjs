@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { connect, sleep } from './lib/cdp.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'p0-3-shell-interrupt-20261127');
+const OUT_DIR = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'p0-3-shell-interrupt-20261127');
 const STORE = path.join(os.homedir(), 'Library', 'Application Support', 'thinkfusion-ai', 'agent-store.json');
 const PORT = Number(process.env.CDP_PORT ?? 9333);
 const ENDPOINT = `http://127.0.0.1:${PORT}/json`;

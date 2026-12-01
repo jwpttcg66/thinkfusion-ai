@@ -242,13 +242,13 @@
 
 ## 截图
 
-- `01-A-paused-with-checkpoint.png`
-- `02-A-resumed-from-checkpoint.png`
-- `05-A-output-timeline-checkpoint.png`
-- `06-A-conversation-context-notes.png`
-- `03-B-paused-with-unknown-gap.png`
-- `04-B-replanned-with-unknown-gap.png`
-- `07-B-output-timeline-replan.png`
+- `../../evidence/v4-p1-m2-2-20261128/01-A-paused-with-checkpoint.png`
+- `../../evidence/v4-p1-m2-2-20261128/02-A-resumed-from-checkpoint.png`
+- `../../evidence/v4-p1-m2-2-20261128/05-A-output-timeline-checkpoint.png`
+- `../../evidence/v4-p1-m2-2-20261128/06-A-conversation-context-notes.png`
+- `../../evidence/v4-p1-m2-2-20261128/03-B-paused-with-unknown-gap.png`
+- `../../evidence/v4-p1-m2-2-20261128/04-B-replanned-with-unknown-gap.png`
+- `../../evidence/v4-p1-m2-2-20261128/07-B-output-timeline-replan.png`
 
 ## 中断原因
 

@@ -19,7 +19,7 @@ import { connect, findAppTarget, sleep } from './lib/cdp.mjs';
 
 const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const OUT_DIR = process.env.P0_ROUTING_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-p0-routing-20261130');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-p0-routing-20261130');
 const TIMEOUT_MS = Number(process.env.P0_ROUTING_TIMEOUT_MS ?? 600_000);
 // IPC 调用本身只该花秒级；长耗时留给下面的状态轮询，避免一次 evaluate 挂死整批证据。
 const EVAL_TIMEOUT_MS = Number(process.env.P0_ROUTING_EVAL_TIMEOUT_MS ?? 60_000);

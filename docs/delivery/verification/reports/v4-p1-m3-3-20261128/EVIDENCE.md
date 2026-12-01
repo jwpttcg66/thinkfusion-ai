@@ -390,8 +390,8 @@
 
 ## 截图
 
-- `01-budget-append-from-ui.png`
-- `02-budget-exhausted-pause.png`
-- `03-budget-extended-resumed.png`
+- `../../evidence/v4-p1-m3-3-20261128/01-budget-append-from-ui.png`
+- `../../evidence/v4-p1-m3-3-20261128/02-budget-exhausted-pause.png`
+- `../../evidence/v4-p1-m3-3-20261128/03-budget-extended-resumed.png`
 
-事件原文：`events.after-budget-exhausted.json`（超限暂停到手后的完整事件流）。
+事件原文：`../../evidence/v4-p1-m3-3-20261128/events.after-budget-exhausted.json`（超限暂停到手后的完整事件流）。

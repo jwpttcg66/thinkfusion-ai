@@ -200,14 +200,14 @@
 
 ## 截图
 
-- `01-idle-decision-goal-card.png`
+- `../../evidence/v4-p1-m3-2-20261128/01-idle-decision-goal-card.png`
 
-事件原文：`events.after-idle.json`（A 段三条判定到手后）、`events.after-stop.json`（停下等人的那条）、
+事件原文：`../../evidence/v4-p1-m3-2-20261128/events.after-idle.json`（A 段三条判定到手后）、`../../evidence/v4-p1-m3-2-20261128/events.after-stop.json`（停下等人的那条）、
 `events.raised-threshold.json`（B 段阈值热切后的第 4 条）；判定单条原文见 `decision-*.json`。
 
 ---
 
-## 本文件生成之后手工更正（2026-11-28，逐条与 evidence.json 对得上）
+## 本文件生成之后手工更正（2026-11-28，逐条与 ../../evidence/v4-p1-m3-2-20261128/evidence.json 对得上）
 
 上面这份正文由脚本在第 5 次真机结束时写出，其中三句与实况不符，就地更正（不改机器生成的正文，避免把当时的判定快照改掉）：
 
@@ -216,10 +216,10 @@
    `evidence.cleanup` 只有第 1 具 `7af5a428` 的回执。已在 16:0x 另起一次短生命周期 dev 实例，走产品自己的
    `cancelTask` + `deleteTask` 删除，核对结果：store 内任务 0 条、`context-checkpoints/owners/agent-task` 为空。
    脚本已把汇总行改为由删除回执算出「N/M 具已删除」并在缺回执时点名任务，不再写死这句。
-2. **`events.raised-threshold.json` 不存在**（目录里只有 `events.after-idle.json` 与 `events.after-stop.json`，
+2. **`events.raised-threshold.json` 不存在**（目录里只有 `../../evidence/v4-p1-m3-2-20261128/events.after-idle.json` 与 `../../evidence/v4-p1-m3-2-20261128/events.after-stop.json`，
    两者都是 A 段静默期后抓的同一份 267 条事件）。B 段一条判定都没新增：`resumeRepair` 被拒
    「这一轮已经完成全部检查，不需要继续修复」，所以「阈值热切后不再拦」这一段现场没有证据，
-   `evidence.json` 里也没有 `bBlocked` 字段——那次运行跑的是快败逻辑之前的脚本版本（进程启动时已加载旧代码）。
+   `../../evidence/v4-p1-m3-2-20261128/evidence.json` 里也没有 `bBlocked` 字段——那次运行跑的是快败逻辑之前的脚本版本（进程启动时已加载旧代码）。
 3. **「中途只改配置文件不重启」这句只对 B 段成立**。A 段的 1/1 是在 `startDev` **之前**写的，
    进程一起来就带着这份配置，因此本轮**证不到**「阈值热生效」；B 段的 99/99 确实是运行中写的，但之后没有新判定
    落进事件流，也就没有事件里的阈值可以对照。脚本已把 1/1 的写入挪到「渲染进程连上之后」并加时间戳断言

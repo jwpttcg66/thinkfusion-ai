@@ -27,7 +27,7 @@ const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const MODE = process.env.ACCOUNTING_MODE ?? 'qoder';
 const TIMEOUT_MS = Number(process.env.ACCOUNTING_TIMEOUT_MS ?? (MODE === 'qoder' ? 1_800_000 : 360_000));
 const OUT_DIR = process.env.ACCOUNTING_OUT_DIR
-  ?? path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'v4-goal-first-flow-20261130', MODE);
+  ?? path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'v4-goal-first-flow-20261130', MODE);
 const WORKSPACE = path.join(os.tmpdir(), `tf-goal-first-${MODE}-${String(Date.now())}`);
 const TITLE = `V4 目标优先真机探针（${MODE}）`;
 

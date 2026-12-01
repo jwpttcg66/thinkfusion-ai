@@ -429,7 +429,7 @@ L3 的 `fs.remove` 计划仍未面世，P0-A04/A07 的真机正向样本继续�
 
 ```bash
 # 采集（需先 npm run dev:local，CDP 9333；run5 起逐场单独跑，避免长跑被命令超时腰斩）
-P0_COMPARE_DIR=../docs/delivery/verification/reports/v4-p0-flow-20261128/run6-fixproof \
+P0_COMPARE_DIR=../docs/delivery/verification/evidence/v4-p0-flow-20261128/run6-fixproof \
 P0_COMPARE_WS=/tmp/tf-v4-p0-compare-run6 P0_READ_TIMEOUT_MS=120000 P0_STALL_POLLS=140 \
 node scripts/p0-path-compare-live.mjs normal
 

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { openApp, createProbe } from './lib/live-harness.mjs';
 
 const OUT_DIR = process.env.PLAN_DEBUG_DIR
-  ?? path.resolve('../docs/delivery/verification/reports/v4-p0-04-20261130/plan-debug');
+  ?? path.resolve('../docs/delivery/verification/evidence/v4-p0-04-20261130/plan-debug');
 const WS = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-plan-invalid-'));
 const PROBE_TEXT = '只读列出工作区 src 目录下的文件名与各自行数，结论直接给清单。不要新建或修改任何文件。';
 

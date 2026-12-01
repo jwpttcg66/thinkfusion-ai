@@ -5,7 +5,7 @@
 - 环境：默认数据目录 `~/Library/Application Support/thinkfusion-ai`，`electron-vite dev`
   + CDP 9333（AGENTS.md §10.2，未使用 `THINKFUSION_USER_DATA` / `--user-data-dir`）
 - 脚本：`desktop-agent-macos/scripts/verify-v4-p1-m2-1-cdp.mjs`
-- 明细：[EVIDENCE.md](EVIDENCE.md)（19 项判定，0 项未通过）+ 三张截图 + `evidence.json`
+- 明细：[EVIDENCE.md](EVIDENCE.md)（19 项判定，0 项未通过）+ 三张截图 + `../../evidence/v4-p1-m2-1-20261128/evidence.json`
   + `agent-store.before-strip.json`（抹指针前的整份 store 备份，**不入库**：里面是用户真实
     journal 原文，已在 `.gitignore` 里排除，只留本机用于回滚）
 

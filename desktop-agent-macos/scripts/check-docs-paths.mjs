@@ -11,6 +11,7 @@
  *   2. `spec` 目录里不许有 `evidence`（契约规范与验收证据分开）。
  *   3. `delivery/verification/{reports,evidence}` 下面必须再有一层主题目录，
  *      不许把证据直接写到这两层根上，且主题目录必须已经存在。
+ *   4. `reports/` 只放人写的 `.md`：脚本的默认产物必须写 `evidence/<场景>/`。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -98,6 +99,11 @@ export function violations(entries, docsDir = DOCS) {
       }
       if (isThemeDir && !fs.existsSync(path.join(docsDir, 'delivery', 'verification', third, theme))) {
         problems.push(`${where} → verification/${third}/${theme} 不存在，先建目录再指过来`);
+        continue;
+      }
+      const tail = entry.segments.slice(3).join('/');
+      if (third === 'reports' && /\.(json|png|log|diff|txt)$/i.test(tail)) {
+        problems.push(`${where} → reports/ 只放人写的 .md，产物写 evidence/${theme}/`);
       }
     }
   }
@@ -123,6 +129,8 @@ test('守卫能抓住旧目录、spec/evidence、证据根写入和主题名拼�
     [{ segments: ['spec', 'evidence', 'x'] }, 'spec/evidence'],
     [{ segments: ['delivery', 'verification', 'evidence', 'X.json'], dynamic: false }, '缺少主题目录'],
     [{ segments: ['delivery', 'verification', 'evidence', 'typo'], dynamic: false }, '先建目录'],
+    [{ segments: ['delivery', 'verification', 'reports', 'theme', 'live.json'], dynamic: false }, '只放人写的 .md'],
+    [{ segments: ['delivery', 'verification', 'reports', 'theme', 'README.md'], dynamic: false }, null],
     [{ segments: ['delivery', 'verification', 'evidence', 'theme', 'X.json'], dynamic: false }, null],
     [{ segments: ['delivery', 'verification', 'reports'], dynamic: true }, null],
   ];

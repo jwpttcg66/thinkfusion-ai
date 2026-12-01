@@ -7,7 +7,7 @@
 - 数据目录：默认 `~/Library/Application Support/thinkfusion-ai`；未提供 `THINKFUSION_USER_DATA`，未复制用户数据。
 - 数据隔离：脚本只按探针标题 `V4M1执行历史探针` 清理旧探针，验收后取消并删除本轮探针；用户任务数前后一致（0 → 0）。
 - 验收脚本：`desktop-agent-macos/scripts/verify-v4-p1-m1-cdp.mjs`
-- 证据：[EVIDENCE.md](EVIDENCE.md) / [evidence.json](evidence.json) / 5 张截图。本目录记录的是最后一次全绿复跑（探针 `2b0a189a` + 同目标 `38be442b`，50 项判定 0 失败）；上一轮 `514d0787` 同样全绿，再往前 `b4ed7aee` 有 1 项红（红因是脚本基准写错，见「过程中修掉的脚本口径错误」）。失败轮次的结论也留在正文里，没有抹掉。
+- 证据：[EVIDENCE.md](EVIDENCE.md) / [evidence.json](../../evidence/v4-p1-m1-20261127/evidence.json) / 5 张截图。本目录记录的是最后一次全绿复跑（探针 `2b0a189a` + 同目标 `38be442b`，50 项判定 0 失败）；上一轮 `514d0787` 同样全绿，再往前 `b4ed7aee` 有 1 项红（红因是脚本基准写错，见「过程中修掉的脚本口径错误」）。失败轮次的结论也留在正文里，没有抹掉。
 
 ## 场景①　M1-1 执行历史：同一 Task 下多条执行各自可见
 
@@ -18,7 +18,7 @@
   - 第 2 轮（`execution_report`）没有执行报告，投影写成 `outcome=null` + `steps.unknown=true`，界面显示「未收口」而不是 0 次失败；成员列表保留一条「未记录成员」，缺字段没有被抹平成 0 或省略。
   - 第 3 轮 `plan_repair` 拿到 `partial`（2 步 1 完成 1 失败），两条失败原因如实带出：`TOOL_ERROR: 这次执行没有关联会话，无法使用会话级能力`、`goal.get: 这次执行没有关联会话，无法使用会话级能力`。
   - 输入类型如实区分 `user_prompt / execution_report / plan_repair`；三条执行共用同一个 `runId`，即这是同一次连续执行的续跑，不是三次独立运行。
-  - 界面（统计页）与投影同时刻一致：卡片头「执行历史 3 次执行 · 1 次失败」，`.exec-item` 3 条 = 投影 3 条。截图 [01-execution-history.png](01-execution-history.png)。
+  - 界面（统计页）与投影同时刻一致：卡片头「执行历史 3 次执行 · 1 次失败」，`.exec-item` 3 条 = 投影 3 条。截图 [01-execution-history.png](../../evidence/v4-p1-m1-20261127/01-execution-history.png)。
   - 第 2 条及以后的执行由目标驱动闭环自己续出来，`loopActions` 为空——脚本没有调用 `resumeRepair`、没有放行审批、没有代替用户回答澄清。
 - 历轮对照：首轮 `6a8b9375` 拿到 4 条执行（第 2/3 轮无报告、第 4 轮 `plan_repair` 为 `partial`）；影响面分账后的复跑 `0a429d96` 拿到 2 条都带报告；`514d0787` 拿到 3 条（第 3 轮 `plan_repair / completed`、6 步全完成）。各轮差别在闭环自己续了几轮、拿到什么报告，不在投影口径——每一轮都只如实记录当轮拿得到的来源。
 - 顺带观察到的运行时问题（不属 M1 范围，未改）：探针工作流在云端档由模型主导执行时，会话级步骤（`goal.get` / `session.search` / `team.task.list` 等）报「这次执行没有关联会话」而停在 `pending`/`failed`；台账如实显示，但这些未收口步骤会整批进入目标变更的受影响清单（最后一轮 `impacted=9` 里有 7 条就是它们）。规划质量与会话绑定是两件事，都要单独查。
@@ -31,7 +31,7 @@
   - 未绑定目标的任务落进「未绑定目标」桶并排在最后。
 - 阻断项及其解除（这是本轮的主要工作）：首两轮真机只能验到分组渲染，因为现网数据里没有任何两条任务共用一个 `goalId`——代码里没有把新任务绑到既有 `goalId` 的写入路径（`task-manager.create` 一律写 `goal:<taskId>`），「同一 Goal 下 ≥2 Task」在界面产生不出来。根因是目标口径当时只存在于各任务自己的契约里，没有一个可被多条任务指向的实体。
 - 修法：`store.goals` 新增目标实体（journal `version` 仍为 1，靠可选字段让老数据直接读通，不写迁移脚本），实体持有版本与成功标准，任务上的契约降级为快照；读不到实体时按既有 `groupTasksByGoal` 口径懒迁移（取该目标下版本最高的契约派生），不批量刷盘、不凭空造版本，`listGoals` 只报仍有绑定任务的 goal。新建链路接受 `goalId/goalVersion/goalCriteria`，界面在目标契约卡上加「在此目标下新建任务」入口。
-- 解除后的实测（探针 `2b0a189a` + `38be442b`）：`live-two-tasks-one-goal` 通过——第二条挂在 `goal:2b0a189a` 下；侧栏同一分组里 2 条任务；`second-task-inherits-goal / -version / -criteria` 三条继承断言全部通过；`store.goals` 落盘 `version:2` 带标准。截图 [02-sidebar-goal-grouping.png](02-sidebar-goal-grouping.png)（分组里两条）、[05-create-in-goal.png](05-create-in-goal.png)（表单展开那一刻）。
+- 解除后的实测（探针 `2b0a189a` + `38be442b`）：`live-two-tasks-one-goal` 通过——第二条挂在 `goal:2b0a189a` 下；侧栏同一分组里 2 条任务；`second-task-inherits-goal / -version / -criteria` 三条继承断言全部通过；`store.goals` 落盘 `version:2` 带标准。截图 [02-sidebar-goal-grouping.png](../../evidence/v4-p1-m1-20261127/02-sidebar-goal-grouping.png)（分组里两条）、[05-create-in-goal.png](../../evidence/v4-p1-m1-20261127/05-create-in-goal.png)（表单展开那一刻）。
 
 ## 场景③　M1-3 目标变更影响面确认
 
@@ -40,7 +40,7 @@
   - 把标准删到 1 条（即删除既有标准）判为 `change`、`requiresUserConfirmation=true`、`nextVersion=v2`，且确认前任务 `goalVersion` 保持 v1，没有偷抬版本。
   - `goal.revision.pending` 事件落库并带原文：`reason=目标变更影响 9 个未完成任务；已完成且不受影响的成果可继承`、`impactedTaskIds` 9 条、`nextVersion=2`；确认卡显示「目标变更待确认 v1 → v2 · 确认前不抬版本、不改任务」。
   - 影响面呈现按「可执行步骤 / 任务级节点」分账，这一轮两类同时非零：卡片顶行「受影响 9 条： 可执行步骤 7 条，任务级节点 2 条。」与事件数字一致，步骤行逐条列出 `goal.get`/`session.search`/`team.task.list`/`job.list`/`schedule.list`/`fs.tree`，节点折成一行「另有 2 条任务级节点（任务本体 / 执行计划组） · 就绪，随下属步骤一起重规划」，步骤列表里不再出现同名「执行计划」。事件本身没改，折叠只发生在呈现层。
-  - 点「确认变更」后 `goalVersion` 抬到 v2，刷新后卡片不再出现；「暂不变更」不写库，卡片留在原地。截图 [03-goal-revision-pending.png](03-goal-revision-pending.png)、[04-goal-revision-confirmed.png](04-goal-revision-confirmed.png)（截图取的是对话页，确认卡在工作台下方未入镜，卡片文案以 `evidence.json` 的 `confirmCard` 原文为准）。
+  - 点「确认变更」后 `goalVersion` 抬到 v2，刷新后卡片不再出现；「暂不变更」不写库，卡片留在原地。截图 [03-goal-revision-pending.png](../../evidence/v4-p1-m1-20261127/03-goal-revision-pending.png)、[04-goal-revision-confirmed.png](../../evidence/v4-p1-m1-20261127/04-goal-revision-confirmed.png)（截图取的是对话页，确认卡在工作台下方未入镜，卡片文案以 `../../evidence/v4-p1-m1-20261127/evidence.json` 的 `confirmCard` 原文为准）。
 - 历轮对照：`0a429d96` 那轮是「受影响 2 条＝0 步骤 + 2 节点」，只验到折叠一侧；`2b0a189a` 这轮两类都有，分账两侧才算都验过。
 - 新暴露的观察（不属 M1-3，未改）：多轮里步骤已进入终态或被判为可继承，但 `wt-work-*`/`wt-group-*` 汇总节点的状态仍是 `ready`——汇总节点没有从下属步骤收敛，所以「计划已全部做完」的任务重规划时仍会把两个节点列进受影响清单。属状态收敛问题，应单独排。
 
@@ -61,7 +61,7 @@
 3. 执行历史卡按 `textContent.includes('执行历史')` 找 `.card`，命中了别的卡片。现按卡片自己的 `<h2>` 精确匹配。
 4. 场景④ 的规划源探法写死了网页通道（探 DeepSeek 页面是否就绪）。按 §9.1 之后这属于跨类借用，现按执行档分流：网页/混合档才探页面，云端/本地档改探 `getExecutionOptions()` 的 `debateCandidates`（那份名单把网页、Provider、CLI 都按 id 真探一次 available，正对应「这一轮能不能真的问它」），并把本轮执行档记进证据。
 5. `second-task-inherits-criteria` 在探针 `b4ed7aee` 那轮判红，写的是「第二条的标准要和第一条的 `goalCriteria` 一致」。但第一条是目标的来源，它的标准存在契约里，`task.goalCriteria` 这个快照字段按实现只在「绑定到既有目标」时才写（`orchestrator.ts:412`），所以第一条当场是 `null`、第二条是 1 条——断言拿错了基准，把正确的继承行为当成缺陷。现改为以目标实体为继承基准（实体还没落盘时退回第一条的契约标准），并把「第一条快照字段为空」这件事作为事实写进证据而不是判红。
-6. 截图取图时机错：`02-sidebar-goal-grouping.png` 拍在侧栏只有一条任务的时刻，结果与 `01-execution-history.png` 字节完全相同（哈希一致），等于没有独立证据。现把 02 改拍在「同目标分组里 2 条」那一刻、05 改拍在表单展开时；修完复跑（`2b0a189a`）五张截图哈希互不相同。
+6. 截图取图时机错：`../../evidence/v4-p1-m1-20261127/02-sidebar-goal-grouping.png` 拍在侧栏只有一条任务的时刻，结果与 `../../evidence/v4-p1-m1-20261127/01-execution-history.png` 字节完全相同（哈希一致），等于没有独立证据。现把 02 改拍在「同目标分组里 2 条」那一刻、05 改拍在表单展开时；修完复跑（`2b0a189a`）五张截图哈希互不相同。
 
 另外，第一次跑抛错时清理逻辑被跳过，探针任务 `19f60921` 留在默认数据目录；现已把清理放进 `finally`，后续起跑时先按探针标题清掉遗留，收尾任务数 0 → 0。
 

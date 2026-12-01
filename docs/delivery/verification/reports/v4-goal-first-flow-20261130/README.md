@@ -9,7 +9,7 @@
 
 ## 云端 Provider 探针
 
-- 最终汇总：[cloud/summary.json](cloud/summary.json)
+- 最终汇总：[summary.json](../../evidence/v4-goal-first-flow-20261130/cloud/summary.json)
 - 14 项判定全部通过，`error=null`。
 - 第一跳实际输入 55 字符，SHA-256 与用户问题逐字一致；`goal_analysis` 21.414 秒。
 - 第一跳真实回复先落 `round.answer`，第二跳 `planning` 随后开始，66.090 秒；第二跳 `leadResponseHash` 与第一跳回复哈希一致。
@@ -19,7 +19,7 @@
 
 ## Qoder CLI 探针
 
-- 最终汇总：[qoder/summary.json](qoder/summary.json)
+- 最终汇总：[summary.json](../../evidence/v4-goal-first-flow-20261130/qoder/summary.json)
 - 14 项判定全部通过，`error=null`。
 - 第一跳实际输入 295 字符，SHA-256 与用户问题逐字一致；`goal_analysis` 82.554 秒。
 - 第二跳 `planning` 75.576 秒，`leadResponseHash` 对得上第一跳真实回复；后续方案评审、辩论与执行审核均使用原 Qoder CLI 来源。

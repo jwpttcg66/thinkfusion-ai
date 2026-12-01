@@ -546,7 +546,7 @@ Task DAG 与动态调度、Execution 独立生命周期、Evidence 与 Goal Comp
 
 - 自动化：typecheck、P0 相关脚本与 `npm run verify`。
 - 真机：默认数据目录、干净重启后新建设计任务，F2 必须出现 `review.ready backend=model` → `review.disposition` → `cycle.decision.created`。
-- 真机证据目录：`docs/delivery/verification/reports/v4-p0-r-closure-20261129/`。
+- 真机证据目录：`docs/delivery/verification/evidence/v4-p0-r-closure-20261129/`。
 - 仍归 P1：A03 的 L2 多文件写盘采集、A08 的“按审核意见修到完成”、任务级 token/调用记账、Deep 输出长度调优。
 - 用户 2026-11-29 指示：P0 完成并合入 `main` 后进入 P1；≥2 小时无人值守长跑暂时不跑。
 

@@ -7,11 +7,11 @@
   `--user-data-dir`）
 - 脚本：`desktop-agent-macos/scripts/verify-v4-p1-m3-1-cdp.mjs`
 - 明细：[EVIDENCE.md](EVIDENCE.md)（21 项判定，0 项未通过）+ 截图
-  `01-goal-card-cycle-decision.png` + `evidence.json` + 两轮判定原文
-  （`decision-1.json` / `decision-2.json`）+ 事件流原文与 diff（`events.after-decision-*.json`、
-  `event-stream.diff`）+ 投影读数（`projection-digest.json`）
+  `../../evidence/v4-p1-m3-1-20261128/01-goal-card-cycle-decision.png` + `../../evidence/v4-p1-m3-1-20261128/evidence.json` + 两轮判定原文
+  （`../../evidence/v4-p1-m3-1-20261128/decision-1.json` / `../../evidence/v4-p1-m3-1-20261128/decision-2.json`）+ 事件流原文与 diff（`events.after-decision-*.json`、
+  `../../evidence/v4-p1-m3-1-20261128/event-stream.diff`）+ 投影读数（`../../evidence/v4-p1-m3-1-20261128/projection-digest.json`）
 - 备份：`agent-store.before.json`（真机前的整份用户 store，**不入库**：里面是用户真实任务原文
-  与证据路径，已在 `.gitignore:51` 排除，只留本机回滚）
+  与证据路径，已在 `.gitignore` 排除，只留本机回滚）
 - 离线闸门：`npm run verify`（typecheck + 59 项回归脚本）退出 0，其中新增的
   `npm run test:cycle-decision` 21 项全过
 
@@ -66,7 +66,7 @@
 | 证据可追 | `file:` 两条在磁盘上存在、`cmd:` 两条退出码与报告一致（0 与 3）、`evidence:` 逐段对上真实任务/轮次/标准 |
 | progress 反算一致 | 用事件里的上一份 + 本轮报告指纹 + 未满足标准集合重算，逐字段相同（`repeated 0 / criteriaStreak 0 / repeatLimit 2 / criterionStalled false`） |
 | 落点与行为对得上 | `open_next_round` 之后出现新 `round.started`；`finish_completed` 之后出现 `task.completed` |
-| 事件流 diff 存证 | 两轮之间新增 95 行、移除 1 行，落在 `event-stream.diff`（4.8K） |
+| 事件流 diff 存证 | 两轮之间新增 95 行、移除 1 行，落在 `../../evidence/v4-p1-m3-1-20261128/event-stream.diff`（4.8K） |
 | 界面看得到判定落点 | 「最近一次周期判定：COMPLETE · 按完成收尾｜执行、验证和目标标准均已满足」，与最新事件逐字对齐；下一步行引用判定 reason 原文 |
 
 ## 本轮真机跑出来的两个问题，都是**验收脚本自己错**，不是产品

@@ -20,7 +20,7 @@
 
 3. **样本不落盘**
    - 不保存原始事件 JSON、截图、任务正文或会话正文。
-   - 只保存 `qoder/summary.json` 与 `cloud/summary.json` 的判定汇总。
+   - 只保存 `../../evidence/v4-p1-model-accounting-20261130/qoder/summary.json` 与 `../../evidence/v4-p1-model-accounting-20261130/cloud/summary.json` 的判定汇总。
    - 每个探针结束后自动删除任务、会话和临时工作区；验收前也清理本任务遗留探针。
 
 ## 结果
@@ -33,5 +33,5 @@
 Qoder 覆盖 `planning`、`plan_review_lead`、`debate_analysis`、`debate_challenge`、`debate_response`、`execution_review`。
 两个探针的任务与会话均已自动删除，只保留判定汇总：
 
-- `qoder/summary.json`
-- `cloud/summary.json`
+- `../../evidence/v4-p1-model-accounting-20261130/qoder/summary.json`
+- `../../evidence/v4-p1-model-accounting-20261130/cloud/summary.json`

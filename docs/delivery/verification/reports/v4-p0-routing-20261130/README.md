@@ -1,7 +1,7 @@
 # V4 P0-01 路由整改真机验收（2026-11-30）
 
 - 结果：27 项判定，27 通过，0 失败
-- 原始数据：[live.json](live.json)
+- 原始数据：[live.json](../../evidence/v4-p0-routing-20261130/live.json)
 - 运行方式：`npm run dev:local`（ThinkFusion Dev + CDP 9333，默认数据目录）
 - 时间窗：`2026-11-30T07:50:06.772Z` → `2026-11-30T07:51:09.295Z`
 - 回答源：Qoder CLI `qoder`，版本 `1.1.101`（只读可用性与版本，不改用户设置）
@@ -43,7 +43,7 @@
 
 探针在同一默认数据目录内完成，结束时删除了本次会话并删除临时夹具
 `/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-p0-routing-3KRolW`；
-`live.json` 的 `cleanup` 段逐项记录 `deleted:true / removed:true`。
+`../../evidence/v4-p0-routing-20261130/live.json` 的 `cleanup` 段逐项记录 `deleted:true / removed:true`。
 没有设置 `THINKFUSION_USER_DATA`，没有复制用户数据目录。
 
 ## 边界

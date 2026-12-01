@@ -2,7 +2,7 @@
 
 - 日期：2026-12-01
 - 基线：`main@17b7c78`（第4项合入点）+ 本任务分支 `v4/item5-analysis-products`
-- 证据：`live.json`（16 项判定，0 未通过）+ 本文件
+- 证据：`../../evidence/v4-item5-analysis-products-20261201/live.json`（16 项判定，0 未通过）+ 本文件
 - 口径：默认数据目录，附着单个 `dev:local` 实例（CDP 9333），不隔离用户数据；探针自建会话由公共 harness 收尾删除并复查
 
 ## 要验什么
