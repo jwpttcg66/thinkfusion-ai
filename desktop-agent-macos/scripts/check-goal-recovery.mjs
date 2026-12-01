@@ -69,6 +69,22 @@ test('目标版本变化或任务树仍绑旧版本时要求重规划', () => {
   assert.match(tasks.reasons.join('\n'), /v1.*v2/);
 });
 
+test('目标变更后已完成且不受影响的子任务保留原版本，不强制重打版本也不阻塞恢复', () => {
+  const result = reconcileGoalContractOnResume({
+    goalId: 'goal:w1',
+    goalVersion: 3,
+    contract: contract({ goalVersion: 3, criteria: [createGoalCriterion({
+      goalId: 'goal:w1', goalVersion: 3, criterionId: 'c1', description: '缺少 token 返回 401',
+      source: 'USER_EXPLICIT', verificationMethod: 'test', acceptanceThreshold: '通过', updatedAt: 1
+    })] }),
+    tasks: [
+      { goalId: 'goal:w1', goalVersion: 2, status: 'completed' },
+      { goalId: 'goal:w1', goalVersion: 3, status: 'ready' }
+    ]
+  });
+  assert.equal(result.status, 'ok');
+});
+
 test('当前目标标准未进入契约时要求重规划', () => {
   const result = reconcileGoalContractOnResume({
     goalId: 'goal:w1',

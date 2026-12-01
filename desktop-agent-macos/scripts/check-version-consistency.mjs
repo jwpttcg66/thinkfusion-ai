@@ -61,6 +61,17 @@ test('任务树绑定旧目标：即使目标本身没变，也要重规划', ()
   assert.deepEqual(result.inheritable, ['goal']);
 });
 
+test('目标变更后已完成且不受影响的子任务保留原版本，不误判为旧目标计划', () => {
+  const result = checkVersionChain({
+    ...base,
+    goal: { goalId: 'goal:1', version: 3 },
+    workTask: { workId: 'inherited-done', goalVersion: 2, status: 'completed' },
+    current: { goalVersion: 3 }
+  });
+  // 已完成子任务不应产生「任务树绑定旧目标」问题。
+  assert.ok(!result.issues.some(issue => issue.layer === 'worktask'));
+});
+
 test('上下文过期（目标没变）：只要求刷新，已通过的子任务结论仍可继承', () => {
   const result = checkVersionChain({
     ...base,

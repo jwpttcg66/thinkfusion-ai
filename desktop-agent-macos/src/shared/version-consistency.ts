@@ -24,7 +24,7 @@ export interface VersionIssue {
 export interface VersionChainInput {
   goal?: { goalId: string; version: number } | null;
   /** 任务树里实际绑定的目标版本（取各子任务的最大值）。 */
-  workTask?: { workId: string; goalVersion?: number } | null;
+  workTask?: { workId: string; goalVersion?: number; status?: string } | null;
   eco?: {
     contextVersion: number;
     goalVersion?: number;
@@ -73,7 +73,10 @@ export function checkVersionChain(input: VersionChainInput): VersionConsistency 
       expired.add('goal');
     }
     const workVersion = input.workTask?.goalVersion;
-    if (workVersion !== undefined && workVersion !== goal.version) {
+    // 已完成且不受影响的子任务结论可以继承：它保留原版本，但不参与“还能不能跑旧步骤”的判定。
+    // 只放行 completed；blocked/failed/cancelled/skipped 等仍需重新规划或恢复。
+    const workTaskInheritable = input.workTask?.status === 'completed';
+    if (workVersion !== undefined && workVersion !== goal.version && !workTaskInheritable) {
       issues.push({
         layer: 'worktask',
         id: input.workTask!.workId,
@@ -195,7 +198,7 @@ export interface ResumeVersionSources {
 export function buildResumeVersionChainInput(input: {
   task: { taskId: string; goalId?: string; goalVersion?: number };
   events: readonly AgentEvent[];
-  workTasks: readonly { workTaskId: string; goalVersion?: number }[];
+  workTasks: readonly { workTaskId: string; goalVersion?: number; status?: string }[];
   ecoRef?: {
     contextVersion: number;
     goalVersion?: number;
@@ -222,7 +225,9 @@ export function buildResumeVersionChainInput(input: {
     ? latestContract.contract.goalVersion
     : recordedGoalVersion;
 
+  // 已完成且不受影响的子任务保留原版本，但不让它把“任务树最大绑定版本”拉低/污染当前判定。
   const boundGoalVersions = input.workTasks
+    .filter(item => item.status !== 'completed')
     .map(item => item.goalVersion)
     .filter((item): item is number => typeof item === 'number');
 
