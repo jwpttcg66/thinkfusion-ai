@@ -22,7 +22,7 @@ const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const WORKSPACE = process.argv[2] ?? path.join(os.tmpdir(), 'tf-v3-cb-live');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 420000);
 const REPORT = process.env.CB_REPORT
-  ?? path.resolve('../docs/delivery/verification/evidence/V3-COLLAB-BUDGET-LIVE.json');
+  ?? path.resolve('../docs/delivery/verification/evidence/collaboration-budget/V3-COLLAB-BUDGET-LIVE.json');
 
 fs.mkdirSync(WORKSPACE, { recursive: true });
 fs.writeFileSync(path.join(WORKSPACE, 'readme.txt'), 'cb-live-readme\n');

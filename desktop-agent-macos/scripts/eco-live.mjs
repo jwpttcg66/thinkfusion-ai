@@ -12,7 +12,7 @@ const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const WORKSPACE = process.argv[2] ?? path.join(os.tmpdir(), 'tf-v3-eco-live');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 420000);
 const REPORT = process.env.ECO_REPORT
-  ?? path.resolve('../docs/delivery/verification/evidence/V3-GOAL-TDL-ECO-LIVE.json');
+  ?? path.resolve('../docs/delivery/verification/evidence/goal-tdl-eco/V3-GOAL-TDL-ECO-LIVE.json');
 const PROMPT = process.env.ECO_PROMPT
   ?? '只读列出工作区根目录文件名，结论写出文件名即可，不要改文件。';
 

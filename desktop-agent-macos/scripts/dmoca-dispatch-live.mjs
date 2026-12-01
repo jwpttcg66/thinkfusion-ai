@@ -17,7 +17,7 @@ const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9346/json';
 const WORKSPACE = process.argv[2] ?? path.join(os.tmpdir(), 'tf-dmoca-live');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 420000);
 const REPORT = process.env.DMOCA_REPORT
-  ?? path.resolve('../docs/delivery/verification/evidence/V3-P0-DMOCA-DISPATCH-LIVE.json');
+  ?? path.resolve('../docs/delivery/verification/evidence/dmoca/V3-P0-DMOCA-DISPATCH-LIVE.json');
 
 fs.rmSync(WORKSPACE, { recursive: true, force: true });
 fs.mkdirSync(WORKSPACE, { recursive: true });

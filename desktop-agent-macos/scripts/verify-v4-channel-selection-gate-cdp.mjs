@@ -17,7 +17,7 @@ import { connect, sleep } from './lib/cdp.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9333/json';
 const OUT_DIR = process.env.CHANNEL_GATE_OUT_DIR
-  ?? path.join(ROOT, '..', 'docs', 'implementation', 'acceptance', 'v4-channel-selection-gate-20261130');
+  ?? path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'reports', 'v4-channel-selection-gate-20261130');
 const evidence = {
   startedAt: new Date().toISOString(),
   endpoint: ENDPOINT,

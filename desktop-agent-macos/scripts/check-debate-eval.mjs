@@ -2,7 +2,7 @@
  * 辩论质量门槛 + 基准集评测（任务书 §14 / Phase 5）。
  *
  * 跑法：
- *   npm run quality:debate              # 达标检查 + 报告写 docs/reports/
+ *   npm run quality:debate              # 达标检查 + 报告写 docs/delivery/verification/evidence/debate-quality/
  *   npm run test:debate-eval            # 同上，但报告只写 out-test/
  *
  * 两个层次，别混：
@@ -31,7 +31,7 @@ import { LABELED_CASES } from './fixtures/debate-labels.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
 const REPORT = process.env.TF_REPORT === '1'
-  ? path.resolve(ROOT, '..', 'docs', 'reports', 'DEBATE_QUALITY.md')
+  ? path.resolve(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'debate-quality', 'DEBATE_QUALITY.md')
   : path.resolve(ROOT, 'out-test', 'DEBATE_QUALITY.md');
 
 /** 回放一场：第 i 轮用 `rounds[i]` 里录好的话，引用链接按用例给。 */

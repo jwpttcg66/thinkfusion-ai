@@ -1,8 +1,10 @@
 # 验收报告
 
 验收报告记录特定任务、代码基线和场景；不能替代当前状态板，也不能把一个场景的通过外推为
-整项能力已完成。当前状态以 [STATUS.md](../../STATUS.md) 为准，原始 JSON / 截图 / CDP 记录见
-[evidence/README.md](../evidence/README.md)。
+整项能力已完成。当前状态以 [STATUS.md](../../STATUS.md) 为准。
+
+每个场景目录里除报告外还有这次运行的原始产物（`live.json`、截图、`dev.log`），报告用相对
+路径引用它们；没有对应报告、按能力主题归档的历史证据在 [evidence/README.md](../evidence/README.md)。
 
 ## 专项能力
 

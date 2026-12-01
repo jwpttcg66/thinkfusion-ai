@@ -16,7 +16,7 @@ const ENDPOINT = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9345/json';
 const WORKSPACE = process.argv[2] ?? path.join(os.tmpdir(), 'tf-tdl-l2-live');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 180000);
 const REPORT = process.env.TDL_REPORT
-  ?? path.resolve('../docs/delivery/verification/evidence/V3-P0-TDL-L2-LIVE.json');
+  ?? path.resolve('../docs/delivery/verification/evidence/task-decomposition/V3-P0-TDL-L2-LIVE.json');
 
 fs.rmSync(WORKSPACE, { recursive: true, force: true });
 fs.mkdirSync(WORKSPACE, { recursive: true });

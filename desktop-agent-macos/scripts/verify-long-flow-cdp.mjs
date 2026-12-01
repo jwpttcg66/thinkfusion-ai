@@ -31,7 +31,7 @@ const ISO_USER_DATA = process.env.ISO_USER_DATA ?? '/tmp/tf-long-flow-userdata';
 const WORKSPACE = process.env.LONG_FLOW_WORKSPACE ?? '/tmp/tf-long-flow-workspace';
 const OUT_DIR = process.env.LONG_FLOW_EVIDENCE_DIR
   ? path.resolve(process.env.LONG_FLOW_EVIDENCE_DIR)
-  : path.join(ROOT, '..', 'docs', 'spec', 'evidence', 'long-flow-20261126');
+  : path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'long-flow-20261126');
 const PORT = Number(process.env.CDP_PORT ?? 9333);
 const ENDPOINT = `http://127.0.0.1:${PORT}/json`;
 const PROMPT = process.env.LONG_FLOW_PROMPT ?? (

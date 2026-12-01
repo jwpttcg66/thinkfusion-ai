@@ -203,7 +203,8 @@ const out = await window.agentAPI.cleanupDebateWeb(debateId); // 连带删网页
 
 另有适配器 / 融合 / 文本 / 状态等基础用例，见 `package.json` 的 `test` 链。
 
-生成报告：默认只落 `out-test/`；设 `TF_REPORT=1` 时写入 `docs/reports/`（生成产物，已被 git 忽略）。
+生成报告：默认只落 `out-test/`；设 `TF_REPORT=1` 时写入
+`docs/delivery/verification/evidence/debate-quality/`（生成产物，已被 git 忽略）。
 
 ```bash
 npm run report:debate-regression   # → out-test/debate-regression.md

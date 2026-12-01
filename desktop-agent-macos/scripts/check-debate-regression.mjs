@@ -3,7 +3,7 @@
  *
  * 跑法：
  *   npm run test:debate-regression          # 只跑，报告写 out-test/
- *   npm run report:debate-regression        # 跑完把报告写到 docs/reports/
+ *   npm run report:debate-regression        # 跑完把报告写到 docs/delivery/verification/evidence/debate-quality/
  *
  * 断言的写法见 `fixtures/debate-regression.mjs` 的 `expect`：每条用例列几个
  * 检查项，检查项只读结构（主张、争议、证据、结论），不比对具体措辞。
@@ -143,7 +143,7 @@ test('回归报告', () => {
   fs.mkdirSync(output, { recursive: true });
   fs.writeFileSync(path.join(output, 'debate-regression.md'), report, 'utf8');
   if (process.env.TF_REPORT === '1') {
-    const docs = path.join(ROOT, '..', 'docs', 'reports');
+    const docs = path.join(ROOT, '..', 'docs', 'delivery', 'verification', 'evidence', 'debate-quality');
     fs.mkdirSync(docs, { recursive: true });
     fs.writeFileSync(path.join(docs, 'DEBATE_REGRESSION.md'), report, 'utf8');
   }

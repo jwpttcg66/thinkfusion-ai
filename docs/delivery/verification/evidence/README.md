@@ -9,6 +9,7 @@
 
 | 主题 | 证据目录 | 来源 |
 | --- | --- | --- |
+| 辩论质量 / 回归 | [debate-quality/](debate-quality) | 能力 |
 | 协作预算 | [collaboration-budget/](collaboration-budget) | 能力 |
 | DMOCA | [dmoca/](dmoca) | 能力 |
 | GDC | [gdc/](gdc) | 能力 |
@@ -27,4 +28,14 @@
 | 长流程 | [long-flow-20261126/](long-flow-20261126)、[r2](long-flow-20261126-r2) | 交互阶段 |
 | 阶段 A / C / D1D2 | [stage-a/](stage-a)、[stage-c/](stage-c)、[stage-d1d2/](stage-d1d2) | 交互阶段 |
 
-证据与对应的 Markdown 验收报告分开保存；不要把证据正文复制进状态板。
+## 新证据放哪
+
+本目录只收**没有对应场景报告**、按能力主题归档的证据。一次具体场景的产物
+（`live.json`、截图、`dev.log`）放在它的报告目录 `../reports/<场景>/` 里，
+与写结论的 `README.md` 同址、用相对路径互相引用——产物脱离那次运行的报告就没有上下文。
+
+两种位置都不写结论，也不要为同一次运行在两处各存一份。脚本的默认输出路径由
+`desktop-agent-macos/scripts/check-docs-paths.mjs` 守住：写到 `verification/reports`
+或 `verification/evidence` 根上、指向不存在的主题目录，都会让 `verify` 变红。
+
+不要把证据正文复制进状态板。
