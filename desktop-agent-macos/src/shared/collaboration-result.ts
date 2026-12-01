@@ -873,20 +873,64 @@ export function projectConversationCollaborationResult(input: {
     });
   }
 
-  const conclusionText = synthesis?.finalOpinion?.trim()
-    || synthesis?.recommendation?.trim()
-    || '';
-  const conclusion: ConclusionView | undefined = conclusionText
+  const synthesisText = synthesis?.finalOpinion?.trim() || synthesis?.recommendation?.trim() || '';
+  // 任何已收口会话都要有结论。没有综合消息时，结论只能取真实回答原文或真实停法，
+  // 不能编「已通过 / 核心结论」这种看似完成、实际没有证据的空话（AGENTS.md §8.2/§8.3）。
+  const answers = messages.filter(message =>
+    message.role === 'channel' && message.channelId !== '__routing__' && message.text.trim()
+  );
+  const fallback = ((): { text: string; tone: 'ok' | 'warn'; facts: string[]; sourceRefs: SourceReference[] } | null => {
+    if (conversation.status === 'failed') {
+      return {
+        text: `会话失败：${conversation.error?.trim() || '没有记录到失败原因'}`,
+        tone: 'warn', facts: [], sourceRefs: []
+      };
+    }
+    if (conversation.status === 'cancelled') {
+      return { text: '会话已取消', tone: 'warn', facts: [], sourceRefs: [] };
+    }
+    if (answers.length === 0) return null;
+    return {
+      text: answers.map(message => message.text.trim()).join('\n\n'),
+      tone: 'ok',
+      facts: [`回答者 ${String(answers.length)} 位`],
+      sourceRefs: answers.map(message => ref({
+        subjectId,
+        kind: 'message',
+        messageId: message.messageId,
+        participantId: message.channelId,
+        label: '回答原文'
+      }))
+    };
+  })();
+  const conclusionSource: {
+    text: string;
+    facts: string[];
+    uncertainties?: string[];
+    openItems?: string[];
+    tone: 'ok' | 'warn';
+    sourceRefs: SourceReference[];
+  } | null = synthesisText
     ? {
-        text: conclusionText,
+        text: synthesisText,
         facts: [
           ...(synthesis?.consensus?.length ? [`一致观点 ${String(synthesis.consensus.length)} 条`] : []),
           ...(synthesis?.disputed?.length ? [`分歧 ${String(synthesis.disputed.length)} 处`] : [])
         ],
         uncertainties: (synthesis?.gaps ?? []).map(gap => `${gap.topic}：${gap.why}`),
         openItems: (synthesis?.disputed ?? []).map(item => item.topic),
-        tone: synthesis?.disputed?.length ? 'warn' : 'ok',
+        tone: synthesis?.disputed?.length ? 'warn' as const : 'ok' as const,
         sourceRefs: [ref({ subjectId, kind: 'message', label: synthesis?.leadSummary ? '主导人综合' : '综合结果' })]
+      }
+    : fallback;
+  const conclusion: ConclusionView | undefined = conclusionSource
+    ? {
+        text: conclusionSource.text,
+        facts: conclusionSource.facts,
+        uncertainties: conclusionSource.uncertainties ?? [],
+        openItems: conclusionSource.openItems ?? [],
+        tone: conclusionSource.tone,
+        sourceRefs: conclusionSource.sourceRefs
       }
     : undefined;
 

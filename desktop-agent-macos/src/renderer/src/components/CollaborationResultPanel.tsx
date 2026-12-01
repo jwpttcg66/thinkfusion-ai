@@ -2,7 +2,7 @@
  * 主活动区五层结果面板（V3 U4/U5 · U7 质量收敛）。
  *
  * 流结束后的结构化收口（贴在时序对话流下方）：目标/循环 → 意见/争议 →
- * 评审/验证 → 过程 → **结论压在最后**（仿计划卡完成框）→ 证据入口。
+ * 评审/验证 → 过程 → **结果压在最后**（仿计划卡完成框）→ 证据入口。
  * 不在这里重新推导业务状态；进行中的主阅读面是对话流。
  */
 
@@ -93,7 +93,7 @@ export function CollaborationResultPanel(props: {
           {' · '}
           {result.progress.summary}
           {' · '}
-          结论在下方
+          结果在下方
         </span>
       </header>
 
@@ -459,16 +459,16 @@ export function CollaborationResultPanel(props: {
               : ''}
             。主推导见上方「核心意见与争议」与对话流中的计划摘要 / 思考过程。
             {result.deliverables.length > 0 || result.conclusion
-              ? ' 完成状态与目标物见下方「核心结论」。'
+              ? ' 完成状态与目标物见下方「结果」。'
               : ''}
           </p>
         </div>
       </details>
 
-      {/* 04 核心结论：压在过程之后，仿计划卡单独画完成状态框 */}
-      <section className={`collab-result-finale${completionTone}`} aria-label="核心结论">
+      {/* 04 结果：压在过程之后，仿计划卡单独画完成状态框 */}
+      <section className={`collab-result-finale${completionTone}`} aria-label="结果">
         <div className="collab-result-finale-head">
-          <h3>核心结论</h3>
+          <h3>结果</h3>
           <span className="chip">
             {workbench
               ? conclusionLabel(workbench.cycle.conclusionType)
@@ -481,7 +481,7 @@ export function CollaborationResultPanel(props: {
             <MarkdownBody text={result.conclusion.text} />
           </div>
         ) : (
-          <p className="muted">还没有可展示的结论文本。</p>
+          <p className="muted">还没有可展示的结果文本。</p>
         )}
 
         <div className="plan-facts collab-result-completion">
@@ -499,7 +499,7 @@ export function CollaborationResultPanel(props: {
                         : null
                   ].filter(Boolean).join(' · ')
                 : (result.conclusion
-                  ? (result.progress.summary || '已有结论文本')
+                  ? (result.progress.summary || '已有结果文本')
                   : (result.progress.summary || '等待收尾'))}
             </p>
           </div>

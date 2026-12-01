@@ -105,11 +105,16 @@ try {
     messages,
     scene: 'general'
   });
-  check('结果投影不可展示（没有综合结论文本）', !isConversationResultDisplayable(projected), {
+  check('没有综合消息也必须有最终结论卡', isConversationResultDisplayable(projected), {
     conclusion: projected.conclusion?.text ?? null,
     keyOpinions: projected.keyOpinions.length,
     disputes: projected.disputes.length
   });
+  check('结论取真实回答原文，不伪造「已通过」', projected.conclusion?.text === answerTexts[0], {
+    conclusion: projected.conclusion?.text ?? null,
+    answer: answerTexts[0] ?? null
+  });
+  check('问答没有交付文件时不伪造目标物', (projected.deliverables ?? []).length === 0, projected.deliverables);
   run.messages = messages.map(message => ({
     role: message.role,
     channelId: message.channelId ?? null,
