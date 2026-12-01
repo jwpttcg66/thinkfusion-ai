@@ -1,5 +1,9 @@
 # V4 目标优先工程流程任务书
 
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
 - 状态：IMPLEMENTED / AUTOMATED_TESTED / VERIFIED（短时真机）
 - 日期：2026-11-30
 - 基线：`main@f97680e`
@@ -71,5 +75,5 @@
 
 - `IMPLEMENTED`：两阶段调用、用途事件、输入/回复哈希、成员卡与 live 收口均已落地。
 - `AUTOMATED_TESTED`：最终 `npm run verify` 全绿；专项覆盖网页、CLI、Provider、空回复、取消、修复/报告/补充回答轮、多成员流式与迟到增量。
-- `VERIFIED（短时真机）`：默认数据目录下云端 14 项、Qoder 14 项判定全部通过；两次探针的任务、会话与临时工作区均删除并回查成功。见[验收汇总](../acceptance/v4-goal-first-flow-20261130/README.md)。
+- `VERIFIED（短时真机）`：默认数据目录下云端 14 项、Qoder 14 项判定全部通过；两次探针的任务、会话与临时工作区均删除并回查成功。见[验收汇总](../../../implementation/acceptance/v4-goal-first-flow-20261130/README.md)。
 - 未覆盖：网页主导通道、≥2 小时自然长跑、输出上限与新预算策略。

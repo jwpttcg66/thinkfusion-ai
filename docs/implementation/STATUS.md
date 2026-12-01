@@ -1,12 +1,11 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。当前实现基线为 `main@17b7c78`（2026-12-01，第4项合入点）。
+**唯一当前状态来源**。当前实现基线为 `main@7c97bfa`（2026-12-01，七项清单第5项合入点）。
 P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普通问答与工程生命周期解耦，
 以及提交转交/原对话流式追加/协作判断状态三项后续修复均已合入 `main`。
 历史调用链审计仍以 `main@0cf8dda` 为观察基线，该 SHA 保留在审计文档内，不在此处充当当前实现基线。
-此前记的 `3653265`、`634fcaa`（P0 流程简化合并点）、`783c604`（M3-4 合并点）、
-`bf03d1f`（M3-3 合并点）、`e769af8`（M3-2 合并点）、`add2be9`（M2-3 合并点）、`b39a587`（M2-2 合并点）、
-`5e72934`（M2-1 合并点）与 `b15ee56`（2026-11-27，目标卡鼠标交互与恢复契约核对）已随 M1/M2/M3、P0 与 P0-F1~F4 合并过期。
+旧合并点（`3653265`、`634fcaa`、`783c604`、`bf03d1f`、`e769af8`、`add2be9`、`b39a587`、
+`5e72934`、`b15ee56`、`17b7c78` 等）已随各自阶段合入过期，不再逐条列出。
 代码、测试和真实验收变化时更新本页；不要在其他文档另建阶段完成度表。
 
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
@@ -59,9 +58,9 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 | V4 第4项目标与任务状态闭环 | `IMPLEMENTED / TESTED（PARTIAL）` | 核对父子 L1/L2/L3、`applyWorkTaskStatus`、`buildSubtaskCycles`、`work.breakdown.replanned`、`reviseGoal`、`version-consistency`、`goal-recovery`、`classifyFault`、`stop_and_wait`、`WAIT_USER`、`report_pending`、`awaiting_next_round`、`blocked`、`resumeRepair`、`continueWithUserInstruction`、`resume`、pause/checkpoint。**本轮最小修复**：① `reviseGoal` 文档不再误说“全部任务重打版本”，改为与实现一致：同目标任务目标版本对齐，只重打 `impactedTaskIds`，`inheritedTaskIds` 保留原版本；② 修复 G6：已完成且不受影响的子任务保留原 `goalVersion`，不再被 `reconcileGoalContractOnResume`/`checkVersionChain` 误判为旧目标计划；非终态旧版本任务仍要求重规划。定向测试 `test:goal-recovery` 5/5、`test:version-consistency` 13/13、`test:goal-revision` 11/11、`test:task-resume` 17/17；全量 `verify` 997/997。**未重建架构**；G1（L1/L0 父状态未写回，仅 L2-from-L3 + 叶子进度）、G2（`skipped` 依赖口径）、G3（blocked 解阻塞/恢复）、G7、G8 文档漂移等既有缺口未在本轮扩大修复，真机项未新增，不宣称第4项 `VERIFIED`。 |
 | 反复规划无法交付（后续第 2 项） | `IMPLEMENTED / TESTED` | 系统化定位见 [根因报告](acceptance/v4-p0-04-20261130/plan-invalid-rootcause.md)。确认并修复：① 修复轮提示词缺 `PLAN_SHAPE`，模型反复产出缺 `content/path`、多写 `intent/contract/strategy` 的计划 → 补结构模板与 30 步上限；② 只读档规则 2 与权限提醒冲突 → 注入只读硬约束（禁止写步骤，需写入则 `clarification_required`）。`test:protocol` 75/75、`verify` 996/996；真机调试探针确认当前只读任务产出纯读计划、0 次 invalid。自纠连续 2 次、GDC 自动开轮属既定设计，长跑 CDP 卡死未稳定复现，按证据不足未改。 |
 | P0 文档收口 | `IMPLEMENTED` | 新任务书、计划索引、V4 阶段重排、P0 任务书与 STATUS 基线已同步；审计与验收记录随实施结果继续补齐。 |
-| 第5项 整合分析与实施流程（设计 + 四步全部落地） | `DESIGN / IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 设计见 [V4-ITEM5 分析整合设计](plans/active/V4-ITEM5-ANALYSIS-INTEGRATION-DESIGN.md)：统一目标入口 `resolveWorkItem` 复用既有 `classifyIntent` + `routeTask`（`workspace.ts:395`），产出 answer（直答）/ implementation（进实施）两种出口；分析是阶段不是空间，空间仍 knowledge/engineering 两值；知识资产/索引/记忆独立管理。**前提修正**：三处调用点职责不同，只接真正决定 handoff 的 `conversation-runner.ts`（会话新增可选 `deliverable` 字段，行为零变化）；`conversation:classify` 是无副作用预览、`App.tsx` 只判断要不要弹目录，均不接。**第一步**：新增 `shared/work-item.ts` 纯函数、会话记录 `deliverable`；真机 [证据](acceptance/v4-item5-20261201/live.json) 9/9（answer/analysis/implementation 分流正确、0 任务），5 条探针会话全删净。**第二步（分析产物回填）**：前提修正——`WorkItem` 是提交时瞬时产物、此刻无来源，改为提交时把 `analysis` 声明落 `Conversation`（sources 空）、回答收口由 `collectAnalysisProduct()` 用既有事实（answered 通道/抓取页面/读过的文件/claim 引用）回填 `sources`；不读盘、不调模型、recommendation 只透传不升格。**第三步（移交建议）**：`CollaborationResultView.handoff` + 结果卡「分析建议」区，三种文案都写清「是否实施由你确认」，不替用户进实施。**第二/三步测试**：`test:work-item` 16/16、`test:collaboration-result` 20/20，且两份脚本首次纳入 `verify`（原来 `verify` 全绿证明不了第5项）；全量 `verify` **1033/1033**（原 997 + 36）。真机（[证据](acceptance/v4-item5-analysis-products-20261201/live.json)）：Qoder CLI 真实回答，提交时 `analysis={needed:true,sources:[],recommendation:answer_only}` → 收口后 `sources=["channel:cli:qoder"]`、recommendation 未升格、UI 显示「分析建议…（依据 1 项真实来源）」，16/16 通过，探针会话删净。**第四步（知识跨会话复用评估）**：记忆召回已通过 `conversation-runner.ts:memoryScopeFor`（`getMemoryService` 注入点）在各回答路径接线；知识索引（knowledge map/freshness）与记忆是独立模块，按设计「不吞并、不冒充完成」，跨会话索引复用仍是 [已知缺口 2](#当前已知缺口)，本项不改其代码。 |
+| 第5项 整合分析与实施流程（设计 + 四步全部落地） | `DESIGN / IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 设计见 [V4-ITEM5 分析整合设计](../archive/implementation/plans/V4-ITEM5-ANALYSIS-INTEGRATION-DESIGN.md)：统一目标入口 `resolveWorkItem` 复用既有 `classifyIntent` + `routeTask`（`workspace.ts:395`），产出 answer（直答）/ implementation（进实施）两种出口；分析是阶段不是空间，空间仍 knowledge/engineering 两值；知识资产/索引/记忆独立管理。**前提修正**：三处调用点职责不同，只接真正决定 handoff 的 `conversation-runner.ts`（会话新增可选 `deliverable` 字段，行为零变化）；`conversation:classify` 是无副作用预览、`App.tsx` 只判断要不要弹目录，均不接。**第一步**：新增 `shared/work-item.ts` 纯函数、会话记录 `deliverable`；真机 [证据](acceptance/v4-item5-20261201/live.json) 9/9（answer/analysis/implementation 分流正确、0 任务），5 条探针会话全删净。**第二步（分析产物回填）**：前提修正——`WorkItem` 是提交时瞬时产物、此刻无来源，改为提交时把 `analysis` 声明落 `Conversation`（sources 空）、回答收口由 `collectAnalysisProduct()` 用既有事实（answered 通道/抓取页面/读过的文件/claim 引用）回填 `sources`；不读盘、不调模型、recommendation 只透传不升格。**第三步（移交建议）**：`CollaborationResultView.handoff` + 结果卡「分析建议」区，三种文案都写清「是否实施由你确认」，不替用户进实施。**第二/三步测试**：`test:work-item` 16/16、`test:collaboration-result` 20/20，且两份脚本首次纳入 `verify`（原来 `verify` 全绿证明不了第5项）；全量 `verify` **1033/1033**（原 997 + 36）。真机（[证据](acceptance/v4-item5-analysis-products-20261201/live.json)）：Qoder CLI 真实回答，提交时 `analysis={needed:true,sources:[],recommendation:answer_only}` → 收口后 `sources=["channel:cli:qoder"]`、recommendation 未升格、UI 显示「分析建议…（依据 1 项真实来源）」，16/16 通过，探针会话删净。**第四步（知识跨会话复用评估）**：记忆召回已通过 `conversation-runner.ts:memoryScopeFor`（`getMemoryService` 注入点）在各回答路径接线；知识索引（knowledge map/freshness）与记忆是独立模块，按设计「不吞并、不冒充完成」，跨会话索引复用仍是 [已知缺口 2](#当前已知缺口)，本项不改其代码。 |
 | P1 终验脚本与夹具 | `IMPLEMENTED / TESTED / VERIFIED（smoke）` | 真实 Git 夹具 + 分阶段 CDP 入口 + 纯判定器；`test:p1-final-acceptance` 6/6、`verify` 981/981。smoke 真机 `p1Accepted=false`（`exit=1`），只验证接线与清理，不冒充 ≥2 小时终验。见 `acceptance/v4-p1-final-acceptance-harness/README.md`。 |
-| P1-06 自主选规划主导 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 决策见 [ADR 0013](../../adr/0013-autonomous-planning-lead-assignment.md)。用户点名 → 执行档/勾选名单/探活合法池 → 来源类别能力 + 任务信号排序 → `selectionReason` 随两条提交入口落 `log` 事件。排序不扩池、不跨类、不改用户原话；CLI 点名不再被模型池排序覆盖；云端勾选模型探活失败仍失败关闭。`test:lead-assignment` 10/10，默认数据目录真机 8/8，见 `acceptance/v4-p1-06-lead-assignment/README.md`。 |
+| P1-06 自主选规划主导 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 决策见 [ADR 0013](../adr/0013-autonomous-planning-lead-assignment.md)。用户点名 → 执行档/勾选名单/探活合法池 → 来源类别能力 + 任务信号排序 → `selectionReason` 随两条提交入口落 `log` 事件。排序不扩池、不跨类、不改用户原话；CLI 点名不再被模型池排序覆盖；云端勾选模型探活失败仍失败关闭。`test:lead-assignment` 10/10，默认数据目录真机 8/8，见 `acceptance/v4-p1-06-lead-assignment/README.md`。 |
 | Runtime API / Host / 双向 MCP 后续规划（P1-07） | `DESIGN` | [长期规划](../architecture/V4-RUNTIME-MCP-ROADMAP.md) 已保存并接入规划索引。2026-12-01 用户决定先整理现有验收、完成主链定向验收与流程整合，再按外部接入需求启动服务化。当前 Runtime API、独立 Host 和 MCP 协议适配均未在本任务实施，现有业务模块与 CDP 继续复用。 文档集成检查通过新增链接核对、typecheck、73 项协议回归；使用 `dev:local` 与默认数据目录完成只读窗口/API 冒烟，未提交业务探针。 |
 
 ### F1–F15 处置清单（2026-11-30 代码核验）
@@ -103,7 +102,7 @@ F1–F13/F15 的代码修复已全部合入 `main`（合并提交 `cf3540d`、`d
 
 ## V3 全局生产闭环（计划书 P0–P5）
 
-以 [总计划](plans/V3-PRODUCTION-CLOSURE-PLAN.md) 与 [P0 任务书](plans/active/P0-VERSION-RECOVERY-TASK-BOOK.md) 为准；阶段编号与下面的 GCE 轨道不同。P0 已合入 `main`（压缩提交 `173b85a`，原六个提交见 `backup/pre-squash-20261127`）；下表证据来自任务分支 `p0-version-recovery` 的真机运行，代码与 `main` 一致。V4 阶段计划见 [V4 实施计划](plans/V4-IMPLEMENTATION-PLAN.md)，其 P0 是架构事实统一，不是重复开发本批功能。
+以 [总计划](plans/V3-PRODUCTION-CLOSURE-PLAN.md) 与 [P0 任务书](../archive/implementation/plans/P0-VERSION-RECOVERY-TASK-BOOK.md) 为准；阶段编号与下面的 GCE 轨道不同。P0 已合入 `main`（压缩提交 `173b85a`，原六个提交见 `backup/pre-squash-20261127`）；下表证据来自任务分支 `p0-version-recovery` 的真机运行，代码与 `main` 一致。V4 阶段计划见 [V4 实施计划](plans/V4-IMPLEMENTATION-PLAN.md)，其 P0 是架构事实统一，不是重复开发本批功能。
 
 | 项 | 状态 | 事实 |
 | --- | --- | --- |
@@ -169,7 +168,7 @@ B `464b50b0`、C `56f93127`，截图 01–05），卡片只读、数字全部来
 
 ## V4 P0 工程流程简化与执行效率治理（已合入 `main`，合并点 `634fcaa`）
 
-以 [P0 任务书](plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 为准；触发口径的裁决见
+以 [P0 任务书](../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 为准；触发口径的裁决见
 [ADR 0012](../adr/0012-flow-trigger-governance.md)（对 `63ae383` 的修订），调用链事实见
 [流程触发审计](audits/V4-P0-FLOW-TRIGGER-AUDIT.md)。工作分支 `v4/p0-flow-simplify` 自
 `main@783c604`（M3-4 合并点）分出，已合入 `main`（合并点 `634fcaa`）。
@@ -245,32 +244,37 @@ live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡
 6. **Workflow**：注册表、条件/循环/审批与 `workflow:run` 已接线；但 `until` 运行时循环不支持（明确报错），parallel 为串行执行，且没有界面入口。
 7. **深层 Java 分析**：AST/类型绑定/调用图不属于当前已交付能力。
 8. **发布门禁**：签名、公证、干净机器安装和发布回滚仍需完成。
-9. **检查点残留**（M2-2 已关闭）：原缺口是 `store.deleteTask()` 只清 tasks/rounds/plans/reports/events，
-   磁盘上的检查点归属文件不受影响，checkpoint store 也没有删除接口——M1 收尾实测 owner 目录 11 个文件
-   对应用户任务 0 条，M2-1 收尾复测涨到 22 个（每跑一轮真机验收就多攒几条）。现由
-   `src/main/context/checkpoint/gc.ts` 两处收口：删任务时 `deleteTaskContextArtifacts()` 按 owner 回收
-   检查点文件与归档段，启动时 `reclaimOrphanContextArtifacts()` 只回收「任务表里查不到」的段（按归属
-   文件比对、不按时间猜，且只扫 `agent-task`，会话归档不动）。M2-2 真机实测（[验收汇总](acceptance/v4-p1-m2-2-20261128/SUMMARY.md)）：
-   默认数据目录 `owners/agent-task/` 已由 22 个降到 **0 段**，两个探针任务删除时 `checkpointsRemoved=true`、
-   `archiveSegments=0`，扫后无孤儿归属文件（`disk-has-no-orphan-after-run`），且暂停中的活任务
-   `36ea5531-…` 的 owner 文件穿过重启扫描被保留。仍在的只有 `owners/conversation/b614fc2e-….json` 1 段
-   ——会话生命周期，不在本回收口径内。
-10. **目标实体残留**（M2-2 已关闭）：原缺口是 `store.deleteTask()` 不清 `store.goals`，M1 收尾实测
-    用户任务 0 条而 `store.goals` 仍有 6 条孤儿实体（`ea994813`/`22713ed3`/`b5cd244e`/`b4ed7aee`/
-    `514d0787`/`2b0a189a`）。现在回收只认「最后一条绑定任务被删」这一条判据（`reclaimOrphanContextArtifacts()`
-    同事务里比对任务表），不按活动新旧猜。M2-2 真机实测：默认数据目录 `store.goals` **0 条**（M1 那 6 条
-    已随启动扫描清掉），探针目标 `goal:36ea5531…`/`goal:9487adcf…` 在删任务后不再存在；
-    `test:pause-checkpoint` 的「目标回收只认『最后一条绑定任务被删』」用例守住多任务共用同一目标时不误删。
-11. **模型调用与 Token 记账**（P1-02，`IMPLEMENTED / TESTED / VERIFIED（短时真机）`）：新增
-    `task.model.call.started/finished` 原始事实与单一 reducer，覆盖目标理解、规划/旁听、计划修正、五段、
-    方案评审辩论、执行审核；失败/超时/取消也计调用，started 无 finished 计 interrupted，任一
-    调用 Token 未知则任务 `tokens=null`。`TaskManager.budgetView/extendBudget`、预算门禁和统计页
-    共用同一读数，事件跨重启重放且不裁剪。路由、上下文压缩、coding team、`agent.exec` 内部多轮
-    明确未纳入；CLI/Web 不伪造 Token。Qoder 7 对调用与云端 11380 Token 真机样本已通过，
-    统计页读数与 TaskManager 一致；`≥2 小时自然长跑`仍按用户指示暂缓。P1-03「关闭通道不得被
-    上游门禁绕开」仍是独立缺口。
+9. **关闭通道的上游门禁**：P1-03「关闭通道不得被上游门禁绕开」尚未闭合（P1-02 Token 记账已关闭，不等于本项关闭）。
 
 这些缺口按计划排序见 [plans/README.md](plans/README.md)。某项代码变动关闭缺口时，应同步补测试、状态和对应验收证据。
+
+## 已关闭的缺口（保留证据，不是当前缺口）
+
+以下曾经是缺口，现已关闭。保留原始缺陷、修复方式与真机证据供追溯，不再计入上面的"当前"列表。
+
+- **检查点残留**（M2-2 已关闭）：原缺口是 `store.deleteTask()` 只清 tasks/rounds/plans/reports/events，
+  磁盘上的检查点归属文件不受影响，checkpoint store 也没有删除接口——M1 收尾实测 owner 目录 11 个文件
+  对应用户任务 0 条，M2-1 收尾复测涨到 22 个（每跑一轮真机验收就多攒几条）。现由
+  `src/main/context/checkpoint/gc.ts` 两处收口：删任务时 `deleteTaskContextArtifacts()` 按 owner 回收
+  检查点文件与归档段，启动时 `reclaimOrphanContextArtifacts()` 只回收「任务表里查不到」的段（按归属
+  文件比对、不按时间猜，且只扫 `agent-task`，会话归档不动）。M2-2 真机实测（[验收汇总](acceptance/v4-p1-m2-2-20261128/SUMMARY.md)）：
+  默认数据目录 `owners/agent-task/` 已由 22 个降到 **0 段**，两个探针任务删除时 `checkpointsRemoved=true`、
+  `archiveSegments=0`，扫后无孤儿归属文件（`disk-has-no-orphan-after-run`），且暂停中的活任务
+  `36ea5531-…` 的 owner 文件穿过重启扫描被保留。仍在的只有 `owners/conversation/b614fc2e-….json` 1 段
+  ——会话生命周期，不在本回收口径内。
+- **目标实体残留**（M2-2 已关闭）：原缺口是 `store.deleteTask()` 不清 `store.goals`，M1 收尾实测
+  用户任务 0 条而 `store.goals` 仍有 6 条孤儿实体（`ea994813`/`22713ed3`/`b5cd244e`/`b4ed7aee`/
+  `514d0787`/`2b0a189a`）。现在回收只认「最后一条绑定任务被删」这一条判据（`reclaimOrphanContextArtifacts()`
+  同事务里比对任务表），不按活动新旧猜。M2-2 真机实测：默认数据目录 `store.goals` **0 条**（M1 那 6 条
+  已随启动扫描清掉），探针目标 `goal:36ea5531…`/`goal:9487adcf…` 在删任务后不再存在；
+  `test:pause-checkpoint` 的「目标回收只认『最后一条绑定任务被删』」用例守住多任务共用同一目标时不误删。
+- **模型调用与 Token 记账**（P1-02，已实现并验证；相关独立缺口见下）：新增
+  `task.model.call.started/finished` 原始事实与单一 reducer，覆盖目标理解、规划/旁听、计划修正、五段、
+  方案评审辩论、执行审核；失败/超时/取消也计调用，started 无 finished 计 interrupted，任一
+  调用 Token 未知则任务 `tokens=null`。`TaskManager.budgetView/extendBudget`、预算门禁和统计页
+  共用同一读数，事件跨重启重放且不裁剪。路由、上下文压缩、coding team、`agent.exec` 内部多轮
+  明确未纳入；CLI/Web 不伪造 Token。Qoder 7 对调用与云端 11380 Token 真机样本已通过，
+  统计页读数与 TaskManager 一致；`≥2 小时自然长跑`仍按用户指示暂缓。
 
 ## 文档权威关系
 

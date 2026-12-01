@@ -1,8 +1,12 @@
 # P0 详细实施任务书：版本一致性与长任务中断恢复
 
-**状态：** `DESIGN / NOT STARTED`（本文只定义任务、门禁和回滚；实现事实以 [`../../STATUS.md`](../../STATUS.md) 为准）
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
+**状态：** `HISTORICAL / COMPLETED`（原记录 `DESIGN / NOT STARTED` 已被实现取代；实现事实以 [STATUS.md](../../../implementation/STATUS.md) 为准）
 **基线：** `main@af7b312`（2026-11-27，已核对本地 HEAD 与 origin/main 一致，工作树干净）
-**上游计划：** [`../V3-PRODUCTION-CLOSURE-PLAN.md`](../V3-PRODUCTION-CLOSURE-PLAN.md) 第六节 P0
+**上游计划：** [`../V3-PRODUCTION-CLOSURE-PLAN.md`](../../../implementation/plans/V3-PRODUCTION-CLOSURE-PLAN.md) 第六节 P0
 **只读审计：** 2026-11-27 针对本任务的代码核对（本文 §1 逐项给出代码行号与函数名）
 **实施约束：** 遵守仓库 `AGENTS.md` §5（从最新 main 建独立 worktree/任务分支，不在 main 直接开发）、§4（本地 commit，不 push）、§10（每任务真机验证，默认数据目录）。
 
@@ -191,7 +195,7 @@ P1 的 AQC、P2 的目标证据闭环都依赖"恢复后状态可信"，因此 P
 - 不 `git push`；不做发布、签名、公证。
 - 合并后如发现回归，回到本任务 worktree 修复，再单独提交合并，不在 main 上补丁式修改。
 - 合并并验证通过后**不自动删 worktree**，由用户手动触发清理（AGENTS.md §5.1）。
-- 状态只在 [`../../STATUS.md`](../../STATUS.md) 更新，本文不维护第二张完成度表。
+- 状态只在 [`../../STATUS.md`](../../../implementation/STATUS.md) 更新，本文不维护第二张完成度表。
 
 ## 4. 与后续阶段的接口
 

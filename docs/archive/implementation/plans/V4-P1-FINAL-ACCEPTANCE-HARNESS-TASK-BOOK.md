@@ -1,6 +1,10 @@
 # V4 P1 终验脚本与夹具任务书
 
-- 状态：ACTIVE
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
+- 状态：HISTORICAL / COMPLETED（原记录 ACTIVE；终验脚本已合入并 smoke 验证）
 - 日期：2026-11-30
 - 基线：`main@0cf8dda`
 - 工作树：`/Users/yalla/.local/share/opencode/worktree/7a89f3/v4-p1-final-acceptance-harness`

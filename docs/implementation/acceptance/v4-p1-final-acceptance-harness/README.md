@@ -7,7 +7,7 @@
 - `scripts/lib/p1-final-acceptance.mjs`：真实 Git 夹具生成、状态读写、事实归纳、`evaluateP1Acceptance`。
 - `scripts/verify-v4-p1-final-acceptance.mjs`：分阶段 CDP 入口（prepare/start/status/pause/resume/restart/extend-budget/revise-goal/finalize）。
 - `scripts/check-p1-final-acceptance.mjs`：夹具与判定器回归；`npm run test:p1-final-acceptance`。
-- `docs/implementation/plans/active/V4-P1-FINAL-ACCEPTANCE-HARNESS-TASK-BOOK.md`：任务书与边界。
+- `docs/implementation/../../../archive/implementation/plans/V4-P1-FINAL-ACCEPTANCE-HARNESS-TASK-BOOK.md`：任务书与边界。
 
 ## 门禁
 

@@ -1,5 +1,9 @@
 # V4 P1 模型调用与 Token 记账任务书
 
+> **HISTORICAL**：本任务书已完成并归档，文中状态/基线只代表其记录时点。
+> 当前实现状态一律以 [STATUS.md](../../../implementation/STATUS.md) 为准。
+
+
 - 状态：IMPLEMENTED / TESTED / VERIFIED（短时真机；用户已选择“先记账，不限制输出”）
 - 日期：2026-11-30
 - 代码基线：`main@227e30b`
@@ -109,5 +113,5 @@
 - 可观测性：模型调用事件按用途进入 planning/review 阶段，活动流保留 started/completed/failed/cancelled 终态与成员身份。
 - 停止语义：规划排队/在途超时共用有界 stop Promise；排队超时不会迟到发问，适配器忽略取消也会发一条 timeout 终态，首个停止原因不被后续取消覆盖。审核/五段同样有界结算，迟到 chunk 不再刷新活动。
 - 自动化：`npm run verify` 通过；新增 `test:model-call-accounting`、`test:task-budget-ui`，并扩展 planning/review/debate/provider/observability 回归。
-- 真机：Qoder 与短云端样本均通过，证据见 [验收记录](../../acceptance/v4-p1-model-accounting-20261130/README.md)；≥2 小时长跑仍按用户指示暂缓。
+- 真机：Qoder 与短云端样本均通过，证据见 [验收记录](../../../implementation/acceptance/v4-p1-model-accounting-20261130/README.md)；≥2 小时长跑仍按用户指示暂缓。
 - 已知边界：`DebateOrchestrator.stop()` 不立即 abort 在途 Provider 调用，因此用户停止后调用会在底层返回/超时时才结算；不会伪造提前 cancelled。

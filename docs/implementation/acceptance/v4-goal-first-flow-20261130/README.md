@@ -5,7 +5,7 @@
 - 启动配置：在本任务树 `desktop-agent-macos` 执行 `npm run dev:local`（CDP 9333）
 - 数据目录：默认 `~/Library/Application Support/thinkfusion-ai`，未设置隔离目录
 - 验收脚本：`desktop-agent-macos/scripts/verify-v4-p1-model-accounting-cdp.mjs`
-- 任务书：[V4-GOAL-FIRST-FLOW-TASK-BOOK.md](../../plans/active/V4-GOAL-FIRST-FLOW-TASK-BOOK.md)
+- 任务书：[V4-GOAL-FIRST-FLOW-TASK-BOOK.md](../../../archive/implementation/plans/V4-GOAL-FIRST-FLOW-TASK-BOOK.md)
 
 ## 云端 Provider 探针
 

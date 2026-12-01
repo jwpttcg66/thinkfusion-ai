@@ -16,7 +16,7 @@ M2-3（证据 [`../../acceptance/v4-p1-m2-3-20261128/SUMMARY.md`](../../acceptan
 实现进度以 [`../../STATUS.md`](../../STATUS.md) 为准，本文件只写任务口径。
 M1–M3 把「决策、恢复、预算」接上之后暴露的是**流程本身太贵**：每份计划每轮必烧一次五段总结、
 每次执行收尾必问一次模型审核。这条治理线（P0-A…P0-D）另立
-[`V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md`](V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)，不与本文件的里程碑编号混用。
+[`V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md`](../../../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md)，不与本文件的里程碑编号混用。
 **基线：** `main@783c604`
 **通用规则：** 每个任务开工前按计划书 11.1 先核对引用的文件行号是否漂移；
 只在独立 worktree 开发；每任务完成必须更新 `STATUS.md` 并留真机证据；
@@ -436,7 +436,7 @@ M3-3 的预算超限改成 `PAUSE` 也走同一个出口，M3-4 只是把"出口
   3. **「累计模型调用/token」在现网没有账本。** 任务级没有模型调用计数，`round.peer.usage` 的 token 只覆盖
      辩论成员，所以两条维度如实记 `null` → 界面显示「未记账」（设了上限）或「未设限」（没设上限）；
      记 0 是「装作还有余量」，把未知判成超限是误停任务，两条都不许。真机样本：设 `maxModelCalls=40` 后
-     门禁 `ok:true`、理由点名「模型调用已设上限但没有调用计数」、卡片读「未记账」。**P1-02 已于 2026-11-30 补齐这条遗留**：新增持久化 `task.model.call.started/finished` 与单一 reducer，TaskManager/门禁/统计页改读真实调用数；CLI/Web 的 Token 仍未知，Provider 已知 Token 可汇总。详见 [P1 模型调用记账任务书](V4-P1-MODEL-CALL-ACCOUNTING-TASK-BOOK.md)。
+     门禁 `ok:true`、理由点名「模型调用已设上限但没有调用计数」、卡片读「未记账」。**P1-02 已于 2026-11-30 补齐这条遗留**：新增持久化 `task.model.call.started/finished` 与单一 reducer，TaskManager/门禁/统计页改读真实调用数；CLI/Web 的 Token 仍未知，Provider 已知 Token 可汇总。详见 [P1 模型调用记账任务书](../../../archive/implementation/plans/V4-P1-MODEL-CALL-ACCOUNTING-TASK-BOOK.md)。
   4. **超限的真机前置条件只能制造。** 默认 20 轮在验收窗口（墙钟 45 秒，按「用例暂时不用跑那么久」压短）
      内不可能自然跑满，且预算按设计只增不减、无法用小上限新建任务。做法是跑出 1 个真轮次后停进程，只改
      探针任务自己的落库记录（`轮数已用满 + 无当前计划 + interrupted`，等价于「老任务带着小上限被恢复」这条
@@ -510,7 +510,7 @@ M3-3 的预算超限改成 `PAUSE` 也走同一个出口，M3-4 只是把"出口
    路径上被上游门禁挡住了。改法（把提交门禁改成按任务勾选的那条通道探活，探不通就报「去设置里打开」）
    属通道选择层，不在 M3-4 范围内，记为后续项。**2026-11-30 已闭合**：新增
 `selectWebPlanningSource()` 并接入两条工程入口，显式关闭源会在提交前被点名拒绝，不再误报默认源；
-见[通道选择门禁任务书](V4-CHANNEL-SELECTION-GATE-TASK-BOOK.md)与
+见[通道选择门禁任务书](../../../archive/implementation/plans/V4-CHANNEL-SELECTION-GATE-TASK-BOOK.md)与
 [真机汇总](../../acceptance/v4-channel-selection-gate-20261130/README.md)。
 5. **落点写不进去时会自己造出一个终态**（代码复审挖出的第四个判死口，2026-11-28）。状态表里
    `blocked` 与 `budget_exhausted` 两行没有 `interrupted` 出边——它们是本里程碑自己引入的落点，

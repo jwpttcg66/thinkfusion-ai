@@ -15,4 +15,4 @@
 
 因此首轮数据只能证明「调用面变小了」，不能证明「流程把事情做完了」。由此立出本轮两项修复：
 `decideCycleAction` 的 PARTIAL 不再硬停等人（写任务首轮必然 PARTIAL），`recheckVerification` 不再越过
-目标契约宣布验证通过。整改后读数见上级目录的 `compare.json` 与 [../../STATUS.md](../../STATUS.md) 的 P0 段。
+目标契约宣布验证通过。整改后读数见上级目录的 `compare.json` 与 [../../STATUS.md](../../../STATUS.md) 的 P0 段。

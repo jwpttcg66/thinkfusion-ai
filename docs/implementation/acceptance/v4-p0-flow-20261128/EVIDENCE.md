@@ -1,6 +1,6 @@
 # P0-D 真机验收证据：四条流程路径的整改前后对照
 
-- 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md](../../plans/active/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第 9.2 / 10 章
+- 任务书：[V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md](../../../archive/implementation/plans/V4-P0-FLOW-SIMPLIFY-TASK-BOOK.md) 第 9.2 / 10 章
 - 裁决依据：[ADR 0012](../../../adr/0012-flow-trigger-governance.md)（系统决定是否值得花这次模型调用）
 - 采样日期：2026-11-28 ~ 2026-11-29（跨零点，六批 + P0-F 收尾批）
 - 整改后待测基线 HEAD：`0acd761`（run3a 起）→ run4 同 HEAD，App 重启后采集 → run5 在
