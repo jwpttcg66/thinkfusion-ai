@@ -593,8 +593,11 @@ export function executionGoalFromEvents(events: readonly AgentEvent[]): string {
  * 卡片底部又挂一个「思考（N 字符）」折叠、对话页还留着一张旧的「模型思考」
  * 卡。规则只有一条：同一时刻、同一份内容只在一个地方可见。
  *
- * - 流式且正文还没来：正文框铺思考（让用户看到字在长），底部折叠收掉。
- * - 正文到了：正文框切回正文，思考是另一份内容，折叠恢复供查证。
+ * - 正文框只放模型正文；思考不冒充正文（AGENTS §8「模型正文与思考必须按来源分开」）。
+ *   真机出现过一段英文思考被铺进正文框、末尾还带「展开全文」，看起来像莫名其妙的答案。
+ * - 流式且正文还没来时：正文框显示「等待模型输出」占位，思考留在「思考过程」折叠里
+ *   并给「思考中 · 已写 N 字符」实时标签——思考仍然可见，只是不伪装成正文。
+ * - 正文到了：正文框显示正文，思考折叠保留供查证。
  * - 协议对象：原文铺开，思考折叠照旧（两者不是同一份内容）。
  */
 export interface MemberBodyInput {
@@ -624,21 +627,19 @@ export interface MemberBodyView {
 
 export function memberBodyView(input: MemberBodyInput): MemberBodyView {
   const live = input.status === 'streaming';
-  // 只有「流式 + 非协议 + 正文为空 + 有思考」才把思考临时铺进正文框。
-  // 协议对象有原文，不参与这条替换，否则会把那段 JSON 误标成思考。
-  const bodyIsReasoning = live && input.protocol === null
-    && input.text.length === 0 && input.reasoning.length > 0;
-  const bodyText = bodyIsReasoning ? input.reasoning : input.text;
+  // 正文框只认正文。思考不再铺进正文框冒充答案（AGENTS §8）；它留在折叠里，
+  // 流式时用「思考中 · 已写 N 字符」实时标签提示，正文空则给占位。
+  const bodyIsReasoning = false;
+  const bodyText = input.text;
   const waitSec = live && bodyText.length === 0 && input.waitMs != null && input.waitMs >= 3000
     ? Math.max(3, Math.round(input.waitMs / 1000))
     : null;
   return {
     bodyText,
     bodyIsReasoning,
-    showLiveThinking: bodyIsReasoning,
-    // 正文框正在展示同一份思考时，底部折叠必须收掉；其余情况思考与正文
-    // 是两份内容，折叠保留（reasoningSupported 但没内容时仍给出「没返回」）。
-    showReasoningDetails: input.reasoningSupported && !bodyIsReasoning,
+    showLiveThinking: live && input.protocol === null && input.text.length === 0 && input.reasoning.length > 0,
+    // 有思考能力的来源始终保留折叠：有思考就展示，没返回就如实写「没返回」。
+    showReasoningDetails: input.reasoningSupported,
     placeholder: bodyText.length === 0
       ? (live
         ? (waitSec != null

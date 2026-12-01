@@ -541,19 +541,19 @@ test('协议识别：plan / execution_report / task_complete 认得出，普通�
   assert.equal(protocolSummary('{"protocol":"desktop-agent/v1","type":"plan","plan":{"title":"写文件"}}'), '写文件');
 });
 
-// 同一份思考在流式期间只能出现一次：正文框铺了它，底部折叠就要收掉。
-// 真机上三处重复（正文框 + 卡内折叠 + App 旧「模型思考」卡）就是这么来的。
-test('流式期间正文未到：思考铺进正文框，卡内思考折叠收起', () => {
+// 思考不能冒充正文：真机末尾那段英文思考就是被铺进正文框、还带「展开全文」。
+// 正文没来时给占位，思考留在折叠里，用「思考中 · 已写 N 字符」提示仍在输出。
+test('流式期间正文未到：正文框给占位，思考留在折叠不再冒充正文', () => {
   const view = memberBodyView({
     status: 'streaming', text: '', reasoning: '先想清楚本机 IP 怎么取',
     reasoningSupported: true, protocol: null
   });
-  assert.equal(view.bodyText, '先想清楚本机 IP 怎么取');
-  assert.equal(view.bodyIsReasoning, true);
+  assert.equal(view.bodyText, '');
+  assert.equal(view.bodyIsReasoning, false);
   assert.equal(view.showLiveThinking, true);
-  assert.equal(view.showReasoningDetails, false, '同一份内容不能再折一次');
-  assert.equal(view.displayLength, '先想清楚本机 IP 怎么取'.length);
-  assert.equal(view.placeholder, null);
+  assert.equal(view.showReasoningDetails, true, '思考仍可见，只是退出正文框');
+  assert.equal(view.displayLength, 0);
+  assert.notEqual(view.placeholder, null);
 });
 
 test('正文到了就切回正文，思考折叠恢复供查证（两份不同内容）', () => {
