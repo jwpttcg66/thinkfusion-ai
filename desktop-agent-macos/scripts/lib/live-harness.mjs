@@ -1,0 +1,190 @@
+/**
+ * 真机验收共用到具：附着同一个 dev:local 实例，统一版本检查、CDP 附着、
+ * 有界超时与探针清理。
+ *
+ * 设计边界（AGENTS.md §10）：
+ * - 不启动第二个 Electron，不设置 THINKFUSION_USER_DATA，不复制用户数据。
+ * - 业务断言只读事件与文件；截图只用于视觉问题，且按需。
+ * - 每个探针登记自己创建的 task/conversation/夹具，收尾时逐一删除并复查。
+ * - 任何一步失败都要留下可核对的证据文件，不能把失败当成通过。
+ */
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { connect } from './cdp.mjs';
+
+export const DEFAULT_ENDPOINT = 'http://127.0.0.1:9333/json';
+
+export function endpointFromEnv() {
+  return process.env.CDP_ENDPOINT ?? DEFAULT_ENDPOINT;
+}
+
+/** dev:local 的渲染进程 URL 是 localhost:5173，打包后才是 file:。 */
+export function findAppTarget(targets) {
+  const list = Array.isArray(targets) ? targets : [];
+  return list.find(target => target.type === 'page' && target.url.startsWith('file:'))
+    ?? list.find(target => target.type === 'page' && target.url.includes('localhost:5173'))
+    ?? list.find(target => target.type === 'page' && target.title === 'ThinkFusion')
+    ?? null;
+}
+
+/** 构建产物早于当前提交就说明实例是旧的；探针必须拒绝把旧版本当新版本验收。 */
+export function isStaleBuild({ commitTimeMs, builtMtimeMs }) {
+  if (!Number.isFinite(commitTimeMs) || !Number.isFinite(builtMtimeMs)) return true;
+  return builtMtimeMs < commitTimeMs;
+}
+
+/**
+ * 读取当前 git 提交与 out/main/index.js 的构建时间。
+ * 只做只读检查，不改文件；返回 stale 时调用方应要求重启 dev:local。
+ */
+export function checkSourceVersion({
+  repoRoot = path.resolve('..'),
+  builtRelative = path.join('desktop-agent-macos', 'out', 'main', 'index.js')
+} = {}) {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  const committedAt = execFileSync('git', ['show', '-s', '--format=%ct', 'HEAD'], {
+    cwd: repoRoot, encoding: 'utf8'
+  }).trim();
+  const built = path.join(repoRoot, builtRelative);
+  const builtMtimeMs = fs.existsSync(built) ? fs.statSync(built).mtimeMs : Number.NaN;
+  const commitTimeMs = Number(committedAt) * 1000;
+  return {
+    head,
+    commitTimeMs,
+    builtMtimeMs: Number.isFinite(builtMtimeMs) ? builtMtimeMs : null,
+    stale: isStaleBuild({ commitTimeMs, builtMtimeMs })
+  };
+}
+
+/**
+ * 附着已运行的 ThinkFusion。只附着，不启动；连通性用 1+1 这种无副作用表达式验证。
+ */
+export async function openApp({
+  endpoint = endpointFromEnv(),
+  evalTimeoutMs = 60_000,
+  livenessTimeoutMs = 5_000,
+  allowStaleBuild = process.env.PROBE_ALLOW_STALE_BUILD === '1'
+} = {}) {
+  const response = await fetch(endpoint);
+  if (!response.ok) throw new Error(`CDP ${endpoint} 返回 ${response.status}`);
+  const targets = await response.json();
+  const target = findAppTarget(targets);
+  if (!target) throw new Error(`CDP ${endpoint} 没有 ThinkFusion 渲染进程`);
+  const cdp = await connect(target);
+  try {
+    const alive = await cdp.evaluate('1+1', livenessTimeoutMs);
+    if (alive !== 2) throw new Error(`渲染进程无响应（1+1=${JSON.stringify(alive)}）`);
+    const version = checkSourceVersion();
+    if (version.stale && !allowStaleBuild) {
+      throw new Error(
+        `运行实例可能不是当前代码：HEAD ${version.head} 提交于 ${new Date(version.commitTimeMs).toISOString()}，` +
+        `但 out/main/index.js 构建于 ${version.builtMtimeMs ? new Date(version.builtMtimeMs).toISOString() : '不存在'}。` +
+        '请重启 dev:local 后重试（确需豁免设 PROBE_ALLOW_STALE_BUILD=1）。'
+      );
+    }
+    const call = (method, arg) => {
+      const expression = arg === undefined
+        ? `window.agentAPI.${method}()`
+        : `window.agentAPI.${method}(${JSON.stringify(arg)})`;
+      return cdp.evaluate(expression, evalTimeoutMs);
+    };
+    return { cdp, call, endpoint, target, version, close: () => cdp.close() };
+  } catch (error) {
+    cdp.close();
+    throw error;
+  }
+}
+
+/**
+ * 探针状态：断言计数 + 清理登记 + 证据落盘。
+ * 清理在 finally 统一执行，成功与失败都写证据文件。
+ */
+export function createProbe({ name, outDir, meta = {} }) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const checks = [];
+  const tasks = new Set();
+  const conversations = new Set();
+  const fixtures = new Set();
+  const cleanup = [];
+
+  function check(label, ok, detail) {
+    const passed = Boolean(ok);
+    checks.push({ name: label, ok: passed, detail: detail ?? null });
+    console.log(`${passed ? 'ok  ' : 'FAIL'}  ${label}${detail === undefined ? '' : ` · ${JSON.stringify(detail)}`}`);
+    return passed;
+  }
+
+  function trackTask(taskId) { if (taskId) tasks.add(taskId); }
+  function trackConversation(conversationId) { if (conversationId) conversations.add(conversationId); }
+  function trackFixture(dir) { if (dir) fixtures.add(dir); }
+
+  async function finalize({ call, extra = {}, setExitCode = true } = {}) {
+    for (const taskId of tasks) {
+      const entry = { kind: 'task', id: taskId };
+      try {
+        await call('cancelTask', taskId);
+        await call('deleteTask', taskId);
+        entry.removed = !(await call('getTask', taskId));
+      } catch (error) {
+        entry.removed = false;
+        entry.error = String(error);
+      }
+      cleanup.push(entry);
+    }
+    for (const conversationId of conversations) {
+      const entry = { kind: 'conversation', id: conversationId };
+      try {
+        await call('deleteConversation', conversationId);
+        entry.removed = !(await call('getConversation', conversationId));
+      } catch (error) {
+        entry.removed = false;
+        entry.error = String(error);
+      }
+      cleanup.push(entry);
+    }
+    for (const dir of fixtures) {
+      const entry = { kind: 'fixture', id: dir };
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+        entry.removed = !fs.existsSync(dir);
+      } catch (error) {
+        entry.removed = false;
+        entry.error = String(error);
+      }
+      cleanup.push(entry);
+    }
+    const summary = {
+      ok: checks.filter(item => item.ok).length,
+      fail: checks.filter(item => !item.ok).length
+    };
+    const evidence = {
+      name,
+      startedAt: meta.startedAt ?? new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      meta,
+      checks,
+      cleanup,
+      summary,
+      ...extra
+    };
+    const file = path.join(outDir, 'live.json');
+    fs.writeFileSync(file, JSON.stringify(evidence, null, 2), 'utf8');
+    console.log(`\n${summary.ok} passed, ${summary.fail} failed · ${file}`);
+    if (setExitCode && summary.fail > 0) process.exitCode = 1;
+    return evidence;
+  }
+
+  return { check, trackTask, trackConversation, trackFixture, finalize, checks, cleanup };
+}
+
+/** 视觉问题才调用：把当前 CDP 页面截图写到证据目录，返回绝对路径。 */
+export async function captureScreenshot(cdp, outDir, filename) {
+  const result = await cdp.send('Page.captureScreenshot', { format: 'png' }, 60_000);
+  if (!result?.data) throw new Error('CDP 没有返回截图数据');
+  fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, filename);
+  fs.writeFileSync(file, Buffer.from(result.data, 'base64'));
+  return file;
+}
