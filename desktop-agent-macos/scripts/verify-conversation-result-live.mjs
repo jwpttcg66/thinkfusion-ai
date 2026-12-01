@@ -90,6 +90,10 @@ try {
     card: (dom?.text ?? '').slice(0, 300), answers: answerTexts
   });
   probe.check('标题不再写「核心结论」', dom?.hasOldLabel === false, dom?.hasOldLabel);
+  const cardText = dom?.text ?? '';
+  probe.check('卡片不套工程结论口径',
+    !cardText.includes('已通过') && !cardText.includes('已形成会话结论'),
+    cardText.slice(0, 300));
 
   if (dom?.hasSection) {
     extra.screenshot = await captureScreenshot(cdp, OUT_DIR, 'result-card.png');

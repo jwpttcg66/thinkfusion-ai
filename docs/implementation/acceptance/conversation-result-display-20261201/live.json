@@ -1,7 +1,7 @@
 {
   "name": "conversation-result-display",
-  "startedAt": "2026-12-01T03:25:53.843Z",
-  "finishedAt": "2026-12-01T03:25:53.844Z",
+  "startedAt": "2026-12-01T03:38:01.503Z",
+  "finishedAt": "2026-12-01T03:38:01.504Z",
   "meta": {
     "mode": "默认数据目录 / 附着已运行的 ThinkFusion / CDP 9333"
   },
@@ -14,7 +14,7 @@
     {
       "name": "提交返回会话 id",
       "ok": true,
-      "detail": "d863f913-8042-4ec3-821c-98f010814bfd"
+      "detail": "a46b8a2a-f79f-4df6-9e6e-4c69d1808274"
     },
     {
       "name": "普通问答不建任务",
@@ -47,7 +47,7 @@
       "name": "卡内含真实回答原文",
       "ok": true,
       "detail": {
-        "card": "结果\n已通过\n\n6\n\n完成状态\n\n已通过 · 已形成会话结论 · 符合度 待验证\n\n执行目标 / 下一步\n\n可继续追问或转入工程\n\n目标物\n\n没有记录到交付文件。\n\n回答者 1 位\n\n来源：回答原文",
+        "card": "结果\n结果已展示\n\n6\n\n完成状态\n\n结果已展示 · answered\n\n追问\n\n可继续追问，或转入工程任务实施\n\n目标物\n\n没有记录到交付文件。\n\n回答者 1 位\n\n来源：回答原文",
         "answers": [
           "6"
         ]
@@ -57,31 +57,36 @@
       "name": "标题不再写「核心结论」",
       "ok": true,
       "detail": false
+    },
+    {
+      "name": "卡片不套工程结论口径",
+      "ok": true,
+      "detail": "结果\n结果已展示\n\n6\n\n完成状态\n\n结果已展示 · answered\n\n追问\n\n可继续追问，或转入工程任务实施\n\n目标物\n\n没有记录到交付文件。\n\n回答者 1 位\n\n来源：回答原文"
     }
   ],
   "cleanup": [
     {
       "kind": "conversation",
-      "id": "d863f913-8042-4ec3-821c-98f010814bfd",
+      "id": "a46b8a2a-f79f-4df6-9e6e-4c69d1808274",
       "removed": false,
       "error": "Error: CDP socket closed"
     }
   ],
   "summary": {
-    "ok": 9,
+    "ok": 10,
     "fail": 0
   },
   "version": {
-    "head": "95ffe276930581ba07a7dbd3ed12fbfd05225f2e",
-    "commitTimeMs": 1796093280000,
-    "builtMtimeMs": 1796095217435.62,
+    "head": "d9ebe2eac86d3b8816b51b22bf7d976289500323",
+    "commitTimeMs": 1796095729000,
+    "builtMtimeMs": 1796096242606.0896,
     "stale": false
   },
   "endpoint": "http://127.0.0.1:9333/json",
   "dom": {
     "hasSection": true,
-    "text": "结果\n已通过\n\n6\n\n完成状态\n\n已通过 · 已形成会话结论 · 符合度 待验证\n\n执行目标 / 下一步\n\n可继续追问或转入工程\n\n目标物\n\n没有记录到交付文件。\n\n回答者 1 位\n\n来源：回答原文",
+    "text": "结果\n结果已展示\n\n6\n\n完成状态\n\n结果已展示 · answered\n\n追问\n\n可继续追问，或转入工程任务实施\n\n目标物\n\n没有记录到交付文件。\n\n回答者 1 位\n\n来源：回答原文",
     "hasOldLabel": false
   },
-  "screenshot": "/Users/yalla/.local/share/opencode/worktree/7a89f3/v4-acceptance-harness/docs/implementation/acceptance/conversation-result-display-20261201/result-card.png"
+  "screenshot": "/Users/yalla/.local/share/opencode/worktree/7a89f3/v4-conversation-result-wording/docs/implementation/acceptance/conversation-result-display-20261201/result-card.png"
 }
