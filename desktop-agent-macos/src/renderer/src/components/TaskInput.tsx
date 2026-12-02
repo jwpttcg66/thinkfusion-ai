@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CloudMemberView, PermissionPreset } from '../../../shared/contracts';
-import type { EngineeringTaskKind, WorkspaceMode } from '../../../shared/workspace';
+import type { EngineeringTaskKind } from '../../../shared/workspace';
 import { describeBytes, type ConversationAttachment } from '../../../shared/attachments';
 import { PlusMenu, type PlusMenuProps } from './PlusMenu';
 
@@ -16,8 +16,6 @@ export { PERMISSIONS };
 export function TaskInput(props: {
   value: string;
   permission: PermissionPreset;
-  /** V2.1：知识空间不要求工程目录与权限，工程空间才显示这两个胶囊。 */
-  workspaceMode: WorkspaceMode;
   /** 路由预览：判成什么、依据是什么、是用户指定还是规则判的。 */
   routing: { label: string; reason: string; source: 'user_selected' | 'rule' | 'model' } | null;
   /**
@@ -169,7 +167,7 @@ export function TaskInput(props: {
         </div>
       )}
 
-      {props.workspaceMode === 'engineering' && props.routing && (
+      {props.routing && (
         <div className="routing-preview">
           <span className="routing-label" title={props.routing.reason}>
             {props.routingByModel && props.routing.source !== 'user_selected'
@@ -182,8 +180,8 @@ export function TaskInput(props: {
           <span className="routing-actions">
             {([
               { id: null, label: '自动' },
-              { id: 'analysis', label: '按分析' },
-              { id: 'execution', label: '按实施' }
+              { id: 'analysis', label: '只分析' },
+              { id: 'execution', label: '实施' }
             ] as const).map(item => (
               <button
                 key={item.label}
@@ -251,18 +249,16 @@ export function TaskInput(props: {
 
           {/* 工作区不在输入框里选：左边侧栏已经有一整层工作区，两处入口
               只会让人以为它们不是同一件事。这里只留「这一问怎么跑」。 */}
-          {props.workspaceMode === 'engineering' && (
-            <button
-              className="chip-btn"
-              type="button"
-              disabled={props.disabled}
-              onClick={() => setMenu(menu === 'permission' ? 'none' : 'permission')}
-            >
-              <span>◐</span>
-              <span className="label">{permission.label}</span>
-              <span className="caret">▾</span>
-            </button>
-          )}
+          <button
+            className="chip-btn"
+            type="button"
+            disabled={props.disabled}
+            onClick={() => setMenu(menu === 'permission' ? 'none' : 'permission')}
+          >
+            <span>◐</span>
+            <span className="label">{permission.label}</span>
+            <span className="caret">▾</span>
+          </button>
 
           {/* 和其他两个胶囊同一种形状、同样高度：这里放的是「下一条怎么问」，
               点开才是那块面板。设置项读完就收起来，不占正文一行。 */}

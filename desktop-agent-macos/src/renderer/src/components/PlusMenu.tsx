@@ -3,7 +3,6 @@ import type { ExecutionMode } from '../../../shared/conversation';
 import type { ConversationAttachment } from '../../../shared/attachments';
 import { describeBytes } from '../../../shared/attachments';
 import type { ExpertiseId, ExpertiseView } from '../../../shared/expertise';
-import type { WorkspaceMode } from '../../../shared/workspace';
 
 /**
  * 输入框里的「＋」。
@@ -32,7 +31,6 @@ const MODE_EXECUTION: Array<{ id: ExecutionMode; label: string; hint: string }> 
 ];
 
 export interface PlusMenuProps {
-  workspaceMode: WorkspaceMode;
   executionMode: ExecutionMode;
   expertise: ExpertiseView[];
   /** 这条会话里带过的文件（只存引用）。 */
@@ -43,7 +41,6 @@ export interface PlusMenuProps {
   busy?: boolean;
   onAddFiles: () => void;
   onReferenceFile: (file: ConversationAttachment) => void;
-  onWorkspaceMode: (mode: WorkspaceMode) => void;
   onExecutionMode: (mode: ExecutionMode) => void;
   onToggleExpertise: (id: ExpertiseId, enabled: boolean) => void;
   onSelectSource: (id: string) => void;
@@ -154,28 +151,6 @@ export function PlusMenu(props: PlusMenuProps) {
 
           {section === 'mode' && (
             <>
-              <p className="plus-group">空间</p>
-              {([
-                { id: 'knowledge' as const, label: '知识问答', hint: '日常学习提问，不动本机文件' },
-                {
-                  id: 'engineering' as const,
-                  label: '工程空间',
-                  hint: '模型读本机项目；切换会先退出当前会话（它还在侧栏）'
-                }
-              ]).map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`plus-item${props.workspaceMode === item.id ? ' on' : ''}`}
-                  onClick={() => {
-                    props.onWorkspaceMode(item.id);
-                    props.onClose();
-                  }}
-                >
-                  <span className="plus-item-name">{item.label}</span>
-                  <small>{item.hint}</small>
-                </button>
-              ))}
               <p className="plus-group">主导</p>
               {MODE_EXECUTION.map(item => (
                 <button

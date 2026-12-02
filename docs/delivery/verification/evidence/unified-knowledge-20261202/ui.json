@@ -1,0 +1,16 @@
+{
+  "before": {
+    "workspaceTabs": 0,
+    "spaceButtons": []
+  },
+  "after": {
+    "modeButtons": [
+      "自动",
+      "只分析",
+      "实施"
+    ],
+    "routingText": "发送后由云端/本地模型判定分流（分析或实施）",
+    "permissionChip": "完全权限",
+    "projectPicker": false
+  }
+}

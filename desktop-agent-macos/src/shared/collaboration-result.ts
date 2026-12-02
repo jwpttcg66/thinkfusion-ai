@@ -975,11 +975,7 @@ export function projectConversationCollaborationResult(input: {
     taskId: subjectId,
     scene,
     conclusion,
-    // 知识问答是日常学习工具，不展示“是否进入实施”的移交建议；
-    // 老会话即使存过 analysis，也只按当前空间决定是否投影。
-    handoff: conversation.workspaceMode === 'engineering'
-      ? analysisHandoffOf(conversation.analysis)
-      : null,
+    handoff: analysisHandoffOf(conversation.analysis),
     keyOpinions,
     disputes,
     reviews: [],

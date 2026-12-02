@@ -58,7 +58,7 @@ test('第5项：工程会话从 conversation.analysis 派生移交建议', () =>
   assert.equal(view.handoff?.sourceCount, 2);
 });
 
-test('知识问答不投影移交建议，老会话存过 analysis 也不显示闭环卡', () => {
+test('知识问答按工程分析同一套投影移交建议，不因旧空间字段丢掉分析出口', () => {
   const conversation = {
     conversationId: 'c-knowledge', title: '学习 Redis', status: 'answered',
     channels: ['a'], intent: 'research', workspaceMode: 'knowledge',
@@ -68,7 +68,8 @@ test('知识问答不投影移交建议，老会话存过 analysis 也不显示�
     conversation,
     messages: [{ role: 'channel', channelId: 'a', text: 'Redis 是内存库' }]
   });
-  assert.equal(view.handoff, null);
+  assert.equal(view.handoff?.recommendation, 'answer_only');
+  assert.equal(view.handoff?.sourceCount, 1);
 });
 
 test('第5项：没有 analysis 的老会话投影 handoff 为 null', () => {

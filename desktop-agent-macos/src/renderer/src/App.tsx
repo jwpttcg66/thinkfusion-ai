@@ -169,8 +169,10 @@ export default function App() {
   const [platform, setPlatform] = useState('');
   const [permission, setPermission] = useState<PermissionPreset>('workspace-write');
   const [workspace, setWorkspace] = useState('');
-  /** V2.1：本次新会话属于哪个空间。启动时从 workspace-state.json 读回。 */
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('knowledge');
+  /** 当前会话沿用的空间字段；新会话统一按 engineering 入口提交。 */
+  // 统一入口：新问题默认走工程工作空间的分析/实施链路；旧会话仍按它自己的
+  // workspaceMode 打开，只是不再用顶部页签做业务分流。
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('engineering');
   /** 用户维护的工作区清单；侧栏按它分组，新会话归到当前工作区。 */
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState('');
@@ -757,7 +759,7 @@ export default function App() {
     window.agentAPI.getPermissionPreset().then(setPermission).catch(() => undefined);
     Promise.all([window.agentAPI.getWorkspace(), window.agentAPI.getWorkspaces()])
       .then(([state, list]) => {
-        setWorkspaceMode(state.workspaceMode);
+        setWorkspaceMode('engineering');
         setWorkspaces(list);
         // 当前工作区的根目录才是「这次工程分析读哪里」。两个字段分开存，但
         // 界面上必须同源：读回一个指向别处的旧 workspaceRoot，会让第一问
@@ -1258,30 +1260,6 @@ export default function App() {
   }
 
   /**
-   * 切换顶层入口。
-   *
-   * 只做三件事：记住选择、写盘、退出当前会话（历史会话仍在侧栏，不删数据）。
-   * 「退出当前会话」是必要的：否则在一条知识会话里切到工程空间，下一句追问
-   * 会带着工程空间的配置落回原来的知识会话，用户看到的就是串台。
-   */
-  function changeWorkspaceMode(mode: WorkspaceMode) {
-    setWorkspaceMode(mode);
-    setTaskKindOverride(null);
-    setActiveConversationId(null);
-    setActiveId(null);
-    setMessages([]);
-    setPhases({});
-    setAnswerDeltas({});
-    setDebateLive(null);
-    // 附件是绑在「这一问」上的：换了空间还留着上一段的文件，下一问会莫名
-    // 带着一份和它无关的资料发出去。
-    setAttachments([]);
-    setError('');
-    setNotice('');
-    void window.agentAPI.setWorkspace({ workspaceMode: mode }).catch(error => setError(errorText(error)));
-  }
-
-  /**
    * 改研究设置。
    *
    * 三件事一起做：
@@ -1369,6 +1347,9 @@ export default function App() {
    */
   function startNewConversation() {
     setActiveConversationId(null);
+    // 新对话回到统一入口，不继承旧知识会话的空间归属。
+    setWorkspaceMode('engineering');
+    setTaskKindOverride(null);
     /**
      * 也要把任务工作台一起放下。
      *
@@ -1445,17 +1426,25 @@ export default function App() {
     // something. Asking for one up front — which is what this used to do for
     // every message — is the exact behaviour this rebuild removes.
     const intent = classifyIntent(text);
+    const routingBeforeSubmit = routeTask({
+      text,
+      workspaceMode,
+      hasProject: !!workspace,
+      override: taskKindOverride,
+      attachmentCount: attachmentPaths.length
+    });
     let root = workspace;
-    // 工程空间没有项目就没有工程上下文，先让用户选，而不是发出一条注定
-    // 要被判成 clarify 的问题。知识空间仍只对 workspace 意图要目录。
-    const needsDirectory = workspaceMode === 'engineering' || intent.kind === 'workspace';
+    // 统一入口下，知识问答/普通分析不需要项目也能直接回答；只有明确实施、
+    // 工作区操作，或规则判定这一问必须读本机工程时才先让用户选目录。
+    const needsDirectory =
+      intent.kind === 'workspace' ||
+      routingBeforeSubmit.taskKind === 'engineering_execution' ||
+      routingBeforeSubmit.needsProject === true;
     if (needsDirectory && !root) {
       try {
         const dir = await window.agentAPI.chooseDirectory();
         if (!dir) {
-          setNotice(workspaceMode === 'engineering'
-            ? '工程工作空间还没有选择项目，任务没有提交。'
-            : '这是一次工作区操作，但还没有选择目录，任务没有提交。');
+          setNotice('这次需要项目目录，还没有选择，任务没有提交。');
           return;
         }
         root = dir;
@@ -2359,8 +2348,6 @@ export default function App() {
   return (
     <div className="app">
       <TaskSidebar
-        workspaceMode={workspaceMode}
-        onWorkspaceModeChange={changeWorkspaceMode}
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
         onSelectWorkspace={selectWorkspace}
@@ -2388,6 +2375,10 @@ export default function App() {
         onNew={() => {
           setActiveId(null);
           setActiveConversationId(null);
+          // 新对话回到统一入口：旧会话的 knowledge 归属只用于读历史，
+          // 不再决定新问题走哪条链。
+          setWorkspaceMode('engineering');
+          setTaskKindOverride(null);
           setMessages([]);
           setPhases({});
     setAnswerDeltas({});
@@ -3281,7 +3272,6 @@ export default function App() {
             <TaskInput
               value={prompt}
               permission={permission}
-              workspaceMode={workspaceMode}
               routing={routingPreview ? {
                 label: routingLabel(routingPreview),
                 reason: routingPreview.reason,
@@ -3323,7 +3313,6 @@ export default function App() {
               attachments={attachments}
               onRemoveAttachment={removeAttachment}
               plus={{
-                workspaceMode,
                 executionMode: executionConfig.executionMode,
                 expertise,
                 // 「引用对话中的文件」只认真实带过的那几张：没有会话就没有可引用的。
@@ -3338,7 +3327,6 @@ export default function App() {
                   })),
                 onAddFiles: () => void addAttachments(),
                 onReferenceFile: referenceAttachment,
-                onWorkspaceMode: changeWorkspaceMode,
                 onExecutionMode: changeExecutionMode,
                 onToggleExpertise: (id, enabled) => void toggleExpertise(id, enabled),
                 onSelectSource: id => void selectSource(id),

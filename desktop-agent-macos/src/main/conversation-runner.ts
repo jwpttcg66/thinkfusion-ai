@@ -722,6 +722,17 @@ export class ConversationRunner {
           attachmentCount: attachments.length
         })
       : undefined;
+    // 旧知识会话也接受本轮显式「只分析 / 实施」：统一流程不靠空间字段决定
+    // 这一问能不能转分析或实施，用户明确选择优先。
+    const overrideRule = !engineeringRule && input.taskKindOverride
+      ? routeTask({
+          text,
+          workspaceMode,
+          override: input.taskKindOverride,
+          hasProject: !!input.workspaceRoot,
+          attachmentCount: attachments.length
+        })
+      : undefined;
     const intent: Intent = engineeringRule
       ? this.engineeringIntentFor(engineeringRule, text)
       : classifyIntent(text);
@@ -781,7 +792,20 @@ export class ConversationRunner {
 
     const routingChannelId = '__routing__';
     let routing: TaskRouting | undefined;
-    if (workspaceMode === 'engineering') {
+    if (overrideRule) {
+      routing = overrideRule;
+      conversation.routing = routing;
+      conversation.updatedAt = Date.now();
+      this.applyModelRoute(conversation, toRouteTaskKind(routing.taskKind));
+      this.save(conversation);
+      trace?.event({
+        stage: 'route',
+        group: 'prepare',
+        status: 'ok',
+        reason: routing.reason,
+        meta: { code: routing.taskKind }
+      });
+    } else if (workspaceMode === 'engineering') {
       const directRule = engineeringRule!;
       if (!input.taskKindOverride && directRule.taskKind === 'answer') {
         routing = directRule;
@@ -1499,12 +1523,15 @@ export class ConversationRunner {
   private engineeringIntentFor(routing: TaskRouting, text: string): Intent {
     const extracted = extractIntent(text);
     if (extracted) return extracted;
+    // 统一入口下，规则判成「普通问答」不代表它只能是 answer：知识型问题
+    // （研究/比较/提取）仍沿用原知识意图，才能走分析阶段并回填来源。
+    const general = classifyIntent(text);
     return {
       kind: routing.taskKind === 'engineering_execution'
         ? 'workspace'
         : routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify'
           ? 'research'
-          : 'answer',
+          : general.kind,
       reason: routing.reason
     };
   }
@@ -1971,6 +1998,7 @@ export class ConversationRunner {
           limits: []
         }
       };
+      this.finalizeAnalysis(conversation, synthesis);
       conversation.status = 'answered';
       conversation.updatedAt = Date.now();
       this.save(conversation);
@@ -2573,6 +2601,7 @@ export class ConversationRunner {
       if (sink.cancelled()) return;
       sink.record(answer);
       sink.phase(target.agentId, 'answered', '已回答');
+      this.finalizeAnalysis(conversation);
       conversation.status = 'answered';
       conversation.updatedAt = Date.now();
       this.save(conversation);
@@ -2656,6 +2685,7 @@ export class ConversationRunner {
       if (sink.cancelled()) return;
       sink.record(answer);
       sink.phase(target.agentId, 'answered', '工程分析完成');
+      this.finalizeAnalysis(conversation);
       conversation.status = 'answered';
       conversation.updatedAt = Date.now();
       this.save(conversation);
@@ -3094,10 +3124,19 @@ export class ConversationRunner {
       void message;
     }
 
-    // 第5项第二步：回答收口时用真实产物回填 analysis.sources。提交时 sources 为空
-    // （回答还没发生），此刻才有 answered 通道、抓回页面、读过的文件与 claim 引用。
-    // 没有 analysis 声明的普通问答返回 undefined，保持最快路径；recommendation 仍是
-    // 提交时路由给出的建议，分析产物不把答案自行升格成实施。
+    this.finalizeAnalysis(conversation, synthesis);
+
+    this.setStatus(conversation, 'answered');
+  }
+
+  /**
+   * 回答收口时用真实产物回填 analysis.sources。
+   *
+   * 提交时 sources 必定为空（回答还没发生）；收口这一刻才有 answered 通道、
+   * 抓回页面、读过的文件与 claim 引用。所有直答路径都要调用，不能只在有
+   * 主导汇总的那条路径里做，否则普通知识问答会永远显示「没有来源」。
+   */
+  private finalizeAnalysis(conversation: Conversation, synthesis?: Synthesis | null): void {
     const analysisProduct = collectAnalysisProduct({
       analysis: conversation.analysis,
       answeredChannels: conversation.answered,
@@ -3109,8 +3148,6 @@ export class ConversationRunner {
         : undefined
     });
     if (analysisProduct) conversation.analysis = analysisProduct;
-
-    this.setStatus(conversation, 'answered');
   }
 
   /**

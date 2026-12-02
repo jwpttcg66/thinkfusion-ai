@@ -7,8 +7,6 @@ import { goalVersionLabel, groupTasksByGoal, type GoalViewTask } from '../../../
 import { ICON_GAUGE_PATHS, ICON_GEAR_PATHS } from '../../../shared/icons';
 import { Glyph } from './Glyph';
 
-import type { WorkspaceMode } from '../../../shared/workspace';
-
 /** 一个工作区行下面可能挂两种东西：会话，或没有会话的老任务。 */
 type SidebarRow = {
   id: string;
@@ -54,9 +52,6 @@ function relTime(ts: number): string {
 }
 
 export function TaskSidebar(props: {
-  /** V2.1 双入口。切换只改筛选项，不删任何历史会话。 */
-  workspaceMode: WorkspaceMode;
-  onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   /** 用户维护的工作区清单。没有工作区时会话落在「未分组」。 */
   workspaces: WorkspaceEntry[];
   activeWorkspaceId: string;
@@ -108,14 +103,12 @@ export function TaskSidebar(props: {
   /**
    * 列表里到底有什么。
    *
-   * 会话按空间过滤（V2.1 的双入口仍是一个筛选器，不是两个数据库）；任务只在
-   * 工程空间出现，且只收「没有对应会话」的那些——有会话的任务已经从会话那行
-   * 进得去，再列一遍就是同一件事两个入口。
+   * 只有一个统一入口：所有会话都列出来，不再按旧 workspaceMode 过滤；任务只收
+   * 「没有对应会话」的那些——有会话的任务已经从会话那行进得去，再列一遍就是
+   * 同一件事两个入口。
    */
   const rows = React.useMemo<SidebarRow[]>(() => {
-    const visibleConversations = props.conversations.filter(
-      item => (item.workspaceMode ?? 'knowledge') === props.workspaceMode
-    );
+    const visibleConversations = props.conversations;
     const linkedTaskIds = new Set(
       props.conversations.map(item => item.taskId).filter((id): id is string => Boolean(id))
     );
@@ -131,21 +124,19 @@ export function TaskSidebar(props: {
       ...(item.workspaceId ? { workspaceId: item.workspaceId } : {}),
       ...(item.workspaceRoot ? { workspaceRoot: item.workspaceRoot } : {})
     }));
-    const taskRows: SidebarRow[] = props.workspaceMode === 'engineering'
-      ? props.tasks
-          .filter(task => !linkedTaskIds.has(task.taskId))
-          .map(task => ({
-            kind: 'task',
-            id: task.taskId,
-            title: task.title,
-            updatedAt: task.updatedAt,
-            status: task.status,
-            ...goalFields(task),
-            ...(task.workspaceRoot ? { workspaceRoot: task.workspaceRoot } : {})
-          }))
-      : [];
+    const taskRows: SidebarRow[] = props.tasks
+      .filter(task => !linkedTaskIds.has(task.taskId))
+      .map(task => ({
+        kind: 'task',
+        id: task.taskId,
+        title: task.title,
+        updatedAt: task.updatedAt,
+        status: task.status,
+        ...goalFields(task),
+        ...(task.workspaceRoot ? { workspaceRoot: task.workspaceRoot } : {})
+      }));
     return [...conversationRows, ...taskRows];
-  }, [props.conversations, props.tasks, props.workspaceMode]);
+  }, [props.conversations, props.tasks]);
 
 
   const filteredRows = React.useMemo(() => {
@@ -243,7 +234,7 @@ export function TaskSidebar(props: {
 
   /** 平铺还是按目标分组，只看这一处；关掉开关就回到原来的时间序列表。 */
   function renderRows(items: SidebarRow[]) {
-    if (!groupByGoal || props.workspaceMode !== 'engineering') return items.map(renderRow);
+    if (!groupByGoal) return items.map(renderRow);
     const goalRows: GoalRow[] = items.map(row => ({ ...row, taskId: row.id }));
     return groupTasksByGoal(goalRows).map(goal => (
       <div className="goal-group" key={goal.goalId ?? '__unbound__'}>
@@ -266,24 +257,6 @@ export function TaskSidebar(props: {
           <span className="brand-mark">◈</span>
           ThinkFusion
         </span>
-      </div>
-
-      <div className="workspace-tabs" role="tablist" aria-label="工作空间">
-        {([
-          { id: 'knowledge', label: '知识问答' },
-          { id: 'engineering', label: '工程工作' }
-        ] as const).map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={props.workspaceMode === tab.id}
-            className={`workspace-tab${props.workspaceMode === tab.id ? ' active' : ''}`}
-            onClick={() => props.onWorkspaceModeChange(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
       </div>
 
       <button className="new-task" onClick={props.onNew}>
@@ -318,18 +291,16 @@ export function TaskSidebar(props: {
           >
             ⇅
           </button>
-          {props.workspaceMode === 'engineering' && (
-            <button
-              className={`side-icon${groupByGoal ? ' on' : ''}`}
-              type="button"
-              aria-pressed={groupByGoal}
-              title={groupByGoal ? '已按目标分组，点击改回按时间平铺' : '点击把同一目标下的任务归到一组'}
-              aria-label="按目标分组"
-              onClick={() => setGroupByGoal(value => !value)}
-            >
-              ◈
-            </button>
-          )}
+          <button
+            className={`side-icon${groupByGoal ? ' on' : ''}`}
+            type="button"
+            aria-pressed={groupByGoal}
+            title={groupByGoal ? '已按目标分组，点击改回按时间平铺' : '点击把同一目标下的任务归到一组'}
+            aria-label="按目标分组"
+            onClick={() => setGroupByGoal(value => !value)}
+          >
+            ◈
+          </button>
 
           <button
             className="side-icon"
@@ -468,9 +439,7 @@ export function TaskSidebar(props: {
           <p className="empty">
             {query.trim()
               ? '没有匹配的会话。'
-              : props.workspaceMode === 'engineering'
-                ? '工程工作空间还没有内容。添加一个工作区，然后直接分析代码或提出修改需求。'
-                : '还没有内容。直接提一个问题就能开始学习。'}
+              : '还没有内容。直接提一个问题就能开始。'}
           </p>
         )}
       </div>

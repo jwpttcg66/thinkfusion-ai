@@ -78,11 +78,14 @@ export function resolveWorkItem(input: ResolveWorkItemInput): WorkItem {
     ...(input.attachmentCount === undefined ? {} : { attachmentCount: input.attachmentCount })
   });
 
-  // `clarify` 不是五类意图之一：它是路由闸门，不是这句话的内容属性。
-  // 此时退回规则分类的原文意图（「改一下这个文件但没说清楚」仍是 workspace）。
-  const intent = routing.taskKind === 'engineering_analysis' || routing.taskKind === 'engineering_execution'
-    ? classifyIntent(input.text).kind
-    : routing.taskKind === 'clarify'
+  // `clarify` 不是五类意图之一；工程空间的 answer/analysis/execution 也不是
+  // 内容意图。这三种情况都退回规则分类的原文意图：统一入口下「研究/比较/
+  // 提取」即使被路由成普通直答，也仍要保留分析阶段。
+  const intent =
+    routing.taskKind === 'engineering_analysis' ||
+    routing.taskKind === 'engineering_execution' ||
+    routing.taskKind === 'clarify' ||
+    routing.taskKind === 'answer'
       ? classifyIntent(input.text).kind
       : routing.taskKind;
 
