@@ -420,6 +420,18 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       delete item.why;
       delete item.expectedExitCode;
       delete item.createDirs;
+      // 修复计划里的纯标注字段：它们只描述问题严重度/是否阻塞，执行器不读。
+      // 2026-12-02 真机：一份本来能执行的修复计划因为这两个键整份作废，又多问了
+      // 模型一轮。它们不改变任何一步会做什么，删掉后把值并入 note 备查。
+      for (const key of ['blocking', 'severity'] as const) {
+        const value = item[key];
+        if (value !== undefined) {
+          const text = typeof value === 'string' ? value : JSON.stringify(value);
+          const note = typeof item.note === 'string' ? item.note : '';
+          item.note = `${note ? `${note}；` : ''}${key}: ${text}`.slice(0, 500);
+          delete item[key];
+        }
+      }
       // Qoder 真机计划会回吐这些说明性键；执行器不读它们，删掉不改变任何一步。
       // fallback / optional / condition 等执行意图键仍不在此列，照旧整份拒绝。
       delete item.intent;
@@ -436,6 +448,64 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       // 该怎么做；`dependsOn` 不在此列，schema 认它，只是执行器不强制依赖（M3-4d）。
       delete item.step;
       delete item.status;
+      return item;
+    });
+
+    // expectedHash 的机械修正：模型常把读取步骤 id 的前缀写错（`step:2` 指向
+    // id 为 `step-2` 的步骤），或者干脆漏写。只要同一路径确实有更早的
+    // fs.readFile / fs.stat，就能按模型已经表达出的意图补成合法引用；找不到
+    // 同路径读取时仍然整份拒绝，不猜哈希、不跳过读取。
+    const normalizedPath = (value: unknown): string | null =>
+      typeof value === 'string'
+        ? value.replace(/^\.\//, '').replace(/\/+/g, '/')
+        : null;
+    const earlierReads = new Map<string, string[]>();
+    next.steps = (next.steps as unknown[]).map(step => {
+      if (!step || typeof step !== 'object' || Array.isArray(step)) return step;
+      const item = step as Record<string, unknown>;
+      const tool = typeof item.tool === 'string' ? item.tool : '';
+      const args = item.args && typeof item.args === 'object' && !Array.isArray(item.args)
+        ? item.args as Record<string, unknown>
+        : null;
+      const path = normalizedPath(args?.path);
+      const id = typeof item.id === 'string' ? item.id : null;
+      if (!args || !path || !id) return item;
+      if (tool === 'fs.readFile' || tool === 'fs.stat') {
+        const list = earlierReads.get(path) ?? [];
+        list.push(id);
+        earlierReads.set(path, list);
+        return item;
+      }
+      const needsHash = tool === 'fs.edit'
+        || tool === 'fs.applyPatch'
+        || (tool === 'fs.writeFile' && args.overwrite === true);
+      if (!needsHash) return item;
+      const candidates = earlierReads.get(path) ?? [];
+      if (candidates.length === 0) return item;
+      const current = typeof args.expectedHash === 'string' ? args.expectedHash : null;
+      // 已经是合法哈希或正确引用就不动。
+      if (current && /^[a-f0-9]{64}$/i.test(current)) return item;
+      const reference = current?.startsWith('step:') ? current.slice('step:'.length) : null;
+      if (reference && candidates.includes(reference)) return item;
+      let chosen: string | undefined;
+      if (reference) {
+        const matches = candidates.filter(candidate =>
+          candidate === reference
+          || candidate === `step-${reference}`
+          || candidate.endsWith(`-${reference}`)
+        );
+        // 同路径只有一个读取步骤时，写错前缀也只会指向它；有多个候选且
+        // 无法唯一命中时不猜，照旧拒绝。
+        chosen = matches.length === 1
+          ? matches[0]
+          : candidates.length === 1 ? candidates[0] : undefined;
+      } else {
+        chosen = candidates[candidates.length - 1];
+      }
+      if (!chosen) return item;
+      args.expectedHash = `step:${chosen}`;
+      const note = typeof item.note === 'string' ? item.note : '';
+      item.note = `${note ? `${note}；` : ''}expectedHash 自动引用步骤 ${chosen} 的读取结果`.slice(0, 500);
       return item;
     });
   }

@@ -339,3 +339,66 @@ test('复验轮零改动重跑测试不冲掉早前写盘轮的 PASSED', () => {
   const result = assessReportsAgainstGoal({ contract: contract(), reports: [first, reverify], at: 3 });
   assert.equal(result.fit.fit, 'MET');
 });
+
+test('计划用编译/运行/对拍完成、没有单独 test.run：fullyVerified 后目标标准成立', () => {
+  // 2026-12-02 真机：报告 verified/fullyVerified 都是 true，但完成条件文本里的
+  // 「测试」让标准只接受 TEST_RESULT；对拍写在 shell 运行步骤里，tests 记为
+  // skipped，目标一直 UNVERIFIED，Cycle Decision 连续 REPLAN。
+  const planContract = goalContractFromPlan({
+    taskId: 't10',
+    userPrompt: '写 Main.java 输出本机时间，用 javac/java 编译运行，并与 date 对拍',
+    planTitle: 'Java 取本机时间并用 javac/java 与 date 对拍',
+    completionCondition: 'javac 编译通过、java 运行输出合法时间，并把时间与 date 对拍（测试检查）',
+    at: 1
+  });
+  const completed = report({
+    taskId: 't10',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 3,
+      changedPaths: ['sm03-live-java/Main.java', 'sm03-live-java/build.sh', 'sm03-live-java/run.sh'],
+      checks: {
+        compile: { status: 'passed', exitCode: 0 },
+        run: { status: 'passed', exitCode: 0 },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['sm03-live-java/Main.java']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: planContract, report: completed, at: 2 });
+  assert.equal(result.criteria[0].status, 'MET');
+  assert.equal(result.fit.fit, 'MET');
+});
+
+test('计划没有 fullyVerified 时不靠编译/运行冒充目标达标', () => {
+  const planContract = goalContractFromPlan({
+    taskId: 't11',
+    userPrompt: '写 Main.java 并对拍',
+    planTitle: '写 Main.java',
+    completionCondition: '编译、运行并与 date 对拍（测试检查）',
+    at: 1
+  });
+  const partial = report({
+    taskId: 't11',
+    verification: {
+      verified: true,
+      fullyVerified: false,
+      reasons: ['测试未执行'],
+      changedFiles: 1,
+      changedPaths: ['Main.java'],
+      checks: {
+        compile: { status: 'passed', exitCode: 0 },
+        run: { status: 'passed', exitCode: 0 },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['Main.java']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: planContract, report: partial, at: 2 });
+  assert.equal(result.criteria[0].status, 'UNVERIFIED');
+  assert.notEqual(result.fit.fit, 'MET');
+});
