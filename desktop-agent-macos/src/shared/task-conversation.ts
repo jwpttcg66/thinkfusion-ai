@@ -1731,15 +1731,16 @@ export function deliverablesOfReport(report: ExecutionReport): string[] {
   };
   for (const path of report.verification?.changedPaths ?? []) add(path);
   for (const item of report.results ?? []) {
-    const path = argPath(item);
-    if (path && (
+    const producesPath = (
       item.tool === 'fs.writeFile' || item.tool === 'fs.edit' || item.tool === 'fs.mkdir' ||
       item.tool === 'fs.copy' || item.tool === 'fs.move' || item.tool === 'screen.capture'
-    )) {
-      add(path);
+    );
+    if (producesPath) {
+      const path = argPath(item);
+      if (path) add(path);
     }
     const result = item.result as { path?: string; stdout?: string; stderr?: string; cwd?: string } | undefined;
-    if (typeof result?.path === 'string') add(result.path);
+    if (producesPath && typeof result?.path === 'string') add(result.path);
     if (!result) continue;
     for (const match of artifactPaths(`${result.stdout ?? ''}\n${result.stderr ?? ''}`)) {
       add(/^(\/|[A-Za-z]:[\\/])/.test(match)

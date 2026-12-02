@@ -429,5 +429,6 @@ export const TASK_MODEL_PURPOSE_LABEL: Partial<Record<ModelCallPurpose, string>>
   planning_selection: '判断是否需要协作',
   planning_consultation: '补充规划证据',
   planning: '计划生成',
-  plan_repair: '计划修正'
+  plan_repair: '计划修正',
+  context_summary: '上下文摘要'
 };

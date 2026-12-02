@@ -1952,6 +1952,7 @@ export type ModelCallPurpose =
   | 'debate_analysis'
   | 'debate_challenge'
   | 'debate_response'
+  | 'context_summary'
   | 'execution_review';
 
 export type ModelCallSourceType = 'web' | 'local' | 'cloud' | 'cli';
