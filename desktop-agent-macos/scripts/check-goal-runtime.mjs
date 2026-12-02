@@ -202,6 +202,37 @@ test('全轮证据并集：修复轮没有新改动不会把已满足标准冲�
   assert.ok(result.links.some(item => item.source === 'execution_report:r1'));
 });
 
+test('修复轮从失败变通过：按最新结论判 MET，不能让第一轮失败永久压住目标', () => {
+  const failed = report({
+    roundId: 'r1',
+    createdAt: 1,
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['测试失败'],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed' },
+        tests: { status: 'failed', exitCode: 1 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    }
+  });
+  const fixed = withChecks({}, { roundId: 'r2', createdAt: 2 });
+  const result = assessReportsAgainstGoal({
+    contract: contract(),
+    reports: [failed, fixed],
+    at: 3
+  });
+  assert.equal(result.fit.fit, 'MET');
+  assert.equal(result.contract.status, 'ACHIEVED');
+  assert.ok(result.links.some(item => item.roundId === 'r1' && item.verificationStatus === 'FAILED'));
+  assert.ok(result.links.some(item => item.roundId === 'r2' && item.verificationStatus === 'PASSED'));
+});
+
 test('失败的测试/编译证据产生 UNMET，Goal Fit 为 GAP', () => {
   const failed = report({
     verification: {

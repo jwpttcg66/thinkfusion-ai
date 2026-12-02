@@ -20,6 +20,7 @@ import type {
   StoredPlan
 } from '../../../shared/contracts';
 import { verifyExecution } from '../../../agent/verification';
+import { planEvidenceKinds } from '../../../shared/verification-evidence';
 import { sideEffectKey } from './side-effects';
 import type { TaskPointerSource, TaskRecoveryResult } from './task-recovery';
 
@@ -293,7 +294,8 @@ export function decideContinuation(input: ContinuationInput): ContinuationVerdic
  */
 export function mergeReusedResults(
   report: ExecutionReport,
-  completed: ReadonlyMap<string, CompletedStep> | null
+  completed: ReadonlyMap<string, CompletedStep> | null,
+  plan?: { steps: readonly { tool: string; args?: unknown }[] }
 ): ExecutionReport {
   if (!report.results.some(item => item.reusedFrom) || !completed) return report;
   const results = report.results.map(item => {
@@ -301,5 +303,12 @@ export function mergeReusedResults(
     const evidence = completed.get(roundKey(report.roundId, item.stepId));
     return evidence ? { ...evidence.result, reusedFrom: item.reusedFrom } : item;
   });
-  return { ...report, results, verification: verifyExecution(results) };
+  return {
+    ...report,
+    results,
+    verification: verifyExecution(
+      results,
+      plan ? { plannedKinds: planEvidenceKinds(plan.steps) } : {}
+    )
+  };
 }

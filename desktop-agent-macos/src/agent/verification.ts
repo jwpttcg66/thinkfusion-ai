@@ -49,7 +49,7 @@ export interface VerificationChecks {
 
 export interface ExecutionVerification {
   verified: boolean;
-  /** 改了代码时，四项检查（编译/运行/测试/诊断）都通过才为 true。 */
+  /** 改了代码时，计划要求（或实际执行过）的检查都通过才为 true。 */
   fullyVerified: boolean;
   /** 为什么没算过（或为什么算过）；给界面与报告直接用。 */
   reasons: string[];
@@ -58,6 +58,17 @@ export interface ExecutionVerification {
   changedPaths: string[];
   /** V1.2：结构化检查结果。老报告没有这个字段，读取方按缺失处理。 */
   checks: VerificationChecks;
+}
+
+export interface VerifyOptions {
+  /**
+   * 这份计划实际声明的检查类别。
+   *
+   * 计划的 completion 没要求诊断时，Java/Go 这类没有语言服务诊断的工程不该
+   * 因为 `code.diagnostics` 没跑就被判「未验证」；反过来，计划明确写了诊断
+   * 却跳过，仍然必须拦住。不传时保持旧口径（四项齐全）。
+   */
+  plannedKinds?: readonly EvidenceKind[];
 }
 
 function commandResult(step: StepResult): { status: CheckStatus; exitCode?: number; command?: string; detail?: string; output?: string } {
@@ -176,7 +187,10 @@ function diagnosticsCheck(results: readonly StepResult[]): DiagnosticsCheck {
   return { ...base, status: errors === 0 ? 'passed' : 'failed' };
 }
 
-export function verifyExecution(results: readonly StepResult[]): ExecutionVerification {
+export function verifyExecution(
+  results: readonly StepResult[],
+  options: VerifyOptions = {}
+): ExecutionVerification {
   const writes = results.filter(item => WRITE_TOOLS.has(item.tool));
   const completedWrites = writes.filter(item => item.status === 'completed');
   const failedWrites = writes.filter(item => item.status === 'failed');
@@ -243,11 +257,21 @@ export function verifyExecution(results: readonly StepResult[]): ExecutionVerifi
     checks.tests.status === 'passed' ||
     checks.diagnostics.status === 'passed' ||
     readbackPassed;
+  // 计划要求了哪一类，就必须看到那一类通过；计划没要求、实际也没执行的类别
+  // 不参与判定。实际执行过且失败的检查始终参与——模型额外跑了一次失败的测试，
+  // 不能因为它不在计划里就当没发生。
+  const planned = options.plannedKinds ? new Set(options.plannedKinds) : null;
+  const kindStatus: Array<[EvidenceKind, CheckStatus]> = [
+    ['compile', checks.compile.status],
+    ['run', checks.run.status],
+    ['tests', checks.tests.status],
+    ['diagnostics', checks.diagnostics.status]
+  ];
+  const requiredKinds = planned
+    ? kindStatus.filter(([kind, status]) => planned.has(kind) || status !== 'skipped')
+    : kindStatus;
   const allChecksPassed =
-    checks.compile.status === 'passed' &&
-    checks.run.status === 'passed' &&
-    checks.tests.status === 'passed' &&
-    checks.diagnostics.status === 'passed';
+    requiredKinds.length > 0 && requiredKinds.every(([, status]) => status === 'passed');
   const reasons: string[] = [];
   if (failedWrites.length > 0) {
     reasons.push(`${String(failedWrites.length)} 个写操作失败：本轮不能算已验证`);
@@ -278,13 +302,15 @@ export function verifyExecution(results: readonly StepResult[]): ExecutionVerifi
     reasons.push(`测试失败（${checks.tests.command ?? 'test.run'}，退出码 ${String(checks.tests.exitCode ?? '未知')}）`);
   }
   if (changesCode && !allChecksPassed) {
-    const labels: Array<[string, CheckStatus]> = [
-      ['编译', checks.compile.status],
-      ['运行', checks.run.status],
-      ['测试', checks.tests.status],
-      ['诊断', checks.diagnostics.status]
-    ];
-    const missing = labels.filter(([, status]) => status !== 'passed').map(([label]) => label);
+    const labels: Record<EvidenceKind, string> = {
+      compile: '编译',
+      run: '运行',
+      tests: '测试',
+      diagnostics: '诊断'
+    };
+    const missing = requiredKinds
+      .filter(([, status]) => status !== 'passed')
+      .map(([kind]) => labels[kind]);
     if (missing.length > 0) reasons.push(`完成检查未齐全：${missing.join('、')}未通过/未执行`);
   }
   if (checks.diagnostics.status === 'failed') {
@@ -295,7 +321,8 @@ export function verifyExecution(results: readonly StepResult[]): ExecutionVerifi
     );
   }
 
-  // 代码改动必须四项都通过；非代码改动仍按「至少一项检查」的旧口径。
+  // 代码改动必须通过计划要求（或实际执行过）的检查；非代码改动仍按
+  // 「至少一项检查」的旧口径。
   const fullyVerified = failedWrites.length === 0 && (!wroteAnything || (changesCode ? allChecksPassed : anyCheckPassed));
   return {
     verified: failedWrites.length === 0 && (!wroteAnything || anyCheckPassed),

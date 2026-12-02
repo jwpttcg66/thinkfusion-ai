@@ -536,6 +536,110 @@ test('停住的任务可按用户写下的方案重新规划，原话进入计�
   await orchestrator.cancel(task.taskId);
 });
 
+test('长任务跨轮推进：A 已写入、B 失败后只修 B，最终交付保留 A 和 B', async () => {
+  let planCalls = 0;
+  const lead = {
+    ...fakeAdapter('cli:qoder'),
+    waitForAnswer: async (requestId, snapshot, timeoutMs, sentText = '') => {
+      if (!sentText.includes('desktop-agent/v1')) return '目标理解：先写 A，再修 B。';
+      planCalls += 1;
+      const taskId = /taskId：(\S+)/.exec(sentText)?.[1];
+      const roundId = /roundId：(\S+)/.exec(sentText)?.[1];
+      assert.ok(taskId && roundId, '计划 prompt 必须带 taskId/roundId');
+      const second = planCalls > 1;
+      return '```json\n' + JSON.stringify({
+        protocol: 'desktop-agent/v1',
+        type: 'plan',
+        taskId,
+        roundId,
+        title: second ? '只修复 B' : '先完成 A',
+        description: second ? '只重做失败的 B，不重写 A。' : '写入 A 并跑测试。',
+        kind: 'implementation',
+        steps: [
+          {
+            id: 's1',
+            tool: 'fs.writeFile',
+            args: { path: second ? 'b.txt' : 'a.txt', content: second ? 'B' : 'A' },
+            description: second ? '写入 B' : '写入 A'
+          },
+          { id: 's2', tool: 'test.run', args: { command: 'npm test' }, description: '跑测试' }
+        ],
+        completion: { condition: 'npm test 通过' }
+      }) + '\n```';
+    }
+  };
+  const executionPlans = [];
+  const { tasks, events, orchestrator } = setup({
+    adapter: () => lead,
+    memberAdapter: id => (id === 'cli:qoder' ? lead : null),
+    runPlan: async plan => {
+      executionPlans.push(plan.title);
+      const second = plan.title === '只修复 B';
+      return report([
+        step('fs.writeFile', { path: second ? 'b.txt' : 'a.txt', content: second ? 'B' : 'A' }, { stepId: 's1' }),
+        step('test.run', { command: 'npm test' }, {
+          stepId: 's2',
+          ...(second ? {} : { status: 'failed', verified: false, exitCode: 1 })
+        })
+      ], {
+        verification: second
+          ? {
+              ...passedChecks,
+              changedPaths: ['b.txt'],
+              checks: { ...passedChecks.checks, changedFiles: ['b.txt'] }
+            }
+          : {
+              verified: false,
+              reasons: ['npm test 失败'],
+              changedFiles: 1,
+              changedPaths: ['a.txt'],
+              checks: {
+                compile: { status: 'passed' },
+                run: { status: 'skipped' },
+                tests: { status: 'failed', exitCode: 1 },
+                diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+                changedFiles: ['a.txt']
+              }
+            }
+      });
+    },
+    review: async input => ({
+      reviewer: '本机规则',
+      backend: 'rules',
+      verdict: input.report.verification?.checks?.tests?.status === 'passed' ? '规则审核通过' : '测试失败，需要修复',
+      issues: input.report.verification?.checks?.tests?.status === 'passed' ? [] : ['npm test 失败'],
+      needsFix: input.report.verification?.checks?.tests?.status !== 'passed',
+      modelReview: { model: false, reason: '单模型关闭模型审核', factors: ['risk=L1'] },
+      at: Date.now()
+    })
+  });
+  const task = await orchestrator.submit({
+    prompt: '先写 A，再修 B，最后 npm test 通过',
+    permissionPreset: 'danger-full-access',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
+    executionPolicy: policy()
+  });
+  const finalStatus = await waitForTaskStatus(tasks, task.taskId, ['completed', 'failed', 'blocked'], 10000);
+  assert.equal(
+    finalStatus,
+    'completed',
+    `修复轮通过后必须收尾，不能因第一轮失败永久停在目标缺口：${tasks.get(task.taskId).error ?? ''}`
+  );
+  assert.deepEqual(executionPlans, ['先完成 A', '只修复 B'], '失败修复只重做必要的一轮');
+  const reports = events.filter(event => event.type === 'report.ready').map(event => event.report);
+  assert.equal(reports.length, 2);
+  const changed = new Set(reports.flatMap(item => item.verification?.changedPaths ?? []));
+  assert.deepEqual([...changed].sort(), ['a.txt', 'b.txt'], '交付文件要覆盖全部轮次');
+  const secondReport = reports[1];
+  assert.equal(
+    secondReport.results.some(item => item.tool === 'fs.writeFile' && item.args?.path === 'a.txt'),
+    false,
+    '修复轮不能重写已经完成的 A'
+  );
+});
+
 test('非完全权限仍停在 awaiting_approval，等待人工确认', async () => {
   const lead = planningAdapter('cli:qoder');
   const { tasks, orchestrator } = setup({ adapter: () => lead });

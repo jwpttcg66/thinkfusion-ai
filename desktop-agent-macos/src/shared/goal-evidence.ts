@@ -38,8 +38,10 @@ function accepted(
  * 从证据派生 Criterion 状态。
  *
  * - WAIVED 保留授权状态；
- * - 任一适用 PASSED → MET；
- * - 任一适用 FAILED → UNMET；
+ * - 同一轮里任一适用 FAILED → UNMET（编译通过不能盖住测试失败）；
+ * - 跨轮按报告先后取最新一批有结论的证据：后来的 PASSED 可以修复早先的
+ *   FAILED，后来的 FAILED 也会推翻早先的 PASSED；
+ * - 最新几轮只有 UNKNOWN/PENDING 时，继续回看更早的结论证据；
  * - 只有 MODEL_CLAIM / PENDING / UNKNOWN / 不接受类型 → UNVERIFIED；
  * - 没有任何证据 → PENDING。
  */
@@ -52,10 +54,25 @@ export function assessCriterionFromEvidence(
   if (related.length === 0) return 'PENDING';
 
   const usable = related.filter(link => accepted(criterion, link));
-  // 失败证据优先于通过证据：同一条标准上既有通过的编译又有失败的测试，
-  // 不能因为编译通过就把目标标成已满足。
-  if (usable.some(link => link.verificationStatus === 'FAILED')) return 'UNMET';
-  if (usable.some(link => link.verificationStatus === 'PASSED')) return 'MET';
+  if (usable.length === 0) return 'UNVERIFIED';
+
+  // 证据按报告顺序传入。roundId 缺失的旧链接按 source + linkedAt 归组；
+  // 同一轮内的 FAILED 仍然优先，避免「编译通过」盖住同一份报告里的测试失败。
+  const batches: GoalEvidenceLink[][] = [];
+  let batchKey: string | null = null;
+  for (const link of usable) {
+    const key = link.roundId ?? `${link.source}:${String(link.linkedAt)}`;
+    if (key !== batchKey) {
+      batches.push([]);
+      batchKey = key;
+    }
+    batches[batches.length - 1].push(link);
+  }
+  for (let index = batches.length - 1; index >= 0; index -= 1) {
+    const batch = batches[index];
+    if (batch.some(link => link.verificationStatus === 'FAILED')) return 'UNMET';
+    if (batch.some(link => link.verificationStatus === 'PASSED')) return 'MET';
+  }
   return 'UNVERIFIED';
 }
 

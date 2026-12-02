@@ -60,6 +60,8 @@ export interface GoalEvidenceLink {
   evidenceId: string;
   workId: string;
   cycleId: string;
+  /** 该证据来自哪一轮执行报告；老数据没有时按 source/linkedAt 分组。 */
+  roundId?: string;
   workTaskId?: string;
   criterionId?: string;
   goalVersion: number;

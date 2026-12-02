@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { buildEvidenceLedger } from '../shared/engineering-evidence';
+import { planEvidenceKinds } from '../shared/verification-evidence';
 import { verifyExecution } from './verification';
 import {
   attachTerminal,
@@ -639,7 +640,7 @@ async function runTask(message: {
       }))
     );
 
-    const verification = verifyExecution(results);
+    const verification = verifyExecution(results, { plannedKinds: planEvidenceKinds(plan.steps) });
     const report: ExecutionReport = {
       protocol: 'desktop-agent/v1',
       type: 'execution_report',

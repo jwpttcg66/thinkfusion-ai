@@ -206,6 +206,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
         evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:${item.suffix}`,
         workId: input.contract.workId,
         cycleId,
+        roundId: report.roundId,
         criterionId: criterion.criterionId,
         goalVersion: input.contract.goalVersion,
         evidenceType: item.type,
