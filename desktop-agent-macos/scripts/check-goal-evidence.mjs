@@ -141,3 +141,29 @@ test('同一 Criterion 上失败证据优先于通过证据', async () => {
   ];
   assert.equal(assess(criterion, links), 'UNMET');
 });
+
+test('跨轮修复：后面的通过证据可以推翻前面的失败，最后一轮失败也仍优先', async () => {
+  const { createGoalCriterion: make } = await import('../out-test/shared/goal-contract.js');
+  const { assessCriterionFromEvidence: assess } = await import('../out-test/shared/goal-evidence.js');
+  const criterion = make({
+    goalId: 'g', goalVersion: 1, criterionId: 'c', description: '测试通过',
+    source: 'USER_EXPLICIT', verificationMethod: 'test', acceptanceThreshold: '通过', updatedAt: 1
+  });
+  const evidence = (roundId, status) => ({
+    evidenceId: `e-${roundId}`, workId: 'w', cycleId: 'c', roundId,
+    criterionId: 'c', goalVersion: 1, evidenceType: 'TEST_RESULT',
+    source: `execution_report:${roundId}`, verificationStatus: status, linkedAt: 1
+  });
+  assert.equal(assess(criterion, [
+    evidence('r1', 'FAILED'),
+    evidence('r2', 'PASSED')
+  ]), 'MET', '第二轮修好以后不能让第一轮的失败永久压住目标');
+  assert.equal(assess(criterion, [
+    evidence('r1', 'PASSED'),
+    evidence('r2', 'FAILED')
+  ]), 'UNMET', '后来再次失败必须推翻早先的通过');
+  assert.equal(assess(criterion, [
+    evidence('r1', 'PASSED'),
+    evidence('r2', 'UNKNOWN')
+  ]), 'MET', '只读验证轮没有新结论时不能把已完成标准冲回未验证');
+});

@@ -40,6 +40,37 @@ UtilityProcess Runtime
 The concrete directory tree is the implementation map; this document intentionally does not copy full
 file inventories or contracts.
 
+### 1.1 每个源一个适配器，互不干扰
+
+来源只有三类：**网页页面 / 模型（本地或云端 API）/ CLI 软件源**。每一个被选中的
+具体来源都拥有自己的适配器实例；适配器代表一个源，不共享另一个源的请求状态。
+「一个源一个适配器」指实例边界，不要求每家 CLI 各写一个子类（见 ADR 0007）。
+
+| 源类别 | 适配器（实例粒度） | 归它自己管的易变状态 |
+| --- | --- | --- |
+| 网页 | `adapters/browser/page-adapter.ts`、`page-driver.ts`（每个 channel id 一个） | 页面、站点会话、发送/等待/取消、页面探测结果 |
+| 本地 / 云端模型 | `providers/ollama.ts`、`providers/openai-compatible.ts`，由 `execution/provider-sub-agent.ts`、`provider-planning-adapter.ts` 包装（每个 provider / model 一个） | HTTP 请求、超时、`cancel(requestId)`、usage / reasoning 能力 |
+| CLI | `execution/cli-answer-agent.ts` 的 `CliAnswerAgent` + `execution/subagent-planning-adapter.ts`（每个 `cli:<id>` 一个） | 子进程组、requestId、超时、取消、stdout/stderr 清洗 |
+
+硬边界：
+
+- 一个源的超时、限流、取消、登录失效、进程退出，只作用于它自己的请求；不得取消、
+  覆盖或复用另一个源的请求，也不得把另一个源的输出当成它的回答。
+- 请求状态以 `requestId` 为键，由适配器自己持有；不在源之间共享可变页面、进程、
+  会话、取消表或输出缓冲。
+- 失败后不跨类兜底：网页、模型、CLI 不互相顶替；这一轮用哪个源只由设置里的执行档
+  和用户勾选决定。挑不出主导就明写「Planner 不可用」，不换源「先跑通」（AGENTS §9.1）。
+- 跨源协作只发生在编排层（选人、辩论、汇总、评审），材料通过 `memberId` /
+  `requestId` 显式传递；编排层不读适配器的内部状态，也不替适配器重试另一个源。
+- 重启恢复按任务里记录的实际成员 id 重建同一个源的适配器；不得退回网页或默认源。
+- 适配器差异优先用配置表达（ADR 0007）；只有配置表达不了的行为差异才新增专用实现，
+  并先写 ADR 说明差异。
+
+实现位置：`desktop-agent-macos/src/main/adapters/`、`providers/`、`execution/`。
+防回归：`test:cli-answer-source`（取消一个 CLI 请求不影响另一个）、
+`test:cli-answer`（云端/本地挑不出主导时报错而不是回退网页）、
+`test:planning-source-gate`（执行档只从勾选源里选）。
+
 ## 2. Request flows
 
 ### General / Knowledge

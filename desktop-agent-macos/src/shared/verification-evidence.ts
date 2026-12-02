@@ -105,6 +105,21 @@ export function stepEvidenceKinds(step: { tool: string; args?: unknown }): Evide
   return [];
 }
 
+/** 计划里声明的检查类别（去重）：验证判定据此区分「计划没要求」和「要求了但跳过」。 */
+export function planEvidenceKinds(
+  steps: readonly { tool: string; args?: unknown }[]
+): EvidenceKind[] {
+  const kinds = new Set<EvidenceKind>();
+  for (const step of steps) {
+    if (step.tool === 'code.diagnostics') {
+      kinds.add('diagnostics');
+      continue;
+    }
+    for (const kind of stepEvidenceKinds(step)) kinds.add(kind);
+  }
+  return [...kinds];
+}
+
 /** 诊断与截屏本身就是检查动作：它们不跑命令，但能看见结果。 */
 const OBSERVING_TOOLS = new Set(['code.diagnostics', 'screen.capture']);
 

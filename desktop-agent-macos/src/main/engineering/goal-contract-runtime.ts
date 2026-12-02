@@ -192,7 +192,17 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   if (observed.length === 0 && report.status === 'cancelled') {
     add('TOOL_RESULT', 'FAILED', 'report-cancelled');
   }
-  if (observed.length === 0 && verification?.verified && nonCode) {
+  // 计划自身的完成条件：执行完成且计划内检查全部通过，才算这份计划整体成立。
+  // 少了这条，一条「编译 + 运行 + 对拍」的完成条件会因为没有单独的 test.run
+  // 一直停在 UNVERIFIED，报告已经 fullyVerified 还要反复重规划。
+  if (report.status === 'completed' && verification?.fullyVerified === true) {
+    add('INTEGRATION_RESULT', baselineOnly ? 'UNKNOWN' : 'PASSED', 'plan-completed');
+  } else if (report.status === 'failed' || report.status === 'partial') {
+    add('INTEGRATION_RESULT', 'FAILED', 'plan-incomplete');
+  }
+  // 非代码改动没有编译/测试可跑，回读就是它自己的证据；不要因为前面已经记了
+  // 「计划整体完成」就把这条具体证据吞掉。
+  if (verification?.verified && nonCode && !observed.some(item => item.type === 'FILE_READBACK')) {
     add('FILE_READBACK', 'PASSED', 'readback');
   }
   if (observed.length === 0) {
@@ -206,6 +216,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
         evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:${item.suffix}`,
         workId: input.contract.workId,
         cycleId,
+        roundId: report.roundId,
         criterionId: criterion.criterionId,
         goalVersion: input.contract.goalVersion,
         evidenceType: item.type,

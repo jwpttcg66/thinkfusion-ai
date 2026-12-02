@@ -39,7 +39,17 @@ SM-02「基本闭环验收及局部修复」已 `IMPLEMENTED / TESTED / VERIFIED
 实施场景真实改文件并跑通编译、运行、测试、诊断，修复场景连续无进展后停住；
 回答/规划源用 `--tools ''` 禁用 Qoder 自带工具，执行链仍按完全权限映射 `bypass_permissions`。
 全量 `verify` 1072/1072，见 [SM-02 验收](verification/reports/single-model/sm-02-20261202/README.md)。
-SM-03 及后续长任务推进、上下文/源适配、持久化恢复尚未开工。
+SM-03「长任务持续推进」已 `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）`：
+跨轮证据按报告轮次取最新结论，修复轮通过后不再被早先失败压住；验证按计划实际声明的
+检查项判定，计划没要求且未执行的诊断不再把 Java 任务判成未验证；计划完成且
+`fullyVerified` 记 `INTEGRATION_RESULT`，目标标准不会停在 `UNVERIFIED` 反复重规划。
+计划容错会剔除 `blocking` / `severity` 标注，并把写错前缀或漏写的 `expectedHash`
+按同路径更早读取步骤机械补齐，减少一次格式小错就多问一轮。全量 `verify` 1083/1083；
+默认数据目录固定 `cli:qoder` 真机新任务 1 轮、55 秒完成，`plan.invalid=0`，见
+[SM-03 验收](verification/reports/single-model/sm-03-20261202/README.md)。
+架构边界同时补记：每个源一个适配器、请求状态不跨源共享，见
+[ARCHITECTURE.md §1.1](../architecture/ARCHITECTURE.md) 与 [ADR 0015](../adr/0015-per-source-adapter-isolation.md)。
+SM-04 上下文与源适配、SM-05 持久化恢复、SM-06 联合验收、SM-07 逐项恢复协作尚未开工。
 
 2026-12-02 补充「单模型收尾与停住后的玩家选项」：计划级必需独立审核缺口在单模型任务里
 不再直接落 `blocked`，而是转到 `awaiting_approval`，让用户看到风险后自己确认；非单模型

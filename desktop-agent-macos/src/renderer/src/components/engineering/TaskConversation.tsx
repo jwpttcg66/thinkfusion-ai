@@ -393,6 +393,11 @@ function MemberStreamNote(props: {
         </span>
         {live && <span className="spinner" />}
       </div>
+      {entry.purpose === 'goal_analysis' && (
+        <p className="chat-protocol-note">
+          目标理解只读：这一步不执行工具；文件写入与命令执行由本地 Runtime 按批准的计划完成。
+        </p>
+      )}
       {entry.error && <p className="chat-member-error">{entry.error}</p>}
       {entry.protocol ? (
         <>

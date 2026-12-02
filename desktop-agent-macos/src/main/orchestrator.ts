@@ -52,6 +52,7 @@ import { collectDiffStats, withDiffStats } from './engineering/diff-stats';
 import { applyReviewDispositions, reviewDecisionInput, type ReviewVerdict } from './engineering/review';
 import { verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { verificationIsComplete } from '../shared/task-view';
+import { planEvidenceKinds } from '../shared/verification-evidence';
 import {
   planGoalRevision,
   projectGoalDrivenWorkbench,
@@ -891,7 +892,11 @@ export class AgentOrchestrator {
 
     // 复用步骤要还原成上次的真实结果（报告 completed 或事件 started+completed）。
     // 不还原就等于把已经做过的构建/测试当没做，任务会白停在 VERIFYING。
-    await this.finishPlanExecution(task, stored, mergeReusedResults(report, input.completed ?? null));
+    await this.finishPlanExecution(
+      task,
+      stored,
+      mergeReusedResults(report, input.completed ?? null, stored.plan)
+    );
   }
 
   /**
@@ -1497,7 +1502,11 @@ export class AgentOrchestrator {
     const report = this.deps.store.reportFor(taskId, task.currentPlanId ?? undefined);
     if (!report) throw new Error('没有找到这一轮的执行报告，无法重新判定');
 
-    const verification = verifyExecution(report.results);
+    const storedPlan = report.planId ? this.deps.store.getPlan(report.planId) : null;
+    const verification = verifyExecution(
+      report.results,
+      storedPlan ? { plannedKinds: planEvidenceKinds(storedPlan.plan.steps) } : {}
+    );
     const updated: ExecutionReport = { ...report, verification };
     this.deps.store.updateReport(updated);
     // 让界面重新读同一条报告（task-view 收到它只更新验证 / 改动 / 诊断，不追加时间线）。
@@ -4307,8 +4316,8 @@ export class AgentOrchestrator {
           type: 'log',
           at: Date.now(),
           taskId: task.taskId,
-          level: 'warn',
-          message: `GCE：本轮计划的完成条件与已建立目标不同（「${condition.slice(0, 120)}」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。`
+          level: 'info',
+          message: `GCE：本轮计划写的是这一轮的完成条件（「${condition.slice(0, 120)}」），与已建立目标的表述不同；目标标准不因此改写，本轮的检查与交付证据仍记到既有标准下。`
         });
       }
       return task.goalContract;

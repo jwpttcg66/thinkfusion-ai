@@ -430,6 +430,64 @@ test('expectedHash 引用必须指向更早的同路径读取步骤', () => {
   }
 });
 
+test('修复计划的 blocking/severity 只作标注：并入 note 后继续解析', () => {
+  const candidate = plan({
+    steps: [
+      {
+        id: 'step-2',
+        tool: 'fs.readFile',
+        args: { path: 'sm03-live2/Main.java' },
+        blocking: true,
+        severity: 'high'
+      },
+      {
+        id: 'step-5',
+        tool: 'fs.writeFile',
+        args: { path: 'sm03-live2/Main.java', content: 'x', overwrite: true, expectedHash: 'step:step-2' },
+        blocking: false
+      }
+    ]
+  });
+  const result = parseAnswer(fenced(candidate), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan');
+  assert.match(result.plan.steps[0].note, /blocking: true/);
+  assert.match(result.plan.steps[0].note, /severity: high/);
+  assert.equal(result.plan.steps[1].args.expectedHash, 'step:step-2');
+});
+
+test('expectedHash 写错 id 前缀时按同路径读取步骤机械修正', () => {
+  const candidate = plan({
+    steps: [
+      { id: 'step-2', tool: 'fs.readFile', args: { path: 'sm03-live2/Main.java' } },
+      {
+        id: 'step-5',
+        tool: 'fs.writeFile',
+        args: { path: './sm03-live2/Main.java', content: 'x', overwrite: true, expectedHash: 'step:2' }
+      }
+    ]
+  });
+  const result = parseAnswer(fenced(candidate), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan');
+  assert.equal(result.plan.steps[1].args.expectedHash, 'step:step-2');
+  assert.match(result.plan.steps[1].note, /自动引用步骤 step-2/);
+});
+
+test('漏写 expectedHash 但同路径已有读取步骤时自动引用，不再多问一轮', () => {
+  const candidate = plan({
+    steps: [
+      { id: 'read-main', tool: 'fs.readFile', args: { path: 'Main.java' } },
+      {
+        id: 'write-main',
+        tool: 'fs.writeFile',
+        args: { path: 'Main.java', content: 'x', overwrite: true }
+      }
+    ]
+  });
+  const result = parseAnswer(fenced(candidate), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan');
+  assert.equal(result.plan.steps[1].args.expectedHash, 'step:read-main');
+});
+
 test('计划修复提示带着失败原因和新 id，不夹带上一轮的 id', () => {
   const prompt = buildPlanRepairPrompt({
     taskId: 'task-new',

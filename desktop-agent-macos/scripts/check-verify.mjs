@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifyExecution, hasGenuineDelivery } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
+import { planEvidenceKinds } from '../out-test/shared/verification-evidence.js';
 
 const report = (verification) => ({ verification });
 const checks = (over = {}) => ({
@@ -409,4 +410,59 @@ test('旧报告没有 fullyVerified 时按 checks 现算，不把部分检查当
     })
   };
   assert.equal(verificationIsComplete(oldFull), true);
+});
+
+test('计划没要求诊断：Java 编译/运行/测试通过、诊断跳过仍算完成', () => {
+  const plan = [
+    { tool: 'fs.writeFile', args: { path: 'java-now/src/Main.java' } },
+    { tool: 'shell.run', args: { command: 'javac -d out src/Main.java' } },
+    { tool: 'shell.run', args: { command: 'java -cp out Main' } },
+    { tool: 'test.run', args: { command: 'java -cp out MainTest' } }
+  ];
+  const plannedKinds = planEvidenceKinds(plan);
+  assert.deepEqual([...plannedKinds].sort(), ['compile', 'run', 'tests']);
+  const outcome = verifyExecution(
+    [
+      step('fs.writeFile', 'completed', { path: 'java-now/src/Main.java' }, { path: 'java-now/src/Main.java' }),
+      step('shell.run', 'completed', { exitCode: 0 }, { command: 'javac -d out src/Main.java' }),
+      step('shell.run', 'completed', { exitCode: 0, stdout: '2026-12-02 10:00\n' }, { command: 'java -cp out Main' }),
+      step('test.run', 'completed', { exitCode: 0 }, { command: 'java -cp out MainTest' })
+    ],
+    { plannedKinds }
+  );
+  assert.equal(outcome.checks.diagnostics.status, 'skipped');
+  assert.equal(outcome.verified, true);
+  assert.equal(outcome.fullyVerified, true, '计划没要求诊断，不能因诊断跳过把已验证判成未验证');
+  assert.doesNotMatch(outcome.reasons.join('；'), /完成检查未齐全/);
+  assert.equal(verificationIsComplete(outcome), true);
+});
+
+test('计划明确要求诊断：诊断跳过仍判未完成', () => {
+  const plannedKinds = planEvidenceKinds([
+    { tool: 'fs.writeFile', args: { path: 'a.ts' } },
+    { tool: 'shell.run', args: { command: 'npm run build' } },
+    { tool: 'code.diagnostics', args: { path: 'a.ts' } }
+  ]);
+  assert.ok(plannedKinds.includes('diagnostics'));
+  const outcome = verifyExecution(
+    [
+      step('fs.writeFile', 'completed', { path: 'a.ts' }, { path: 'a.ts' }),
+      step('shell.run', 'completed', { exitCode: 0 }, { command: 'npm run build' })
+    ],
+    { plannedKinds }
+  );
+  assert.equal(outcome.fullyVerified, false);
+  assert.match(outcome.reasons.join('；'), /完成检查未齐全.*诊断/);
+});
+
+test('计划没要求但实际跑失败的检查仍然拦住', () => {
+  const outcome = verifyExecution(
+    [
+      step('fs.writeFile', 'completed', { path: 'a.java' }, { path: 'a.java' }),
+      step('shell.run', 'completed', { exitCode: 0 }, { command: 'javac a.java' }),
+      step('test.run', 'failed', { exitCode: 1 }, { command: 'java MainTest' })
+    ],
+    { plannedKinds: ['compile'] }
+  );
+  assert.equal(outcome.fullyVerified, false, '实际执行过且失败的测试不能因为是额外步骤就被忽略');
 });
