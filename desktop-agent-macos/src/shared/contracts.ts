@@ -177,6 +177,14 @@ export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-ac
 
 const Id = z.string().min(1).max(80);
 const RelativePath = z.string().min(1).max(500);
+/**
+ * 写已有文件前的版本证明。
+ *
+ * 既可以直接写 64 位 sha256，也可以引用本计划里更早的 fs.readFile / fs.stat
+ * 步骤：`step:<stepId>`。后者在 Runtime 真正执行时才解析成当时的 sha256，
+ * 这样模型不必把前一轮报告里的哈希抄进下一轮计划，也不会拿占位值通过校验。
+ */
+const ExpectedHash = z.string().regex(/^(?:[a-f0-9]{64}|step:.+)$/);
 
 /** 桌面按键白名单。Helper 里的 keyCodes 必须与这份名单一致。 */
 export const COMPUTER_KEYS = [
@@ -256,7 +264,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       content: z.string().max(1_000_000),
       /** 要改已有文件，必须同时给出当时读到的 sha256。 */
       overwrite: z.boolean().optional(),
-      expectedHash: z.string().regex(/^[a-f0-9]{64}$/).optional()
+      expectedHash: ExpectedHash.optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -307,7 +315,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       newString: z.string().max(200_000),
       replaceAll: z.boolean().optional(),
       /** 读到的 sha256，用于确认改的是当时那一版。 */
-      expectedHash: z.string().regex(/^[a-f0-9]{64}$/).optional()
+      expectedHash: ExpectedHash.optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -666,7 +674,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       path: RelativePath,
       /** 单文件 unified diff（含 @@ hunk 头）；上下文对不上就整份拒绝。 */
       patch: z.string().min(1).max(512_000),
-      expectedHash: z.string().regex(/^[a-f0-9]{64}$/).optional()
+      expectedHash: ExpectedHash.optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1362,6 +1370,28 @@ export const PlanSchema = z
       return true;
     }),
     { message: '修改已有文件必须先读、并带 expectedHash（fs.edit / fs.applyPatch）' }
+  )
+  .refine(
+    plan => {
+      const normalize = (value: unknown) =>
+        typeof value === 'string' ? value.replace(/^\.\//, '').replace(/\/+/g, '/') : '';
+      const indexes = new Map(plan.steps.map((step, index) => [step.id, index]));
+      return plan.steps.every((step, index) => {
+        const value = (step.args as Record<string, unknown>).expectedHash;
+        if (typeof value !== 'string' || !value.startsWith('step:')) return true;
+        const sourceIndex = indexes.get(value.slice('step:'.length));
+        if (sourceIndex === undefined || sourceIndex >= index) return false;
+        const source = plan.steps[sourceIndex];
+        if (source.tool !== 'fs.readFile' && source.tool !== 'fs.stat') return false;
+        return normalize((source.args as Record<string, unknown>).path)
+          === normalize((step.args as Record<string, unknown>).path);
+      });
+    },
+    {
+      message:
+        'expectedHash 的 step:<id> 只能引用本步骤之前、同一路径的 fs.readFile / fs.stat；'
+        + '跨路径、前向引用或引用非读取步骤都会被拒绝'
+    }
   )
   .refine(
     plan => plan.steps.every(step => {

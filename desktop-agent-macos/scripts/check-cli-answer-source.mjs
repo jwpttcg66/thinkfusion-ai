@@ -434,6 +434,7 @@ test('真实 spawn：不带权限参数、问题作为单个 argv、不在工程
     command: process.execPath,
     // 权限参数故意配着：回答这条链决不能用它。
     args: [script, '-p', '{task}', '--output-format', 'json'],
+    answerArgs: ['--tools', ''],
     permissionArgs: ['--permission-mode', 'accept_edits'],
     headless: 'verified',
     enabled: true,
@@ -441,7 +442,7 @@ test('真实 spawn：不带权限参数、问题作为单个 argv、不在工程
   };
   const outcome = await runCliAnswer(config, { task: QUESTION, requestId: 'test-answer-1' });
   const [sent, cwdPart] = outcome.text.split('|cwd=');
-  assert.deepEqual(sent.split('\u0001'), ['-p', QUESTION, '--output-format', 'json']);
+  assert.deepEqual(sent.split('\u0001'), ['-p', QUESTION, '--output-format', 'json', '--tools', '']);
   assert.ok(!sent.includes('accept_edits'), '回答链不能带权限参数');
   assert.ok(!outcome.text.includes(process.cwd()), '回答不在工程目录里跑');
   assert.equal(outcome.exitCode, 0);

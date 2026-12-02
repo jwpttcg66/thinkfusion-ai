@@ -227,7 +227,7 @@ test('CLI 改了文件但没跑测试：不能算已验证', () => {
   assert.equal(outcome.verified, false);
   assert.equal(outcome.changedFiles, 2);
   assert.deepEqual(outcome.changedPaths, ['a.ts', 'b.ts']);
-  assert.ok(outcome.reasons.some(reason => reason.includes('没有独立的测试或诊断')));
+  assert.ok(outcome.reasons.some(reason => reason.includes('没有独立的构建 / 测试 / 运行断言或诊断')));
 });
 
 test('CLI 改了文件 + 独立测试通过：算已验证，且账本里同时有命令与文件', () => {  const steps = [
@@ -295,8 +295,15 @@ test('注册表：两个默认 CLI、开关落盘、版本随能力一起给出'
   const initial = listCliAgents();
   assert.deepEqual(initial.map(item => item.id), ['qoder', 'claude']);
   for (const item of initial) {
-    assert.equal(item.headless, 'verified');
+    // 能力结论绑定「当前安装版本 + 参数指纹」，不能假定本机版本永远等于种子版本。
+    // 命中/漂移的判定由 check-cli-software-source 覆盖，这里只断言视图如实给出两者。
+    assert.ok(['verified', 'unverified', 'unsupported'].includes(item.headless));
     assert.ok(item.version === null || typeof item.version === 'string');
+    assert.equal(
+      item.available,
+      item.enabled && item.detected && item.headless === 'verified' && item.version !== null
+    );
+    if (!item.available) assert.ok(typeof item.reason === 'string' && item.reason.length > 0);
   }
   const off = setCliAgentEnabled({ id: 'qoder', enabled: false });
   const qoder = off.find(item => item.id === 'qoder');

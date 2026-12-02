@@ -130,6 +130,24 @@ test('shell.run 只跑 mvn package 也算编译证据', () => {
   assert.equal(outcome.checks.compile.status, 'passed');
 });
 
+test('code.run 是真实运行证据；node --check 同时算编译与诊断', () => {
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/value.js' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'node --check src/value.js' }),
+    step('code.run', 'completed', { exitCode: 0, stdout: 'READY\n' }, {
+      language: 'node',
+      code: "const m = await import(process.cwd() + '/src/value.js'); console.log(m.value)"
+    }),
+    step('test.run', 'completed', { exitCode: 0 }, { command: 'npm test' })
+  ]);
+  assert.equal(outcome.checks.compile.status, 'passed');
+  assert.equal(outcome.checks.run.status, 'passed');
+  assert.equal(outcome.checks.tests.status, 'passed');
+  assert.equal(outcome.checks.diagnostics.status, 'passed');
+  assert.equal(outcome.verified, true);
+  assert.equal(outcome.fullyVerified, true);
+});
+
 test('shell.run 里的版本探测不算编译过', () => {
   const outcome = verifyExecution([
     step('fs.writeFile', 'completed', { path: 'a.java' }),

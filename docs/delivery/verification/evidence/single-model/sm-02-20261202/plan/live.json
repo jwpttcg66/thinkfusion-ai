@@ -1,0 +1,344 @@
+{
+  "name": "single-model-sm02-plan-live",
+  "startedAt": "2026-12-02T10:22:32.985Z",
+  "finishedAt": "2026-12-02T10:22:32.985Z",
+  "meta": {
+    "scenario": "plan",
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "answerArgs": [
+          "--tools",
+          ""
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.103",
+        "available": true
+      }
+    },
+    {
+      "name": "研究设置落盘后仍为单模型",
+      "ok": true,
+      "detail": "single-model"
+    },
+    {
+      "name": "研究设置钉住 Qoder CLI",
+      "ok": true,
+      "detail": {
+        "executionMode": "cloud",
+        "fallbackEnabled": false,
+        "privacyMode": "allow-cloud",
+        "collaborationProfile": "single-model",
+        "leadAgentId": "cli:qoder",
+        "selectedWebChannels": [],
+        "selectedCloudModels": [],
+        "selectedCliAgents": [
+          "cli:qoder"
+        ],
+        "debateMode": "on"
+      }
+    },
+    {
+      "name": "计划会话真实收口",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "路由为 plan",
+      "ok": true,
+      "detail": "plan"
+    },
+    {
+      "name": "交付目标为 plan",
+      "ok": true,
+      "detail": "plan"
+    },
+    {
+      "name": "计划解析成功",
+      "ok": true,
+      "detail": "ready"
+    },
+    {
+      "name": "计划包含步骤",
+      "ok": true,
+      "detail": 5
+    },
+    {
+      "name": "计划包含风险",
+      "ok": true,
+      "detail": [
+        "`node --test` 的文件发现规则与本机 Node 版本（上下文给出 v26.3.0）相关，测试文件放错目录或后缀不符可能导致用例被静默忽略，从而「测试通过」但实际没跑；缓解：步骤 5 的故意失败校验。",
+        "证据仅覆盖 package.json:1 与 src/math.js:1 两个文件片段（本机统计也只读到 2 个文本文件），项目全貌（是否有既有测试目录、lint 配置、CI 约定）无法确定，路径选择可能需要按实际情况调整。",
+        "src/math.js:1 的 sum 无参数校验（证据2），若把边界用例写成『期望抛错』会让测试处于红色状态，被误读为回归；缓解：步骤 4 明确按现状固化断言。",
+        "浮点用例（0.1+0.2）若用精确相等断言会天然失败；缓解：步骤 3 指定容差写法。",
+        "误改 package.json 或 src/math.js（例如顺手加 devDependencies 或加类型检查）会超出本次范围；缓解：changeTargets 只允许新增测试文件。"
+      ]
+    },
+    {
+      "name": "计划包含验收",
+      "ok": true,
+      "detail": [
+        "新增一个测试文件（计划路径 test/math.test.js），其中至少包含步骤 3 的 3 条正常路径用例与步骤 4 的 2 条边界用例，且每条用例都有明确断言。",
+        "`npm test` 退出码为 0，输出中能看到该测试文件被执行且无用例被跳过。",
+        "故意改坏任一断言后 `npm test` 会失败（证明用例真实运行），改回后恢复通过。",
+        "src/math.js:1 与 package.json:1 内容未被本次改动（与证据1/证据2 的 sha256 或行数一致：package.json 8 行 / 119 B、src/math.js 3 行 / 46 B）。",
+        "未新增任何依赖或构建配置。"
+      ]
+    },
+    {
+      "name": "计划包含回退",
+      "ok": true,
+      "detail": [
+        "本次计划只新增测试文件，未修改现有文件，回退即删除新增的 test/math.test.js（或实施过程中先把该单文件移出到临时目录，确认 `npm test` 行为后再决定删除）。",
+        "若 `node --test` 发现规则不匹配，只调整测试文件的路径/命名（如改放 src/math.test.js），不要改 package.json:1 的 scripts；调整前保留原文件副本以便对比。",
+        "若出现某条边界用例与团队预期规格冲突，删除或注释该用例并在计划里记录「无法确定」，不要为了让测试变绿而修改 src/math.js:1 的实现。",
+        "若实施中确实触碰了 package.json，用改动前的内容（8 行 / 119 B，sha256 c7b92436cfa1）逐字还原，并用 `git status` 类只读手段确认无额外变更；当前环境是否受 git 管理无法确定，故优先用内容比对而非版本控制回退。"
+      ]
+    },
+    {
+      "name": "计划不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "任务列表零新增",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "name": "计划场景项目零写入",
+      "ok": true,
+      "detail": {
+        "before": [
+          "package.json",
+          "src/math.js"
+        ],
+        "after": [
+          "package.json",
+          "src/math.js"
+        ]
+      }
+    },
+    {
+      "name": "计划来源包含真实文件与通道",
+      "ok": true,
+      "detail": [
+        "channel:cli:qoder",
+        "file:package.json",
+        "file:src/math.js"
+      ]
+    },
+    {
+      "name": "场景执行没有未捕获异常",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "研究默认值已恢复",
+      "ok": true,
+      "detail": {
+        "before": "single-model",
+        "after": "single-model"
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "3c73e214-4d70-41bc-b4c5-0b0e3e443f12",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-sm02-plan-cNmvMe",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 17,
+    "fail": 0
+  },
+  "scenario": "plan",
+  "source": {
+    "id": "cli:qoder"
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  },
+  "result": {
+    "scenario": "plan",
+    "fixture": {
+      "root": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-sm02-plan-cNmvMe",
+      "before": {
+        "package.json": "c7b92436cfa16c84776a52f27aadf907a16494b9b9656463d81e13606717f09e",
+        "src/math.js": "0d90ed2af93a8839a1545626bfa6fda37e1089e47c7eb9646634ecb04fa6b091"
+      },
+      "after": {
+        "package.json": "c7b92436cfa16c84776a52f27aadf907a16494b9b9656463d81e13606717f09e",
+        "src/math.js": "0d90ed2af93a8839a1545626bfa6fda37e1089e47c7eb9646634ecb04fa6b091"
+      },
+      "files": {
+        "package.json": "{\n  \"name\": \"sm02-plan-fixture\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  }\n}\n",
+        "src/math.js": "export function sum(a, b) {\n  return a + b;\n}\n"
+      }
+    },
+    "plan": {
+      "planId": "a5ad504a-64ac-41f0-8620-ec62e1266aa2",
+      "version": 1,
+      "conversationId": "3c73e214-4d70-41bc-b4c5-0b0e3e443f12",
+      "turnId": "1a03f589-c6ab-4337-9442-6084ce23b239",
+      "status": "ready",
+      "goal": "为 src/math.js:1 的 sum(a, b) 补一组基于现有 `node --test` 脚本（package.json:1）的单元测试，并确认其可被执行。",
+      "scope": "覆盖：新增/规划 sum 的测试文件与被测函数用例设计、与 package.json:1 scripts.test 的对齐方式、验证命令。不覆盖：修改 src/math.js:1 的 sum 实现、引入新测试框架或安装任何依赖（package.json:1 未声明 devDependencies）、新增 sum 之外的被测目标（符号索引仅识别到 src/math.js:1 的 sum）。",
+      "steps": [
+        {
+          "id": "1",
+          "title": "确认被测面与现有工程约定（只读核对，不改文件）",
+          "changeTargets": [],
+          "verification": [
+            "重新读取 src/math.js:1，确认导出仍为 `export function sum(a, b) { return a + b; }`，与证据2 sha256 0d90ed2af93a 一致；若不一致，先记录差异再调整计划",
+            "读取 package.json:1，确认 `\"type\": \"module\"` 与 `\"test\": \"node --test\"` 未变更（证据1 sha256 c7b92436cfa1）",
+            "确认项目里除 package.json（8 行 / 119 B）与 src/math.js（3 行 / 46 B）之外是否已有既有测试文件；本机文件统计仅读到 2 个文本文件，故按当前证据「无既有测试文件」，如需扩大范围须再取一次目录清单"
+          ]
+        },
+        {
+          "id": "2",
+          "title": "确定测试文件路径与命名，使其能被 `node --test` 自动发现",
+          "dependsOn": [
+            "1"
+          ],
+          "changeTargets": [
+            "test/math.test.js"
+          ],
+          "verification": [
+            "候选路径唯一化：`test/math.test.js`（同时满足 `test/` 目录与 `*.test.js` 后缀两种常见发现规则），并在实施前用 `node --test` 的发现结果确认该文件出现在被收集列表中",
+            "确认文件后缀为 `.js` 且使用 ESM `import`（依赖 package.json:1 的 `\"type\": \"module\"`，证据1）；不需要 `.mjs` 或 `.cjs`",
+            "若实施时发现 `node --test` 未收集到该文件，记录实际收集到的文件列表，并把「是否需要把文件放到 src/math.test.js」列为待确认项（当前证据无法确定 node 版本的具体发现规则，标记为无法确定）"
+          ]
+        },
+        {
+          "id": "3",
+          "title": "设计 sum 的用例集合（正常路径）",
+          "dependsOn": [
+            "2"
+          ],
+          "changeTargets": [
+            "test/math.test.js"
+          ],
+          "verification": [
+            "至少覆盖：两个正整数（1+2=3）、含负数（-1+1=0）、含 0（0+0=0）三类断言，每条断言可用 `node:assert` 的 strict 比较逐条核对通过",
+            "浮点用例明确写为 `sum(0.1, 0.2)` 的结果断言方式（用 `Number.EPSILON` 容差或改用整数用例），避免用例本身因精度写法不确定而失败",
+            "断言的预期值来自 src/math.js:1 的 `a + b` 语义（证据2），不从外部假设推导"
+          ]
+        },
+        {
+          "id": "4",
+          "title": "设计边界与类型行为用例（只记录现有实现的实际行为）",
+          "dependsOn": [
+            "3"
+          ],
+          "changeTargets": [
+            "test/math.test.js"
+          ],
+          "verification": [
+            "覆盖少参调用（如 `sum(1)`）与字符串入参（如 `sum('1', 2)`）：先运行一次取实际返回值，再按「实现即事实」写断言，并在测试里注明这是 JS `+` 的现有行为而非期望规格",
+            "确认这些用例不会要求 src/math.js:1 增加参数校验（不改动实现），即断言方向为『固定现状』而不是『断言失败以倒逼改代码』",
+            "如团队希望这些用例按『应抛错』规格来写，则该决策超出当前证据范围，标记为无法确定，需用户确认后再实施"
+          ]
+        },
+        {
+          "id": "5",
+          "title": "定义执行与验收命令（不安装依赖、不改 package.json）",
+          "dependsOn": [
+            "2",
+            "3",
+            "4"
+          ],
+          "changeTargets": [],
+          "verification": [
+            "主命令 `npm test`（等价 package.json:1 的 `node --test`，证据1）返回退出码 0，且输出包含新增测试文件名与用例通过计数",
+            "单文件命令 `node --test test/math.test.js` 同样通过，用于失败时快速定位",
+            "故意把某条断言的预期值改错跑一次，确认测试确实会失败（防止出现「用例根本没被执行」的假绿），随后改回",
+            "确认 `npm test` 的输出里没有跳过（skip/todo）状态被误当成通过"
+          ]
+        }
+      ],
+      "risks": [
+        "`node --test` 的文件发现规则与本机 Node 版本（上下文给出 v26.3.0）相关，测试文件放错目录或后缀不符可能导致用例被静默忽略，从而「测试通过」但实际没跑；缓解：步骤 5 的故意失败校验。",
+        "证据仅覆盖 package.json:1 与 src/math.js:1 两个文件片段（本机统计也只读到 2 个文本文件），项目全貌（是否有既有测试目录、lint 配置、CI 约定）无法确定，路径选择可能需要按实际情况调整。",
+        "src/math.js:1 的 sum 无参数校验（证据2），若把边界用例写成『期望抛错』会让测试处于红色状态，被误读为回归；缓解：步骤 4 明确按现状固化断言。",
+        "浮点用例（0.1+0.2）若用精确相等断言会天然失败；缓解：步骤 3 指定容差写法。",
+        "误改 package.json 或 src/math.js（例如顺手加 devDependencies 或加类型检查）会超出本次范围；缓解：changeTargets 只允许新增测试文件。"
+      ],
+      "acceptance": [
+        "新增一个测试文件（计划路径 test/math.test.js），其中至少包含步骤 3 的 3 条正常路径用例与步骤 4 的 2 条边界用例，且每条用例都有明确断言。",
+        "`npm test` 退出码为 0，输出中能看到该测试文件被执行且无用例被跳过。",
+        "故意改坏任一断言后 `npm test` 会失败（证明用例真实运行），改回后恢复通过。",
+        "src/math.js:1 与 package.json:1 内容未被本次改动（与证据1/证据2 的 sha256 或行数一致：package.json 8 行 / 119 B、src/math.js 3 行 / 46 B）。",
+        "未新增任何依赖或构建配置。"
+      ],
+      "rollback": [
+        "本次计划只新增测试文件，未修改现有文件，回退即删除新增的 test/math.test.js（或实施过程中先把该单文件移出到临时目录，确认 `npm test` 行为后再决定删除）。",
+        "若 `node --test` 发现规则不匹配，只调整测试文件的路径/命名（如改放 src/math.test.js），不要改 package.json:1 的 scripts；调整前保留原文件副本以便对比。",
+        "若出现某条边界用例与团队预期规格冲突，删除或注释该用例并在计划里记录「无法确定」，不要为了让测试变绿而修改 src/math.js:1 的实现。",
+        "若实施中确实触碰了 package.json，用改动前的内容（8 行 / 119 B，sha256 c7b92436cfa1）逐字还原，并用 `git status` 类只读手段确认无额外变更；当前环境是否受 git 管理无法确定，故优先用内容比对而非版本控制回退。"
+      ],
+      "evidenceRefs": [
+        "channel:cli:qoder",
+        "file:package.json",
+        "file:src/math.js"
+      ],
+      "createdAt": 1796206928695,
+      "completedAt": 1796206951488
+    },
+    "messages": [
+      {
+        "role": "user",
+        "channelId": null,
+        "text": "为这个项目补一组 sum 函数的测试，先只生成实施计划，不要改任何文件。计划必须包含目标、步骤、风险、验收和回退。"
+      },
+      {
+        "role": "system",
+        "channelId": null,
+        "text": "计划 v1 · 已完成，尚未实施\n目标：为 src/math.js:1 的 sum(a, b) 补一组基于现有 `node --test` 脚本（package.json:1）的单元测试，并确认其可被执行。\n范围：覆盖：新增/规划 sum 的测试文件与被测函数用例设计、与 package.json:1 scripts.test 的对齐方式、验证命令。不覆盖：修改 src/math.js:1 的 sum 实现、引入新测试框架或安装任何依赖（package.json:1 未声明 devDependencies）、新增 sum 之外的被测目标（符号索引仅识别到 src/math.js:1 的 sum）。\n步骤：\n1. 确认被测面与现有工程约定（只读核对，不改文件）（验证 重新读取 src/math.js:1，确认导出仍为 `export function sum(a, b) { return a + b; }`，与证据2 sha256 0d90ed2af93a 一致；若不一致，先记录差异再调整计划；读取 package.json:1，确认 `\"type\": \"module\"` 与 `\"test\": \"node --test\"` 未变更（证据1 sha256 c7b92436cfa1）；确认项目里除 package.json（8 行 / 119 B）与 src/math.js（3 行 / 46 B）之外是否已有既有测试文件；本机文件统计仅读到 2 个文本文件，故按当前证据「无既有测试文件」，如需扩大范围须再取一次目录清单）\n2. 确定测试文件路径与命名，使其能被 `node --test` 自动发现（依赖 1 · 改动 test/math.test.js · 验证 候选路径唯一化：`test/math.test.js`（同时满足 `test/` 目录与 `*.test.js` 后缀两种常见发现规则），并在实施前用 `node --test` 的发现结果确认该文件出现在被收集列表中；确认文件后缀为 `.js` 且使用 ESM `import`（依赖 package.json:1 的 `\"type\": \"module\"`，证据1）；不需要 `.mjs` 或 `.cjs`；若实施时发现 `node --test` 未收集到该文件，记录实际收集到的文件列表，并把「是否需要把文件放到 src/math.test.js」列为待确认项（当前证据无法确定 node 版本的具体发现规则，标记为无法确定））\n3. 设计 sum 的用例集合（正常路径）（依赖 2 · 改动 test/math.test.js · 验证 至少覆盖：两个正整数（1+2=3）、含负数（-1+1=0）、含 0（0+0=0）三类断言，每条断言可用 `node:assert` 的 strict 比较逐条核对通过；浮点用例明确写为 `sum(0.1, 0.2)` 的结果断言方式（用 `Number.EPSILON` 容差或改用整数用例），避免用例本身因精度写法不确定而失败；断言的预期值来自 src/math.js:1 的 `a + b` 语义（证据2），不从外部假设推导）\n4. 设计边界与类型行为用例（只记录现有实现的实际行为）（依赖 3 · 改动 test/math.test.js · 验证 覆盖少参调用（如 `sum(1)`）与字符串入参（如 `sum('1', 2)`）：先运行一次取实际返回值，再按「实现即事实」写断言，并在测试里注明这是 JS `+` 的现有行为而非期望规格；确认这些用例不会要求 src/math.js:1 增加参数校验（不改动实现），即断言方向为『固定现状』而不是『断言失败以倒逼改代码』；如团队希望这些用例按『应抛错』规格来写，则该决策超出当前证据范围，标记为无法确定，需用户确"
+      }
+    ]
+  }
+}

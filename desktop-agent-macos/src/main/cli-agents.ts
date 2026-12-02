@@ -38,6 +38,9 @@ const DEFAULTS: readonly CliAgentConfig[] = [
     label: 'Qoder CLI',
     command: 'qoder',
     args: ['-p', '{task}', '--output-format', 'json'],
+    // 回答/规划源没有审批 UI，Qoder 的 Bash 工具在 headless 下会被自动拒绝；
+    // 用 Qoder 自己的工具开关把它限制成纯文本，执行链 agent.exec 不受影响。
+    answerArgs: ['--tools', ''],
     interactiveArgs: [],
     glyph: 'Q',
     permissionArgs: ['--permission-mode', 'accept_edits'],
@@ -104,6 +107,9 @@ function load(): CliAgentConfig[] {
         ...(Array.isArray(patch.args) && patch.args.every(item => typeof item === 'string')
           ? { args: patch.args }
           : {}),
+        ...(Array.isArray(patch.answerArgs) && patch.answerArgs.every(item => typeof item === 'string')
+          ? { answerArgs: patch.answerArgs }
+          : {}),
         ...(Array.isArray(patch.permissionArgs) && patch.permissionArgs.every(item => typeof item === 'string')
           ? { permissionArgs: patch.permissionArgs }
           : {}),
@@ -130,6 +136,7 @@ function save(): void {
       enabled: item.enabled,
       command: item.command,
       args: item.args,
+      answerArgs: item.answerArgs ?? [],
       permissionArgs: item.permissionArgs ?? [],
       interactiveArgs: item.interactiveArgs ?? [],
       envAllowlist: item.envAllowlist ?? [],
