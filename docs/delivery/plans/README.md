@@ -7,6 +7,9 @@
 
 仍有未闭合项、会继续推进的计划：
 
+- [active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md](active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md)：
+  先关闭辩论及额外模型审核，再验单模型基本闭环，随后补齐长任务、上下文与恢复，最后逐项恢复协作。
+  实施状态见 [STATUS](../STATUS.md)，第一交付仅做关闭配置与派发隔离。
 - [active/V4-FLOW-CONVERGENCE-TASK-BOOK.md](active/V4-FLOW-CONVERGENCE-TASK-BOOK.md)：
   V4 流程收敛与工程路由整改总任务书（2026-11-30 重排）。P0-01 路由收敛、P0-02 调用链复核、
   P0-03 主链稳定已完成；**P0-04 定向验收仍为 `PARTIAL`**（见 STATUS「V4 P0 流程收敛」段）。
