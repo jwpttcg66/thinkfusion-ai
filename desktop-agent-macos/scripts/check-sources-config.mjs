@@ -21,6 +21,7 @@ import {
   makeCustomSource,
   normalizeSourceUrl,
   planningSource,
+  resolveActiveSourceId,
   resolveSources,
   sourceById,
   sourcesOpenOnLaunch,
@@ -130,6 +131,22 @@ test('全部关掉时没有规划源，也不会抛错——调用方按「没�
   assert.equal(planningSource(resolved), undefined);
   // 全关之后 web 通道清单是空的，但清单本身仍然完整（五条都在，只是关着）。
   assert.equal(resolved.filter(source => source.enabled).length, 0);
+});
+
+test('活动网页源只能是已启用且存在的页面；全关就是空，不能残留旧 id', () => {
+  const allOff = resolveSources();
+  assert.equal(resolveActiveSourceId(allOff, 'deepseek'), '', '全关时不能把 DeepSeek 当成活动源');
+  assert.equal(resolveActiveSourceId(allOff, ''), '');
+
+  const kimiOnly = resolveSources({ overrides: { kimi: { enabled: true } }, custom: [] });
+  assert.equal(resolveActiveSourceId(kimiOnly, 'deepseek'), 'kimi', '关掉的旧活动源应让位给已启用的');
+  assert.equal(resolveActiveSourceId(kimiOnly, 'kimi'), 'kimi', '已启用的活动源保持不动');
+
+  const twoOn = resolveSources({
+    overrides: { chatgpt: { enabled: true }, kimi: { enabled: true } },
+    custom: []
+  });
+  assert.equal(resolveActiveSourceId(twoOn, 'kimi'), 'kimi', '只看当前查看的那一个，不重新排序');
 });
 
 test('normalizeSourceUrl adds https, and refuses what it cannot use', () => {

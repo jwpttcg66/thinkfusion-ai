@@ -1,8 +1,8 @@
 {
-  "startedAt": "2026-12-02T01:48:41.929Z",
+  "startedAt": "2026-12-02T05:43:25.263Z",
   "endpoint": "http://127.0.0.1:9444/json",
   "isolated": "/tmp/tf-sources-off-userdata",
-  "realStoreBefore": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1",
+  "realStoreBefore": "b9796a21e0f328e91437a4ad97e63081d7ef978f95ecf044a8b2914b2618d7a3",
   "copiedConfig": [
     "api-keys.json",
     "cloud-config.json",
@@ -21,7 +21,7 @@
   ],
   "hasSourcesFile": false,
   "target": {
-    "url": "http://localhost:5173/",
+    "url": "http://localhost:5174/",
     "title": "ThinkFusion"
   },
   "pageState": {
@@ -37,6 +37,7 @@
       "workbuddy"
     ],
     "enabled": [],
+    "activeId": "",
     "planningId": null
   },
   "viewBounds": {},
@@ -82,9 +83,9 @@
       "OpenAI / DeepSeek / OpenCode Go 走远程 API，不占本机算力，也不受网页登录态影响。 端点和模型都能改——云厂商改模型名比改文档还快，写死会在某天开始报 404；改完立刻生效，重启也保留。"
     ]
   },
-  "logTail": "✓ 4 modules transformed.\nrendering chunks...\nout/preload/detached.js       0.29 kB\nout/preload/detachedSave.js   0.37 kB\nout/preload/terminal.js       0.84 kB\nout/preload/index.js         17.77 kB\n✓ built in 270ms\n\nbuild the electron preload files successfully\n\n-----\n\ndev server running for the electron renderer process at:\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n\nstart electron app...\n\n[71484:1202/094851.816959:ERROR:electron/shell/common/node_bindings.cc:505] Most NODE_OPTIONs are not supported in packaged apps. See documentation for more details.\n\nDevTools listening on ws://127.0.0.1:9444/devtools/browser/8383f62d-aed3-4455-b148-39a4ce25ffe5\n(electron) 'safeStorage.isEncryptionAvailable' is deprecated and will be removed. Please use 'safeStorage.isAsyncEncryptionAvailable' instead.\n(electron) 'safeStorage.decryptString' is deprecated and will be removed. Please use 'safeStorage.decryptStringAsync' instead.\n",
-  "realStoreAfter": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1",
-  "finishedAt": "2026-12-02T01:48:57.763Z",
+  "logTail": "✓ 4 modules transformed.\nrendering chunks...\nout/preload/detached.js       0.29 kB\nout/preload/detachedSave.js   0.37 kB\nout/preload/terminal.js       0.84 kB\nout/preload/index.js         17.77 kB\n✓ built in 27ms\n\nbuild the electron preload files successfully\n\n-----\n\nPort 5173 is in use, trying another one...\ndev server running for the electron renderer process at:\n\n  ➜  Local:   http://localhost:5174/\n  ➜  Network: use --host to expose\n\nstart electron app...\n\n\nDevTools listening on ws://127.0.0.1:9444/devtools/browser/875c07da-03d1-423a-945b-66a9bdf04b0b\n(electron) 'safeStorage.isEncryptionAvailable' is deprecated and will be removed. Please use 'safeStorage.isAsyncEncryptionAvailable' instead.\n(electron) 'safeStorage.decryptString' is deprecated and will be removed. Please use 'safeStorage.decryptStringAsync' instead.\n",
+  "realStoreAfter": "b9796a21e0f328e91437a4ad97e63081d7ef978f95ecf044a8b2914b2618d7a3",
+  "finishedAt": "2026-12-02T05:43:39.009Z",
   "checks": [
     {
       "label": "页面默认收起",
@@ -121,6 +122,12 @@
       "ok": true,
       "actual": [],
       "expected": []
+    },
+    {
+      "label": "全关时没有「当前网页源」，不残留 DeepSeek",
+      "ok": true,
+      "actual": "",
+      "expected": ""
     },
     {
       "label": "没有规划通道",
@@ -213,10 +220,10 @@
     {
       "label": "真实数据目录的 store 一个字节没动",
       "ok": true,
-      "actual": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1",
-      "expected": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1"
+      "actual": "b9796a21e0f328e91437a4ad97e63081d7ef978f95ecf044a8b2914b2618d7a3",
+      "expected": "b9796a21e0f328e91437a4ad97e63081d7ef978f95ecf044a8b2914b2618d7a3"
     }
   ],
   "failed": 0,
-  "passed": 16
+  "passed": 17
 }

@@ -2758,6 +2758,10 @@ export interface LayoutInfo {
  */
 export interface SourcesState {
   sources: PageSource[];
+  /**
+   * 当前在屏上的网页源；空字符串表示没有网页在屏上（例如网页源全部关闭，
+   * 正在看 CLI / 终端）。这个值永远不会指向一个已关闭的网页源。
+   */
   activeId: string;
   /**
    * The source the agent plans through, as it is right now.

@@ -2133,7 +2133,6 @@ export default function App() {
   }
 
   async function toggleCollapse() {
-    if (terminalPaneOpen) closeTerminalPane();
     try {
       setPage(await window.agentAPI.setPageCollapsed(!page.collapsed));
     } catch (e) {
