@@ -367,6 +367,7 @@ export function CollaborationResultPanel(props: {
                   <div className="muted" title={review.modelReview.factors.join(' · ')}>
                     模型审核：{review.modelReview.model ? '已调用' : '未调用'} ·{' '}
                     {review.skippedReason ?? review.modelReview.reason}
+                    {review.modelReviewRequired ? ' · 这是策略要求的独立审核缺口，不能当作审核通过' : ''}
                   </div>
                 )}
                 {review.issues.length === 0 ? (

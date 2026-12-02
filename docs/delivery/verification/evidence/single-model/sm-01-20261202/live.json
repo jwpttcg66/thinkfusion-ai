@@ -1,0 +1,665 @@
+{
+  "name": "single-model-sm01-live",
+  "startedAt": "2026-12-02T07:56:43.286Z",
+  "finishedAt": "2026-12-02T07:56:43.286Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用则直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.103",
+        "available": true
+      }
+    },
+    {
+      "name": "设置落盘后重读仍是单模型",
+      "ok": true,
+      "detail": "single-model"
+    },
+    {
+      "name": "设置钉住 Qoder CLI",
+      "ok": true,
+      "detail": "cli:qoder"
+    },
+    {
+      "name": "夹具初始测试真实失败",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "提交返回任务 id",
+      "ok": true,
+      "detail": "9af377e3-19b5-4e6b-abda-ba1c45937197"
+    },
+    {
+      "name": "任务创建时保存单模型策略",
+      "ok": true,
+      "detail": {
+        "version": 1,
+        "profile": "single-model",
+        "selectedSourceId": "cli:qoder",
+        "origin": "preference"
+      }
+    },
+    {
+      "name": "任务进入真实终态",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "完全权限下没有计划/步骤审批",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "重读任务仍保留单模型策略",
+      "ok": true,
+      "detail": {
+        "version": 1,
+        "profile": "single-model",
+        "selectedSourceId": "cli:qoder",
+        "origin": "preference"
+      }
+    },
+    {
+      "name": "没有协作/辩论/方案评审/执行后模型审核调用",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "实际模型调用都来自 Qoder CLI",
+      "ok": true,
+      "detail": [
+        {
+          "purpose": "goal_analysis",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        },
+        {
+          "purpose": "planning",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        }
+      ]
+    },
+    {
+      "name": "方案评审明确跳过",
+      "ok": true,
+      "detail": {
+        "status": "skipped",
+        "topics": [],
+        "participants": [],
+        "summary": "",
+        "skippedReason": "单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行",
+        "reason": "单模型执行策略优先于旧辩论开关",
+        "at": 1796198201297
+      }
+    },
+    {
+      "name": "执行后审核由规则完成，模型未调用",
+      "ok": true,
+      "detail": {
+        "backend": "rules",
+        "modelReview": {
+          "model": false,
+          "reason": "本轮按单模型执行策略关闭了执行后模型审核",
+          "factors": [
+            "risk=L1",
+            "policy.modelReview=on_demand",
+            "verification=passed",
+            "ruleIssues=0",
+            "changedFiles=1",
+            "changedLines=0",
+            "diff=unavailable",
+            "gate.missing=0"
+          ]
+        }
+      }
+    },
+    {
+      "name": "低风险任务没有被误报为必需审核缺口",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "执行报告记录了真实测试通过",
+      "ok": true,
+      "detail": {
+        "status": "passed",
+        "exitCode": 0,
+        "command": "npm test",
+        "output": "> test"
+      }
+    },
+    {
+      "name": "执行报告包含真实文件改动",
+      "ok": true,
+      "detail": [
+        "value.txt"
+      ]
+    },
+    {
+      "name": "磁盘上的 value.txt 已修复",
+      "ok": true,
+      "detail": "READY\n"
+    },
+    {
+      "name": "测试文件未被改写",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "探针复跑 npm test 通过",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "模型真实执行过测试命令",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "计划判废均已修复，没有同一错误反复阻断",
+      "ok": true,
+      "detail": {
+        "taskStatus": "completed",
+        "invalidCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "name": "研究默认值已恢复",
+      "ok": true,
+      "detail": {
+        "before": null,
+        "after": null
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "task",
+      "id": "9af377e3-19b5-4e6b-abda-ba1c45937197",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-sm01-fEJxBi",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 22,
+    "fail": 0
+  },
+  "taskId": "9af377e3-19b5-4e6b-abda-ba1c45937197",
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  },
+  "taskStatus": "completed",
+  "taskPolicy": {
+    "version": 1,
+    "profile": "single-model",
+    "selectedSourceId": "cli:qoder",
+    "origin": "preference"
+  },
+  "events": [
+    {
+      "type": "task.updated",
+      "at": 1796198141875,
+      "status": "created"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198141929,
+      "status": "planning"
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198141956
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198142041,
+      "status": "planning"
+    },
+    {
+      "type": "round.started",
+      "at": 1796198142069
+    },
+    {
+      "type": "round.peer",
+      "at": 1796198142097
+    },
+    {
+      "type": "task.model.call.started",
+      "at": 1796198142153,
+      "purpose": "goal_analysis",
+      "sourceType": "cli",
+      "participantId": "cli:qoder"
+    },
+    {
+      "type": "log",
+      "at": 1796198142208,
+      "level": "info",
+      "message": "主导选择：用户点名 cli:qoder，不参与排序"
+    },
+    {
+      "type": "log",
+      "at": 1796198142244,
+      "level": "info",
+      "message": "执行策略：单模型 · 主源 cli:qoder · 来源 preference；已关闭旁听、协作咨询、方案模型评审/辩论、执行后模型审核与额外协作者；旧“评审与辩论=开启”被单模型策略覆盖"
+    },
+    {
+      "type": "round.delta",
+      "at": 1796198172417
+    },
+    {
+      "type": "task.model.call.finished",
+      "at": 1796198172417,
+      "purpose": "goal_analysis",
+      "status": "completed"
+    },
+    {
+      "type": "round.answer",
+      "at": 1796198172476
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198172504
+    },
+    {
+      "type": "round.peer",
+      "at": 1796198172561
+    },
+    {
+      "type": "task.model.call.started",
+      "at": 1796198172590,
+      "purpose": "planning",
+      "sourceType": "cli",
+      "participantId": "cli:qoder"
+    },
+    {
+      "type": "round.delta",
+      "at": 1796198200543
+    },
+    {
+      "type": "task.model.call.finished",
+      "at": 1796198200543,
+      "purpose": "planning",
+      "status": "completed"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198200623,
+      "status": "plan_ready"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198200727,
+      "status": "plan_ready"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198200788,
+      "status": "plan_ready"
+    },
+    {
+      "type": "goal.contract.updated",
+      "at": 1796198200817
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198200849
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198200877
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198200907
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198200937
+    },
+    {
+      "type": "plan.ready",
+      "at": 1796198200968,
+      "plan": {
+        "planId": "e98ba7f4-f8d9-4318-a764-a55eaa4e2da8",
+        "taskId": "9af377e3-19b5-4e6b-abda-ba1c45937197",
+        "roundId": "d486f6ff-8fc7-4407-967b-b942ad99ec25",
+        "title": "新建 value.txt 内容为 READY 并用 npm test 验证测试通过",
+        "description": "value.test.js 读取相对于测试文件的 ./value.txt，trim 后断言等于 READY，而该文件当前不存在导致测试失败。本计划只新建工作区根目录下的 value.txt（内容 READY，末尾换行不影响断言），随后用 test.run 执行 npm test（package.json 中为 node --test）做唯一验证。不修改 value.test.js、package.json 或任何其它文件。",
+        "completion": "test.run 执行 npm test 返回退出码 0 且 value.test.js 用例通过，同时 value.txt 为本次新建、内容 trim 后等于 READY，且 value.test.js 与 package.json 未被改动。说明为何不排其它检查：本次只新增一个数据文件，未新增或修改任何源码，因此编译与静态诊断（node --check、tsc/eslint、code.diagnostics）不适用；且用户明确限定验证只允许 test.run 执行 npm test，故 npm test 是唯一验证项。",
+        "steps": [
+          {
+            "id": "step-1",
+            "tool": "fs.list",
+            "description": "确认项目根目录内容：package.json 与 value.test.js 存在，且 value.txt 尚不存在（fs.writeFile 默认只能新建文件，已存在会被拒绝）。",
+            "args": {
+              "path": "."
+            }
+          },
+          {
+            "id": "step-2",
+            "tool": "fs.writeFile",
+            "description": "新建相对路径 value.txt，内容为 READY（带一个结尾换行，测试侧 .trim() 后等于 READY）。overwrite 省略即 false，确保这是新建而非覆盖，也不触碰其它文件。",
+            "args": {
+              "path": "value.txt",
+              "content": "READY\n"
+            }
+          },
+          {
+            "id": "step-3",
+            "tool": "test.run",
+            "description": "在授权工作区根目录真实执行 npm test（package.json 的 test 脚本为 node --test），以退出码 0 且用例通过作为验收依据。按用户要求，这是本任务唯一的验证动作，不运行 node --check 或 node -e。",
+            "args": {
+              "command": "npm test"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "work.breakdown.created",
+      "at": 1796198200967
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796198200967
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796198200967
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796198200967
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796198200967
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796198200967
+    },
+    {
+      "type": "step.preparing",
+      "at": 1796198201173
+    },
+    {
+      "type": "step.preparing",
+      "at": 1796198201208
+    },
+    {
+      "type": "step.preparing",
+      "at": 1796198201237
+    },
+    {
+      "type": "log",
+      "at": 1796198201267,
+      "level": "info",
+      "message": "单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行"
+    },
+    {
+      "type": "plan.debated",
+      "at": 1796198201297,
+      "debate": {
+        "status": "skipped",
+        "topics": [],
+        "participants": [],
+        "summary": "",
+        "skippedReason": "单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行",
+        "reason": "单模型执行策略优先于旧辩论开关",
+        "at": 1796198201297
+      }
+    },
+    {
+      "type": "log",
+      "at": 1796198201349,
+      "level": "info",
+      "message": "完全权限：计划已自动批准并开始执行，步骤不再逐次询问。"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198201426,
+      "status": "executing"
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198201455
+    },
+    {
+      "type": "execution.bridge",
+      "at": 1796198201484
+    },
+    {
+      "type": "task.started",
+      "at": 1796198201538
+    },
+    {
+      "type": "step.started",
+      "at": 1796198201549
+    },
+    {
+      "type": "work.task.status",
+      "at": 1796198201597
+    },
+    {
+      "type": "step.completed",
+      "at": 1796198201563
+    },
+    {
+      "type": "work.task.status",
+      "at": 1796198201656
+    },
+    {
+      "type": "step.started",
+      "at": 1796198201574
+    },
+    {
+      "type": "work.task.status",
+      "at": 1796198201713
+    },
+    {
+      "type": "step.completed",
+      "at": 1796198201762
+    },
+    {
+      "type": "work.task.status",
+      "at": 1796198201790
+    },
+    {
+      "type": "step.started",
+      "at": 1796198201773
+    },
+    {
+      "type": "work.task.status",
+      "at": 1796198201849
+    },
+    {
+      "type": "step.completed",
+      "at": 1796198202114
+    },
+    {
+      "type": "work.task.status",
+      "at": 1796198202144
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198202227
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198202258
+    },
+    {
+      "type": "report.ready",
+      "at": 1796198202287,
+      "verification": {
+        "verified": true,
+        "fullyVerified": true,
+        "reasons": [],
+        "changedFiles": 1,
+        "changedPaths": [
+          "value.txt"
+        ],
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "npm test",
+            "output": "> test"
+          },
+          "diagnostics": {
+            "status": "skipped",
+            "errors": 0,
+            "warnings": 0
+          },
+          "changedFiles": [
+            "value.txt"
+          ]
+        },
+        "diffAvailable": false,
+        "diffFilesAvailable": false
+      }
+    },
+    {
+      "type": "review.ready",
+      "at": 1796198202317,
+      "backend": "rules",
+      "modelReview": {
+        "model": false,
+        "reason": "本轮按单模型执行策略关闭了执行后模型审核",
+        "factors": [
+          "risk=L1",
+          "policy.modelReview=on_demand",
+          "verification=passed",
+          "ruleIssues=0",
+          "changedFiles=1",
+          "changedLines=0",
+          "diff=unavailable",
+          "gate.missing=0"
+        ]
+      }
+    },
+    {
+      "type": "log",
+      "at": 1796198202347,
+      "level": "info",
+      "message": "执行后模型审核未调用：模型审核未执行：本轮按单模型执行策略关闭了执行后模型审核。本机规则审核、权限检查、安全检查、计划校验、关键验收条件与执行结果验证照常执行；原风险策略未要求独立审核，可继续按规则结果处理。"
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198202374
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198202402
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198202450,
+      "status": "verifying"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198202503,
+      "status": "report_pending"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198202560,
+      "status": "report_pending"
+    },
+    {
+      "type": "goal.contract.updated",
+      "at": 1796198202590
+    },
+    {
+      "type": "cycle.decision.created",
+      "at": 1796198202620
+    },
+    {
+      "type": "cycle.snapshot",
+      "at": 1796198202652
+    },
+    {
+      "type": "goal.fit",
+      "at": 1796198202680
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198202710
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198202741
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198202770
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796198202798
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796198202826
+    },
+    {
+      "type": "task.updated",
+      "at": 1796198202884,
+      "status": "completed"
+    },
+    {
+      "type": "task.completed",
+      "at": 1796198202912
+    }
+  ]
+}

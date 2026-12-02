@@ -5,6 +5,7 @@ import type { PageEvidence } from './evidence';
 import type { ModelRoute } from './model-route';
 import type { DebateMode, TaskModeOverride, TaskRouting, WorkspaceMode } from './workspace';
 import type { ConversationPlanArtifact } from './conversation-plan';
+import { normalizeCollaborationProfile, type CollaborationProfile } from './execution-policy';
 
 /**
  * 工程证据：一次工程分析里，**真实从磁盘读到过**的文件片段。
@@ -757,6 +758,18 @@ export type PrivacyMode = 'local-only' | 'allow-cloud';
  */
 export interface ConversationExecutionConfig {
   executionMode: ExecutionMode;
+  /**
+   * 可选协作调用范围。
+   *
+   * 缺省不写，旧会话/旧设置继续走原有协作规则。`single-model` 只关闭旁听、
+   * 方案模型评审/辩论、协作咨询和执行后模型审核；权限、安全、规则审核、
+   * 真实测试与执行验证不受影响。
+   */
+  collaborationProfile?: CollaborationProfile;
+  /**
+   * 归一化时发现非法 profile 留下的诊断。不是可编辑开关；合法配置不会写它。
+   */
+  collaborationProfileDiagnostic?: string;
   primaryProviderId?: string;
   primaryModelId?: string;
   /**
@@ -910,6 +923,13 @@ export function normalizeExecutionConfig(
     // 回答必发网页，local-only 没有成立的前提；统一归一，不让老数据装作还能「不出本机」。
     privacyMode: 'allow-cloud'
   };
+  const collaboration = normalizeCollaborationProfile(input?.collaborationProfile);
+  if (input && Object.prototype.hasOwnProperty.call(input, 'collaborationProfile')) {
+    result.collaborationProfile = collaboration.profile;
+    if (collaboration.diagnostic) {
+      result.collaborationProfileDiagnostic = collaboration.diagnostic;
+    }
+  }
   if (typeof input?.primaryProviderId === 'string') result.primaryProviderId = input.primaryProviderId;
   if (typeof input?.primaryModelId === 'string') result.primaryModelId = input.primaryModelId;
   if (typeof input?.leadAgentId === 'string' && input.leadAgentId.trim()) result.leadAgentId = input.leadAgentId.trim();

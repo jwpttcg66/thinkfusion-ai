@@ -14,6 +14,7 @@ import type { IntentKind } from './intent';
 import type { TaskBudget } from './task-budget';
 import type { BudgetDimension, BudgetState } from './task-budget';
 import type { TaskModeOverride, TaskRouting, WorkspaceEntry, WorkspaceMode, WorkspaceState } from './workspace';
+import type { EffectiveExecutionPolicy } from './execution-policy';
 import type { LearnSelectorsReport } from './selectors';
 import type { SearchSettingsPatch, SearchSettingsView, SearchTestResult } from './search';
 import type {
@@ -1490,6 +1491,11 @@ export interface AgentTask {
   goalContract?: import('./goal-contract').GoalContract;
   /** 任务选定的模型；方案评审只能使用这些模型。 */
   debateAgentIds?: string[];
+  /**
+   * 创建时冻结的实际执行策略。旧任务没有该字段，读取方必须沿用旧字段行为；
+   * 修改全局偏好不能重写它。
+   */
+  executionPolicy?: EffectiveExecutionPolicy;
   conversationId?: string;
   /** 会话转交时带来的前序事实（回答、证据路径），只作为规划数据。 */
   sourceFacts?: string[];
@@ -1645,6 +1651,11 @@ export interface PlanDebate {
   roundsReason?: string;
   /** 为什么没辩：模式是 off / 计划太小 / 没有可用成员。 */
   skippedReason?: string;
+  /**
+   * 原风险策略要求独立模型审核，但本轮单模型配置关闭了该调用。
+   * 这不是“审核通过”；任务必须停在待用户处理的真实状态。
+   */
+  requiredReviewMissing?: boolean;
   /** 为什么辩：设计文档强制 / 设置开启 / auto 按计划规模与风险判断。 */
   reason?: string;
   /**
@@ -2127,6 +2138,8 @@ export type AgentEvent = AgentEventBase &
          * 「没审」和「审了说没问题」是两种事实，界面与复盘都要分得开（AGENTS.md §8）。
          */
         modelReview?: { model: boolean; reason: string; factors: string[] };
+        /** 原策略要求模型审核但本轮被单模型配置关闭；界面不得显示为已审核。 */
+        modelReviewRequired?: boolean;
         /** 跳过模型审核时的完整说明：必须点明五项不得关闭的检查仍然执行。 */
         reviewSkippedReason?: string;
       }

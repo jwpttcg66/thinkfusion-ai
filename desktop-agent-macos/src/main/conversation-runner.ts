@@ -3,6 +3,7 @@ import { buildAttachmentMaterial, describeAttachments, composeQuestionWithAttach
 import type { AgentTask } from '../shared/contracts';
 import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ExecutionMode, Synthesis } from '../shared/conversation';
 import { describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
+import { isSingleModelProfile } from '../shared/execution-policy';
 import {
   buildConversationPlanPrompt,
   formatConversationPlan,
@@ -945,7 +946,7 @@ export class ConversationRunner {
         this.save(conversation);
 
         let collaborationPlan: string | undefined;
-        if (workspaceMode === 'engineering') {
+        if (workspaceMode === 'engineering' && !isSingleModelProfile(executionConfig.collaborationProfile)) {
           try {
             const pool = this.deps.poolFor?.(executionConfig, this.deps.registry) ?? this.deps.registry;
             const plan = await buildShadowPlan({
@@ -976,7 +977,9 @@ export class ConversationRunner {
             : {}),
           // 方案评审辩论跟着这条会话的辩论开关走：用户关掉时不能因为「进入执行
           // 链路」就自己开一场，那正是「不得无声扩大模型调用」要防的事。
-          planDebate: normalizeExecutionConfig(conversation.executionConfig).debateMode ?? 'auto'
+          planDebate: isSingleModelProfile(executionConfig.collaborationProfile)
+            ? 'off'
+            : normalizeExecutionConfig(conversation.executionConfig).debateMode ?? 'auto'
         });
         conversation.taskId = task.taskId;
         conversation.status = 'answered';
@@ -1722,7 +1725,9 @@ export class ConversationRunner {
             workspaceRoot: conversation.workspaceRoot,
             conversationId,
             sourceFacts,
-            planDebate: followConfig.debateMode ?? 'auto',
+            planDebate: isSingleModelProfile(followConfig.collaborationProfile)
+              ? 'off'
+              : followConfig.debateMode ?? 'auto',
             executionConfig: followConfig,
             executionMode: followConfig.executionMode,
             ...(followConfig.leadAgentId ? { plannerAgentId: followConfig.leadAgentId } : {}),
@@ -2075,7 +2080,9 @@ export class ConversationRunner {
     const executorIds = this.deps.executorIdsFor?.(config) ?? new Set<string>();
     // 工程空间只能走 AgentOrchestrator（start 阶段已 handoff）；这里再守一道，
     // 防止 collaborationMode=active 时把工程任务送进另一条协作执行链。
+    const singleModel = isSingleModelProfile(config.collaborationProfile);
     if (
+      !singleModel &&
       this.deps.collaborationMode?.() === 'active' &&
       this.deps.activeRunner &&
       conversation.workspaceMode !== 'engineering'
@@ -2086,7 +2093,7 @@ export class ConversationRunner {
     const plainAnswer = conversation.routing?.taskKind === 'answer'
       || conversation.routing?.taskKind === 'plan'
       || (!conversation.routing && conversation.intent === 'answer');
-    if (this.deps.collaborationMode?.() === 'shadow' && this.deps.onShadowPlan && !plainAnswer) {
+    if (!singleModel && this.deps.collaborationMode?.() === 'shadow' && this.deps.onShadowPlan && !plainAnswer) {
       void this.recordShadowPlan(conversation, question, pool);
     }
     // 默认（含 parallel）仍走原来的 MasterAgent，老路径零风险。只有显式选了
@@ -3234,7 +3241,9 @@ export class ConversationRunner {
 
     // P6 多轮自主研究：主导人指出「还缺什么」之后，把缺口再问一遍所有网页
     // 通道，然后让它更新汇总。默认 0 轮，所以默认行为与以前完全一致。
-    const deepened = await this.deepenResearch(pool, master, conversation, question, outcome, execution, sink);
+    const deepened = isSingleModelProfile(config.collaborationProfile)
+      ? { rounds: 0, items: [], summaryText: null }
+      : await this.deepenResearch(pool, master, conversation, question, outcome, execution, sink);
     if (this.cancelled.has(conversationId)) return;
     if (execution && deepened.summaryText) execution.summaryText = deepened.summaryText;
 
@@ -3708,7 +3717,9 @@ export class ConversationRunner {
 
     // —— 第二步：指定辩论 ————————————————————————————————
     // 议题只能来自主导模型正文；不得用原问题或模板硬造辩论。
-    const debateMode = normalizeDebateMode(config.debateMode);
+    const debateMode = isSingleModelProfile(config.collaborationProfile)
+      ? 'off'
+      : normalizeDebateMode(config.debateMode);
     let topics = parseTopics(summaryText);
     // 模型写了【辩题】段（哪怕写「无」）就以它为准；只有整段缺失时，
     // 才把存疑转成核查题兜底。明确说「无」还说辩，等于系统替模型决定。

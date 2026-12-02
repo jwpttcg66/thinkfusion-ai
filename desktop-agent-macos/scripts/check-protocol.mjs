@@ -909,6 +909,48 @@ test('run6c 零语义回声键 why/expectedExitCode/createDirs 删掉即可，�
     '回声键只准从步骤上删，不准动 args');
 });
 
+// Qoder 真机：步骤上回吐 intent / unverified / successCriteria / passCriteria /
+// successWhen / path。它们只是模型给自己的说明，执行器不读；删掉后写盘步骤照常执行。
+test('Qoder 的说明性回声键删掉即可，不顶掉整份计划', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.writeFile', args: { path: 'src/a.js', content: 'x' },
+      intent: 'create', unverified: true, successCriteria: ['test passes'],
+      passCriteria: 'ok', successWhen: 'exit 0', path: 'src/a.js' }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps[0].args, { path: 'src/a.js', content: 'x' },
+    '回声键只从步骤上删，args 不改');
+  for (const key of ['intent', 'unverified', 'successCriteria', 'passCriteria', 'successWhen', 'path']) {
+    assert.equal(result.plan.steps[0][key], undefined, `${key} 不应进入已接受计划`);
+  }
+});
+
+// 同一真机还用了编辑器参数名。oldString/newString/expectedHash 才是执行器契约；
+// 这三个同义名只改名，不替模型补缺失值。
+test('fs.edit 的 oldText/newText/expectSha256 同义参数按协议名接住', () => {
+  const hash = 'a'.repeat(64);
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.edit', args: {
+      path: 'src/a.js', oldText: 'before', newText: 'after', expectSha256: hash
+    } }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps[0].args, {
+    path: 'src/a.js', oldString: 'before', newString: 'after', expectedHash: hash
+  });
+});
+
+test('dependsOn 写成单个 id 时归一成数组，verification 说明键删除', () => {
+  const result = parseAnswer(fenced(plan({ steps: [
+    { id: 's1', tool: 'fs.list', args: { path: '.' } },
+    { id: 's2', tool: 'fs.readFile', args: { path: 'a.txt' },
+      dependsOn: 's1', verification: 'read after list' }
+  ] })), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan', result.error ?? '');
+  assert.deepEqual(result.plan.steps[1].dependsOn, ['s1']);
+  assert.equal(result.plan.steps[1].verification, undefined);
+});
+
 // 意图键拒绝面扩大一档：run6c 里模型还发明了 allowMissing（读不到就跳过）与
 // fallback（失败了换命令）——删掉等于把「有条件执行」改成「必然执行」，照旧整份拒绝。
 test('执行意图键照旧拒绝：allowMissing / fallback', () => {

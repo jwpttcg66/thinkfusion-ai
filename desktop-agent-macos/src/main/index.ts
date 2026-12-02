@@ -150,6 +150,12 @@ import {
   type DebateSnapshot,
   type ExecutionMode
 } from '../shared/conversation';
+import {
+  collaborationProfileDiagnostic,
+  effectivePolicyForTask,
+  requiresMultiView,
+  singleModelTask
+} from '../shared/execution-policy';
 import { AgentOrchestrator } from './orchestrator';
 import { resolveNoProgressLimits } from '../shared/cycle-decision';
 import { recordAppExit, setAgentEventSink, setMainCallHandler, setTerminalSink, setTerminalEndedSink, requestTerminal, startAgentProcess } from './agent-manager';
@@ -3616,6 +3622,13 @@ function registerIpc() {
     // 网页——用户勾的是 CLI，就只能是 CLI 坏了要修，不能拿一个没选的源顶上去。
     const config = executionDefaults?.get();
     const mode = config?.executionMode ?? 'web';
+    const singleModel = config?.collaborationProfile === 'single-model';
+    if (singleModel && requiresMultiView(input.prompt)) {
+      throw new Error(
+        '本轮原文明确要求多视角/多个模型，但当前设置为单模型执行（会关闭辩论、方案模型评审与执行后模型审核）。' +
+        '请切回“现有协作”后重新提交，或删去多视角要求；系统不会静默降成单视角。'
+      );
+    }
     if (mode === 'web' || mode === 'hybrid') await ensureChannelSnapshot();
     const lead = planningLeadPicker
       ? await planningLeadPicker({
@@ -3642,21 +3655,41 @@ function registerIpc() {
           '：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。'
       );
     }
-    const candidates = config ? (planningCandidatePicker?.({ mode, config, leadId: lead.id }) ?? []) : [];
+    const candidates = !singleModel && config
+      ? (planningCandidatePicker?.({ mode, config, leadId: lead.id }) ?? [])
+      : [];
+    const executionPolicy = effectivePolicyForTask(
+      config?.collaborationProfile,
+      lead.id,
+      'preference'
+    );
     const task = await orchestrator.submit({
       ...input,
       planners: [lead],
-      collaborationCandidates: mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
+      collaborationCandidates: singleModel || mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
       // 记成员 id：进程重启后编排器靠它用 memberAdapter 重建，不会再退回网页。
-      debateAgentIds: [lead.id, ...candidates.map(candidate => candidate.id)],
+      debateAgentIds: singleModel ? [lead.id] : [lead.id, ...candidates.map(candidate => candidate.id)],
       // 评审开关只有一处解释：设置里的「评审与辩论」。新建工程任务此前从不读它，
       // 于是界面上选了「关闭」也照样强制评审——同一个开关不能两条入口各判一套。
-      planDebate: config?.debateMode ?? 'auto'
+      planDebate: config?.debateMode ?? 'auto',
+      ...(executionPolicy ? { executionPolicy } : {})
     });
     if (lead.selectionReason) {
       emit({
         type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
         message: `主导选择：${lead.selectionReason}`
+      });
+    }
+    if (executionPolicy) {
+      emit({
+        type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
+        message: `执行策略：${executionPolicy.profile === 'single-model' ? '单模型' : '现有协作'} · 主源 ${executionPolicy.selectedSourceId} · 来源 ${executionPolicy.origin}` +
+          (singleModel
+            ? '；已关闭旁听、协作咨询、方案模型评审/辩论、执行后模型审核与额外协作者'
+            : '') +
+          (singleModel && config?.debateMode === 'on'
+            ? '；旧“评审与辩论=开启”被单模型策略覆盖'
+            : '')
       });
     }
     return task;
@@ -4611,6 +4644,10 @@ function isMissingTerminal(error: unknown): boolean {
     trustedUiSender(event);
     if (!executionDefaults) throw new Error('设置还没有准备好');
     if (!raw || typeof raw !== 'object') throw new Error('无效输入');
+    const profileDiagnostic = collaborationProfileDiagnostic(
+      (raw as { collaborationProfile?: unknown }).collaborationProfile
+    );
+    if (profileDiagnostic) throw new Error(profileDiagnostic);
     return executionDefaults.set(raw as Partial<ConversationExecutionConfig>);
   });
 
@@ -6483,6 +6520,12 @@ app.whenReady().then(async () => {
     // 独立评审优先用本地/云端模型，不用刚才做规划的那个网页通道。
     // 一个可用模型都没有时 reviewExecution 会退回规则版并明写 backend。
     review: async (report, plan, task, taskSignal) => {
+      if (singleModelTask(task)) {
+        return reviewExecution(report, plan, {
+          workspaceRoot: task.workspaceRoot ?? '',
+          modelReviewDisabledReason: '本轮按单模型执行策略关闭了执行后模型审核'
+        });
+      }
       // 独立评审只从任务实际勾选的源里选；CLI 与 API 模型同属模型源，
       // 用户只选一个源时可以由它兼任 reviewer，不能补源或降级成「没审过」。
       const allowedIds = task.debateAgentIds ?? [];
@@ -7418,6 +7461,13 @@ app.whenReady().then(async () => {
           ...(input.plannerAgentId ? { leadAgentId: input.plannerAgentId } : {})
         });
       const mode = executionConfig.executionMode;
+      const singleModel = executionConfig.collaborationProfile === 'single-model';
+      if (singleModel && requiresMultiView(input.prompt)) {
+        throw new Error(
+          '本轮原文明确要求多视角/多个模型，但当前设置为单模型执行（会关闭辩论、方案模型评审与执行后模型审核）。' +
+          '请切回“现有协作”后重新提交，或删去多视角要求；系统不会静默降成单视角。'
+        );
+      }
       if (mode === 'web' || mode === 'hybrid') await ensureChannelSnapshot();
       const lead = await pickPlanningAdapter({
         executionMode: mode,
@@ -7446,7 +7496,12 @@ app.whenReady().then(async () => {
             '：本轮勾选的源均不可用；不会改用网页、其他模型或未勾选 CLI。'
         );
       }
-      const candidates = planningCandidates({ mode, config: executionConfig, leadId: lead.id });
+      const candidates = singleModel ? [] : planningCandidates({ mode, config: executionConfig, leadId: lead.id });
+      const executionPolicy = effectivePolicyForTask(
+        executionConfig.collaborationProfile,
+        lead.id,
+        'submission'
+      );
       const task = await orchestrator.submit({
         prompt: input.prompt,
         permissionPreset: input.permissionPreset as PermissionPreset,
@@ -7457,13 +7512,26 @@ app.whenReady().then(async () => {
         expertise: input.expertise,
         collaborationPlan: input.collaborationPlan,
         planners: [lead],
-        collaborationCandidates: mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
-        debateAgentIds: [lead.id, ...candidates.map(candidate => candidate.id)]
+        collaborationCandidates: singleModel || mode === 'web' || lead.id.startsWith('web:') ? [] : candidates,
+        debateAgentIds: singleModel ? [lead.id] : [lead.id, ...candidates.map(candidate => candidate.id)],
+        ...(executionPolicy ? { executionPolicy } : {})
       });
       if (lead.selectionReason) {
         emit({
           type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
           message: `主导选择：${lead.selectionReason}`
+        });
+      }
+      if (executionPolicy) {
+        emit({
+          type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
+          message: `执行策略：${executionPolicy.profile === 'single-model' ? '单模型' : '现有协作'} · 主源 ${executionPolicy.selectedSourceId} · 来源 ${executionPolicy.origin}` +
+            (singleModel
+              ? '；已关闭旁听、协作咨询、方案模型评审/辩论、执行后模型审核与额外协作者'
+              : '') +
+            (singleModel && input.planDebate === 'on'
+              ? '；旧“评审与辩论=开启”被单模型策略覆盖'
+              : '')
         });
       }
       return task;
