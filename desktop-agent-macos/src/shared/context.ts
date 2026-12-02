@@ -119,6 +119,13 @@ export interface PreparedContext {
   estimatedTokens: number;
   contextWindow: number | null;
   compactionStatus: ContextCompactionStatus;
+  /**
+   * 摘要/提交后仍在容量上限之外。调用方必须停下并保留旧上下文，
+   * 不能把超容量输入继续发给模型，也不能无限重试。
+   */
+  overflow?: boolean;
+  /** 压缩失败/超容量原因；成功时为 undefined。 */
+  compactionFailure?: string;
 }
 
 export type CheckpointStatus = 'prepared' | 'committed' | 'failed';
@@ -149,6 +156,8 @@ export interface SummaryEvidence {
 export interface ContextSummary {
   goal: string;
   constraints: string[];
+  /** 模型推断、尚未被执行事件证实的前提；与 constraints（用户明确依据）分开。 */
+  assumptions?: string[];
   completed: SummaryItem[];
   decisions: SummaryDecision[];
   evidence: SummaryEvidence[];

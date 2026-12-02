@@ -11,7 +11,13 @@
  * 增量。卡片会显示「未提供 reasoning / Token」，这是事实，不是缺陷。
  */
 import type { DeepSeekStatus, ModelCallSourceType } from '../../shared/contracts';
-import type { MessageSnapshot, PlanningAdapter, PlanningCallMeta, SendOutcome } from '../adapters/browser/page-driver';
+import type {
+  MessageSnapshot,
+  PlanningAdapter,
+  PlanningCallMeta,
+  PlanningContext,
+  SendOutcome
+} from '../adapters/browser/page-driver';
 import type { SubAgent, SubAgentAnswer } from '../agents/types';
 
 export class SubAgentPlanningAdapter implements PlanningAdapter {
@@ -26,13 +32,23 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
 
   constructor(
     private readonly agent: SubAgent,
-    private readonly timeoutMs = 600_000
+    private readonly timeoutMs = 600_000,
+    /** CLI 没有 system 轮次；上下文作为数据随提示传入，不改用户原话。 */
+    private readonly planningContext: PlanningContext = {}
   ) {
     this.siteLabel = agent.label;
   }
 
   get sourceType(): ModelCallSourceType {
     return this.agent.sourceType ?? 'web';
+  }
+
+  get contextMeta(): { providerId: string; modelId: string } {
+    return { providerId: this.agent.sourceType === 'cli' ? 'cli' : 'unknown', modelId: this.agent.id };
+  }
+
+  withContext(context: PlanningContext): PlanningAdapter {
+    return new SubAgentPlanningAdapter(this.agent, this.timeoutMs, context);
   }
 
   callMeta(requestId: string): PlanningCallMeta | undefined {
@@ -73,7 +89,18 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
   ): Promise<SendOutcome> {
     this.callMetas.delete(requestId);
     const promise = this.agent
-      .ask({ question: text, stage: 'initial', requestId, timeoutMs: this.timeoutMs })
+      .ask({
+        question: text,
+        stage: 'initial',
+        requestId,
+        timeoutMs: this.timeoutMs,
+        ...(this.planningContext.system && this.planningContext.system.length > 0
+          ? { system: this.planningContext.system }
+          : {}),
+        ...(this.planningContext.context && this.planningContext.context.length > 0
+          ? { context: this.planningContext.context }
+          : {})
+      })
       .then(answer => {
         if (!this.pending.has(requestId)) return '';
         this.callMetas.set(requestId, this.metaOf(answer));

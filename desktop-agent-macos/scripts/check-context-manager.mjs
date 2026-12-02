@@ -14,6 +14,7 @@ import { computeContextBudget, decideBudget, CONSERVATIVE_INPUT_LIMIT } from '..
 import { providerContextCapability } from '../out-test/main/context/adapters/provider-context.js';
 import { DefaultContextManager } from '../out-test/main/context/manager.js';
 import { prepareSubAgentTask, finalizeSubAgentTask } from '../out-test/main/context/adapters/sub-agent.js';
+import { contextManagerTuning } from '../out-test/shared/context-manager-setting.js';
 
 const taskOwner = {
   ownerType: 'agent-task',
@@ -135,6 +136,14 @@ test('Manager：prepare 不改原话，finalize 可校准，recover 在 P1 返�
     modelId: 'm'
   });
   assert.equal(await manager.recover(), null);
+});
+
+test('压缩边界：配置只接受正整数，非法值回落到默认', () => {
+  assert.deepEqual(
+    contextManagerTuning({ triggerAfter: 8, retainRecent: 4, maxToolResultChars: 1200 }),
+    { triggerAfter: 8, retainRecent: 4, maxToolResultChars: 1200 }
+  );
+  assert.deepEqual(contextManagerTuning({ triggerAfter: -1, retainRecent: 1.5, maxToolResultChars: 'x' }), {});
 });
 
 

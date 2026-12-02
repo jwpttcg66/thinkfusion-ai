@@ -123,6 +123,39 @@ test('argv 原样传入：{task} 被替换，任务文本不经过 shell', async
   assert.throws(() => readFileSync(path.join(repo, 'should-not-exist')));
 });
 
+test('原生 resume：有 resumeArgs 时追加 --resume <sessionId>，原任务文本不改', async () => {
+  writeFileSync(path.join(repo, 'argv.json'), '[]');
+  const run = await runCliAgent(
+    config({ args: [FIXTURE, 'args', '{task}'], resumeArgs: ['--resume', '{sessionId}'] }),
+    {
+      taskId: taskId('resume'),
+      cwd: repo,
+      task: 'continue same session',
+      timeoutMs: 10_000,
+      withPermissionArgs: false,
+      resumeSessionId: 'session-abc'
+    }
+  );
+  assert.equal(run.exitCode, 0);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(repo, 'argv.json'), 'utf8')),
+    ['args', 'continue same session', '--resume', 'session-abc']
+  );
+});
+
+test('没有核对 resumeArgs 时明确拒绝，不把重新发问当恢复原会话', async () => {
+  await assert.rejects(
+    () => runCliAgent(config(), {
+      taskId: taskId('no-resume'),
+      cwd: repo,
+      task: 'x',
+      timeoutMs: 10_000,
+      resumeSessionId: 'session-abc'
+    }),
+    /没有核对原生 resume 参数/
+  );
+});
+
 test('成功执行：退出码、改动路径、模型身份都来自真实结果', async () => {
   writeFileSync(path.join(repo, 'dirty.txt'), 'before\n');
   const run = await runCliAgent(config(), {

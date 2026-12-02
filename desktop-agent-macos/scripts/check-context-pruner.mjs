@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { toToolHistory } from '../out-test/main/context/adapters/tool-history.js';
-import { pruneToolHistory } from '../out-test/main/context/compaction/pruner.js';
+import { pruneContextHistory, pruneToolHistory } from '../out-test/main/context/compaction/pruner.js';
 
 const at = n => 1_000 + n;
 
@@ -71,4 +71,24 @@ test('裁剪：运行中的调用不裁，避免破坏配对', () => {
   ]);
   const pruned = pruneToolHistory(entries, { maxResultChars: 10 });
   assert.equal(pruned[0].pruned, undefined);
+});
+
+test('工程历史：已配对工具输出先裁，用户原话与未配对调用原样保留', () => {
+  const history = [
+    { eventId: 'goal', kind: 'message', role: 'user', text: '原始目标' },
+    { eventId: 'm1', kind: 'message', role: 'assistant', text: 'a'.repeat(2_000) },
+    {
+      eventId: 'tool-1', kind: 'tool', toolCallId: 'r1:s1', stepId: 's1',
+      sourceRef: 'step:r1:s1', text: 'x'.repeat(10_000)
+    },
+    { eventId: 'tool-running', kind: 'tool', stepId: 's2', text: 'y'.repeat(10_000) }
+  ];
+  const result = pruneContextHistory(history, { maxResultChars: 400 });
+  assert.equal(result.pruned, 1);
+  assert.equal(result.history[0].text, '原始目标', '用户原话不能被裁');
+  assert.equal(result.history[1].text.length, 2_000, '默认不裁 assistant，留给摘要');
+  assert.match(result.history[2].text, /完整内容见 step:r1:s1/);
+  assert.equal(result.history[3].text.length, 10_000, '未配对调用不能裁');
+  const retry = pruneContextHistory(history, { maxResultChars: 400, clipAssistantMessages: true });
+  assert.equal(retry.pruned, 2, '有界重试时才额外裁已完成的 assistant 文本');
 });

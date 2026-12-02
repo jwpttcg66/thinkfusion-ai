@@ -28,7 +28,8 @@ export interface BuiltContext {
 function historyLine(item: ContextHistoryItem): string {
   const who = item.role ? `${item.kind}/${item.role}` : item.kind;
   const where = item.stepId ? ` step=${item.stepId}` : '';
-  return `[${who}${where}] ${item.text}`;
+  const ref = item.sourceRef ? ` ref=${item.sourceRef}` : '';
+  return `[${who}${where}${ref}] ${item.text}`;
 }
 
 function stableId(input: ContextBuildInput, systemLines: readonly string[], contextLines: readonly string[]): string {

@@ -56,6 +56,8 @@ export interface CliRunRequest {
   withPermissionArgs?: boolean;
   /** 当前会话权限档。传了就按 `cliPermissionArgsFor` 映射 CLI 权限参数；不传保持原行为。 */
   permissionPreset?: PermissionPreset;
+  /** 已保存的原生会话 id；有 `resumeArgs` 的 CLI 用它续同一会话。 */
+  resumeSessionId?: string;
 }
 
 /**
@@ -102,9 +104,19 @@ function buildArgs(
   config: CliAgentConfig,
   task: string,
   withPermissionArgs: boolean,
-  permissionPreset?: PermissionPreset
+  permissionPreset?: PermissionPreset,
+  resumeSessionId?: string
 ): string[] {
   const args = config.args.map(arg => arg.split('{task}').join(task));
+  if (resumeSessionId) {
+    const resume = config.resumeArgs ?? [];
+    if (resume.length === 0) {
+      throw new Error(
+        `CLI Agent「${config.label || config.id}」没有核对原生 resume 参数；不能把重新发问当作恢复原会话`
+      );
+    }
+    args.push(...resume.map(arg => arg.split('{sessionId}').join(resumeSessionId)));
+  }
   if (!withPermissionArgs) return args;
   // 会话权限带过去：给了 permissionPreset 就按会话三档映射 CLI 权限；否则保持原行为。
   const extra = permissionPreset ? cliPermissionArgsFor(permissionPreset, config) : (config.permissionArgs ?? []);
@@ -233,7 +245,18 @@ export function runCliAgent(config: CliAgentConfig, request: CliRunRequest): Pro
 
   const before = snapshotWorkspace(request.cwd);
   const started = Date.now();
-  const args = buildArgs(config, request.task, request.withPermissionArgs !== false, request.permissionPreset);
+  let args: string[];
+  try {
+    args = buildArgs(
+      config,
+      request.task,
+      request.withPermissionArgs !== false,
+      request.permissionPreset,
+      request.resumeSessionId
+    );
+  } catch (error) {
+    return Promise.reject(error);
+  }
   const env = buildEnv(config);
   const stdout = collector(MAX_CAPTURE_BYTES);
   const stderr = collector(MAX_CAPTURE_BYTES);

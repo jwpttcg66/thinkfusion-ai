@@ -20,7 +20,8 @@ function historyOf(count) {
     eventId: `e${index + 1}`,
     kind: 'message',
     role: index % 2 === 0 ? 'user' : 'assistant',
-    text: `历史 ${index + 1}`,
+    // 太短的历史不该压缩：摘要本身会比原文长。这里用真实长度让“必须缩减”成立。
+    text: `历史 ${index + 1} ${'x'.repeat(400)}`,
     at: index
   }));
 }
@@ -127,4 +128,111 @@ test('未配对工具调用不压缩：保留在最近事件里', async () => {
   const prepared = await manager.prepare(input(history));
   assert.ok(!summarized.history.some(item => item.eventId === 'tool-unpaired'));
   assert.ok(prepared.contextLines.some(line => line.includes('结果未知')));
+});
+
+test('摘要后仍超容量：只做一次确定性裁剪，缩减后继续', async () => {
+  const history = [
+    ...historyOf(9),
+    {
+      eventId: 'e10',
+      kind: 'message',
+      role: 'assistant',
+      text: 'z'.repeat(40_000),
+      at: 10
+    }
+  ];
+  let committed = null;
+  const manager = new DefaultContextManager({
+    capabilityOf: () => ({
+      providerId: 'p',
+      modelId: 'm',
+      contextTokens: 10_000,
+      maxOutputTokens: 100,
+      source: 'config'
+    }),
+    compaction: {
+      triggerAfter: 5,
+      retainRecent: 1,
+      maxToolResultChars: 4_000,
+      summarize: async value => ({
+        summary,
+        summaryHash: 'h',
+        sourceEventIds: value.history.map(item => item.eventId),
+        modelId: 'm'
+      }),
+      commit: async value => {
+        committed = value;
+        return { checkpointId: 'cp-retry' };
+      }
+    }
+  });
+
+  const prepared = await manager.prepare(input(history));
+  assert.equal(prepared.context.compactionStatus, 'committed');
+  assert.equal(prepared.context.overflow, undefined);
+  assert.deepEqual(committed.retainedEventIds, ['e10']);
+  assert.match(prepared.contextLines.join('\n'), /原始 40000 字符已裁剪/);
+});
+
+test('摘要失败且缩减后仍超容量：明确标记 overflow，不继续假装正常', async () => {
+  const manager = new DefaultContextManager({
+    capabilityOf: () => ({
+      providerId: 'p',
+      modelId: 'm',
+      contextTokens: 10_000,
+      maxOutputTokens: 100,
+      source: 'config'
+    }),
+    compaction: {
+      triggerAfter: 5,
+      retainRecent: 1,
+      summarize: async () => { throw new Error('摘要超时'); },
+      commit: async () => { throw new Error('不应提交'); }
+    }
+  });
+  const prepared = await manager.prepare({
+    ...input(historyOf(9)),
+    system: ['s'.repeat(40_000)]
+  });
+  assert.equal(prepared.context.compactionStatus, 'failed');
+  assert.equal(prepared.context.overflow, true);
+  assert.match(prepared.context.compactionFailure ?? '', /超容量|摘要超时/);
+});
+
+test('摘要比原文长：不提交检查点，不把压缩做成放大', async () => {
+  const events = [];
+  let commitCalls = 0;
+  const short = Array.from({ length: 8 }, (_, index) => ({
+    eventId: `s${index + 1}`,
+    kind: 'message',
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    text: `短 ${index + 1}`,
+    at: index
+  }));
+  const manager = new DefaultContextManager({
+    onEvent: event => events.push(event.type),
+    compaction: {
+      triggerAfter: 3,
+      retainRecent: 2,
+      summarize: async value => ({
+        summary: {
+          ...summary,
+          goal: '一个很长很长的目标 '.repeat(40)
+        },
+        summaryHash: 'h',
+        sourceEventIds: value.history.map(item => item.eventId),
+        modelId: 'm'
+      }),
+      commit: async () => {
+        commitCalls += 1;
+        return { checkpointId: 'should-not' };
+      }
+    }
+  });
+  const prepared = await manager.prepare(input(short));
+  assert.equal(commitCalls, 0);
+  assert.equal(prepared.context.checkpointId, undefined);
+  assert.equal(prepared.context.compactionStatus, 'failed');
+  assert.equal(prepared.contextLines.filter(line => line.includes('短 ')).length, 8);
+  assert.ok(events.includes('context.compaction.failed'));
 });

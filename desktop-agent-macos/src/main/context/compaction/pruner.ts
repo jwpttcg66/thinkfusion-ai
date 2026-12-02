@@ -5,6 +5,7 @@
  * 原文位置放在 resultRef。
  */
 
+import type { ContextHistoryItem } from '../../../shared/context';
 import type { ToolHistoryEntry } from '../adapters/tool-history';
 
 export interface PruneOptions {
@@ -63,6 +64,55 @@ export function pruneToolHistory(
       pruneReason: clipped.reason
     };
   });
+}
+
+export interface ContextHistoryPruneResult {
+  history: ContextHistoryItem[];
+  /** 被裁剪的条数；0 表示输入原样返回。 */
+  pruned: number;
+  /** 裁剪前后字符数，用于确认「先缩减再重试」不是空跑。 */
+  charsBefore: number;
+  charsAfter: number;
+}
+
+export interface ContextHistoryPruneOptions extends PruneOptions {
+  /** 重试时额外裁剪已完成轮次的 assistant 文本；用户原话与 system 永不裁。 */
+  clipAssistantMessages?: boolean;
+}
+
+/**
+ * 把同一条裁剪规则接到 ContextHistoryItem 上。
+ *
+ * 调用方在构建工程历史时已经按报告/事件配好 toolCallId；这里只动「已配对且有
+ * 大文本」的条目，未配对工具、用户原话与系统条目原样保留。否则一旦把用户目标
+ * 或还在执行中的调用裁掉，压缩后就没有可回查的依据。
+ */
+export function pruneContextHistory(
+  history: readonly ContextHistoryItem[],
+  options: ContextHistoryPruneOptions = {}
+): ContextHistoryPruneResult {
+  const max = Math.max(200, options.maxResultChars ?? DEFAULT_MAX_RESULT_CHARS);
+  let pruned = 0;
+  let charsBefore = 0;
+  let charsAfter = 0;
+  const next = history.map(item => {
+    charsBefore += item.text.length;
+    const pairedTool = item.kind === 'tool' && Boolean(item.toolCallId);
+    const assistant = options.clipAssistantMessages === true
+      && item.kind === 'message'
+      && item.role === 'assistant';
+    const clip = (pairedTool || assistant) && item.text.length > max;
+    if (!clip) {
+      charsAfter += item.text.length;
+      return item;
+    }
+    const ref = item.sourceRef ?? item.stepId ?? item.eventId;
+    const clipped = headTail(item.text, max, ref);
+    pruned += 1;
+    charsAfter += clipped.text.length;
+    return { ...item, text: clipped.text };
+  });
+  return { history: next, pruned, charsBefore, charsAfter };
 }
 
 /** 给测试/调用方的稳定 key；不参与安全判断。 */

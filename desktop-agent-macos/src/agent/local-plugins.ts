@@ -341,6 +341,9 @@ const PLUGINS = [
       task: args.task,
       // 会话权限带过去：CLI 权限按会话三档映射；门禁仍要求 danger-full-access 才能跑 agent.exec。
       permissionPreset: ctx.grant.permissionPreset,
+      ...(ctx.grant.cliSessions?.[String(args.cli)]
+        ? { resumeSessionId: ctx.grant.cliSessions[String(args.cli)] }
+        : {}),
       // 单步上限、授权剩余时间、硬上限三者取小：授权过期后不能再跑。
       timeoutMs: Math.min(args.timeoutMs ?? 600_000, remaining, 1_800_000)
     });
