@@ -27,6 +27,10 @@ import {
   collectReportedAndInFlightSideEffects,
   reconcileSideEffects
 } from '../out-test/main/context/recovery/side-effects.js';
+import {
+  completedFromJournal,
+  normalizeAgentJournalSteps
+} from '../out-test/main/context/recovery/agent-journal.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-resume-'));
 const workspace = path.join(dir, 'ws');
@@ -286,10 +290,10 @@ async function realLedger(taskId) {
   return reconcileSideEffects(entries, { workspaceRoot: workspace });
 }
 
-function recoveredRecovery(ledger) {
+function recoveredRecovery(ledger, journal) {
   return {
     status: 'recovered', pointerSource: 'task-fields', checkpointId: 'cp-1', contextId: 'ctx-1',
-    ledger, summary: { constraints: [], openIssues: [], evidence: [] }
+    ledger, ...(journal ? { journal } : {}), summary: { constraints: [], openIssues: [], evidence: [] }
   };
 }
 
@@ -420,9 +424,144 @@ test('续跑负例：在途 shell.run 无路径可核对 → 仍走重规划，�
   ).at(-1);
   assert.ok(replanned, '重规划这条路同样要留事件');
   assert.equal(replanned.context.resume.mode, 'replan');
-  assert.match(replanned.context.reason, /结局未知且无路径可核对/);
+  assert.match(replanned.context.reason, /结局未核对/);
   assert.ok(replanned.context.resume.reasons.length >= 1);
   await settle();
+});
+
+test('F03 结果已落库：Runtime journal COMPLETED 没有主事件/报告，续跑仍复用', () => {
+  const scenario = interruptedWithPlan('F03 journal 结果', [writeStep(), testStep()]);
+  const journalSteps = normalizeAgentJournalSteps([{
+    id: `${scenario.taskId}:step-1:u1`, task_id: scenario.taskId, step_id: 'step-1',
+    round_id: scenario.roundId, plan_id: scenario.stored.planId,
+    tool: 'fs.writeFile', args_json: JSON.stringify({ path: 'f03.txt', content: 'abc' }),
+    status: 'COMPLETED', verified: true,
+    result_json: JSON.stringify({ path: 'f03.txt', bytes: 3 }),
+    started_at: Date.now() - 10, finished_at: Date.now()
+  }]);
+  const ledger = { entries: [], applied: 0, missing: 0, needsReconciliation: 0, checkedAt: 1 };
+  const completed = completedFromJournal(journalSteps, ledger);
+  assert.deepEqual(completed.map(item => item.stepId), ['step-1']);
+
+  const verdict = decideContinuation({
+    taskId: scenario.taskId,
+    recovery: recoveredRecovery(ledger, { steps: journalSteps, completed }),
+    enabled: true,
+    plan: scenario.stored,
+    planHashMatches: hashPlan(scenario.stored.plan) === scenario.stored.contentHash,
+    reports: [],
+    events: [],
+    gateBlocks: false,
+    requiresReplan: false
+  });
+  assert.equal(verdict.mode, 'continue');
+  assert.deepEqual(verdict.reusedStepIds, ['step-1'], '结果已落库的步骤不能重放');
+  assert.deepEqual(verdict.pendingStepIds, ['step-2']);
+  assert.deepEqual(verdict.journalCompletedStepIds, ['step-1']);
+  assert.equal(verdict.completed.get(`${scenario.roundId}:step-1`).source, 'journal');
+});
+
+test('F02 工具已执行但结果未落库：内容 hash 与意图一致 → 按完成复用', async () => {
+  const scenario = interruptedWithPlan('F02 journal 内容一致', [writeStep(), testStep()]);
+  fs.writeFileSync(path.join(workspace, 'f02-match.txt'), 'hello', 'utf8');
+  const journalSteps = normalizeAgentJournalSteps([{
+    id: `${scenario.taskId}:step-1:u2`, task_id: scenario.taskId, step_id: 'step-1',
+    round_id: scenario.roundId, plan_id: scenario.stored.planId,
+    tool: 'fs.writeFile',
+    args_json: JSON.stringify({ path: 'f02-match.txt', content: 'hello' }),
+    status: 'RUNNING', started_at: Date.now()
+  }]);
+  const ledger = await reconcileSideEffects(
+    collectReportedAndInFlightSideEffects({ reports: [], events: [], journalSteps }),
+    { workspaceRoot: workspace }
+  );
+  assert.equal(ledger.entries[0].status, 'applied');
+  assert.equal(ledger.entries[0].contentChecked, true);
+
+  const completed = completedFromJournal(journalSteps, ledger);
+  assert.deepEqual(completed.map(item => item.stepId), ['step-1']);
+  assert.equal(completed[0].result.verified, true);
+
+  const verdict = decideContinuation({
+    taskId: scenario.taskId,
+    recovery: recoveredRecovery(ledger, { steps: journalSteps, completed }),
+    enabled: true,
+    plan: scenario.stored,
+    planHashMatches: hashPlan(scenario.stored.plan) === scenario.stored.contentHash,
+    reports: [],
+    events: [],
+    gateBlocks: false,
+    requiresReplan: false
+  });
+  assert.equal(verdict.mode, 'continue');
+  assert.deepEqual(verdict.reusedStepIds, ['step-1']);
+  assert.deepEqual(verdict.pendingStepIds, ['step-2']);
+});
+
+test('F02 内容不一致：路径存在也不能算完成，挡住自动续跑', async () => {
+  const scenario = interruptedWithPlan('F02 journal 内容不一致', [writeStep(), testStep()]);
+  fs.writeFileSync(path.join(workspace, 'f02-tampered.txt'), 'tampered', 'utf8');
+  const journalSteps = normalizeAgentJournalSteps([{
+    id: `${scenario.taskId}:step-1:u3`, task_id: scenario.taskId, step_id: 'step-1',
+    round_id: scenario.roundId, plan_id: scenario.stored.planId,
+    tool: 'fs.writeFile',
+    args_json: JSON.stringify({ path: 'f02-tampered.txt', content: 'hello' }),
+    status: 'RUNNING', started_at: Date.now()
+  }]);
+  const ledger = await reconcileSideEffects(
+    collectReportedAndInFlightSideEffects({ reports: [], events: [], journalSteps }),
+    { workspaceRoot: workspace }
+  );
+  assert.equal(ledger.entries[0].status, 'needs_reconciliation');
+  assert.notEqual(ledger.entries[0].contentChecked, true);
+  assert.deepEqual(completedFromJournal(journalSteps, ledger), []);
+
+  const verdict = decideContinuation({
+    taskId: scenario.taskId,
+    recovery: recoveredRecovery(ledger, { steps: journalSteps, completed: [] }),
+    enabled: true,
+    plan: scenario.stored,
+    planHashMatches: hashPlan(scenario.stored.plan) === scenario.stored.contentHash,
+    reports: [],
+    events: [],
+    gateBlocks: false,
+    requiresReplan: false
+  });
+  assert.equal(verdict.mode, 'replan');
+  assert.match(verdict.reasons.join('；'), /结局未核对/);
+});
+
+test('F01 派发前意图已落库、文件不存在：可安全重试，不挡住续跑', async () => {
+  const scenario = interruptedWithPlan('F01 journal 未派发', [writeStep(), testStep()]);
+  const journalSteps = normalizeAgentJournalSteps([{
+    id: `${scenario.taskId}:step-1:u4`, task_id: scenario.taskId, step_id: 'step-1',
+    round_id: scenario.roundId, plan_id: scenario.stored.planId,
+    tool: 'fs.writeFile',
+    args_json: JSON.stringify({ path: 'f01-missing.txt', content: 'hello' }),
+    status: 'RUNNING', started_at: Date.now()
+  }]);
+  const ledger = await reconcileSideEffects(
+    collectReportedAndInFlightSideEffects({ reports: [], events: [], journalSteps }),
+    { workspaceRoot: workspace }
+  );
+  assert.equal(ledger.entries[0].status, 'missing');
+  assert.equal(ledger.entries[0].retrySafe, true);
+
+  const verdict = decideContinuation({
+    taskId: scenario.taskId,
+    recovery: recoveredRecovery(ledger, { steps: journalSteps, completed: [] }),
+    enabled: true,
+    plan: scenario.stored,
+    planHashMatches: hashPlan(scenario.stored.plan) === scenario.stored.contentHash,
+    reports: [],
+    events: [],
+    gateBlocks: false,
+    requiresReplan: false
+  });
+  assert.equal(verdict.mode, 'continue', '未派发的意图可以重试，不应该被 missing 挡住');
+  assert.deepEqual(verdict.reusedStepIds, []);
+  assert.deepEqual(verdict.pendingStepIds, ['step-1', 'step-2']);
+  assert.deepEqual(verdict.journalRetrySafeStepIds, ['step-1']);
 });
 
 test('暂停报告后到：本轮没跑过的 skipped 步骤不算副作用缺口', async () => {

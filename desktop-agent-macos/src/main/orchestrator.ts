@@ -33,6 +33,7 @@ import {
 } from './context/recovery/continuation';
 import type { PauseCheckpointOutcome } from './context/checkpoint/pause';
 import { collectReportedAndInFlightSideEffects, reconcileSideEffects } from './context/recovery/side-effects';
+import { readAgentJournal, selectJournalStepsForTask } from './context/recovery/agent-journal';
 import { allowedToolsForPreset, buildClarificationAnswerPrompt, buildInitialPrompt, buildPlanRepairPrompt, buildReportPrompt, parseAnswer } from '../shared/protocol';
 import { READ_ONLY_TOOLS, TOOL_NAMES } from '../shared/contracts';
 import type { WorkflowDefinition } from '../shared/workflow';
@@ -1605,7 +1606,12 @@ export class AgentOrchestrator {
     const task = this.tasks.get(taskId);
     const reports = this.deps.store.allReportsFor(taskId);
     const events = this.deps.store.listEvents(taskId);
-    const entries = collectReportedAndInFlightSideEffects({ reports, events });
+    // 暂停点要把 Runtime 已经落库的派发意图也算进缺口：主事件流看不到
+    // 「写意图之后、step.started 之前」被杀的那一步，漏掉就会写出一个假干净的
+    // 检查点，恢复时直接续跑。
+    const journal = await readAgentJournal(this.deps.dbPath());
+    const journalSteps = selectJournalStepsForTask(journal.steps, task);
+    const entries = collectReportedAndInFlightSideEffects({ reports, events, journalSteps });
     const ledger = await reconcileSideEffects(entries, {
       workspaceRoot: task.workspaceRoot
     });
@@ -1779,6 +1785,15 @@ export class AgentOrchestrator {
           }
         });
         throw new Error(`检查点不可用，任务保持原状态：${recovery.reason ?? '未知原因'}`);
+      }
+      if (recovery?.status === 'blocked') {
+        // Runtime 步骤流水读坏/未知副作用这类结论不能被「重新规划」静默绕过：
+        // 先把任务留在原状态，让用户看到真实原因。
+        this.deps.emit({
+          type: 'log', at: Date.now(), taskId, level: 'error',
+          message: `恢复被挡：${recovery.reason ?? '副作用或 Runtime 步骤流水未知'}`
+        });
+        throw new Error(`恢复被挡，任务保持原状态：${recovery.reason ?? '未知原因'}`);
       }
       if (recovery?.status === 'recovered') {
         const ledger = recovery.ledger;
@@ -2063,6 +2078,11 @@ export class AgentOrchestrator {
           roundId: stored.roundId,
           reusedStepIds: verdict.reusedStepIds,
           pendingStepIds: verdict.pendingStepIds,
+          journal: {
+            completedStepIds: verdict.journalCompletedStepIds,
+            retrySafeStepIds: verdict.journalRetrySafeStepIds,
+            intentStepIds: verdict.journalIntentStepIds
+          },
           reasons: verdict.reasons
         }
       }

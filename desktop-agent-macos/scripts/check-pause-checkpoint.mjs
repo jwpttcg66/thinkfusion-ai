@@ -157,6 +157,38 @@ test('取消：先到请求态/取消中，再落检查点并结束', async () =
   assert.ok(tasks.get(task.taskId).checkpointId);
 });
 
+test('取消后执行报告迟到：状态保持 cancelled，不重新进入验证/完成', async () => {
+  const scenario = pausedMidPlan('取消后报告迟到', [
+    { id: 'step-1', tool: 'fs.writeFile', args: { path: 'cancel-late.txt', content: 'x' }, description: '写文件' }
+  ], []);
+  await orchestrator().cancel(scenario.taskId);
+  assert.equal(tasks.get(scenario.taskId).status, 'cancelled');
+
+  await orchestrator().finishPlanExecution(
+    tasks.get(scenario.taskId),
+    store.getPlan(scenario.planId),
+    {
+      protocol: 'desktop-agent/v1', type: 'execution_report', taskId: scenario.taskId,
+      roundId: scenario.roundId, planId: scenario.planId, status: 'completed',
+      nextAction: 'complete', errors: [], createdAt: Date.now(),
+      results: [{
+        stepId: 'step-1', tool: 'fs.writeFile', status: 'completed', verified: true,
+        durationMs: 5, args: { path: 'cancel-late.txt' },
+        result: { path: 'cancel-late.txt', bytes: 1 }
+      }]
+    }
+  );
+
+  assert.equal(tasks.get(scenario.taskId).status, 'cancelled', '迟到的完成报告不能覆盖取消');
+  assert.equal(events.some(event =>
+    event.type === 'task.completed' && event.taskId === scenario.taskId
+  ), false);
+  assert.equal(store.allReportsFor(scenario.taskId).length, 1, '迟到报告仍要落库，已完成事实不能丢');
+  assert.ok(events.some(event =>
+    event.type === 'report.ready' && event.taskId === scenario.taskId
+  ));
+});
+
 test('未落报告的在途写操作也算副作用缺口，不能因为报告迟到就当没有', async () => {
   const task = tasks.create({ prompt: '在途写入探针', permissionPreset: 'workspace-write', workspaceRoot: workspace });
   tasks.transition(task.taskId, 'planning');
@@ -178,6 +210,49 @@ test('未落报告的在途写操作也算副作用缺口，不能因为报告�
   const current = tasks.get(task.taskId);
   const checkpoint = await checkpointStore.find(taskContextOwner(current), current.checkpointId);
   assert.ok(checkpoint.summary.openIssues.some(line => line.includes('在途')));
+});
+
+test('暂停：Runtime 已落派发意图但主事件未到，也要写进检查点', async () => {
+  const task = tasks.create({ prompt: 'Runtime 派发意图', permissionPreset: 'workspace-write', workspaceRoot: workspace });
+  tasks.transition(task.taskId, 'planning');
+  const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  tasks.patch(task.taskId, { currentRoundId: round.roundId });
+  tasks.transition(task.taskId, 'plan_ready');
+  tasks.transition(task.taskId, 'executing');
+
+  const journalPath = path.join(dir, 'journal.json');
+  fs.writeFileSync(journalPath, JSON.stringify({
+    tasks: [],
+    steps: [{
+      id: `${task.taskId}:step-1:u1`, task_id: task.taskId, step_id: 'step-1',
+      round_id: round.roundId, plan_id: 'plan-runtime', call_id: 'step-1',
+      tool: 'fs.writeFile',
+      args_json: JSON.stringify({ path: 'runtime-intent.txt', content: 'hello' }),
+      status: 'RUNNING', permission_preset: 'workspace-write',
+      root_dir: workspace, grant_version: 1,
+      started_at: Date.now()
+    }],
+    grants: []
+  }), 'utf8');
+  try {
+    await orchestrator().pause(task.taskId);
+
+    const pausedEvent = events.filter(event =>
+      event.type === 'context.checkpoint.paused' && event.taskId === task.taskId
+    ).at(-1);
+    assert.ok(pausedEvent);
+    const current = tasks.get(task.taskId);
+    const checkpoint = await checkpointStore.find(taskContextOwner(current), current.checkpointId);
+    assert.ok(
+      checkpoint.summary.constraints.some(line => line.includes('副作用核对 applied 0 / missing 1')),
+      '主事件流没看到的派发意图也要算进账本'
+    );
+    assert.ok(checkpoint.summary.openIssues.some(line =>
+      line.includes('派发意图已落库') && line.includes('可安全重试')
+    ));
+  } finally {
+    fs.rmSync(journalPath, { force: true });
+  }
 });
 
 test('恢复入口读暂停检查点：拿到的是落库摘要与副作用账本，不是旧结论', async () => {
@@ -426,7 +501,7 @@ test('真检查点拦下续跑：暂停时留了无路径的在途写 → 走重
     event.type === 'context.event' && event.taskId === scenario.taskId &&
     event.event === 'context.resume.replanned'
   ).at(-1);
-  assert.match(replanned.context.reason, /结局未知且无路径可核对/);
+  assert.match(replanned.context.reason, /结局未核对/);
   assert.equal(replanned.context.checkpointId, paused.checkpointId);
   // 重规划这条路会异步开一轮规划（适配器替身会失败）：等它落地，别在目录删掉后还写库。
   for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));

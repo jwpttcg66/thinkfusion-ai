@@ -533,9 +533,18 @@ async function runTask(message: {
           db.insertStep({
             id: journalId,
             task_id: taskId,
+            step_id: step.id,
+            round_id: roundId,
+            plan_id: planId,
+            call_id: step.id,
             tool: step.tool,
             args_json: JSON.stringify(recordedArgs),
             status: 'FAILED',
+            verified: false,
+            permission_preset: grant.permissionPreset,
+            root_dir: grant.rootDir,
+            grant_version: grant.grantVersion,
+            approval_mode: approvalMode,
             started_at: Date.now(),
             error: reason,
             finished_at: Date.now()
@@ -568,7 +577,24 @@ async function runTask(message: {
 
       const stepStarted = Date.now();
       const journalId = `${taskId}:${step.id}:${randomUUID()}`;
-      db.insertStep({ id: journalId, task_id: taskId, tool: step.tool, args_json: JSON.stringify(recordedArgs), status: 'RUNNING', started_at: stepStarted });
+      // 派发意图必须先于工具和 step.started 落库：进程在这之后被杀，
+      // 主事件流什么都看不到，但恢复仍能知道「这一步打算做什么、用什么授权」。
+      db.insertStep({
+        id: journalId,
+        task_id: taskId,
+        step_id: step.id,
+        round_id: roundId,
+        plan_id: planId,
+        call_id: step.id,
+        tool: step.tool,
+        args_json: JSON.stringify(recordedArgs),
+        status: 'RUNNING',
+        permission_preset: grant.permissionPreset,
+        root_dir: grant.rootDir,
+        grant_version: grant.grantVersion,
+        approval_mode: approvalMode,
+        started_at: stepStarted
+      });
       port.postMessage({ type: 'step.started', at: Date.now(), taskId, stepId: step.id, tool: step.tool, args: recordedArgs });
       activeSteps.add(taskId);
 
@@ -591,19 +617,19 @@ async function runTask(message: {
         if (stepFailure) {
           results.push({ stepId: step.id, tool: step.tool, status: 'failed', verified: true, result, error: stepFailure, durationMs, args: recordedArgs });
           errors.push({ stepId: step.id, code: outcome.errorCode, message: stepFailure });
-          db.updateStep(journalId, { status: 'FAILED', error: stepFailure, finished_at: Date.now() });
+          db.updateStep(journalId, { status: 'FAILED', verified: true, error: stepFailure, finished_at: Date.now() });
           port.postMessage({ type: 'step.failed', at: Date.now(), taskId, stepId: step.id, tool: step.tool, error: stepFailure, args: recordedArgs, durationMs });
           break;
         }
         results.push({ stepId: step.id, tool: step.tool, status: 'completed', verified, result, durationMs, args: recordedArgs });
-        db.updateStep(journalId, { status: 'COMPLETED', result_json: JSON.stringify(result), finished_at: Date.now() });
+        db.updateStep(journalId, { status: 'COMPLETED', verified, result_json: JSON.stringify(result), finished_at: Date.now() });
         port.postMessage({ type: 'step.completed', at: Date.now(), taskId, stepId: step.id, tool: step.tool, result, durationMs });
       } catch (error) {
         const messageText = error instanceof Error ? error.message : String(error);
         const durationMs = Date.now() - stepStarted;
         results.push({ stepId: step.id, tool: step.tool, status: 'failed', verified: false, error: messageText, durationMs, args: recordedArgs });
         errors.push({ stepId: step.id, code: errorCode(error), message: messageText });
-        db.updateStep(journalId, { status: 'FAILED', error: messageText, finished_at: Date.now() });
+        db.updateStep(journalId, { status: 'FAILED', verified: false, error: messageText, finished_at: Date.now() });
         port.postMessage({ type: 'step.failed', at: Date.now(), taskId, stepId: step.id, tool: step.tool, error: messageText, args: recordedArgs, durationMs });
         break; // Stop the plan; the planner decides whether to retry.
       } finally {

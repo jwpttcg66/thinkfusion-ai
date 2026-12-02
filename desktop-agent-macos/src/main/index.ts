@@ -52,6 +52,7 @@ import {
 } from './context/checkpoint/gc';
 import { summarizeHistory } from './context/compaction/summarizer';
 import { recoverTaskContext, taskContextOwner } from './context/recovery/task-recovery';
+import { readAgentJournal } from './context/recovery/agent-journal';
 import { contextScopeFor, scopeHistory, type ContextEntry } from './context/entry-policy';
 import { MemoryService } from './memory/service';
 import { projectIdFor } from '../shared/project-id';
@@ -367,6 +368,29 @@ function defaultPlannerAgentIds(): string[] {
     ordered.push(...extraAgents.filter(agent => agent.sourceType === 'local').map(agent => agent.id));
   }
   return [...new Set(ordered.filter(id => known.has(id)))];
+}
+
+/**
+ * 工作流入口的成员名单。
+ *
+ * 固定工作流不向模型要计划，但恢复时要按任务里记录的成员重建 adapter。
+ * 单模型只能记用户选定的主源：把同机其它已开启 CLI 一起写进去，重启或
+ * 重规划时就可能多出一个协作者，违反「任务只用用户给定的源」。
+ */
+function defaultPlanningMemberIds(): string[] {
+  const config = executionDefaults?.get();
+  if (!config || config.executionMode === 'web') return [];
+  if (config.collaborationProfile !== 'single-model') return defaultPlannerAgentIds();
+  const known = new Set([
+    ...extraAgents.map(agent => agent.id),
+    ...cliAnswerAgents.map(agent => agent.id)
+  ]);
+  const primary = config.leadAgentId
+    ?? config.selectedCloudModels?.[0]
+    ?? config.selectedLocalModels?.[0]
+    ?? config.selectedCliAgents?.[0];
+  const id = primary && known.has(primary) ? primary : defaultPlannerAgentIds()[0];
+  return id ? [id] : [];
 }
 
 /** V2.1：上次使用的空间与项目。created in `whenReady`. */
@@ -3956,7 +3980,7 @@ function registerIpc() {
       ...(typeof payload.completionCondition === 'string'
         ? { completionCondition: payload.completionCondition }
         : {}),
-      debateAgentIds: defaultPlannerAgentIds()
+      debateAgentIds: defaultPlanningMemberIds()
     });
   });
 
@@ -7063,7 +7087,10 @@ app.whenReady().then(async () => {
       const recovered = await recoverTaskContext(task, reports, {
         store: cps,
         archive,
-        eventsForTask: id => store?.listEvents(id) ?? []
+        eventsForTask: id => store?.listEvents(id) ?? [],
+        // Runtime 的步骤流水和主 Journal 在同一个 userData 目录；它是补
+        // 「派发意图已落、主事件未到」窗口的唯一证据。
+        agentJournal: () => readAgentJournal(path.join(app.getPath('userData'), 'agent-journal.json'))
       });
       // 恢复结论由 Orchestrator 落事件与提示：needs_context_refresh 会发
       // context.refresh.required，这里只负责返回事实，不重复刷日志。

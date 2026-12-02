@@ -1,0 +1,467 @@
+{
+  "startedAt": "2026-12-02T18:12:04.246Z",
+  "mode": "默认数据目录 / ThinkFusion Dev / CDP 9333 / 固定 cli:qoder",
+  "liveRoot": "/Users/yalla/Downloads/sm05-live-20261203",
+  "checks": {
+    "default-store-readable": {
+      "ok": true,
+      "detail": "/Users/yalla/Library/Application Support/thinkfusion-ai/agent-store.json",
+      "at": "2026-12-02T18:12:04.278Z"
+    },
+    "execution-defaults-qoder": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"cli:qoder\",\"selectedWebChannels\":[],\"selectedCloudModels\":[],\"selectedCliAgents\":[\"cli:qoder\"],\"debateMode\":\"on\"}",
+      "at": "2026-12-02T18:12:04.279Z"
+    },
+    "renderer-ready": {
+      "ok": true,
+      "detail": "CDP 已连接",
+      "at": "2026-12-02T18:12:10.988Z"
+    },
+    "a-source-is-qoder": {
+      "ok": true,
+      "detail": "[\"cli:qoder\"]",
+      "at": "2026-12-02T18:12:12.501Z"
+    },
+    "a-paused-before-step2-dispatch": {
+      "ok": true,
+      "detail": "需要确认：第 2/3 步 · 写文件",
+      "at": "2026-12-02T18:12:14.292Z"
+    },
+    "a-checkpoint-event": {
+      "ok": true,
+      "detail": "{\"reason\":\"pause\",\"needsReconciliation\":0,\"checkpointId\":\"cp_94d955fb-47d2-4035-8770-4e0e31987393\"}",
+      "at": "2026-12-02T18:12:15.986Z"
+    },
+    "a-journal-step1-completed": {
+      "ok": true,
+      "detail": "{\"status\":\"COMPLETED\",\"stepId\":\"step-1\",\"roundId\":\"435254ff-caa9-4e7e-81ca-6599115d4329\",\"planId\":\"cf7c28cb-ecde-4853-8da5-48b4af60f1f5\",\"callId\":\"step-1\",\"tool\":\"fs.writeFile\",\"permissionPreset\":\"workspace-write\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/pause-resume\",\"grantVersion\":1,\"approvalMode\":\"mutating\",\"verified\":true,\"hasArgs\":true}",
+      "at": "2026-12-02T18:12:16.001Z"
+    },
+    "a-journal-identity": {
+      "ok": true,
+      "detail": "{\"step1\":{\"status\":\"COMPLETED\",\"stepId\":\"step-1\",\"roundId\":\"435254ff-caa9-4e7e-81ca-6599115d4329\",\"planId\":\"cf7c28cb-ecde-4853-8da5-48b4af60f1f5\",\"callId\":\"step-1\",\"tool\":\"fs.writeFile\",\"permissionPreset\":\"workspace-write\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/pause-resume\",\"grantVersion\":1,\"approvalMode\":\"mutating\",\"verified\":true,\"hasArgs\":true},\"step2\":{\"status\":\"FAILED\",\"stepId\":\"step-2\",\"roundId\":\"435254ff-caa9-4e7e-81ca-6599115d4329\",\"planId\":\"cf7c28cb-ecde-4853-8da5-48b4af60f1f5\",\"callId\":\"step-2\",\"tool\":\"fs.writeFile\",\"permissionPreset\":\"workspace-write\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/pause-resume\",\"grantVersion\":1,\"approvalMode\":\"mutating\",\"verified\":false,\"hasArgs\":true}}",
+      "at": "2026-12-02T18:12:16.001Z"
+    },
+    "a-journal-grant": {
+      "ok": true,
+      "detail": "{\"status\":\"COMPLETED\",\"stepId\":\"step-1\",\"roundId\":\"435254ff-caa9-4e7e-81ca-6599115d4329\",\"planId\":\"cf7c28cb-ecde-4853-8da5-48b4af60f1f5\",\"callId\":\"step-1\",\"tool\":\"fs.writeFile\",\"permissionPreset\":\"workspace-write\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/pause-resume\",\"grantVersion\":1,\"approvalMode\":\"mutating\",\"verified\":true,\"hasArgs\":true}",
+      "at": "2026-12-02T18:12:16.001Z"
+    },
+    "aCheckpointRetrySafe": {
+      "ok": true,
+      "detail": "[applied] step-1 fs.writeFile：文件内容 hash 与记录一致 | [missing] step-2 fs.writeFile：派发意图已落库，但目标路径不存在；未发现写入，可安全重试",
+      "at": "2026-12-02T18:12:16.001Z"
+    },
+    "a-resume-continued": {
+      "ok": true,
+      "detail": "{\"mode\":\"continue\",\"planId\":\"cf7c28cb-ecde-4853-8da5-48b4af60f1f5\",\"roundId\":\"435254ff-caa9-4e7e-81ca-6599115d4329\",\"reusedStepIds\":[\"step-1\"],\"pendingStepIds\":[\"step-2\",\"step-3\"],\"journal\":{\"completedStepIds\":[\"step-1\"],\"retrySafeStepIds\":[\"step-2\"],\"intentStepIds\":[\"step-2\"]},\"reasons\":[]}",
+      "at": "2026-12-02T18:12:16.493Z"
+    },
+    "a-step1-reused": {
+      "ok": true,
+      "detail": "[\"step-1\"]",
+      "at": "2026-12-02T18:12:16.493Z"
+    },
+    "a-journal-evidence-in-resume": {
+      "ok": true,
+      "detail": "{\"completedStepIds\":[\"step-1\"],\"retrySafeStepIds\":[\"step-2\"],\"intentStepIds\":[\"step-2\"]}",
+      "at": "2026-12-02T18:12:16.493Z"
+    },
+    "a-step-reused-event": {
+      "ok": true,
+      "detail": "{\"roundId\":\"435254ff-caa9-4e7e-81ca-6599115d4329\",\"executedAt\":1796235134458}",
+      "at": "2026-12-02T18:12:16.856Z"
+    },
+    "a-step1-not-restarted": {
+      "ok": true,
+      "detail": "step-1 step.started 次数=1",
+      "at": "2026-12-02T18:12:16.860Z"
+    },
+    "a-report-completed": {
+      "ok": true,
+      "detail": "{\"status\":\"completed\",\"planId\":\"cf7c28cb-ecde-4853-8da5-48b4af60f1f5\",\"results\":[{\"stepId\":\"step-1\",\"status\":\"completed\",\"reusedFrom\":{\"checkpointId\":\"cp_94d955fb-47d2-4035-8770-4e0e31987393\",\"executedAt\":1796235134458}},{\"stepId\":\"step-2\",\"status\":\"completed\",\"reusedFrom\":null},{\"stepId\":\"step-3\",\"status\":\"completed\",\"reusedFrom\":null}]}",
+      "at": "2026-12-02T18:12:17.894Z"
+    },
+    "b-report-persisted-with-interrupt": {
+      "ok": true,
+      "detail": "{\"status\":\"failed\",\"interrupted\":true,\"signal\":\"SIGTERM\",\"results\":[{\"stepId\":\"long-shell\",\"status\":\"failed\"}]}",
+      "at": "2026-12-02T18:12:21.577Z"
+    },
+    "b-interrupt-evidence": {
+      "ok": true,
+      "detail": "{\"interrupted\":true,\"signal\":\"SIGTERM\"}",
+      "at": "2026-12-02T18:12:21.577Z"
+    },
+    "b-marker-never-written": {
+      "ok": true,
+      "detail": "/Users/yalla/Downloads/sm05-live-20261203/cancel/late-marker.txt",
+      "at": "2026-12-02T18:12:21.578Z"
+    },
+    "b-next-step-never-ran": {
+      "ok": true,
+      "detail": "/Users/yalla/Downloads/sm05-live-20261203/cancel/after-cancel.txt",
+      "at": "2026-12-02T18:12:21.578Z"
+    },
+    "b-status-stays-cancelled": {
+      "ok": true,
+      "detail": "cancelled",
+      "at": "2026-12-02T18:12:30.588Z"
+    },
+    "b-marker-absent-after-full-sleep": {
+      "ok": true,
+      "detail": "/Users/yalla/Downloads/sm05-live-20261203/cancel/late-marker.txt",
+      "at": "2026-12-02T18:12:30.588Z"
+    },
+    "b-no-auto-resume": {
+      "ok": true,
+      "detail": null,
+      "at": "2026-12-02T18:12:30.588Z"
+    },
+    "b-journal-identity": {
+      "ok": true,
+      "detail": "{\"status\":\"FAILED\",\"stepId\":\"long-shell\",\"roundId\":\"c727be8a-b1d9-4f04-9423-dfb897827635\",\"planId\":\"5a221a52-4888-48ae-bbfd-cd36ea4e3e42\",\"callId\":\"long-shell\",\"tool\":\"shell.run\",\"permissionPreset\":\"danger-full-access\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/cancel\",\"grantVersion\":1,\"approvalMode\":\"off\",\"verified\":true,\"hasArgs\":true}",
+      "at": "2026-12-02T18:12:30.617Z"
+    },
+    "c1-forced-exit-at-kill": {
+      "ok": true,
+      "detail": "/Users/yalla/Downloads/sm05-live-20261203/interrupted/late-marker.txt",
+      "at": "2026-12-02T18:12:32.649Z"
+    },
+    "c1-renderer-after-restart": {
+      "ok": true,
+      "detail": "CDP 已重新连接",
+      "at": "2026-12-02T18:12:37.735Z"
+    },
+    "c1-journal-running-intent": {
+      "ok": true,
+      "detail": "{\"status\":\"RUNNING\",\"stepId\":\"long-shell\",\"roundId\":\"fab93805-f409-4d7c-9ae4-2ed99f116521\",\"planId\":\"f77f20db-0599-45b5-96e6-550b41646d8c\",\"callId\":\"long-shell\",\"tool\":\"shell.run\",\"permissionPreset\":\"danger-full-access\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/interrupted\",\"grantVersion\":1,\"approvalMode\":\"off\",\"verified\":null,\"hasArgs\":true}",
+      "at": "2026-12-02T18:12:37.743Z"
+    },
+    "c1-journal-identity": {
+      "ok": true,
+      "detail": "{\"status\":\"RUNNING\",\"stepId\":\"long-shell\",\"roundId\":\"fab93805-f409-4d7c-9ae4-2ed99f116521\",\"planId\":\"f77f20db-0599-45b5-96e6-550b41646d8c\",\"callId\":\"long-shell\",\"tool\":\"shell.run\",\"permissionPreset\":\"danger-full-access\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/interrupted\",\"grantVersion\":1,\"approvalMode\":\"off\",\"verified\":null,\"hasArgs\":true}",
+      "at": "2026-12-02T18:12:37.743Z"
+    },
+    "c1-task-stays-interrupted": {
+      "ok": true,
+      "detail": "interrupted",
+      "at": "2026-12-02T18:12:38.454Z"
+    },
+    "c1-no-auto-resume": {
+      "ok": true,
+      "detail": null,
+      "at": "2026-12-02T18:12:38.458Z"
+    },
+    "c1-resume-does-not-continue": {
+      "ok": true,
+      "detail": "没有可核对的检查点指针，无法确定上次跑到哪一步",
+      "at": "2026-12-02T18:12:39.133Z"
+    },
+    "c2-pause-checkpoint": {
+      "ok": true,
+      "detail": "cp_ef1af765-6be4-41ff-b871-6a75675452ee",
+      "at": "2026-12-02T18:12:43.966Z"
+    },
+    "c2-renderer-after-restart": {
+      "ok": true,
+      "detail": "CDP 已重新连接",
+      "at": "2026-12-02T18:12:48.837Z"
+    },
+    "c2-still-paused-after-restart": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-02T18:12:48.839Z"
+    },
+    "c2-journal-survived-restart": {
+      "ok": true,
+      "detail": "{\"step1\":{\"status\":\"COMPLETED\",\"stepId\":\"step-1\",\"roundId\":\"5d1c19b4-fbe4-452c-82bf-683550b54323\",\"planId\":\"5b5b3db0-5def-4f3f-af6a-473122dfb20a\",\"callId\":\"step-1\",\"tool\":\"fs.writeFile\",\"permissionPreset\":\"workspace-write\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/paused-restart\",\"grantVersion\":1,\"approvalMode\":\"mutating\",\"verified\":true,\"hasArgs\":true},\"step2\":{\"status\":\"FAILED\",\"stepId\":\"step-2\",\"roundId\":\"5d1c19b4-fbe4-452c-82bf-683550b54323\",\"planId\":\"5b5b3db0-5def-4f3f-af6a-473122dfb20a\",\"callId\":\"step-2\",\"tool\":\"fs.writeFile\",\"permissionPreset\":\"workspace-write\",\"rootDir\":\"/Users/yalla/Downloads/sm05-live-20261203/paused-restart\",\"grantVersion\":1,\"approvalMode\":\"mutating\",\"verified\":false,\"hasArgs\":true}}",
+      "at": "2026-12-02T18:12:48.846Z"
+    },
+    "c2-resume-continued": {
+      "ok": true,
+      "detail": "{\"mode\":\"continue\",\"planId\":\"5b5b3db0-5def-4f3f-af6a-473122dfb20a\",\"roundId\":\"5d1c19b4-fbe4-452c-82bf-683550b54323\",\"reusedStepIds\":[\"step-1\"],\"pendingStepIds\":[\"step-2\"],\"journal\":{\"completedStepIds\":[\"step-1\"],\"retrySafeStepIds\":[\"step-2\"],\"intentStepIds\":[\"step-2\"]},\"reasons\":[]}",
+      "at": "2026-12-02T18:12:50.074Z"
+    },
+    "c2-step1-reused": {
+      "ok": true,
+      "detail": "[\"step-1\"]",
+      "at": "2026-12-02T18:12:50.074Z"
+    },
+    "c2-journal-retry-safe": {
+      "ok": true,
+      "detail": "{\"completedStepIds\":[\"step-1\"],\"retrySafeStepIds\":[\"step-2\"],\"intentStepIds\":[\"step-2\"]}",
+      "at": "2026-12-02T18:12:50.074Z"
+    },
+    "c2-report-completed": {
+      "ok": true,
+      "detail": "{\"status\":\"completed\",\"results\":[{\"stepId\":\"step-1\",\"status\":\"completed\",\"reusedFrom\":{\"checkpointId\":\"cp_ef1af765-6be4-41ff-b871-6a75675452ee\",\"executedAt\":1796235163324}},{\"stepId\":\"step-2\",\"status\":\"completed\",\"reusedFrom\":null}]}",
+      "at": "2026-12-02T18:12:50.953Z"
+    },
+    "probe-tasks-cleaned": {
+      "ok": true,
+      "detail": "leftovers=[]",
+      "at": "2026-12-02T18:12:51.743Z"
+    },
+    "no-web-fallback": {
+      "ok": true,
+      "detail": "dev.log 未出现网页兜底",
+      "at": "2026-12-02T18:12:51.744Z"
+    }
+  },
+  "tasks": {
+    "A": "7a7a9a69-5c15-417b-a533-4ddf19bc5224",
+    "B": "46319908-3975-4e10-8462-15c6617a30d0",
+    "C1": "d3d5c7f1-f530-43bc-ad26-39bdc9a83dc4",
+    "C2": "639bc2f8-5ef0-4091-bffd-95e68381af37"
+  },
+  "statusSequences": {
+    "A": [
+      "created",
+      "planning",
+      "plan_ready",
+      "awaiting_approval",
+      "executing",
+      "pause_requested",
+      "pausing",
+      "paused",
+      "executing"
+    ],
+    "B": [
+      "created",
+      "planning",
+      "plan_ready",
+      "executing",
+      "cancel_requested",
+      "cancelling",
+      "cancelled"
+    ]
+  },
+  "journal": {
+    "A": {
+      "step1": {
+        "status": "COMPLETED",
+        "stepId": "step-1",
+        "roundId": "435254ff-caa9-4e7e-81ca-6599115d4329",
+        "planId": "cf7c28cb-ecde-4853-8da5-48b4af60f1f5",
+        "callId": "step-1",
+        "tool": "fs.writeFile",
+        "permissionPreset": "workspace-write",
+        "rootDir": "/Users/yalla/Downloads/sm05-live-20261203/pause-resume",
+        "grantVersion": 1,
+        "approvalMode": "mutating",
+        "verified": true,
+        "hasArgs": true
+      },
+      "step2": {
+        "status": "FAILED",
+        "stepId": "step-2",
+        "roundId": "435254ff-caa9-4e7e-81ca-6599115d4329",
+        "planId": "cf7c28cb-ecde-4853-8da5-48b4af60f1f5",
+        "callId": "step-2",
+        "tool": "fs.writeFile",
+        "permissionPreset": "workspace-write",
+        "rootDir": "/Users/yalla/Downloads/sm05-live-20261203/pause-resume",
+        "grantVersion": 1,
+        "approvalMode": "mutating",
+        "verified": false,
+        "hasArgs": true
+      }
+    },
+    "B": {
+      "status": "FAILED",
+      "stepId": "long-shell",
+      "roundId": "c727be8a-b1d9-4f04-9423-dfb897827635",
+      "planId": "5a221a52-4888-48ae-bbfd-cd36ea4e3e42",
+      "callId": "long-shell",
+      "tool": "shell.run",
+      "permissionPreset": "danger-full-access",
+      "rootDir": "/Users/yalla/Downloads/sm05-live-20261203/cancel",
+      "grantVersion": 1,
+      "approvalMode": "off",
+      "verified": true,
+      "hasArgs": true
+    },
+    "C1": {
+      "status": "RUNNING",
+      "stepId": "long-shell",
+      "roundId": "fab93805-f409-4d7c-9ae4-2ed99f116521",
+      "planId": "f77f20db-0599-45b5-96e6-550b41646d8c",
+      "callId": "long-shell",
+      "tool": "shell.run",
+      "permissionPreset": "danger-full-access",
+      "rootDir": "/Users/yalla/Downloads/sm05-live-20261203/interrupted",
+      "grantVersion": 1,
+      "approvalMode": "off",
+      "verified": null,
+      "hasArgs": true
+    },
+    "C2": {
+      "step1": {
+        "status": "COMPLETED",
+        "stepId": "step-1",
+        "roundId": "5d1c19b4-fbe4-452c-82bf-683550b54323",
+        "planId": "5b5b3db0-5def-4f3f-af6a-473122dfb20a",
+        "callId": "step-1",
+        "tool": "fs.writeFile",
+        "permissionPreset": "workspace-write",
+        "rootDir": "/Users/yalla/Downloads/sm05-live-20261203/paused-restart",
+        "grantVersion": 1,
+        "approvalMode": "mutating",
+        "verified": true,
+        "hasArgs": true
+      },
+      "step2": {
+        "status": "FAILED",
+        "stepId": "step-2",
+        "roundId": "5d1c19b4-fbe4-452c-82bf-683550b54323",
+        "planId": "5b5b3db0-5def-4f3f-af6a-473122dfb20a",
+        "callId": "step-2",
+        "tool": "fs.writeFile",
+        "permissionPreset": "workspace-write",
+        "rootDir": "/Users/yalla/Downloads/sm05-live-20261203/paused-restart",
+        "grantVersion": 1,
+        "approvalMode": "mutating",
+        "verified": false,
+        "hasArgs": true
+      }
+    }
+  },
+  "resumeEvents": {
+    "A": {
+      "mode": "continue",
+      "planId": "cf7c28cb-ecde-4853-8da5-48b4af60f1f5",
+      "roundId": "435254ff-caa9-4e7e-81ca-6599115d4329",
+      "reusedStepIds": [
+        "step-1"
+      ],
+      "pendingStepIds": [
+        "step-2",
+        "step-3"
+      ],
+      "journal": {
+        "completedStepIds": [
+          "step-1"
+        ],
+        "retrySafeStepIds": [
+          "step-2"
+        ],
+        "intentStepIds": [
+          "step-2"
+        ]
+      },
+      "reasons": []
+    },
+    "C1": {
+      "mode": "replan",
+      "reason": "没有可核对的检查点指针，无法确定上次跑到哪一步",
+      "continued": false
+    },
+    "C2": {
+      "mode": "continue",
+      "planId": "5b5b3db0-5def-4f3f-af6a-473122dfb20a",
+      "roundId": "5d1c19b4-fbe4-452c-82bf-683550b54323",
+      "reusedStepIds": [
+        "step-1"
+      ],
+      "pendingStepIds": [
+        "step-2"
+      ],
+      "journal": {
+        "completedStepIds": [
+          "step-1"
+        ],
+        "retrySafeStepIds": [
+          "step-2"
+        ],
+        "intentStepIds": [
+          "step-2"
+        ]
+      },
+      "reasons": []
+    }
+  },
+  "reports": {
+    "A": {
+      "status": "completed",
+      "planId": "cf7c28cb-ecde-4853-8da5-48b4af60f1f5",
+      "results": [
+        {
+          "stepId": "step-1",
+          "status": "completed",
+          "reusedFrom": {
+            "checkpointId": "cp_94d955fb-47d2-4035-8770-4e0e31987393",
+            "executedAt": 1796235134458
+          }
+        },
+        {
+          "stepId": "step-2",
+          "status": "completed",
+          "reusedFrom": null
+        },
+        {
+          "stepId": "step-3",
+          "status": "completed",
+          "reusedFrom": null
+        }
+      ]
+    },
+    "B": {
+      "status": "failed",
+      "interrupted": true,
+      "signal": "SIGTERM",
+      "results": [
+        {
+          "stepId": "long-shell",
+          "status": "failed"
+        }
+      ]
+    },
+    "C2": {
+      "status": "completed",
+      "results": [
+        {
+          "stepId": "step-1",
+          "status": "completed",
+          "reusedFrom": {
+            "checkpointId": "cp_ef1af765-6be4-41ff-b871-6a75675452ee",
+            "executedAt": 1796235163324
+          }
+        },
+        {
+          "stepId": "step-2",
+          "status": "completed",
+          "reusedFrom": null
+        }
+      ]
+    }
+  },
+  "shots": [
+    "../docs/delivery/verification/evidence/single-model/sm-05-20261203/01-paused-before-step2.png",
+    "../docs/delivery/verification/evidence/single-model/sm-05-20261203/02-resumed-and-completed.png",
+    "../docs/delivery/verification/evidence/single-model/sm-05-20261203/03-cancelled-late-report.png",
+    "../docs/delivery/verification/evidence/single-model/sm-05-20261203/04-restarted-interrupted.png",
+    "../docs/delivery/verification/evidence/single-model/sm-05-20261203/05-paused-after-restart.png",
+    "../docs/delivery/verification/evidence/single-model/sm-05-20261203/06-paused-restart-resumed.png"
+  ],
+  "taskIdsBefore": [
+    "4bdf7804-e6c8-4bbd-9f1e-2544fe15f6cd",
+    "4e5448df-898d-44c6-b34b-13ddeb1412bc",
+    "879621c6-ed26-40d8-b7c9-0b6d5a27c889",
+    "8f0a0d9b-ce21-4966-928f-1188216f67c8",
+    "9e1127fd-23cd-498b-bbe9-078282969a89",
+    "efac8779-296a-4e3d-b736-edd719e1b02e",
+    "fe52f2a3-3dfe-4af1-9e98-2b392fc66cf6"
+  ],
+  "c1OrphanFinished": true,
+  "taskIdsAfter": [
+    "4bdf7804-e6c8-4bbd-9f1e-2544fe15f6cd",
+    "4e5448df-898d-44c6-b34b-13ddeb1412bc",
+    "879621c6-ed26-40d8-b7c9-0b6d5a27c889",
+    "8f0a0d9b-ce21-4966-928f-1188216f67c8",
+    "9e1127fd-23cd-498b-bbe9-078282969a89",
+    "efac8779-296a-4e3d-b736-edd719e1b02e",
+    "fe52f2a3-3dfe-4af1-9e98-2b392fc66cf6"
+  ],
+  "finishedAt": "2026-12-02T18:12:51.744Z"
+}

@@ -523,6 +523,23 @@ test('task:submit 按执行档挑规划主导，不再写死网页通道', () =>
   );
 });
 
+test('workflow:run 在单模型下只记用户选定的主源，不把其它 CLI 当成员', () => {
+  const handler = mainIndex.slice(
+    mainIndex.indexOf("ipcMain.handle('workflow:run'"),
+    mainIndex.indexOf("ipcMain.handle('task:recheck-verification'")
+  );
+  assert.ok(handler.length > 0, '没找到 workflow:run 处理器');
+  assert.match(handler, /debateAgentIds: defaultPlanningMemberIds\(\)/,
+    '固定工作流也必须走单模型成员收敛，不能直接塞全部已开启 CLI');
+  const helper = mainIndex.slice(
+    mainIndex.indexOf('function defaultPlanningMemberIds'),
+    mainIndex.indexOf('/** V2.1：上次使用的空间与项目')
+  );
+  assert.match(helper, /config\.collaborationProfile !== 'single-model'/, '必须按协作档决定是否收敛');
+  assert.match(helper, /config\.leadAgentId/, '单模型主源优先取用户选定的 lead');
+  assert.match(helper, /return id \? \[id\] : \[\]/, '单模型成员名单只能有一个源');
+});
+
 test('只有网页档/混合档才探页面；挑不出主导时明说，不悄悄改用网页', () => {
   const handler = mainIndex.slice(
     mainIndex.indexOf("ipcMain.handle('task:submit'"),
