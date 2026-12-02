@@ -43,6 +43,27 @@ test('知识空间研究/比较/提取带分析阶段，answer 不带', () => {
   assert.equal(plain.analysis, undefined, '普通问答不挂分析，保持最快路径');
 });
 
+test('知识问答并入统一流程：显式分析走工程分析，显式实施才进 Runtime', () => {
+  const analysis = resolveWorkItem({
+    text: '研究一下 Redis 连接数',
+    workspaceMode: 'knowledge',
+    override: 'analysis'
+  });
+  assert.equal(analysis.deliverable, 'answer');
+  assert.equal(analysis.routing.taskKind, 'engineering_analysis');
+  assert.equal(analysis.routing.source, 'user_selected');
+  assert.equal(analysis.analysis?.needed, true);
+
+  const implementation = resolveWorkItem({
+    text: '研究一下 Redis 连接数',
+    workspaceMode: 'knowledge',
+    override: 'execution'
+  });
+  assert.equal(implementation.deliverable, 'implementation');
+  assert.equal(implementation.routing.taskKind, 'engineering_execution');
+  assert.equal(implementation.routing.needsProject, true, '没选项目时实施先要求项目');
+});
+
 // --- 工程空间：分析 / 实施两档 -------------------------------------------------
 
 test('工程空间明确执行 → implementation，不挂分析阶段', () => {

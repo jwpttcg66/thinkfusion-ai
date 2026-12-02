@@ -396,23 +396,25 @@ export function routeTask(input: RouteInput): TaskRouting {
   const workspaceMode = normalizeWorkspaceMode(input.workspaceMode);
   const text = (input.text ?? '').trim();
 
-  if (workspaceMode === 'knowledge') {
-    const intent = classifyIntent(text);
-    return {
-      workspaceMode,
-      taskKind: intent.kind,
-      reason: intent.reason,
-      source: input.override ? 'user_selected' : 'rule'
-    };
-  }
-
   if (input.override === 'analysis' || input.override === 'execution') {
     return {
       workspaceMode,
       taskKind: input.override === 'analysis' ? 'engineering_analysis' : 'engineering_execution',
       reason: '用户本轮明确指定',
       source: 'user_selected',
-      engineeringKind: input.override
+      engineeringKind: input.override,
+      // 显式分析可以在没有项目时直接回答；只有明确实施才必须先选项目。
+      ...(input.override === 'execution' ? { needsProject: !input.hasProject } : {})
+    };
+  }
+
+  if (workspaceMode === 'knowledge') {
+    const intent = classifyIntent(text);
+    return {
+      workspaceMode,
+      taskKind: intent.kind,
+      reason: intent.reason,
+      source: 'rule'
     };
   }
 
@@ -492,7 +494,7 @@ export function routingLabel(routing: TaskRouting | null | undefined): string {
 }
 
 export function workspaceLabel(mode: WorkspaceMode): string {
-  return mode === 'engineering' ? '工程工作空间' : '知识学习空间';
+  return mode === 'engineering' ? '工作空间' : '知识问答';
 }
 
 // --- 要不要读工程目录 -------------------------------------------------------

@@ -253,14 +253,6 @@ async function phases() {
   const before = taskIds();
   evidence.taskIdsBefore = before;
 
-  // 切到工程工作区，侧栏才列任务。
-  await ev(`(() => {
-    const tab = [...document.querySelectorAll('.workspace-tab')].find(node => (node.textContent ?? '').includes('工程工作'));
-    if (tab) tab.click();
-    return Boolean(tab);
-  })()`);
-  await sleep(600);
-
   /* ---------------- M1-1：等 GDC 自己续出第二条带报告的执行 ---------------- */
   const created = await ev(`window.agentAPI.runWorkflow(${JSON.stringify({
     workflow: {

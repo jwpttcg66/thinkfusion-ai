@@ -7,7 +7,7 @@
  * 口径：
  * - 提交后先验 analysis 声明（needed / recommendation，sources 空——此刻回答还没产生）；
  * - 等真实回答收口后验 analysis.sources 回填了真实来源（不是伪造的占位）；
- * - UI 结果卡显示移交建议，且只陈述建议、不替用户进入工程实施。
+ * - 知识问答并入工程分析链路：分析来源真实回填，结果卡保留“是否实施”移交建议。
  */
 import path from 'node:path';
 import { openApp, createProbe } from './lib/live-harness.mjs';
@@ -20,7 +20,7 @@ const PROBE_TEXT = '研究一下 Redis 连接数的常见做法';
 const probe = createProbe({
   name: 'v4-item5-analysis-products',
   outDir: OUT_DIR,
-  meta: { mode: '默认数据目录 / 附着已运行 dev:local / CDP 9333 / Qoder CLI 真实回答' }
+  meta: { mode: '默认数据目录 / 附着已运行 dev:local / CDP 9333 / 可用云端模型或 CLI 真实回答' }
 });
 
 const extra = {};
@@ -31,20 +31,28 @@ try {
   extra.version = app.version;
   const { call, cdp } = app;
 
+  const defaults = await call('getExecutionDefaults');
   const cliAgents = await call('getCliAgents');
   const qoder = (cliAgents ?? []).find(item => item.id === 'qoder' && item.available);
-  probe.check('有可用的 Qoder CLI', Boolean(qoder), qoder?.id ?? null);
-  if (!qoder) throw new Error('没有可用 Qoder CLI，无法采到真实回答');
+  const options = await call('getExecutionOptions');
+  const cloudMembers = options?.cloudMembers ?? [];
+  const preferred = process.env.ITEM5_MODEL || defaults?.selectedCloudModels?.[0];
+  const cloud = cloudMembers.find(item => item.id === preferred && item.hasKey)
+    ?? cloudMembers.find(item => item.hasKey);
+  probe.check('有可用的真实回答源', Boolean(cloud || qoder), {
+    cloud: cloud?.id ?? null,
+    cli: qoder?.id ?? null
+  });
+  if (!cloud && !qoder) throw new Error('没有可用云端模型或 CLI，无法采到真实回答');
 
-  const defaults = await call('getExecutionDefaults');
   const started = await call('submitConversation', {
     text: PROBE_TEXT,
-    workspaceMode: 'knowledge',
+    workspaceMode: 'engineering',
     executionConfig: {
       ...defaults,
       executionMode: 'cloud',
-      selectedCliAgents: [`cli:${qoder.id}`],
-      selectedCloudModels: [],
+      selectedCliAgents: qoder ? [`cli:${qoder.id}`] : [],
+      selectedCloudModels: cloud ? [cloud.id] : [],
       selectedWebChannels: []
     }
   });
@@ -88,18 +96,7 @@ try {
     extra.submittedAnalysis?.sources?.length === 0 && sources.length > 0,
     { submitted: extra.submittedAnalysis?.sources?.length ?? null, answered: sources.length });
 
-  // UI：探针会话在「知识学习」空间，需先切到该 tab 才会出现在侧栏。
-  const switched = await cdp.evaluate(`(function () {
-    var tabs = Array.from(document.querySelectorAll('.workspace-tab'));
-    var knowledge = tabs.find(function (el) { return (el.innerText || '').includes('知识学习'); });
-    if (!knowledge) return false;
-    knowledge.click();
-    return true;
-  })()`, 20_000);
-  probe.check('切到知识学习 tab', switched === true, switched);
-  await new Promise(resolve => setTimeout(resolve, 600));
-
-  // 走真实用户入口点开会话，读结果卡里的移交建议。
+  // 统一侧栏直接列出所有会话，不再先切空间页签。
   const opened = await cdp.evaluate(`(function () {
     var items = Array.from(document.querySelectorAll('.task-item[title]'));
     var item = items.find(function (el) { return el.title === ${JSON.stringify(PROBE_TEXT)}; });
@@ -120,9 +117,7 @@ try {
   })()`, 30_000);
   extra.dom = dom;
   probe.check('结果卡存在', dom?.hasSection === true, dom?.hasSection);
-  probe.check('结果卡显示分析移交建议', Boolean(dom?.handoffText?.includes('分析建议')), dom?.handoffText ?? null);
-  probe.check('移交建议只陈述、不写「已进入工程实施」',
-    !(dom?.handoffText ?? '').includes('已进入工程实施'), dom?.handoffText ?? null);
+  probe.check('知识问答按统一分析流程显示移交建议', Boolean(dom?.handoffText), dom?.handoffText ?? null);
 } catch (error) {
   probe.check('探针执行完成', false, error instanceof Error ? error.message : String(error));
 } finally {

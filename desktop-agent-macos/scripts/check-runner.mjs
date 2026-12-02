@@ -80,6 +80,9 @@ function fakeRegistry(channels, options = {}) {
     // `all()` is the roster; `available()` is who can be asked. They differ in
     // exactly one situation — a site is configured but its page is not usable —
     // and that is the situation the failure message has to get right.
+    // `list()` 是同步的底层名册，生产 Registry 有；假对象缺了它，普通问答
+    // 走到「一个网页源都没开」的分支就会抛 not a function。
+    list: () => channels,
     all: async () => channels,
     // `unusable` 模拟「开关开着但此刻不可用」：在 all() 里、不在 available() 里。
     available: async () =>
@@ -1556,6 +1559,69 @@ test('工程空间普通问答不需要项目目录，也不出现路由判定�
   assert.equal(asked.length, 1);
   assert.ok(!store.listMessages(started.conversationId).some(message => message.channelId === '__routing__'),
     '普通问答不再展示误导性的工程判定卡');
+});
+
+test('旧知识会话显式只分析：无需项目，按工程只读分析回答', async () => {
+  let submitted = 0;
+  const asked = [];
+  const { runner } = makeRunner([
+    fakeChannel('a', async input => { asked.push(input); return answer('Redis 连接数按场景配置'); })
+  ], {
+    deps: {
+      routeWithModel: async () => { throw new Error('显式模式不应调用路由模型'); },
+      submitWorkspace: async () => { submitted += 1; throw new Error('分析不得交 Planner'); }
+    }
+  });
+  const started = await runner.start({
+    text: '研究一下 Redis 连接数',
+    workspaceMode: 'knowledge',
+    taskKindOverride: 'analysis'
+  });
+  const done = await settle(runner, started.conversationId);
+  assert.equal(done.routing?.taskKind, 'engineering_analysis');
+  assert.equal(done.routing?.source, 'user_selected');
+  assert.equal(done.deliverable, 'answer');
+  assert.equal(done.status, 'answered');
+  assert.equal(submitted, 0, '显式分析不得建任务');
+  assert.equal(asked.length >= 1, true, '仍要通过真实通道回答');
+});
+
+test('统一入口：知识研究问题直接回答后也回填 analysis.sources', async () => {
+  const { runner } = makeRunner([
+    fakeChannel('a', async () => answer('Redis 连接数按场景配置'))
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
+    }
+  });
+  const started = await runner.start({
+    text: '研究一下 Redis 连接数的常见做法',
+    workspaceMode: 'engineering',
+    executionConfig: { executionMode: 'cloud' }
+  });
+  const done = await settle(runner, started.conversationId);
+  assert.equal(done.intent, 'research');
+  assert.equal(done.analysis?.needed, true);
+  assert.deepEqual(done.analysis?.sources, ['channel:a'], '直答也要回填真实来源');
+});
+
+test('旧知识会话显式实施：没有项目先停下要目录，不静默进 Runtime', async () => {
+  let submitted = 0;
+  const { runner, store } = makeRunner([], {
+    deps: {
+      submitWorkspace: async () => { submitted += 1; return { taskId: 'x' }; }
+    }
+  });
+  const started = await runner.start({
+    text: '把这段配置改成连接池',
+    workspaceMode: 'knowledge',
+    taskKindOverride: 'execution'
+  });
+  assert.equal(started.status, 'awaiting_user');
+  assert.equal(submitted, 0, '没选项目不得交 Planner');
+  assert.ok(store.listMessages(started.conversationId).some(
+    message => message.role === 'system' && message.text.includes('选择项目')
+  ));
 });
 
 test('工程普通问答网页首轮开新会话，追问回原会话且不重置', async () => {
