@@ -929,6 +929,23 @@ export function normalizeExecutionConfig(
     ? strings(input.selectedCliAgents) ?? []
     : undefined;
   if (cliAgents !== undefined) result.selectedCliAgents = cliAgents;
+  // 显式勾选必须真的能被调用：执行档停在本地时勾了 CLI / 云端模型，
+  // 否则会由本地模型回答，用户看到的就是「勾了却被替换」。
+  const selectedExecutionMode = executionModeForSelection(executionMode, {
+    ...(cloudModels !== undefined ? { selectedCloudModels: cloudModels } : {}),
+    ...(cliAgents !== undefined ? { selectedCliAgents: cliAgents } : {})
+  });
+  result.executionMode = selectedExecutionMode;
+  // 老配置常见「本地主导 + 只勾了一个 CLI + 没点名主导」：切档后若仍按
+  // 「API 模型优先」挑人，CLI 还是会被另一个已勾模型顶掉。这里把那个
+  // 唯一显式勾选的 CLI 钉成主导，保证用户选的那个源真的被调用。
+  if (
+    selectedExecutionMode !== executionMode &&
+    !result.leadAgentId &&
+    cliAgents?.length === 1
+  ) {
+    result.leadAgentId = cliAgents[0];
+  }
   if (input?.strategy) result.strategy = input.strategy;
   const debateStrategies: DebateStrategyChoice[] = [
     'truth', 'adversarial', 'expert', 'assumption', 'solution', 'discovery'
@@ -953,4 +970,29 @@ export function normalizeExecutionConfig(
     result.webSecondOpinion = input.webSecondOpinion;
   }
   return result;
+}
+
+/**
+ * 用户显式勾选来源时，执行档必须能真正调用它。
+ *
+ * 典型现场：执行档停在「本地主导」，用户却在模型弹层勾了 Qoder CLI。
+ * 本地档按归属规则不问 CLI，结果 Ollama 回答了问题，用户看到的却是
+ * 「勾了 Qoder 却被替换」。这里只处理显式勾选：没有勾选时保持原档，
+ * 不把历史配置或默认值误判成用户意图。
+ */
+export function executionModeForSelection(
+  mode: ExecutionMode,
+  picks: {
+    selectedCloudModels?: string[];
+    selectedCliAgents?: string[];
+  }
+): ExecutionMode {
+  const cloudPicked = (picks.selectedCloudModels?.length ?? 0) > 0;
+  const cliPicked = (picks.selectedCliAgents?.length ?? 0) > 0;
+  if (!cloudPicked && !cliPicked) return mode;
+  // 本地档不调用云端模型与 CLI；勾选它们就是明确要换到云端一类。
+  if (mode === 'local') return 'cloud';
+  // 网页档会调用 CLI，但不调用云端 API 模型；勾了模型就补进混合档。
+  if (mode === 'web' && cloudPicked) return 'hybrid';
+  return mode;
 }

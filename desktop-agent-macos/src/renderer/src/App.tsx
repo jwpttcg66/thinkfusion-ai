@@ -3289,7 +3289,16 @@ export default function App() {
               models={{
                 cloud: executionOptions?.cloudMembers ?? [],
                 selected: executionConfig.selectedCloudModels,
-                onChange: next => changeExecutionConfig({ selectedCloudModels: next })
+                onChange: next => {
+                  const current = executionConfig.selectedCloudModels;
+                  const added = next.length > (current?.length ?? Number.POSITIVE_INFINITY)
+                    ? next[next.length - 1]
+                    : undefined;
+                  changeExecutionConfig({
+                    selectedCloudModels: next,
+                    ...(added ? { leadAgentId: added } : {})
+                  });
+                }
               }}
               // CLI 来源跟在模型清单下面选：同一份三态语义（undefined = 开着的
               // 全部），写回会话配置，主进程选人按它筛第一轮的 CLI 成员。
@@ -3304,7 +3313,16 @@ export default function App() {
                   reason: item.reason
                 })),
                 selected: executionConfig.selectedCliAgents,
-                onChange: next => changeExecutionConfig({ selectedCliAgents: next })
+                onChange: next => {
+                  const current = executionConfig.selectedCliAgents;
+                  const added = next.length > (current?.length ?? Number.POSITIVE_INFINITY)
+                    ? next[next.length - 1]
+                    : undefined;
+                  changeExecutionConfig({
+                    selectedCliAgents: next,
+                    ...(added ? { leadAgentId: added } : {})
+                  });
+                }
               }}
               // 写着「追问《…》」的时候，这一句会进那条会话；点「新对话」就换一条。
               followupTitle={activeConversation && !activeConversation.taskId ? activeConversation.title : null}

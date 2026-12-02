@@ -23,8 +23,34 @@ import { ConversationRunner } from '../out-test/main/conversation-runner.js';
 import { PageBusyError } from '../out-test/main/adapters/browser/types.js';
 import { buildLeadSummaryQuestion, hasDebateTopicsSection, inlineLeadInstructions, parseDoubts, parseTopics, rewriteSourceRefs, sourceTags } from '../out-test/main/synthesis/lead-stage.js';
 import { projectIdFor } from '../out-test/shared/project-id.js';
+import { executionModeForSelection, normalizeExecutionConfig } from '../out-test/shared/conversation.js';
 
 const RUNNER_SRC = join(dirname(fileURLToPath(import.meta.url)), '../src/main/conversation-runner.ts');
+
+test('显式勾选来源会把不可能调用它的执行档切过去', () => {
+  assert.equal(executionModeForSelection('local', { selectedCliAgents: ['cli:qoder'] }), 'cloud');
+  assert.equal(executionModeForSelection('local', { selectedCloudModels: ['user:model'] }), 'cloud');
+  assert.equal(executionModeForSelection('web', { selectedCloudModels: ['user:model'] }), 'hybrid');
+  assert.equal(executionModeForSelection('web', { selectedCliAgents: ['cli:qoder'] }), 'web');
+  assert.equal(executionModeForSelection('hybrid', { selectedCliAgents: ['cli:qoder'] }), 'hybrid');
+  assert.equal(executionModeForSelection('local', { selectedCliAgents: [], selectedCloudModels: [] }), 'local');
+  assert.equal(
+    normalizeExecutionConfig({ executionMode: 'local', selectedCliAgents: ['cli:qoder'] }).executionMode,
+    'cloud'
+  );
+  assert.equal(
+    normalizeExecutionConfig({ executionMode: 'local', selectedCloudModels: ['user:model'] }).executionMode,
+    'cloud'
+  );
+  assert.equal(
+    normalizeExecutionConfig({ executionMode: 'local', selectedCliAgents: ['cli:qoder'] }).leadAgentId,
+    'cli:qoder'
+  );
+  assert.equal(
+    normalizeExecutionConfig({ executionMode: 'local', selectedCloudModels: [], selectedCliAgents: [] }).executionMode,
+    'local'
+  );
+});
 
 function fakeStore() {
   const conversations = new Map();
@@ -333,7 +359,7 @@ test('no channel at all is a visible failure, not an empty pane', async () => {
   assert.match(done.error, /没有可用的通道/);
   // Nothing is configured, so there is no page to go and log into. Telling the
   // user to log in would be advice they cannot act on.
-  assert.match(done.error, /设置里打开/);
+  assert.match(done.error, /去「设置 → 模型」打开/);
 });
 
 test('a configured site with an unusable page is named, not treated as absent', async () => {
@@ -1561,7 +1587,7 @@ test('工程空间普通问答不需要项目目录，也不出现路由判定�
     '普通问答不再展示误导性的工程判定卡');
 });
 
-test('旧知识会话显式只分析：无需项目，按工程只读分析回答', async () => {
+test('旧知识会话显式分析：无需项目，按工程只读分析回答', async () => {
   let submitted = 0;
   const asked = [];
   const { runner } = makeRunner([

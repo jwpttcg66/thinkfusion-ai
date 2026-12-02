@@ -1,0 +1,153 @@
+{
+  "name": "source-selection-live",
+  "startedAt": "2026-12-02T05:04:50.366Z",
+  "finishedAt": "2026-12-02T05:04:50.367Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 显式勾选 Qoder CLI"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用就直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.103",
+        "available": true
+      }
+    },
+    {
+      "name": "提交返回会话 id",
+      "ok": true,
+      "detail": "a98b0c83-8597-414f-bc22-ca916eefc2d9"
+    },
+    {
+      "name": "本地档勾 CLI 后自动切到云端档",
+      "ok": true,
+      "detail": {
+        "executionMode": "cloud",
+        "fallbackEnabled": false,
+        "privacyMode": "allow-cloud",
+        "selectedWebChannels": [],
+        "selectedCloudModels": [],
+        "selectedCliAgents": [
+          "cli:qoder"
+        ],
+        "leadAgentId": "cli:qoder"
+      }
+    },
+    {
+      "name": "勾选的 CLI 被钉为主导",
+      "ok": true,
+      "detail": "cli:qoder"
+    },
+    {
+      "name": "会话已收口",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "实际回答者只有 Qoder",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。用户点名选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      }
+    },
+    {
+      "name": "没有换成本地 Ollama",
+      "ok": true,
+      "detail": [
+        "cli:qoder"
+      ]
+    },
+    {
+      "name": "回答落库到 Qoder 通道",
+      "ok": true,
+      "detail": [
+        {
+          "channelId": "cli:qoder",
+          "text": "6"
+        }
+      ]
+    },
+    {
+      "name": "回答内容非空",
+      "ok": true,
+      "detail": [
+        {
+          "messageId": "c5b425ea-fd3b-4890-9fe0-3eeee4b001b2",
+          "conversationId": "a98b0c83-8597-414f-bc22-ca916eefc2d9",
+          "role": "channel",
+          "channelId": "cli:qoder",
+          "text": "6",
+          "at": 1796187887826
+        }
+      ]
+    },
+    {
+      "name": "侧栏点开这条会话",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "界面显示云端主导",
+      "ok": true,
+      "detail": [
+        "＋",
+        "◐\n完全权限\n▾",
+        "◈\n模型\n·\n未选 · CLI 1/1",
+        "◎\n研究设置\n·\n云端主导"
+      ]
+    },
+    {
+      "name": "界面保留 Qoder 勾选",
+      "ok": true,
+      "detail": [
+        {
+          "text": "Qoder CLI",
+          "checked": true
+        },
+        {
+          "text": "Claude CLI\n已在设置里关闭",
+          "checked": false
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "a98b0c83-8597-414f-bc22-ca916eefc2d9",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 12,
+    "fail": 0
+  }
+}
