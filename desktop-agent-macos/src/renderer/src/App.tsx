@@ -223,7 +223,9 @@ export default function App() {
     openOnLaunch: true,
     webViewsOpen: false
   });
-  const [page, setPage] = useState<PageState>({ detachedId: null, collapsed: false });
+  // 与主进程 `pageCollapsed` 同一个默认值：启动即收起。两边不一致的话，
+  // 首帧会先按「展开」画一遍再收到 `page:changed` 折回去，看着像闪了一下。
+  const [page, setPage] = useState<PageState>({ detachedId: null, collapsed: true });
   /** 终端：一个会话一个独立窗口；侧栏按钮是开关，可同时开多个。 */
   /** 终端：默认显示在右侧面板；「放大」才开独立窗口。 */
   const [terminalPaneSession, setTerminalPaneSession] = useState<string | null>(null);

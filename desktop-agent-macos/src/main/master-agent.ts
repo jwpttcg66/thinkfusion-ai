@@ -132,7 +132,11 @@ export class NoUsableAgentError extends Error {
     }
     let message: string;
     if (roster.length === 0) {
-      message = '没有可用的通道：请先在设置里打开至少一个 AI 站点。';
+      // 网页源出厂是全部关闭的，「去打开一个 AI 站点」不再是唯一出路：
+      // 三种回答源任意一个可用就行，报错要把三条都指出来。
+      message =
+        '没有可用的通道：网页源一个都没开，模型和 CLI 也没有可问的。' +
+        '去「设置 → 模型」打开一个网页源，或配置云端 API Key / 启动 Ollama / 验证一个 CLI。';
     } else if (models.length === 0 && cli.length === 0) {
       message = `没有可用的通道：请先在右侧页面登录 ${web.map(item => item.label).join(' 或 ')}。`;
     } else {

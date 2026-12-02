@@ -33,21 +33,21 @@ import { PROVIDERS } from '../out-test/main/adapters/providers/index.js';
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sources-')), 'sources.json');
 
-test('the shipped defaults are the five providers, and two are on', () => {
+test('出厂五个提供商全部是关的，但规划标记还在 DeepSeek 上', () => {
   assert.deepEqual(
     BUILTIN_SOURCES.map(source => source.id),
     ['deepseek', 'chatgpt', 'kimi', 'gemini', 'workbuddy']
   );
-  // Two live channels, because one page is a chatbot and two is a cross-check.
-  // Both have a complete profile and a known sign-in path, so a fresh install
-  // can ask and compare without opening 设置 first.
+  // 2026-12-02 用户要求：默认网页源全部关闭。网页只是三种回答源里可选的一路，
+  // 一个都不开也应该能提问（走模型 / CLI），所以「全关」是合法出厂状态，
+  // 不能像以前那样默认开两个。
   assert.deepEqual(
     BUILTIN_SOURCES.filter(source => source.enabled).map(source => source.id),
-    ['deepseek', 'chatgpt']
+    []
   );
-  // DeepSeek is the reference site the structural heuristics were tuned
-  // against, so it stays the planner.
+  // DeepSeek 是结构启发式的参照站点，标记保留：打开它时它就是规划通道。
   assert.equal(sourceById(BUILTIN_SOURCES, 'deepseek').planning, true);
+  assert.equal(planningSource(BUILTIN_SOURCES), undefined);
 });
 
 test('启动时所有已开启网页同时开始加载，不等待当前页先加载完', async () => {
@@ -73,7 +73,10 @@ test('an untouched list is the defaults, in the shipped order', () => {
   const resolved = resolveSources();
   assert.deepEqual(resolved.map(source => source.id), ['deepseek', 'chatgpt', 'kimi', 'gemini', 'workbuddy']);
   assert.equal(resolved[0].url, 'https://chat.deepseek.com/');
-  assert.equal(planningSource(resolved).id, 'deepseek');
+  // 出厂全关，所以没有规划源；打开 DeepSeek 才是它。
+  assert.equal(planningSource(resolved), undefined);
+  const on = resolveSources({ overrides: { deepseek: { enabled: true } }, custom: [] });
+  assert.equal(planningSource(on).id, 'deepseek');
 });
 
 test('a saved URL replaces the default and adds its host', () => {
@@ -98,7 +101,10 @@ test('a sub-domain that merely ends with the host is still refused', () => {
 });
 
 test('enabling a source does not touch the planning flag', () => {
-  const resolved = resolveSources({ overrides: { kimi: { enabled: true } }, custom: [] });
+  const resolved = resolveSources({
+    overrides: { deepseek: { enabled: true }, kimi: { enabled: true } },
+    custom: []
+  });
   assert.equal(sourceById(resolved, 'kimi').enabled, true);
   assert.equal(sourceById(resolved, 'kimi').planning, false);
   // kimi carries no planning flag, so the planner is still the one that does —
@@ -107,7 +113,10 @@ test('enabling a source does not touch the planning flag', () => {
 });
 
 test('switching the flagged source off hands planning to the next one that is on', () => {
-  const off = resolveSources({ overrides: { deepseek: { enabled: false } }, custom: [] });
+  const off = resolveSources({
+    overrides: { deepseek: { enabled: false }, chatgpt: { enabled: true } },
+    custom: []
+  });
   assert.equal(planningSource(off).id, 'chatgpt');
 
   const on = resolveSources({ overrides: { deepseek: { enabled: true } }, custom: [] });
@@ -115,9 +124,12 @@ test('switching the flagged source off hands planning to the next one that is on
   assert.equal(planningSource(on).planning, true);
 });
 
-test('with everything off there is no planner at all — which is why one has to stay on', () => {
-  const resolved = resolveSources({ overrides: { deepseek: { enabled: false }, chatgpt: { enabled: false } }, custom: [] });
+test('全部关掉时没有规划源，也不会抛错——调用方按「没有网页」处理', () => {
+  const resolved = resolveSources();
+  assert.deepEqual(resolved.map(source => source.id), BUILTIN_SOURCES.map(source => source.id));
   assert.equal(planningSource(resolved), undefined);
+  // 全关之后 web 通道清单是空的，但清单本身仍然完整（五条都在，只是关着）。
+  assert.equal(resolved.filter(source => source.enabled).length, 0);
 });
 
 test('normalizeSourceUrl adds https, and refuses what it cannot use', () => {

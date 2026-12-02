@@ -2523,6 +2523,24 @@ export class ConversationRunner {
     }
   }
 
+  /**
+   * 「一个可问的都没有」时该说什么。
+   *
+   * 网页源出厂是全关的，所以最常见的空目标不是「勾选勾错了」，而是**根本没开
+   * 网页**。那时再说「请检查本轮勾选的模型、CLI 或网页通道」等于让人去翻一个
+   * 空列表；直接点明「网页源一个都没开」并给两条出路，才对得上现场。
+   */
+  private noAnswerSourceError(config: ConversationExecutionConfig, what: string): Error {
+    const noWebAtAll = this.deps.registry.list().length === 0;
+    if (config.executionMode === 'web' && noWebAtAll) {
+      return new Error(
+        `${what}没有可用的回答源：网页源一个都没开。` +
+          '去「设置 → 模型」打开一个网页源，或把「研究设置」改成云端 / 本地 / 混合。'
+      );
+    }
+    return new Error(`${what}没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。`);
+  }
+
   private async answerOrdinary(
     conversation: Conversation,
     question: string,
@@ -2533,7 +2551,7 @@ export class ConversationRunner {
     const config = normalizeExecutionConfig(conversation.executionConfig);
     const target = await this.pickDirectAnswerTarget(config, question, this.traceFor(conversation.conversationId) ?? undefined);
     if (!target) {
-      throw new Error('普通问答没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。');
+      throw this.noAnswerSourceError(config, '普通问答');
     }
 
     this.recordDirectRoute(conversation, target);
@@ -2580,7 +2598,7 @@ export class ConversationRunner {
     const config = normalizeExecutionConfig(conversation.executionConfig);
     const target = await this.pickDirectAnswerTarget(config, question, this.traceFor(conversation.conversationId) ?? undefined);
     if (!target) {
-      throw new Error('工程分析没有可用的回答源：请检查本轮勾选的模型、CLI 或网页通道。');
+      throw this.noAnswerSourceError(config, '工程分析');
     }
 
     this.recordDirectRoute(conversation, target);

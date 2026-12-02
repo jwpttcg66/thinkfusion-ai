@@ -22,9 +22,9 @@
  * 不注入假异常、不绕任何代码路径。云端那条不能用这个办法：它的请求在主进程里，CDP 的离线模拟
  * 只作用于页面目标（2026-11-28 试过，页面离线之后云端照常回答）。
  *
- * `source_disabled` 这一类没有真机样本：产品有「至少要留一个来源」的不变量（`saveSource`），
- * 这台机器只剩一条开着的网页源时无法通过界面把它全关。它的证据是主进程那两句原文的守卫用例
- * 加分类单测（scripts/check-task-fault.mjs），SUMMARY 里按未证真机记。
+ * `source_disabled` 这一类当时没有真机样本：那会儿产品还有「至少要留一个来源」的不变量
+ * （`saveSource`），只剩一条开着的网页源时无法通过界面把它全关；2026-12-02 该不变量已删除
+ * （网页源出厂全关），这条路径现在真机可复现，本脚本按「一个都不开」跑即可。
  * 第 10/11 次真机还看清了「为什么撞不到」：F 段指定关着的 `deepseek`，被拒的那句却是
  * 「ChatGPT 未登录：页面尚未加载」——提交门禁（`orchestrator.ts:479`）探的是**默认适配器**，
  * 选不出成员就退回当前开着的那条页面，于是「你指定的源关着」在现网表现为另一条源的登录问题，
@@ -791,10 +791,9 @@ async function main() {
     page: channel ? { loggedIn: channel.loggedIn, pageReady: channel.pageReady, detail: channel.detail ?? null, url: channel.url ?? null } : null,
     cli: (cliAgents ?? []).map(agent => ({ id: agent.id, available: agent.available, headless: agent.headless, reason: agent.reason ?? null }))
   };
-  // 网页源按用户的设置可以全关（2026-11-28 用户指示：关着就提示去打开），所以这里不再要求
-  // 「页面必须登录」——只要三条通道里有一条真能用，探针就能跑。`source_disabled` 那一条落在
-  // 单测与源码守卫里（scripts/check-task-fault.mjs）：`saveSource` 要求「至少要留一个来源」，
-  // 这台机器上没法真把网页源全关掉，真机不认领。
+  // 网页源按用户的设置可以全关（2026-12-02 起出厂就是全关），所以这里不再要求
+  // 「页面必须登录」——只要三条通道里有一条真能用，探针就能跑。`source_disabled`
+  // 的规格见 scripts/check-task-fault.mjs；不变量已删除，全关现在真机可复现。
   note('a-channel-state', pageUsable || Boolean(cliLead),
     `网页登录=${String(channel?.loggedIn)} 页面可用=${String(channel?.pageReady)}（${String(channel?.detail ?? '')}）｜已实测可用的 CLI=${JSON.stringify((cliAgents ?? []).filter(agent => agent.available).map(agent => agent.id))}`);
 

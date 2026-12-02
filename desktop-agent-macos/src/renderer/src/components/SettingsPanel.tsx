@@ -66,10 +66,10 @@ const SECTIONS: Array<{ id: Section; label: string; icon: readonly string[] }> =
  * was a new release. So the page is not a list of logos — it is a list of
  * editable addresses with an on/off switch and an honest status dot.
  *
- * Two rules are enforced in the main process, not here, and this panel only
- * reports them: an address has to be https, and at least one source has to stay
- * switched on. Both are product decisions, and a renderer that could bypass
- * them would be a second, weaker copy of the rules.
+ * Rules live in the main process, not here, and this panel only reports them:
+ * an address has to be https, and a source needs an address before it can be
+ * switched on. There is deliberately **no** "one must stay on" rule — every web
+ * source can be off, because models and CLI answer without any page.
  *
  * Every row's switch works, including the planner's. The 规划通道 tag follows
  * `planningId` — the source the agent is actually using right now — rather than
@@ -857,7 +857,6 @@ export function SettingsPanel(props: {
   }
 
   const statusOf = (id: string) => props.channelStatuses.find(status => status.id === id) ?? null;
-  /** Used to say "this is the last one" before the save is refused, not after. */
   const enabledCount = props.sources.sources.filter(source => source.enabled).length;
 
   return (
@@ -966,6 +965,11 @@ export function SettingsPanel(props: {
                 <p className="settings-lead">
                   每个提供商就是一个内嵌网页。左边的开关决定它在不在来源栏里，点一下就生效，不用进编辑。改完网址重新打开这个页面即可。
                 </p>
+                {enabledCount === 0 && (
+                  <p className="settings-hint">
+                    网页源全部关闭（出厂默认就是这样）：提问不经过任何网页，只走模型和 CLI。要用时把下面对应的开关打开即可。
+                  </p>
+                )}
 
                 <div className="settings-launch">
                   <div className="settings-launch-copy">
@@ -1005,13 +1009,10 @@ export function SettingsPanel(props: {
                   {props.sources.sources.map(source => {
                     const status = statusOf(source.id);
                     const state = !source.enabled ? 'off' : status?.available ? 'ok' : 'warn';
-                    // Said out loud before the click, because after it the answer
-                    // is a refusal and the person has already lost the click.
+                    // 关掉最后一个不再被拒，所以标题只说这一行的动作。
                     const switchTitle = !source.enabled
                       ? `启用 ${source.label}`
-                      : enabledCount === 1
-                        ? '这是最后一个开着的来源，关掉就没地方问了'
-                        : `关掉 ${source.label}`;
+                      : `关掉 ${source.label}`;
                     return (
                       <div
                         key={source.id}

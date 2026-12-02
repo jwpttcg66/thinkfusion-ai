@@ -426,7 +426,14 @@ let draggingPage = false;
  * a page with no viewport cannot answer anything. So a folded page is parked
  * offscreen and hidden, exactly like a page whose source is not active.
  */
-let pageCollapsed = false;
+/**
+ * 启动时页面默认是收起的（2026-12-02 用户要求）。
+ *
+ * 「默认网页源全部关闭」之后，启动时右边本就没有页面可看，展开的分栏只会
+ * 是一片空白；收起能直接把宽度还给对话区。用户点一下顶部的分栏图标就会
+ * 展开，`setCollapsed` 之后的行为跟以前完全一样。
+ */
+let pageCollapsed = true;
 
 /**
  * The page that has been pulled out into its own window, if any.
@@ -2455,8 +2462,9 @@ function saveSource(raw: unknown): SourcesState {
   }
   if (input.enabled !== undefined) {
     if (typeof input.enabled !== 'boolean') throw new Error('启用状态只能是开或关');
-    const stays = sources.some(source => source.id !== current.id && source.enabled);
-    if (!input.enabled && current.enabled && !stays) throw new Error('至少要留一个来源，全关掉 Agent 就没地方问了');
+    // 一个都不开是合法设置：网页只是三种回答源里可选的一路，全关掉还有
+    // 模型和 CLI。这里原来会拒绝「关掉最后一个」，等于把「不想用网页」判成
+    // 错误配置。
     // A source with no address cannot answer, so switching it on would only add
     // a channel that reports a failure forever. WorkBuddy ships this way on
     // purpose: there is no single address for it to default to.
@@ -2513,11 +2521,7 @@ function removeSource(raw: unknown): SourcesState {
   if (!source) throw new Error('未知来源');
   if (!source.custom) throw new Error('内置来源不能删除，可以先关掉');
   if (!sourceStore) throw new Error('设置还没有准备好');
-  // Deleting is the other way to end up with nothing to ask: the same invariant
-  // as switching the last source off, so it gets the same answer.
-  if (source.enabled && !sources.some(other => other.id !== id && other.enabled)) {
-    throw new Error('至少要留一个来源，删掉它 Agent 就没地方问了');
-  }
+  // 删掉最后开着的那个也不再拦：全关是合法配置，见 saveSource。
 
   destroySourceView(id);
 

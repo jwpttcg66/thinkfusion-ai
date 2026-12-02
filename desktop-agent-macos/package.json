@@ -318,7 +318,8 @@
     "test:p1-final-acceptance": "npm run build:test && node --test scripts/check-p1-final-acceptance.mjs",
     "test:lead-assignment": "npm run build:test && node --test scripts/check-lead-assignment.mjs",
     "test:live-harness": "npm run build:test && node --test scripts/check-live-harness.mjs",
-    "test:docs-paths": "node --test scripts/check-docs-paths.mjs"
+    "test:docs-paths": "node --test scripts/check-docs-paths.mjs",
+    "verify:sources-off": "node scripts/verify-sources-default-off-live.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",

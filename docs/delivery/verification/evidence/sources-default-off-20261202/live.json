@@ -1,0 +1,222 @@
+{
+  "startedAt": "2026-12-02T01:48:41.929Z",
+  "endpoint": "http://127.0.0.1:9444/json",
+  "isolated": "/tmp/tf-sources-off-userdata",
+  "realStoreBefore": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1",
+  "copiedConfig": [
+    "api-keys.json",
+    "cloud-config.json",
+    "execution-defaults.json",
+    "permission-preset.json",
+    "settings.json",
+    "capabilities.json",
+    "cli-agents.json",
+    "cli-capabilities.json",
+    "collaboration-mode.json",
+    "expertise.json",
+    "profile.json",
+    "workspaces.json",
+    "workspace-state.json",
+    "code-intelligence.json"
+  ],
+  "hasSourcesFile": false,
+  "target": {
+    "url": "http://localhost:5173/",
+    "title": "ThinkFusion"
+  },
+  "pageState": {
+    "detachedId": null,
+    "collapsed": true
+  },
+  "sources": {
+    "ids": [
+      "deepseek",
+      "chatgpt",
+      "kimi",
+      "gemini",
+      "workbuddy"
+    ],
+    "enabled": [],
+    "planningId": null
+  },
+  "viewBounds": {},
+  "channels": {
+    "total": 2,
+    "page": [],
+    "cli": [
+      "cli:qoder",
+      "cli:claude"
+    ]
+  },
+  "layout": {
+    "inner": 1560,
+    "rail": 46,
+    "pagePane": null
+  },
+  "panel": {
+    "open": true,
+    "names": [
+      "DeepSeek",
+      "ChatGPT",
+      "Kimi",
+      "Gemini",
+      "WorkBuddy"
+    ],
+    "checked": [
+      "false",
+      "false",
+      "false",
+      "false",
+      "false"
+    ],
+    "disabled": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "hints": [
+      "每个提供商就是一个内嵌网页。左边的开关决定它在不在来源栏里，点一下就生效，不用进编辑。改完网址重新打开这个页面即可。",
+      "网页源全部关闭（出厂默认就是这样）：提问不经过任何网页，只走模型和 CLI。要用时把下面对应的开关打开即可。",
+      "OpenAI / DeepSeek / OpenCode Go 走远程 API，不占本机算力，也不受网页登录态影响。 端点和模型都能改——云厂商改模型名比改文档还快，写死会在某天开始报 404；改完立刻生效，重启也保留。"
+    ]
+  },
+  "logTail": "✓ 4 modules transformed.\nrendering chunks...\nout/preload/detached.js       0.29 kB\nout/preload/detachedSave.js   0.37 kB\nout/preload/terminal.js       0.84 kB\nout/preload/index.js         17.77 kB\n✓ built in 270ms\n\nbuild the electron preload files successfully\n\n-----\n\ndev server running for the electron renderer process at:\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n\nstart electron app...\n\n[71484:1202/094851.816959:ERROR:electron/shell/common/node_bindings.cc:505] Most NODE_OPTIONs are not supported in packaged apps. See documentation for more details.\n\nDevTools listening on ws://127.0.0.1:9444/devtools/browser/8383f62d-aed3-4455-b148-39a4ce25ffe5\n(electron) 'safeStorage.isEncryptionAvailable' is deprecated and will be removed. Please use 'safeStorage.isAsyncEncryptionAvailable' instead.\n(electron) 'safeStorage.decryptString' is deprecated and will be removed. Please use 'safeStorage.decryptStringAsync' instead.\n",
+  "realStoreAfter": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1",
+  "finishedAt": "2026-12-02T01:48:57.763Z",
+  "checks": [
+    {
+      "label": "页面默认收起",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "label": "没有分离的页面窗口",
+      "ok": true,
+      "actual": null,
+      "expected": null
+    },
+    {
+      "label": "出厂仍是五个提供商",
+      "ok": true,
+      "actual": [
+        "deepseek",
+        "chatgpt",
+        "kimi",
+        "gemini",
+        "workbuddy"
+      ],
+      "expected": [
+        "deepseek",
+        "chatgpt",
+        "kimi",
+        "gemini",
+        "workbuddy"
+      ]
+    },
+    {
+      "label": "一个都没开",
+      "ok": true,
+      "actual": [],
+      "expected": []
+    },
+    {
+      "label": "没有规划通道",
+      "ok": true,
+      "actual": null,
+      "expected": null
+    },
+    {
+      "label": "来源栏没有网页按钮",
+      "ok": true,
+      "actual": 0,
+      "expected": 0
+    },
+    {
+      "label": "收起态的开关写着「展开网页」",
+      "ok": true,
+      "actual": "展开网页",
+      "expected": "展开网页"
+    },
+    {
+      "label": "没有为任何网页建视图",
+      "ok": true,
+      "actual": 0,
+      "expected": 0
+    },
+    {
+      "label": "网页通道一条都不剩",
+      "ok": true,
+      "actual": [],
+      "expected": []
+    },
+    {
+      "label": "来源栏仍然留着（46px，收起的唯一入口）",
+      "ok": true,
+      "actual": 46,
+      "expected": 46
+    },
+    {
+      "label": "没有可见的网页分栏",
+      "ok": true,
+      "detail": "{\"inner\":1560,\"rail\":46,\"pagePane\":null}"
+    },
+    {
+      "label": "设置页打开了",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "label": "五个开关全部是关",
+      "ok": true,
+      "actual": [
+        "false",
+        "false",
+        "false",
+        "false",
+        "false"
+      ],
+      "expected": [
+        "false",
+        "false",
+        "false",
+        "false",
+        "false"
+      ]
+    },
+    {
+      "label": "开关都能点（没有「最后一个不许关」的禁用）",
+      "ok": true,
+      "actual": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "label": "面板明说「网页源全部关闭」并指出仍可提问",
+      "ok": true,
+      "detail": "网页源全部关闭（出厂默认就是这样）：提问不经过任何网页，只走模型和 CLI。要用时把下面对应的开关打开即可。"
+    },
+    {
+      "label": "真实数据目录的 store 一个字节没动",
+      "ok": true,
+      "actual": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1",
+      "expected": "2a7ab5d81b2f0b50f98bef186d8738bea0c4aca414893a0ebba05f65549393f1"
+    }
+  ],
+  "failed": 0,
+  "passed": 16
+}

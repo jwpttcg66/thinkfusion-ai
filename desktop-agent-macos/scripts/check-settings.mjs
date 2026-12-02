@@ -10,9 +10,9 @@
  *
  * It deliberately edits **Kimi's** address rather than DeepSeek's: Kimi is off
  * by default and has no view, so the edit costs no navigation and cannot sign
- * anybody out of the page they are using. The one thing it asserts about
- * DeepSeek is the rule that matters — the switch on every row works, and the
- * last remaining source cannot be switched off.
+ * anybody out of the page they are using. The rest of the script needs
+ * DeepSeek + ChatGPT on as its baseline, so it turns them on first — every web
+ * source ships off since 2026-12-02.
  *
  * Usage: node scripts/check-settings.mjs   (app running with --remote-debugging-port=9222)
  */
@@ -23,7 +23,6 @@ import { connect, createChecks, findAppTarget, listTargets, sleep, waitFor } fro
 
 const KIMI_DEFAULT = 'https://kimi.moonshot.cn/';
 const KIMI_TRIAL = 'https://kimi.com/';
-const LAST_REFUSED = '至少要留一个来源，全关掉 Agent 就没地方问了';
 
 /**
  * The file the app actually reads on the next launch.
@@ -268,6 +267,16 @@ await cdp.evaluate(`document.querySelector('.side-foot-btn[aria-label="设置"]'
 const opened = await waitFor(async () => (await readPanel()).open, true, { timeoutMs: 3000 });
 check('点设置打开面板', opened, true);
 
+// 网页源出厂是全关的（2026-12-02）。这个脚本后面所有断言都以「DeepSeek 与
+// ChatGPT 开着」为基线，所以先补基线：出厂状态第一次跑会真的点两下开关。
+const switchState = async row => (await readPanel()).switches[row]?.checked;
+for (const baseline of [0, 1]) {
+  if ((await switchState(baseline)) !== 'true') {
+    await flip(baseline);
+    await waitFor(() => switchState(baseline), 'true', { timeoutMs: 4000 });
+  }
+}
+
 const panel = await readPanel();
 check('左侧有四个分类', panel.nav.join('/'), '通用设置/模型/内置插件/Agent 预设');
 // The model list is the reason the panel exists, so it is where it opens.
@@ -453,30 +462,31 @@ await saveForm();
 const restoredUrl = await waitFor(kimiUrl, KIMI_DEFAULT, { timeoutMs: 4000 });
 check('跑完之后 Kimi 的地址回到出厂值', restoredUrl, KIMI_DEFAULT);
 
-// ------------------------------------------- the last source cannot be turned off
+// ------------------------------------------------- 全部关掉是合法状态
 //
-// The other end of the same rule, asserted at the end because it needs the state
-// the restore section leaves behind: DeepSeek and ChatGPT on, nothing else. With
-// one source left, switching it off is refused — and the reason has to land in
-// the panel, next to the switch that was just clicked, not in the app's error
-// strip at the bottom of the window.
+// 这里原本断言「最后一个来源关不掉」。2026-12-02 用户要求默认网页源全部关闭，
+// 网页只是三种回答源里可选的一路，所以最后一个也关得掉：来源栏清空、没有
+// 规划通道，提问走模型 / CLI。这一段的初始状态是「DeepSeek 与 ChatGPT 开着」。
 await flip(1);
 const oneLeft = await waitFor(railCount, 1, { timeoutMs: 4000 });
 check('关掉 ChatGPT 之后只剩一个来源', oneLeft, 1);
 
-// Said before the click, too: the switch's tooltip is the warning, so nobody
-// has to be refused to find out.
-check('最后一个来源的开关提前提醒', (await readPanel()).switches[0].title, '这是最后一个开着的来源，关掉就没地方问了');
+// 只剩一个时，开关的提示就是「关掉 X」，不再有「这是最后一个」的警告。
+check('最后一个来源的开关照常说关掉', (await readPanel()).switches[0].title, '关掉 DeepSeek');
 await flip(0);
-const lastRefused = await waitFor(async () => (await readPanel()).error, LAST_REFUSED, { timeoutMs: 4000 });
-check('关掉最后一个来源被拒绝，理由写在开关旁边', lastRefused, LAST_REFUSED);
-const stillOn = (await cdp.evaluate('window.agentAPI.getSources()')).sources.find(source => source.id === 'deepseek').enabled;
-check('被拒绝之后它还是开着的', stillOn, true);
+const closedRail = await waitFor(railCount, 0, { timeoutMs: 4000 });
+check('关掉最后一个来源之后来源栏空了', closedRail, 0);
+const closedSources = await cdp.evaluate('window.agentAPI.getSources()');
+check('全部关闭时没有规划通道', closedSources.planningId, null);
+check('五条都还在，只是都关着', closedSources.sources.length === 5 && closedSources.sources.every(source => !source.enabled), true);
+const closedChannels = await cdp.evaluate('window.agentAPI.getChannelStatuses()');
+check('全部关闭时没有网页通道', closedChannels.length, 0);
 
-// Put ChatGPT back so the closing assertions count what a fresh install has.
+// Put ChatGPT and DeepSeek back so the closing assertions count two sources.
 await flip(1);
+await flip(0);
 const backRail = await waitFor(railCount, 2, { timeoutMs: 4000 });
-check('把 ChatGPT 打开之后来源栏回到两个', backRail, 2);
+check('把两个都打开之后来源栏回到两个', backRail, 2);
 
 // The other half of "开之前得有地址": a source with no address cannot be switched
 // on at all. WorkBuddy ships that way on purpose — there is no address to default

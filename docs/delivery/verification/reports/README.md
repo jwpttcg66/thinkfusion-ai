@@ -63,6 +63,7 @@
 | 任务 | 报告 |
 | --- | --- |
 | 会话结果展示与结论 | [conversation-result-display-20261201/README.md](conversation-result-display-20261201/README.md) |
+| 网页源出厂全关 + 源窗口默认收起 | [sources-default-off-20261202/README.md](sources-default-off-20261202/README.md) |
 | 七项第5项第一步：统一目标入口（只留原始产物，无报告） | [evidence/v4-item5-20261201/live.json](../evidence/v4-item5-20261201/live.json) |
 | 七项第5项：分析产物回填与移交建议 | [v4-item5-analysis-products-20261201/README.md](v4-item5-analysis-products-20261201/README.md) |
 | 真机验收 harness | [live-harness-20261201/README.md](live-harness-20261201/README.md) |

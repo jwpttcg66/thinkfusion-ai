@@ -39,33 +39,32 @@ export interface PageSource {
 }
 
 /**
- * The shipped defaults.
+ * The shipped defaults: five known sites, **all switched off**.
  *
- * Two sources start enabled — ChatGPT and DeepSeek — because the app is a
- * cross-check, and a cross-check with one page is just a chatbot. Both have a
- * complete selector profile and a known sign-in path, so a fresh install has
- * somewhere to ask and a second opinion to compare it with.
+ * A page is only useful once someone has signed in to it, and whose account is
+ * on this machine is not our call. Shipping two pages on meant every first
+ * launch created two views, loaded two sites, and showed 「未登录」 twice for
+ * something the person never asked for. 网页 is one of three answer sources
+ * (页面 / 模型 / CLI) and it is the optional one: with every source off the app
+ * still answers through models and CLI, so "off" is a complete configuration,
+ * not a half-finished one.
  *
- * `deepseek` keeps its `planning: true` flag: it is the reference site — the one
- * the probe's structural heuristics were tuned against — and so is the right
- * planner.
+ * Switching one on in 设置 is one click and it ships with a working address, so
+ * nothing is lost by starting closed.
  *
- * `kimi` ships off because it answers as a guest, so nothing breaks when it is
- * on — but a guest is put in the queue behind subscribers at busy times
- * （「和Kimi聊天的人太多了」）, and that is a poor first impression for a page
- * someone did not ask for. It has a full selector profile, so switching it on in
- * 设置 is all it takes; no 「更新样式」 needed.
+ * `deepseek` keeps its `planning: true` flag even while it is off: it is the
+ * reference site the probe's structural heuristics were tuned against, so it is
+ * the planner the moment it is turned on — and the first enabled source
+ * otherwise (see `planningSource`).
  *
- * `workbuddy` is off for the original reason: no selector profile and no address
- * that is right for everyone. Turning it on is a guess, and 「更新样式」 is the
- * first thing to do afterwards.
+ * The other flags stay as they were for the same reason (they describe the
+ * site, not the default):
  *
- * `gemini` ships off because it is the only channel that needs a Google account
- * to be worth having: signed out it answers, but nothing is saved and the answer
- * is weaker, so switching it on without an account looks like a broken channel
- * rather than a login prompt. The profile is complete (see
- * `adapters/providers/gemini.ts`), so turning it on and signing in once is all
- * it takes.
+ * - `kimi` answers as a guest but is queued behind subscribers at busy times
+ *   （「和Kimi聊天的人太多了」）.
+ * - `workbuddy` has no address that is right for everyone; turning it on is a
+ *   guess, and 「更新样式」 is the first thing to do afterwards.
+ * - `gemini` needs a Google account to be worth having.
  */
 export const BUILTIN_SOURCES: readonly PageSource[] = [
   {
@@ -75,7 +74,7 @@ export const BUILTIN_SOURCES: readonly PageSource[] = [
     url: 'https://chat.deepseek.com/',
     hosts: ['chat.deepseek.com'],
     planning: true,
-    enabled: true
+    enabled: false
   },
   {
     id: 'chatgpt',
@@ -98,7 +97,7 @@ export const BUILTIN_SOURCES: readonly PageSource[] = [
       'login.microsoftonline.com'
     ],
     planning: false,
-    enabled: true
+    enabled: false
   },
   {
     id: 'kimi',
@@ -233,12 +232,15 @@ export function sourceById(sources: readonly PageSource[], id: string): PageSour
 }
 
 /**
- * The source the agent plans through.
+ * The source the agent plans through, if any.
  *
  * Prefers the shipped planner, but only while it is switched on: turning it off
  * in 设置 has to mean something, and the agent still needs somewhere to ask. The
- * fallback is the first enabled source, which is why the settings rule is "leave
- * at least one on" rather than "this one cannot be turned off".
+ * fallback is the first enabled source.
+ *
+ * `undefined` is a legitimate answer: every web source can be off (that is the
+ * shipped state), and then no page plans anything — models and CLI answer.
+ * Callers must handle it rather than assume a planner exists.
  */
 export function planningSource(sources: readonly PageSource[]): PageSource | undefined {
   return sources.find(source => source.planning && source.enabled) ?? sources.find(source => source.enabled);
