@@ -338,6 +338,44 @@ test('CliAnswerAgent：审核调用保留 timeoutMs/requestId，并响应 AbortS
   assert.equal(cancelled, 'review-1');
   assert.match(String(error), /取消/);
 });
+test('每个源一个适配器：取消 A 的请求不影响 B 的请求', async () => {
+  const cancelled = { qoder: [], claude: [] };
+  const make = id => {
+    const runs = new Map();
+    const agent = new CliAnswerAgent(id, {
+      view: () => ({ id, label: id, available: true }),
+      run: input => new Promise(resolve => {
+        runs.set(input.requestId, patch => resolve({
+          text: '', exitCode: null, timedOut: false, cancelled: false,
+          durationMs: 1, stderrTail: '', cliVersion: null, errorClassification: null,
+          ...patch
+        }));
+      }),
+      cancel: requestId => {
+        cancelled[id].push(requestId);
+        runs.get(requestId)?.({ cancelled: true });
+        return true;
+      }
+    });
+    return { agent, runs };
+  };
+  const a = make('qoder');
+  const b = make('claude');
+  const controller = new AbortController();
+  const pendingA = a.agent
+    .ask({ question: 'A', requestId: 'req-a', signal: controller.signal })
+    .catch(error => error);
+  const pendingB = b.agent.ask({ question: 'B', requestId: 'req-b' });
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  const errorA = await pendingA;
+  assert.match(String(errorA), /取消/);
+  assert.deepEqual(cancelled.qoder, ['req-a']);
+  assert.deepEqual(cancelled.claude, [], '取消 A 的请求不得传到 B 的适配器');
+  b.runs.get('req-b')?.({ text: 'B answer' });
+  const answerB = await pendingB;
+  assert.equal(answerB.text, 'B answer');
+});
 test('CLI 规划声明非流式总时限，不套 120 秒静默看门狗', async () => {
   const agent = {
     id: 'cli:qoder', label: 'Qoder CLI', sourceType: 'cli',
