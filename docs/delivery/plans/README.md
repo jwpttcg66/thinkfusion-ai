@@ -15,6 +15,9 @@
   P1 Engineering Runtime，按 M1（Goal/Task/Execution 统一）→ M2（Checkpoint 与恢复）→
   M3（Decision/Verification/持续循环）拆分。M1/M2/M3 已 `LIVE_TESTED`；
   ≥2h 无人值守终验闸门按用户指示挂起，P1-07 仍 `DESIGN`。
+- [active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md](active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md)：
+  统一工作入口、分析与计划交付（T0–T7）。T0 契约/ADR/任务书已完成；
+  T1 起未开工，状态见 [STATUS](../STATUS.md)。
 
 ## 长期计划与事实底稿
 
