@@ -18,12 +18,13 @@ import {
   normalizeWorkspaceMode,
   routeTask,
   type EngineeringTaskKind,
+  type TaskModeOverride,
   type TaskRouting,
   type WorkspaceMode
 } from './workspace';
 
-/** 这句话最终交付什么。answer 不进 Runtime；implementation 才建 Goal/Task/Execution。 */
-export type WorkItemDeliverable = 'answer' | 'implementation';
+/** 这句话最终交付什么。answer/plan 不进 Runtime；implementation 才建 Goal/Task/Execution。 */
+export type WorkItemDeliverable = 'answer' | 'plan' | 'implementation';
 
 /** 分析阶段的移交建议。只是建议，是否进实施由用户或明确的实施动词决定。 */
 export type AnalysisRecommendation = 'answer_only' | 'ready_to_implement' | 'need_clarification';
@@ -53,7 +54,7 @@ export interface ResolveWorkItemInput {
   text: string;
   workspaceMode: WorkspaceMode | unknown;
   /** 用户本轮明确指定的工程任务档。 */
-  override?: EngineeringTaskKind | undefined;
+  override?: TaskModeOverride | undefined;
   hasProject?: boolean;
   attachmentCount?: number;
 }
@@ -62,6 +63,7 @@ export interface ResolveWorkItemInput {
  * 统一入口：一句话 → 一个 WorkItem。
  *
  * 映射规则只有一条线（其余全部复用 routeTask）：
+ *   显式计划                 → plan（只产出会话计划，不进 Runtime）
  *   工程空间 + 明确执行       → implementation
  *   工程空间 + 两阶段(先分析再实施) → implementation（分析是阶段，不是另一个出口）
  *   其余（含知识空间五类意图、工程分析、待澄清） → answer
@@ -81,19 +83,26 @@ export function resolveWorkItem(input: ResolveWorkItemInput): WorkItem {
   // `clarify` 不是五类意图之一；工程空间的 answer/analysis/execution 也不是
   // 内容意图。这三种情况都退回规则分类的原文意图：统一入口下「研究/比较/
   // 提取」即使被路由成普通直答，也仍要保留分析阶段。
-  const intent =
+  let intent: IntentKind;
+  if (routing.taskKind === 'plan') {
+    intent = 'research';
+  } else if (
     routing.taskKind === 'engineering_analysis' ||
     routing.taskKind === 'engineering_execution' ||
     routing.taskKind === 'clarify' ||
     routing.taskKind === 'answer'
-      ? classifyIntent(input.text).kind
-      : routing.taskKind;
+  ) {
+    intent = classifyIntent(input.text).kind;
+  } else {
+    intent = routing.taskKind;
+  }
 
   const implementation =
     routing.taskKind === 'engineering_execution' ||
     Boolean(routing.stages?.includes('execution'));
 
-  const deliverable: WorkItemDeliverable = implementation ? 'implementation' : 'answer';
+  const deliverable: WorkItemDeliverable =
+    routing.taskKind === 'plan' ? 'plan' : implementation ? 'implementation' : 'answer';
 
   // 分析阶段是否介入：工程分析、明确研究/比较/提取都要产出带来源的答案；
   // 待澄清也要给出 need_clarification 建议，让 UI 有可解释的出口。

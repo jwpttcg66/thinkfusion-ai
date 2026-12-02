@@ -1,0 +1,31 @@
+{
+  "first": {
+    "routingButtons": [
+      "自动",
+      "只分析",
+      "计划",
+      "实施"
+    ],
+    "hasPlanCard": true,
+    "planText": "计划 v1\n计划已完成，尚未实施\n\n为示例项目接入 Redis 连接池\n\n范围：计划为项目 src/server.ts 中的 Redis 连接池功能提供配置和实现方案，不包括实际代码修改\n\n确定 Redis 连接池实现方案\n验证：确定 Redis 库和连接池实现方案\n配置 Redis 连接池参数\n依赖：1\n改动：src/config.ts\n验证：在 config.ts 中添加 Redis 连接池配置参数\n创建 Redis 连接池管理模块\n依赖：2\n改动：src/redis.ts\n验证：创建并导出 Redis 连接池管理模块\n整合 Redis 连接池到服务中\n依赖：3\n改动：src/server.ts\n验证：在 server.ts 中使用 Redis 连接池\n\n验收：项目能够使用 Redis 连接池管理 Redis 连接\n\n来源：channel:ollama:deepseek-r1:14b、file:package.json、file:src/config.ts、file:src/server.ts\n\n计划到此为止；需要执行时请明确选择「实施」。",
+    "hasRawJson": false,
+    "sidebarItemCount": 3
+  },
+  "second": {
+    "hasPlanCard": true,
+    "planText": "计划 v2\n计划已完成，尚未实施\n\n为示例项目接入 Redis 连接池\n\n范围：本次计划覆盖 Redis 连接池的配置和实现，不包括实际代码修改和依赖安装\n\n确定 Redis 连接池实现方案\n验证：确认 Redis 库和连接池实现方案\n配置 Redis 连接池参数\n依赖：1\n改动：src/config.ts\n验证：在 config.ts 中添加 Redis 连接池配置参数\n创建 Redis 连接池管理模块\n依赖：2\n改动：src/redis.ts\n验证：创建并导出 Redis 连接池管理模块\n整合 Redis 连接池到服务中\n依赖：3\n改动：src/server.ts\n验证：在 server.ts 中使用 Redis 连接池\n\n风险：无法确定 Redis 库和连接池实现方案的具体细节\n\n验收：项目能够使用 Redis 连接池管理 Redis 连接；测试通过\n\n来源：channel:ollama:deepseek-r1:14b、file:package.json、file:src/config.ts、file:src/server.ts\n\n计划到此为止；需要执行时请明确选择「实施」。"
+  },
+  "attempts": [
+    {
+      "model": "ollama:deepseek-r1:14b",
+      "status": "answered",
+      "planStatus": "ready",
+      "taskId": null,
+      "error": null
+    }
+  ],
+  "screenshot": "/Users/yalla/data/localLab/thinkfusion-ai-knowledge-qa/docs/delivery/verification/evidence/unified-knowledge-plan-20261202/plan-card.png",
+  "conversationId": "b768fe4c-107f-4bd2-900c-286347e884b2",
+  "taskCountBefore": 0,
+  "taskCountAfter": 0
+}

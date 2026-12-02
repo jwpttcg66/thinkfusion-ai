@@ -90,7 +90,7 @@ import {
   routingLabel,
   routeTask,
   workspaceLabel,
-  type EngineeringTaskKind,
+  type TaskModeOverride,
   type WorkspaceEntry,
   type WorkspaceMode
 } from '../../shared/workspace';
@@ -177,7 +177,7 @@ export default function App() {
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState('');
   /** 用户在输入框里手动指定的「本次按分析 / 本次按实施」。 */
-  const [taskKindOverride, setTaskKindOverride] = useState<EngineeringTaskKind | null>(null);
+  const [taskKindOverride, setTaskKindOverride] = useState<TaskModeOverride | null>(null);
   const [prompt, setPrompt] = useState('');
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);

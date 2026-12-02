@@ -13,6 +13,7 @@ import { routingLabel, workspaceLabel } from '../../../shared/workspace';
 import { projectRunView, type RunView } from '../../../shared/task-view';
 import type { TaskEventEnvelope } from '../../../shared/task-events';
 import { MarkdownBody } from './MarkdownBody';
+import { ConversationPlanCard } from './ConversationPlanCard';
 
 /**
  * The conversation workspace: what the user reads and replies to.
@@ -418,6 +419,7 @@ export function ConversationView(props: {
       {lifecycleCard}
 
       <div className="conversation-body">
+        <ConversationPlanCard plan={conversation.plan} />
         {/* V2.1 工程证据卡：路径、行号、指纹都是本机真实读盘的结果。
             放在最上面，读者能先核对「这轮到底看了哪些文件」，再读模型结论。 */}
         {conversation.engineeringEvidence && conversation.engineeringEvidence.length > 0 && (

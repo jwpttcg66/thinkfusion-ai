@@ -22,7 +22,7 @@ import type {
 } from '../shared/conversation';
 
 import type {
-  EngineeringTaskKind,
+  TaskModeOverride,
   TaskRouting,
   WorkspaceEntry,
   WorkspaceMode,
@@ -86,7 +86,7 @@ const api: AgentApi = {
   memory: memoryApi,
   submitConversation: (input: SubmitConversationInput) => ipcRenderer.invoke('conversation:submit', input),
   classifyIntent: (text: string) => ipcRenderer.invoke('conversation:classify', text),
-  routeConversation: (input: { text: string; workspaceMode: WorkspaceMode; hasProject: boolean; override?: EngineeringTaskKind }): Promise<TaskRouting> =>
+  routeConversation: (input: { text: string; workspaceMode: WorkspaceMode; hasProject: boolean; override?: TaskModeOverride }): Promise<TaskRouting> =>
     ipcRenderer.invoke('conversation:route', input),
   getWorkspace: (): Promise<WorkspaceState> => ipcRenderer.invoke('workspace:get'),
   setWorkspace: (patch: Partial<WorkspaceState>): Promise<WorkspaceState> => ipcRenderer.invoke('workspace:set', patch),

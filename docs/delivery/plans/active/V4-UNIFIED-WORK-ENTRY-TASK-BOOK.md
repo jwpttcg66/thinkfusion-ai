@@ -1,10 +1,11 @@
 # 统一工作入口、分析与计划交付任务书
 
-**状态：** T0 文档已完成，T1–T7 未开工；本文件只定义任务口径，当前实现状态以
+**状态：** T0 文档已完成；T2 计划档第一版已实现并在真机验证；T1、T3–T7 未开工。本文件只定义任务口径，当前实现状态以
 [STATUS](../../STATUS.md) 为准。
 **2026-12-02 进度：** 已先落统一入口的第一刀——侧栏合并为一个会话列表，输入框
-统一「自动 / 只分析 / 实施」，知识问答按工程只读分析回答且不再强制选项目。
-T1 的 `requestMode`/逐轮最终决定、T2/T3 的会话计划与移交仍未实施。
+统一「自动 / 只分析 / 计划 / 实施」，知识问答按工程只读分析回答且不再强制选项目。
+T2 的会话计划第一版已按用户明确要求提前落地（旧字段 `taskKindOverride: 'plan'`），
+但 T1 的 `requestMode`/逐轮最终决定、T3 的计划转实施仍未实施。
 **设计来源：** [ADR 0014](../../../adr/0014-unified-work-entry-and-plan-deliverable.md)、
 [统一工作模式契约](../../../spec/UNIFIED_WORK_MODES.md)。
 **基线：** `main@7cb4538`（2026-12-02）。
@@ -58,7 +59,7 @@ T7 知识跨会话复用（T6 后独立交付，不阻塞 T1–T6）
 
 **业务目标：** 每一轮请求只有一个可核对的最终决定；预览、落库与真正执行同源。
 
-**当前代码事实：**
+**当前代码事实（2026-12-02 计划档落地后）：**
 
 - `shared/work-item.ts:71` 的 `resolveWorkItem()` 只产出
   `answer | implementation`，`deliverable` 类型在 `:26`。
@@ -70,8 +71,9 @@ T7 知识跨会话复用（T6 后独立交付，不阻塞 T1–T6）
 - 追问在 `conversation-runner.ts:1634` 重新路由，`:1645` 只覆盖
   `conversation.routing`；`:1671` 的 `wantsExecution` 只看旧覆盖字段和
   `routing.taskKind`。
-- `TaskInput.tsx` 只有「自动 / 按分析 / 按实施」三档；IPC 在
-  `index.ts:4248` 与 `:4288` 只接受 `analysis | execution`。
+- `TaskInput.tsx` 已有「自动 / 只分析 / 计划 / 实施」四档；IPC 在
+  `index.ts:4248` 与 `:4288` 额外接受 `plan`，但仍是旧字段
+  `taskKindOverride` 的兼容接线，不是目标契约里的 `requestMode`。
 
 **目标：**
 
@@ -94,7 +96,7 @@ T7 知识跨会话复用（T6 后独立交付，不阻塞 T1–T6）
 - `src/main/conversation-runner.ts`
 - `src/main/index.ts`（两个 IPC 入参校验）
 - `src/preload/index.ts`（类型透传）
-- `src/renderer/src/components/TaskInput.tsx`（先只接三档，计划档 T2 再显示）
+- `src/renderer/src/components/TaskInput.tsx`（四档已接；`requestMode` 仍待接）
 - `src/renderer/src/App.tsx`（提交与预览）
 - `scripts/check-work-item.mjs`、`scripts/check-runner.mjs`、
   `scripts/check-routing-model.mjs`
@@ -123,6 +125,8 @@ T7 知识跨会话复用（T6 后独立交付，不阻塞 T1–T6）
 
 ## T2 只做计划的闭环
 
+**状态：** `PARTIAL / IMPLEMENTED / TESTED / VERIFIED（计划档真机）`
+
 **业务目标：** 用户要求「只给计划、不要改代码」时，系统产出可核对计划并停止。
 
 **当前代码事实：**
@@ -146,6 +150,28 @@ T7 知识跨会话复用（T6 后独立交付，不阻塞 T1–T6）
 4. 计划完成后状态为 `ready`，界面显示「计划已完成，尚未实施」；不自动审批、
    不自动实施、不自动开下一轮。
 5. 计划失败、取消、重出分别落真实事件；新版本使旧版本 `superseded`。
+
+**第一版落地（2026-12-02）：**
+
+- 新增 `shared/conversation-plan.ts`：`ConversationPlanArtifact` /
+  `ConversationPlanStep`、JSON 解析、提示词与收口文本；不复用 `AgentPlan`，
+  不伪造 `taskId/roundId`。
+- `conversation-runner.ts` 新增计划分支：先只读扫描已绑定项目，再选一个真实
+  回答源生成计划；不调用 `submitWorkspace()`，不建任务。
+- 计划失败保留 `raw` 与 `error`；重出计划 `version + 1`，旧版进
+  `planHistory` 并标 `superseded`。
+- 新增 `ConversationPlanCard` 与四档输入；计划完成后显示「计划已完成，尚未实施」。
+- 真机证据：[`live.json`](../../verification/evidence/unified-knowledge-plan-20261202/live.json)
+  与 [`ui.json`](../../verification/evidence/unified-knowledge-plan-20261202/ui.json)，
+  本地 Ollama 两版计划 `27/27` 通过，项目零写入、任务零新增。
+
+**仍未完成：**
+
+- T1 的 `requestMode` / `WorkTurnDecision` 尚未落地；当前以旧字段
+  `taskKindOverride: 'plan'` 兼容。
+- 计划事件已接入会话持久化与统一 TaskEvent，但契约中的 `callId` 与逐轮
+  `sequence` 明细尚未全部补齐。
+- 计划转实施（T3）尚未实现。
 
 **文件范围：**
 
@@ -231,9 +257,8 @@ T7 知识跨会话复用（T6 后独立交付，不阻塞 T1–T6）
 
 **当前代码事实：**
 
-- `TaskSidebar.tsx:116` 按 `workspaceMode` 过滤会话；`:134` 只在工程空间显示任务；
-  `:273` 是「知识学习 / 工程工作」页签。
-- `TaskInput.tsx:175` 只在工程空间显示路由预览；`:190` 只有三档按钮。
+- 侧栏已合并为一个会话列表，不再用 `workspaceMode` 过滤；知识资产独立导航仍未做。
+- `TaskInput.tsx` 已有四档按钮，但只在有路由预览时显示；知识资产入口仍未接。
 - `App.tsx:684` 用 `routeTask()` 做预览；提交在 `:1429` / `:1516`。
 
 **目标：**

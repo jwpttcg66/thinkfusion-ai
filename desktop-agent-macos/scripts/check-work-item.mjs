@@ -93,6 +93,31 @@ test('工程空间只读分析 → answer，分析建议 answer_only', () => {
   assert.equal(item.analysis?.recommendation, 'answer_only');
 });
 
+test('工程空间只做计划 → plan，不建实施、不冒充分析答案', () => {
+  const item = resolveWorkItem({
+    text: '先给一个接入 Redis 连接池的计划，不要改代码',
+    workspaceMode: 'engineering',
+    hasProject: true,
+    override: 'plan'
+  });
+  assert.equal(item.deliverable, 'plan');
+  assert.equal(item.routing.taskKind, 'plan');
+  assert.equal(item.routing.source, 'user_selected');
+  assert.equal(item.intent, 'research', '计划仍属于工程分析类，不是随手问答');
+  assert.equal(item.engineeringKind, undefined, '计划不是 analysis/execution 执行档');
+});
+
+test('知识空间也可以只做计划，不要求先选项目', () => {
+  const item = resolveWorkItem({
+    text: '先给一个学习 Redis 的计划',
+    workspaceMode: 'knowledge',
+    override: 'plan'
+  });
+  assert.equal(item.deliverable, 'plan');
+  assert.equal(item.routing.taskKind, 'plan');
+  assert.equal(item.routing.needsProject, undefined, '通用计划不强制项目');
+});
+
 test('工程空间无改动动词的普通问答 → answer，不误进实施', () => {
   const item = resolveWorkItem({
     text: '你是谁',

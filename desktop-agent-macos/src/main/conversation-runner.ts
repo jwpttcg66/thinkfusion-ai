@@ -3,6 +3,12 @@ import { buildAttachmentMaterial, describeAttachments, composeQuestionWithAttach
 import type { AgentTask } from '../shared/contracts';
 import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ExecutionMode, Synthesis } from '../shared/conversation';
 import { describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
+import {
+  buildConversationPlanPrompt,
+  formatConversationPlan,
+  parseConversationPlan,
+  type ConversationPlanArtifact
+} from '../shared/conversation-plan';
 import { conversationRiskFromDebate, conversationDecisionSnapshot, decideParticipation, dispatchedParticipantIds } from '../shared/dmoca';
 import { classifyIntent, extractIntent, type Intent } from '../shared/intent';
 import { toRouteTaskKind, type ModelRoute, type RouteTaskKind } from '../shared/model-route';
@@ -12,7 +18,7 @@ import {
   normalizeWorkspaceMode,
   routingLabel,
   routeTask,
-  type EngineeringTaskKind,
+  type TaskModeOverride,
   type TaskRouting,
   type WorkspaceMode
 } from '../shared/workspace';
@@ -695,7 +701,7 @@ export class ConversationRunner {
     workspaceMode?: WorkspaceMode;
     /** 侧栏工作区分组。只影响归属与展示，不改变工程读取哪个目录。 */
     workspaceId?: string;
-    taskKindOverride?: EngineeringTaskKind;
+    taskKindOverride?: TaskModeOverride;
     /** 「＋ · 添加文件」挑中的文件路径；不传就是纯文字提问。 */
     attachments?: string[];
   }): Promise<Conversation> {
@@ -722,8 +728,8 @@ export class ConversationRunner {
           attachmentCount: attachments.length
         })
       : undefined;
-    // 旧知识会话也接受本轮显式「只分析 / 实施」：统一流程不靠空间字段决定
-    // 这一问能不能转分析或实施，用户明确选择优先。
+    // 旧知识会话也接受本轮显式「只分析 / 只做计划 / 实施」：统一流程不靠空间
+    // 字段决定这一问能不能转分析或实施，用户明确选择优先。
     const overrideRule = !engineeringRule && input.taskKindOverride
       ? routeTask({
           text,
@@ -792,8 +798,9 @@ export class ConversationRunner {
 
     const routingChannelId = '__routing__';
     let routing: TaskRouting | undefined;
-    if (overrideRule) {
-      routing = overrideRule;
+    const explicitRule = input.taskKindOverride ? (engineeringRule ?? overrideRule) : undefined;
+    if (explicitRule) {
+      routing = explicitRule;
       conversation.routing = routing;
       conversation.updatedAt = Date.now();
       this.applyModelRoute(conversation, toRouteTaskKind(routing.taskKind));
@@ -807,7 +814,7 @@ export class ConversationRunner {
       });
     } else if (workspaceMode === 'engineering') {
       const directRule = engineeringRule!;
-      if (!input.taskKindOverride && directRule.taskKind === 'answer') {
+      if (directRule.taskKind === 'answer') {
         routing = directRule;
         conversation.routing = routing;
         conversation.updatedAt = Date.now();
@@ -846,7 +853,7 @@ export class ConversationRunner {
         routing = await this.engineeringRouting({
           text,
           attachments,
-          override: input.taskKindOverride,
+          override: undefined,
           hasProject: !!input.workspaceRoot,
           rule: directRule,
           executionMode: executionConfig.executionMode,
@@ -1102,7 +1109,7 @@ export class ConversationRunner {
       // 只有工程空间需要把附件从「问题」挪到「材料」：那里执行阶段的汇总按
       // 工程证据的口径读材料，附件留在问题里就会被判成用户附注。知识空间的
       // 第一手直接把附件随问题发出去，不重复塞第二份。
-      ...(workspaceMode === 'engineering'
+      ...(workspaceMode === 'engineering' || input.taskKindOverride === 'plan'
         ? { plainQuestion: text, attachmentMaterial: buildAttachmentMaterial(attachments) }
         : {})
     }).catch(error =>
@@ -1126,7 +1133,7 @@ export class ConversationRunner {
   private async engineeringRouting(input: {
     text: string;
     attachments: readonly AttachmentText[];
-    override?: EngineeringTaskKind;
+    override?: TaskModeOverride;
     hasProject: boolean;
     /** 首问已算过一次规则；复用结果，避免普通消息重复分类。 */
     rule?: TaskRouting;
@@ -1529,7 +1536,7 @@ export class ConversationRunner {
     return {
       kind: routing.taskKind === 'engineering_execution'
         ? 'workspace'
-        : routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify'
+        : routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify' || routing.taskKind === 'plan'
           ? 'research'
           : general.kind,
       reason: routing.reason
@@ -1591,7 +1598,7 @@ export class ConversationRunner {
     conversationId: string,
     text: string,
     executionConfig?: Partial<ConversationExecutionConfig>,
-    taskKindOverride?: EngineeringTaskKind,
+    taskKindOverride?: TaskModeOverride,
     attachmentPaths?: readonly string[]
   ): Promise<Conversation> {
     const conversation = this.deps.store.getConversation(conversationId);
@@ -1670,6 +1677,7 @@ export class ConversationRunner {
           : {})
       });
       conversation.routing = routing;
+      if (routing.taskKind === 'plan') conversation.deliverable = 'plan';
       const turnIntent = this.engineeringIntentFor(routing, question);
       conversation.intent = turnIntent.kind;
       if (turnIntent.kind === 'extract') {
@@ -1810,6 +1818,28 @@ export class ConversationRunner {
           }
         }
       }
+    } else if (taskKindOverride === 'plan') {
+      // 旧知识会话也能在本轮显式切成只做计划。以前只有工程会话会重算
+      // routing，知识追问里的「计划」会被上一轮 routing 悄悄吞掉。
+      const routing = routeTask({
+        text: question,
+        workspaceMode: conversation.workspaceMode,
+        override: taskKindOverride,
+        hasProject: !!conversation.workspaceRoot,
+        attachmentCount: attachments.length
+      });
+      conversation.routing = routing;
+      conversation.deliverable = routing.taskKind === 'plan' ? 'plan' : conversation.deliverable;
+      conversation.intent = this.engineeringIntentFor(routing, question).kind;
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      trace?.event({
+        stage: 'route',
+        group: 'prepare',
+        status: 'ok',
+        reason: routing.reason,
+        meta: { code: routing.taskKind }
+      });
     }
 
     // 追问同样要重算路由：用户可能刚把研究设置从网页主导改成「本地主导」，
@@ -1838,7 +1868,7 @@ export class ConversationRunner {
 
     void this.run(conversation, outgoing, {
       followup: true,
-      ...(conversation.workspaceMode === 'engineering'
+      ...(conversation.workspaceMode === 'engineering' || taskKindOverride === 'plan'
         ? { plainQuestion: question, attachmentMaterial: buildAttachmentMaterial(attachments) }
         : {})
     }).catch(error =>
@@ -2054,6 +2084,7 @@ export class ConversationRunner {
       return;
     }
     const plainAnswer = conversation.routing?.taskKind === 'answer'
+      || conversation.routing?.taskKind === 'plan'
       || (!conversation.routing && conversation.intent === 'answer');
     if (this.deps.collaborationMode?.() === 'shadow' && this.deps.onShadowPlan && !plainAnswer) {
       void this.recordShadowPlan(conversation, question, pool);
@@ -2612,6 +2643,270 @@ export class ConversationRunner {
     }
   }
 
+  /**
+   * 计划模式：只生成会话计划并停止。
+   *
+   * 与普通问答共用选择回答源的入口，但不调用任何执行/写工具；模型输出只被
+   * 解析成 ConversationPlanArtifact。没有可解析的计划时保留原始输出和错误，
+   * 不把散文当成计划。
+   */
+  private async answerPlan(
+    conversation: Conversation,
+    question: string,
+    options: RunOptions,
+    pool: SubAgentPool,
+    sink: ResearchSink
+  ): Promise<void> {
+    const config = normalizeExecutionConfig(conversation.executionConfig);
+    const goal = options.plainQuestion?.trim() || question;
+    const target = await this.pickDirectAnswerTarget(
+      config,
+      goal,
+      this.traceFor(conversation.conversationId) ?? undefined
+    );
+    if (!target) {
+      throw this.noAnswerSourceError(config, '计划');
+    }
+
+    this.recordDirectRoute(conversation, target);
+    const previous = conversation.plan;
+    const version = (previous?.version ?? 0) + 1;
+    const planId = randomUUID();
+    const turnId = this.deps.store.listMessages(conversation.conversationId)
+      .filter(message => message.role === 'user')
+      .at(-1)?.messageId ?? randomUUID();
+    const scope = conversation.workspaceRoot
+      ? `项目目录：${conversation.workspaceRoot}`
+      : '未绑定项目；只做通用计划，不读写项目文件';
+    const draft: ConversationPlanArtifact = {
+      planId,
+      version,
+      conversationId: conversation.conversationId,
+      turnId,
+      status: 'draft',
+      goal,
+      scope,
+      steps: [],
+      risks: [],
+      acceptance: [],
+      rollback: [],
+      evidenceRefs: this.planEvidenceRefs(conversation),
+      createdAt: Date.now()
+    };
+
+    if (previous) {
+      const superseded: ConversationPlanArtifact = {
+        ...previous,
+        status: 'superseded',
+        supersededBy: planId
+      };
+      conversation.planHistory = [...(conversation.planHistory ?? []), superseded].slice(-20);
+      this.deps.emit({
+        type: 'plan.artifact.superseded',
+        at: Date.now(),
+        conversationId: conversation.conversationId,
+        planId: previous.planId,
+        supersededBy: planId
+      });
+    }
+    conversation.plan = draft;
+    conversation.updatedAt = Date.now();
+    this.save(conversation);
+    this.deps.emit({
+      type: 'plan.artifact.started',
+      at: Date.now(),
+      conversationId: conversation.conversationId,
+      plan: draft
+    });
+    this.deps.emit({ type: 'conversation.updated', at: conversation.updatedAt, conversation });
+
+    await this.prepareDirectWebSession(conversation, target, options, pool, sink);
+    sink.join(target.agentId);
+    sink.phase(target.agentId, 'asking', '生成计划');
+
+    try {
+      const material = [
+        this.engineeringMaterialFor(conversation),
+        options.attachmentMaterial ?? null,
+        previous?.status === 'ready'
+          ? `上一版计划（只作为修订依据）：\n${formatConversationPlan(previous)}`
+          : null
+      ].filter((item): item is string => Boolean(item?.trim())).join('\n\n');
+      const prompt = buildConversationPlanPrompt({ goal, scope, material });
+      // 计划输出是机器可读 JSON，不能像普通回答那样把原始流落进聊天气泡。
+      // 进度由 channel.phase 和计划卡承担；完整原文仍写进轨迹证据。
+      const answer = await pool.ask(target.agentId, {
+        question: prompt,
+        stage: options.followup ? 'followup' : 'initial',
+        timeoutMs: 180_000,
+        memory: this.memoryScopeFor(conversation, 'master-agent', false)
+      });
+
+      if (sink.cancelled()) {
+        const cancelled: ConversationPlanArtifact = {
+          ...draft,
+          status: 'cancelled',
+          completedAt: Date.now()
+        };
+        conversation.plan = cancelled;
+        conversation.updatedAt = Date.now();
+        this.save(conversation);
+        this.deps.emit({
+          type: 'plan.artifact.cancelled',
+          at: Date.now(),
+          conversationId: conversation.conversationId,
+          plan: cancelled
+        });
+        this.deps.emit({ type: 'conversation.updated', at: conversation.updatedAt, conversation });
+        return;
+      }
+
+      // 只记录「真实问过/答过」这一事实；原始 JSON 留在 plan.raw，不塞进聊天气泡。
+      if (answer.threadUrl) {
+        conversation.threads = { ...(conversation.threads ?? {}), [target.agentId]: answer.threadUrl };
+      }
+      if (!conversation.channels.includes(target.agentId)) conversation.channels.push(target.agentId);
+      if (!conversation.answered?.includes(target.agentId)) {
+        conversation.answered = [...(conversation.answered ?? []), target.agentId];
+      }
+
+      const parsed = parseConversationPlan(answer.text);
+      const next: ConversationPlanArtifact = parsed.plan
+        ? {
+            ...draft,
+            status: 'ready',
+            goal: parsed.plan.goal || goal,
+            scope: parsed.plan.scope || scope,
+            steps: parsed.plan.steps,
+            risks: parsed.plan.risks,
+            acceptance: parsed.plan.acceptance,
+            rollback: parsed.plan.rollback,
+            evidenceRefs: this.planEvidenceRefs(conversation),
+            completedAt: Date.now()
+          }
+        : {
+            ...draft,
+            status: 'failed',
+            raw: answer.text,
+            error: parsed.error ?? '计划解析失败',
+            completedAt: Date.now()
+          };
+
+      conversation.plan = next;
+      sink.phase(
+        target.agentId,
+        next.status === 'ready' ? 'answered' : 'failed',
+        next.status === 'ready' ? '计划已生成' : next.error ?? '计划解析失败'
+      );
+      const message = this.addMessage(conversation, {
+        role: 'system',
+        text: formatConversationPlan(next)
+      });
+      this.traceFor(conversation.conversationId)?.record(answer, message.messageId);
+      this.deps.emit({
+        type: next.status === 'ready' ? 'plan.artifact.ready' : 'plan.artifact.failed',
+        at: Date.now(),
+        conversationId: conversation.conversationId,
+        plan: next
+      });
+      conversation.status = 'answered';
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      this.deps.emit({ type: 'conversation.updated', at: conversation.updatedAt, conversation });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const failed: ConversationPlanArtifact = {
+        ...draft,
+        status: 'failed',
+        error: detail,
+        completedAt: Date.now()
+      };
+      conversation.plan = failed;
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      sink.phase(target.agentId, 'failed', detail);
+      this.deps.emit({
+        type: 'plan.artifact.failed',
+        at: Date.now(),
+        conversationId: conversation.conversationId,
+        plan: failed
+      });
+      this.deps.emit({ type: 'conversation.updated', at: conversation.updatedAt, conversation });
+      throw error;
+    }
+  }
+
+  /**
+   * 计划模式先做一次只读工程扫描：计划可以停在会话里，但不能凭空写。
+   * 没有项目时清掉上一轮证据，避免拿别的项目冒充这一轮的计划依据。
+   */
+  private async preparePlanEvidence(conversation: Conversation, question: string): Promise<boolean> {
+    if (!conversation.workspaceRoot) {
+      if (conversation.engineeringEvidence || conversation.engineeringAnalysis || conversation.engineeringFileStats) {
+        conversation.engineeringEvidence = undefined;
+        conversation.engineeringAnalysis = undefined;
+        conversation.engineeringFileStats = undefined;
+        conversation.updatedAt = Date.now();
+        this.save(conversation);
+      }
+      return true;
+    }
+
+    const trace = this.traceFor(conversation.conversationId);
+    const scanStep = trace?.beginStep({
+      stage: 'prepare',
+      group: 'prepare',
+      actorId: 'system',
+      actorLabel: '工程扫描',
+      sourceType: 'system',
+      reason: 'plan.read-project',
+      inputPreview: question
+    });
+    try {
+      const scan = await mainCapabilities.execute<ProjectScan>(
+        'project.scan',
+        { root: conversation.workspaceRoot, question },
+        {}
+      );
+      conversation.engineeringEvidence = scan.evidence;
+      conversation.engineeringAnalysis = scan.analysis;
+      conversation.engineeringFileStats = scan.fileStats ?? [];
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      trace?.endStep(scanStep, {
+        status: 'ok',
+        outputPreview: scan.summary,
+        ...(scan.warnings.length > 0 ? { reason: scan.warnings.join('；') } : {}),
+        refs: scan.evidence.map(item => ({
+          kind: 'file',
+          id: item.path,
+          line: item.line,
+          sha256: item.sha256
+        })),
+        meta: { evidence: scan.evidence.length, outputChars: scan.summary.length }
+      });
+      return true;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      trace?.endStep(scanStep, { status: 'failed', error: { code: 'unknown', detail } });
+      this.awaitUser(conversation, `没能读取工程目录（${detail}），这一轮不凭猜测写计划。`);
+      return false;
+    }
+  }
+
+  /** 计划引用的来源：真实回答过的通道、抓过的页面、读过的文件。 */
+  private planEvidenceRefs(conversation: Conversation): string[] {
+    const refs = new Set<string>();
+    for (const id of conversation.answered ?? []) {
+      if (id.trim()) refs.add(`channel:${id.trim()}`);
+    }
+    if (conversation.pageEvidence?.url?.trim()) refs.add(`page:${conversation.pageEvidence.url.trim()}`);
+    for (const item of conversation.engineeringEvidence ?? []) {
+      if (item.path?.trim()) refs.add(`file:${item.path.trim()}`);
+    }
+    return [...refs].sort();
+  }
+
   private async answerProjectAnalysis(
     conversation: Conversation,
     question: string,
@@ -2793,6 +3088,12 @@ export class ConversationRunner {
     // 显式网页提取不能被普通问答直达分支跳过。
     await this.ensurePageEvidence(conversation, trace ?? undefined);
 
+    // 计划模式：只产出会话计划，完成后停止；不建任务、不写文件。
+    if (conversation.routing?.taskKind === 'plan') {
+      if (!await this.preparePlanEvidence(conversation, options.plainQuestion ?? question)) return;
+      await this.answerPlan(conversation, question, options, pool, sink);
+      return;
+    }
     // P0：普通问答直接选一个回答源，不进工程编排、方案评审或多模型汇总。
     if (conversation.routing?.taskKind === 'answer') {
       await this.answerOrdinary(conversation, question, options, pool, sink);

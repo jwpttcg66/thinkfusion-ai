@@ -104,7 +104,8 @@ test('源码守卫：侧栏真的按目标分组，并且留了退回开关', ()
   assert.match(sidebar, /from '\.\.\/\.\.\/\.\.\/shared\/goal-view'/);
   assert.match(sidebar, /groupTasksByGoal\(goalRows\)/);
   assert.match(sidebar, /const \[groupByGoal, setGroupByGoal\] = React\.useState\(true\)/);
-  assert.match(sidebar, /if \(!groupByGoal \|\| props\.workspaceMode !== 'engineering'\) return items\.map\(renderRow\)/);
+  // 统一侧栏后不再按 workspaceMode 过滤：目标分组对所有行生效，仍需保留退回开关。
+  assert.match(sidebar, /if \(!groupByGoal\) return items\.map\(renderRow\)/);
   // 分组字段只能来自任务上已有的记录，不许在渲染层现编一个 goalId。
   assert.match(sidebar, /if \(!goalId\) return \{\}/);
 });
