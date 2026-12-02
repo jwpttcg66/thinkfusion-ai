@@ -59,7 +59,7 @@
 
 ## 防回归
 
-- `test:cli-answer-source`：取消一个 CLI 请求不会取消另一个源的请求；
+- `test:cli-answer`：取消一个 CLI 请求不会取消另一个源的请求；
 - `test:cli-answer`：云端/本地档挑不出主导时报错，不回退网页；
 - `test:planning-source-gate`：执行档只从用户勾选的源里选；
 - `test:single-model`：单模型任务只派发选定主源，不静默加协作者。

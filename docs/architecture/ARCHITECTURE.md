@@ -67,7 +67,7 @@ file inventories or contracts.
   并先写 ADR 说明差异。
 
 实现位置：`desktop-agent-macos/src/main/adapters/`、`providers/`、`execution/`。
-防回归：`test:cli-answer-source`（取消一个 CLI 请求不影响另一个）、
+防回归：`test:cli-answer`（取消一个 CLI 请求不影响另一个）、
 `test:cli-answer`（云端/本地挑不出主导时报错而不是回退网页）、
 `test:planning-source-gate`（执行档只从勾选源里选）。
 
