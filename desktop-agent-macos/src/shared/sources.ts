@@ -232,6 +232,24 @@ export function sourceById(sources: readonly PageSource[], id: string): PageSour
 }
 
 /**
+ * What `activeId` should be after the source list or one source changed.
+ *
+ * Only an enabled source can be on screen. Keeping the previous id when the
+ * user switched that page off makes the rail claim a page it no longer lists,
+ * and when every page is off it leaves the app pointing at a site that cannot
+ * be shown at all. `''` is the honest answer for "no web page", just as an
+ * empty planning list is legitimate.
+ */
+export function resolveActiveSourceId(
+  sources: readonly PageSource[],
+  preferred: string
+): string {
+  const current = sourceById(sources, preferred);
+  if (current?.enabled) return current.id;
+  return sources.find(source => source.enabled)?.id ?? '';
+}
+
+/**
  * The source the agent plans through, if any.
  *
  * Prefers the shipped planner, but only while it is switched on: turning it off

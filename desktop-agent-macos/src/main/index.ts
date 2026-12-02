@@ -218,6 +218,7 @@ import {
   makeCustomSource,
   normalizeSourceUrl,
   planningSource,
+  resolveActiveSourceId,
   resolveSources,
   sourceById,
   sourcesOpenOnLaunch,
@@ -385,7 +386,11 @@ function currentExpertise() {
  * that is what makes a background channel answerable. Hiding a view before it
  * has ever had a size is the one thing that must not happen.
  */
-let activeSourceId: string = sources[0]?.id ?? 'deepseek';
+/**
+ * 空字符串表示「当前没有网页在屏上」：网页源可以全关，这时右侧只剩
+ * CLI / 终端，不能把一个关着的网页继续当成活动源。
+ */
+let activeSourceId = '';
 /** Last geometry handed to each native view, so `layout()` only pushes changes. */
 const applied = new Map<string, PageBounds & { visible: boolean }>();
 /** True while the active source's view is being created or first loaded. */
@@ -2398,10 +2403,7 @@ function syncSource(before: PageSource | undefined, after: PageSource) {
 
   if (!after.enabled) {
     if (view) destroySourceView(after.id);
-    if (activeSourceId === after.id) {
-      const next = sources.find(source => source.enabled);
-      if (next) activeSourceId = next.id;
-    }
+    activeSourceId = resolveActiveSourceId(sources, activeSourceId);
     rebuildChannels();
     emitSources();
     layout();
@@ -2411,6 +2413,9 @@ function syncSource(before: PageSource | undefined, after: PageSource) {
   // A view that does not exist yet has to be primed before the layout pass at
   // the end of this function parks it, or it spends its whole life at 0x0.
   const created = !view ? createSourceView(after) : null;
+  // 若此前没有网页在屏上（全关），刚打开的这一个就是新的查看目标；已有
+  // 活动网页时不动它，避免在设置里开第二个网站把用户正在看的页面切走。
+  activeSourceId = resolveActiveSourceId(sources, activeSourceId || after.id);
 
   if (view && before?.url !== after.url && after.url) {
     void view.webContents.loadURL(after.url).catch(() => undefined);
@@ -2526,10 +2531,7 @@ function removeSource(raw: unknown): SourcesState {
   destroySourceView(id);
 
   applyStored(sourceStore.removeCustom(id));
-  if (!sourceById(sources, activeSourceId)) {
-    const next = sources.find(item => item.enabled);
-    if (next) activeSourceId = next.id;
-  }
+  activeSourceId = resolveActiveSourceId(sources, activeSourceId);
   rebuildChannels();
   layout();
   emitSources();
@@ -5985,7 +5987,7 @@ app.whenReady().then(async () => {
   apiKeys = new ApiKeyStore({ file: path.join(app.getPath('userData'), 'api-keys.json') });
   cloudConfigs = new CloudConfigStore(path.join(app.getPath('userData'), 'cloud-config.json'));
   applyStored(sourceStore.all());
-  activeSourceId = sources.find(source => source.enabled)?.id ?? activeSourceId;
+  activeSourceId = resolveActiveSourceId(sources, activeSourceId);
   rebuildChannels();
   // Its own file: renaming yourself is not a property of which pages exist, and a
   // corrupt one must not be able to take the sources down with it.

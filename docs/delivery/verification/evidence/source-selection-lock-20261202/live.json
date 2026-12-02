@@ -1,7 +1,7 @@
 {
   "name": "source-selection-live",
-  "startedAt": "2026-12-02T05:04:50.366Z",
-  "finishedAt": "2026-12-02T05:04:50.367Z",
+  "startedAt": "2026-12-02T05:43:09.483Z",
+  "finishedAt": "2026-12-02T05:43:09.484Z",
   "meta": {
     "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 显式勾选 Qoder CLI"
   },
@@ -35,9 +35,106 @@
       }
     },
     {
+      "name": "来源栏出现 Qoder CLI 按钮",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "点击来源栏 Qoder CLI",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "Qoder 终端在右侧面板打开",
+      "ok": true,
+      "detail": {
+        "pane": true,
+        "qoderActive": true,
+        "pageName": "终端"
+      }
+    },
+    {
+      "name": "Qoder CLI 显示为选中",
+      "ok": true,
+      "detail": {
+        "pane": true,
+        "qoderActive": true,
+        "pageName": "终端"
+      }
+    },
+    {
+      "name": "页面栏显示「终端」",
+      "ok": true,
+      "detail": "终端"
+    },
+    {
+      "name": "收起后 Qoder 仍是最后选中的来源",
+      "ok": true,
+      "detail": {
+        "qoderActive": true,
+        "paneCount": 0
+      }
+    },
+    {
+      "name": "收起时终端面板随右侧栏一起隐藏",
+      "ok": true,
+      "detail": {
+        "qoderActive": true,
+        "paneCount": 0
+      }
+    },
+    {
+      "name": "展开后仍回到 Qoder 终端",
+      "ok": true,
+      "detail": {
+        "pane": true,
+        "qoderActive": true,
+        "pageName": "终端",
+        "webActive": 0
+      }
+    },
+    {
+      "name": "展开后 Qoder 仍高亮",
+      "ok": true,
+      "detail": {
+        "pane": true,
+        "qoderActive": true,
+        "pageName": "终端",
+        "webActive": 0
+      }
+    },
+    {
+      "name": "展开后没有网页源抢走选中态",
+      "ok": true,
+      "detail": {
+        "pane": true,
+        "qoderActive": true,
+        "pageName": "终端",
+        "webActive": 0
+      }
+    },
+    {
+      "name": "展开后页面栏仍显示「终端」",
+      "ok": true,
+      "detail": "终端"
+    },
+    {
+      "name": "活动网页源为空或确实是已启用的网页",
+      "ok": true,
+      "detail": {
+        "activeId": "",
+        "enabled": null
+      }
+    },
+    {
+      "name": "网页源全关时 activeId 不再残留 DeepSeek",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "提交返回会话 id",
       "ok": true,
-      "detail": "a98b0c83-8597-414f-bc22-ca916eefc2d9"
+      "detail": "b1aa820e-31d4-4189-89b4-75811870056e"
     },
     {
       "name": "本地档勾 CLI 后自动切到云端档",
@@ -100,12 +197,12 @@
       "ok": true,
       "detail": [
         {
-          "messageId": "c5b425ea-fd3b-4890-9fe0-3eeee4b001b2",
-          "conversationId": "a98b0c83-8597-414f-bc22-ca916eefc2d9",
+          "messageId": "a525203a-2523-4ff8-a823-51706a064900",
+          "conversationId": "b1aa820e-31d4-4189-89b4-75811870056e",
           "role": "channel",
           "channelId": "cli:qoder",
           "text": "6",
-          "at": 1796187887826
+          "at": 1796190187808
         }
       ]
     },
@@ -142,12 +239,12 @@
   "cleanup": [
     {
       "kind": "conversation",
-      "id": "a98b0c83-8597-414f-bc22-ca916eefc2d9",
+      "id": "b1aa820e-31d4-4189-89b4-75811870056e",
       "removed": true
     }
   ],
   "summary": {
-    "ok": 12,
+    "ok": 25,
     "fail": 0
   }
 }

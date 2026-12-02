@@ -135,10 +135,12 @@ async function main() {
     evidence.sources = {
       ids: (sources?.sources ?? []).map(source => source.id),
       enabled: (sources?.sources ?? []).filter(source => source.enabled).map(source => source.id),
+      activeId: sources?.activeId ?? null,
       planningId: sources?.planningId ?? null
     };
     check('出厂仍是五个提供商', evidence.sources.ids, ['deepseek', 'chatgpt', 'kimi', 'gemini', 'workbuddy']);
     check('一个都没开', evidence.sources.enabled, []);
+    check('全关时没有「当前网页源」，不残留 DeepSeek', evidence.sources.activeId, '');
     check('没有规划通道', evidence.sources.planningId, null);
 
     // 来源栏还挂着 CLI / 终端按钮，所以只数「网页源」那一类。

@@ -34,6 +34,124 @@ async function waitForConversation(call, conversationId) {
   return conversation;
 }
 
+async function waitFor(cdp, expression, predicate, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  let value;
+  while (Date.now() < deadline) {
+    value = await cdp.evaluate(expression);
+    if (predicate(value)) return value;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  return value;
+}
+
+/**
+ * 用户现场：网页源全关，点右侧 Qoder CLI，收起再展开。
+ *
+ * 这里走真实 DOM 点击，不用 agentAPI 直接开面板。修复前收起会主动清空
+ * `terminalPaneSession`，展开后只剩主进程残留的 `deepseek`；修复后 Qoder
+ * 必须仍是最后选中的来源，并且活动网页源不能指向任何关闭的网页。
+ */
+async function verifySidebarKeepsCli(probe, cdp, call) {
+  await call('setPageCollapsed', false);
+  await waitFor(cdp, 'Boolean(document.querySelector(".page-bar"))', Boolean);
+
+  const hasQoder = await cdp.evaluate(`[...document.querySelectorAll('.rail-btn.cli')]
+    .some(button => button.title.includes('Qoder CLI'))`);
+  probe.check('来源栏出现 Qoder CLI 按钮', hasQoder === true, hasQoder);
+  if (!hasQoder) return;
+
+  const clicked = await cdp.evaluate(`(() => {
+    const button = [...document.querySelectorAll('.rail-btn.cli')]
+      .find(item => item.title.includes('Qoder CLI'));
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  probe.check('点击来源栏 Qoder CLI', clicked === true, clicked);
+  await waitFor(
+    cdp,
+    `(() => {
+      const pane = document.querySelector('.terminal-pane');
+      const qoder = [...document.querySelectorAll('.rail-btn.cli')]
+        .find(item => item.title.includes('Qoder CLI'));
+      return { pane: Boolean(pane), qoderActive: Boolean(qoder?.classList.contains('active')) };
+    })()`,
+    value => value?.pane === true && value?.qoderActive === true
+  );
+
+  const opened = await cdp.evaluate(`(() => {
+    const pane = document.querySelector('.terminal-pane');
+    const qoder = [...document.querySelectorAll('.rail-btn.cli')]
+      .find(item => item.title.includes('Qoder CLI'));
+    return {
+      pane: Boolean(pane),
+      qoderActive: Boolean(qoder?.classList.contains('active')),
+      pageName: document.querySelector('.page-name')?.textContent ?? null
+    };
+  })()`);
+  probe.check('Qoder 终端在右侧面板打开', opened.pane === true, opened);
+  probe.check('Qoder CLI 显示为选中', opened.qoderActive === true, opened);
+  probe.check('页面栏显示「终端」', opened.pageName === '终端', opened.pageName);
+
+  await cdp.evaluate(`document.querySelector('.rail-toggle').click()`);
+  await waitFor(
+    cdp,
+    `document.querySelector('.rail-toggle')?.getAttribute('aria-label')`,
+    value => value === '展开网页'
+  );
+  const folded = await cdp.evaluate(`(() => {
+    const qoder = [...document.querySelectorAll('.rail-btn.cli')]
+      .find(item => item.title.includes('Qoder CLI'));
+    return {
+      qoderActive: Boolean(qoder?.classList.contains('active')),
+      paneCount: document.querySelectorAll('.terminal-pane').length
+    };
+  })()`);
+  probe.check('收起后 Qoder 仍是最后选中的来源', folded.qoderActive === true, folded);
+  probe.check('收起时终端面板随右侧栏一起隐藏', folded.paneCount === 0, folded);
+
+  await cdp.evaluate(`document.querySelector('.rail-toggle').click()`);
+  await waitFor(
+    cdp,
+    `(() => {
+      const qoder = [...document.querySelectorAll('.rail-btn.cli')]
+        .find(item => item.title.includes('Qoder CLI'));
+      return {
+        pane: Boolean(document.querySelector('.terminal-pane')),
+        qoderActive: Boolean(qoder?.classList.contains('active')),
+        pageName: document.querySelector('.page-name')?.textContent ?? null
+      };
+    })()`,
+    value => value?.pane === true && value?.qoderActive === true
+  );
+  const expanded = await cdp.evaluate(`(() => {
+    const qoder = [...document.querySelectorAll('.rail-btn.cli')]
+      .find(item => item.title.includes('Qoder CLI'));
+    return {
+      pane: Boolean(document.querySelector('.terminal-pane')),
+      qoderActive: Boolean(qoder?.classList.contains('active')),
+      pageName: document.querySelector('.page-name')?.textContent ?? null,
+      webActive: document.querySelectorAll('.rail-btn.active:not(.cli):not(.terminal)').length
+    };
+  })()`);
+  probe.check('展开后仍回到 Qoder 终端', expanded.pane === true, expanded);
+  probe.check('展开后 Qoder 仍高亮', expanded.qoderActive === true, expanded);
+  probe.check('展开后没有网页源抢走选中态', expanded.webActive === 0, expanded);
+  probe.check('展开后页面栏仍显示「终端」', expanded.pageName === '终端', expanded.pageName);
+
+  const state = await call('getSources');
+  const active = state.sources.find(source => source.id === state.activeId);
+  probe.check(
+    '活动网页源为空或确实是已启用的网页',
+    state.activeId === '' || active?.enabled === true,
+    { activeId: state.activeId, enabled: active?.enabled ?? null }
+  );
+  if (state.sources.every(source => !source.enabled)) {
+    probe.check('网页源全关时 activeId 不再残留 DeepSeek', state.activeId === '', state.activeId);
+  }
+}
+
 let app = null;
 
 try {
@@ -43,6 +161,8 @@ try {
   const qoder = cliAgents.find(item => item.id === 'qoder' && item.available);
   probe.check('Qoder CLI 可用（不可用就直接失败，不换源）', Boolean(qoder), qoder ?? null);
   if (!qoder) throw new Error('Qoder CLI 不可用；按规则不换成本地或其他源');
+
+  await verifySidebarKeepsCli(probe, cdp, call);
 
   const started = await call('submitConversation', {
     text: TEXT,
@@ -98,16 +218,17 @@ try {
     var model = Array.from(document.querySelectorAll('.chip-btn')).find(function (el) {
       return (el.innerText || '').includes('模型');
     });
-    if (model) model.click();
-    return { chips: chips };
+    var open = Boolean(document.querySelector('.model-popover-cli'));
+    if (model && !open) model.click();
+    return { chips: chips, open: open };
   })()`, 20_000);
-  await new Promise(resolve => setTimeout(resolve, 400));
-  const cli = await cdp.evaluate(`(function () {
+  if (!ui.open) await new Promise(resolve => setTimeout(resolve, 400));
+  const cli = await waitFor(cdp, `(function () {
     return Array.from(document.querySelectorAll('.model-popover-cli .model-option')).map(function (el) {
       var input = el.querySelector('input');
       return { text: (el.innerText || '').trim(), checked: input ? input.checked : null };
     });
-  })()`, 20_000);
+  })()`, value => Array.isArray(value) && value.length > 0, 5000);
   probe.check('界面显示云端主导', (ui?.chips ?? []).some(text => text.includes('云端主导')), ui?.chips ?? []);
   probe.check('界面保留 Qoder 勾选',
     cli.some(item => item.text.includes('Qoder CLI') && item.checked === true),
