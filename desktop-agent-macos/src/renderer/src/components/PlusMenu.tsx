@@ -156,7 +156,7 @@ export function PlusMenu(props: PlusMenuProps) {
             <>
               <p className="plus-group">空间</p>
               {([
-                { id: 'knowledge' as const, label: '知识空间', hint: '交叉验证网页回答，不动本机文件' },
+                { id: 'knowledge' as const, label: '知识问答', hint: '日常学习提问，不动本机文件' },
                 {
                   id: 'engineering' as const,
                   label: '工程空间',

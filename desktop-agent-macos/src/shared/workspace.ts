@@ -492,7 +492,7 @@ export function routingLabel(routing: TaskRouting | null | undefined): string {
 }
 
 export function workspaceLabel(mode: WorkspaceMode): string {
-  return mode === 'engineering' ? '工程工作空间' : '知识学习空间';
+  return mode === 'engineering' ? '工程工作空间' : '知识问答空间';
 }
 
 // --- 要不要读工程目录 -------------------------------------------------------

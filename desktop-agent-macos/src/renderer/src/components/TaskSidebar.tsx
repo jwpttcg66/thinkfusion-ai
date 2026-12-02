@@ -270,7 +270,7 @@ export function TaskSidebar(props: {
 
       <div className="workspace-tabs" role="tablist" aria-label="工作空间">
         {([
-          { id: 'knowledge', label: '知识学习' },
+          { id: 'knowledge', label: '知识问答' },
           { id: 'engineering', label: '工程工作' }
         ] as const).map(tab => (
           <button
@@ -470,7 +470,7 @@ export function TaskSidebar(props: {
               ? '没有匹配的会话。'
               : props.workspaceMode === 'engineering'
                 ? '工程工作空间还没有内容。添加一个工作区，然后直接分析代码或提出修改需求。'
-                : '还没有内容。添加一个工作区，或直接提问。'}
+                : '还没有内容。直接提一个问题就能开始学习。'}
           </p>
         )}
       </div>

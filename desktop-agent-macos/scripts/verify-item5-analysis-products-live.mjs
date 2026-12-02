@@ -7,7 +7,7 @@
  * 口径：
  * - 提交后先验 analysis 声明（needed / recommendation，sources 空——此刻回答还没产生）；
  * - 等真实回答收口后验 analysis.sources 回填了真实来源（不是伪造的占位）；
- * - UI 结果卡显示移交建议，且只陈述建议、不替用户进入工程实施。
+ * - 知识问答是日常学习工具：分析来源仍回填，但 UI 不再显示“是否实施”移交建议。
  */
 import path from 'node:path';
 import { openApp, createProbe } from './lib/live-harness.mjs';
@@ -120,9 +120,7 @@ try {
   })()`, 30_000);
   extra.dom = dom;
   probe.check('结果卡存在', dom?.hasSection === true, dom?.hasSection);
-  probe.check('结果卡显示分析移交建议', Boolean(dom?.handoffText?.includes('分析建议')), dom?.handoffText ?? null);
-  probe.check('移交建议只陈述、不写「已进入工程实施」',
-    !(dom?.handoffText ?? '').includes('已进入工程实施'), dom?.handoffText ?? null);
+  probe.check('知识问答不显示分析移交建议', !dom?.handoffText, dom?.handoffText ?? null);
 } catch (error) {
   probe.check('探针执行完成', false, error instanceof Error ? error.message : String(error));
 } finally {
