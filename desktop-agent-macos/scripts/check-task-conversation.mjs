@@ -16,6 +16,7 @@ import {
   protocolKind,
   protocolSummary
 } from '../out-test/shared/task-conversation.js';
+import { buildTaskStopDecision } from '../out-test/shared/task-stop.js';
 
 const task = 't1';
 
@@ -1952,4 +1953,34 @@ test('对话流里能核对暂停留了哪份检查点、恢复走的是哪条�
   assert.match(notes[0].detail, /"checkpointId": "cp_1"/);
   assert.match(notes[1].text, /已从检查点续跑/);
   assert.match(notes[1].detail, /"reusedStepIds"/);
+});
+
+test('停住时先给可执行选项：现成计划是推荐项，自由输入只做兜底', () => {
+  const decision = buildTaskStopDecision({
+    status: 'blocked',
+    error: '计划含高风险操作，不能自动批准',
+    currentPlanId: 'p1',
+    plan: { planId: 'p1', title: '删除编译产物', steps: [{}, {}] }
+  });
+  assert.ok(decision);
+  assert.equal(decision.options.length, 1);
+  assert.equal(decision.options[0].id, 'approve');
+  assert.equal(decision.options[0].recommended, true);
+  assert.match(decision.options[0].description, /2 步/);
+  assert.match(decision.options[0].description, /确认前不会改动任何文件/);
+
+  const stale = buildTaskStopDecision({
+    status: 'blocked',
+    currentPlanId: 'p2',
+    plan: { planId: 'p1', title: '旧计划', steps: [] }
+  });
+  assert.ok(stale);
+  assert.equal(stale.options[0].id, 'resume', '不是当前计划的历史计划不能被当成现成计划');
+
+  const budget = buildTaskStopDecision({ status: 'budget_exhausted' });
+  assert.ok(budget);
+  assert.equal(budget.options[0].id, 'budget');
+  assert.match(budget.options[0].description, /追加/);
+
+  assert.equal(buildTaskStopDecision({ status: 'executing' }), null);
 });

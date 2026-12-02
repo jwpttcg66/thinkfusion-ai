@@ -65,6 +65,19 @@ export const ContinueTaskRoundSchema = z
   .strict();
 
 /**
+ * 停住的任务：用户写出自己的下一步处理方案。
+ *
+ * 和 `ContinueTaskRoundSchema` 一样必须有实际内容；区别是它允许从 paused /
+ * interrupted / budget_exhausted / blocked 重新规划，而不是只认「待确认交付」。
+ */
+export const ResumeTaskWithInstructionSchema = z
+  .object({
+    taskId: z.string().min(1).max(80),
+    instruction: z.string().trim().min(1, '请先写出希望采用的下一步方案').max(2000)
+  })
+  .strict();
+
+/**
  * 无人值守续轮开关（V4 P1 M3-4c）。
  *
  * 只收布尔：字符串 "false" 在界面上会显示成「已打开」，而代码里 `"false" !== false` 为真——

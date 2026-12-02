@@ -14,6 +14,7 @@ import type {
 import { EMPTY_TASK_VIEW, applyTaskViewEvent, projectTaskView, verificationIsComplete, type TaskView } from '../../shared/task-view';
 import { buildConclusion } from '../../shared/task-conversation';
 import { continueExitText, isDeliveryCloseAllowed } from '../../shared/task-continue';
+import { buildTaskStopDecision, type TaskStopOptionId } from '../../shared/task-stop';
 import { isConversationResultDisplayable, projectConversationCollaborationResult } from '../../shared/collaboration-result';
 import {
   isGoalRevisionPendingEvent,
@@ -199,6 +200,8 @@ export default function App() {
   const [clarifyText, setClarifyText] = useState('');
   /** 「换手段再来一轮」的指令（M3-4b）：逐字进下一轮计划请求，不改写。 */
   const [continueText, setContinueText] = useState('');
+  /** 任务停住时用户写下的下一步处理方案；不套模板，原话进规划请求。 */
+  const [stopText, setStopText] = useState('');
   const [error, setError] = useState('');
   /** Neither an error nor progress: "you clicked, nothing was submitted, here's why". */
   const [notice, setNotice] = useState('');
@@ -562,9 +565,30 @@ export default function App() {
   );
   /** 交付卡的最终结论与时间线最后一条同源；进行中的任务没有结论。 */
   const finalConclusion = useMemo(
-    () => buildConclusion(events, { summary: activeTask?.summary, status: activeTask?.status }),
-    [events, activeTask?.summary, activeTask?.status]
+    () => buildConclusion(events, {
+      summary: activeTask?.summary,
+      status: activeTask?.status,
+      error: activeTask?.error
+    }),
+    [events, activeTask?.summary, activeTask?.status, activeTask?.error]
   );
+  /**
+   * 停住时给用户的处理选择。
+   *
+   * 只认真正停住、需要人决定的状态；运行中或已经完成的卡不出现。若这一轮
+   * 已经生成了计划但还没批准（典型的单模型高风险计划），第一项就是「确认
+   * 并执行这份计划」；否则先「继续任务」。自由输入永远在旁边，不会被选项
+   * 代替——用户可以用自己的话改方案。
+   */
+  const stopDecision = useMemo(() => {
+    if (!activeTask) return null;
+    return buildTaskStopDecision({
+      status: activeTask.status,
+      error: activeTask.error,
+      currentPlanId: activeTask.currentPlanId,
+      plan: derived.plan
+    });
+  }, [activeTask, derived.plan]);
   /** M1-3：压在用户这儿还没确认的目标变更；确认后版本抬起来，卡片自己就消失了。 */
   const pendingGoalRevision = useMemo(
     () => projectPendingGoalRevision({
@@ -1173,6 +1197,7 @@ export default function App() {
     // 会原样出现在 B 的输入框里，点一下就连着 B 的计划请求逐字送进模型（protocol.ts
     // 还会把它当成 B 的验收范围重写一遍）。
     setContinueText('');
+    setStopText('');
     try {
       const [task, history] = await Promise.all([
         window.agentAPI.getTask(taskId),
@@ -1823,6 +1848,53 @@ export default function App() {
     }
   }
 
+  /** 停住的任务：用户选择「确认并执行现成计划」。 */
+  async function resumeAndApprove() {
+    if (!activeTask) return;
+    setError('');
+    setNotice('');
+    try {
+      await window.agentAPI.resumeTaskAndApprove(activeTask.taskId);
+      setNotice('已确认现成计划并开始执行；步骤结果会继续显示在本对话中。');
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  /** 停住的任务：按用户写下的方案重新规划；原话不改写。 */
+  async function resumeWithSolution() {
+    if (!activeTask || !stopText.trim()) return;
+    setError('');
+    setNotice('');
+    try {
+      const result = await window.agentAPI.resumeTaskWithInstruction({
+        taskId: activeTask.taskId,
+        instruction: stopText.trim()
+      });
+      setStopText('');
+      setNotice(`已按你的方案开第 ${String(result.roundNumber)} 轮；先重新规划，计划生成后仍需你确认。`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  /**
+   * 停住卡上的选项：每一个都对应真实动作，不做「点了没反应」的占位。
+   * 预算用尽时继续会被门禁拒绝，所以先把用户带到能追加预算的任务卡。
+   */
+  async function runStopOption(id: TaskStopOptionId) {
+    if (id === 'budget') {
+      setWorkbenchTab('stats');
+      setNotice('在「任务」卡里追加轮次或模型调用后，再回来点继续；预算门禁放行前不会开新一轮。');
+      return;
+    }
+    if (id === 'approve') {
+      await resumeAndApprove();
+      return;
+    }
+    await resumeTask();
+  }
+
   /**
    * 验证闸门停在 report_pending 时的两个出口。
    *
@@ -2389,6 +2461,7 @@ export default function App() {
           setPrompt('');
           setClarifyText('');
           setContinueText('');
+          setStopText('');
           setAttachments([]);
           // On an already-empty screen the click changes nothing you can see,
           // which reads as "the button is dead". The caret is the feedback: it
@@ -2925,6 +2998,59 @@ export default function App() {
               </section>
             )}
 
+            {activeTask && (workbenchTab === 'conversation' || workbenchTab === 'output')
+              && stopDecision && (
+              <div className="chat-note is-focus stop-decision" role="group" aria-label="任务停下后选择下一步">
+                <span className="chat-stream-badge">需要你决定</span>
+                <span className="chat-note-text">任务停下：{stopDecision.problem}</span>
+                <div className="stop-options">
+                  {stopDecision.options.map((option, index) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={`stop-option${option.recommended ? ' is-recommended' : ''}`}
+                      onClick={() => void runStopOption(option.id)}
+                    >
+                      <span className="stop-option-head">
+                        <b>{index + 1}. {option.label}</b>
+                        {option.recommended && <span className="stop-option-badge">推荐</span>}
+                      </span>
+                      <span className="stop-option-desc">{option.description}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="stop-custom">
+                  <span className="stop-custom-label">或按你自己的方案（原话逐字进入下一轮计划请求）</span>
+                  <div className="row">
+                    <textarea
+                      rows={2}
+                      style={{ flex: 1, minWidth: 240 }}
+                      value={stopText}
+                      onChange={event => setStopText(event.target.value)}
+                      placeholder="写出你希望采用的下一步方案；会先重新规划，计划生成后仍需你确认"
+                      aria-label="任务停下后的处理方案"
+                    />
+                    <button
+                      className="btn ghost"
+                      type="button"
+                      disabled={!stopText.trim()}
+                      onClick={() => void resumeWithSolution()}
+                    >
+                      按我的方案重新规划
+                    </button>
+                  </div>
+                </div>
+                <div className="row" style={{ marginTop: 6 }}>
+                  <button className="btn ghost" type="button" onClick={() => void cancel()}>
+                    取消任务
+                  </button>
+                </div>
+                <p className="muted" style={{ marginTop: 4 }}>
+                  选项只做它写明的那件事；不会自动换源，也不会自动绕过预算或权限。
+                </p>
+              </div>
+            )}
+
             {/* 「验证后续动作 / 还原本轮」整卡已去掉：验证结论只在对话时间线与任务收口。
                 仅 report_pending（需用户决定出口）保留一行动作，不套后续动作卡壳。
                 「换手段再来一轮」不受完全权限档的隐藏限制：那一档里 GDC 照样可能因目标缺口
@@ -3005,17 +3131,33 @@ export default function App() {
             )}
 
             {/* 对话页是时序流；「最终交付」只在输出页保留文件与检查明细。 */}
-            {activeTask && workbenchTab === 'output' && (derived.verification || derived.review || derived.changes.length > 0 || derived.artifacts.length > 0) && (
+            {activeTask && workbenchTab === 'output'
+              && (derived.verification || derived.review || derived.changes.length > 0
+                || derived.artifacts.length > 0 || finalConclusion) && (
               <section className="card delivery">
                 <div className="card-head">
-                  <h2>最终交付</h2>
+                  <h2>{activeTask.status === 'completed' ? '最终交付' : '任务结论'}</h2>
                   <span className={`pill s-${activeTask.status}`}>{statusLabel(activeTask.status)}</span>
                 </div>
-                <p className="muted">只汇总真实执行报告与评审，不把模型回答直接当完成。</p>
+                <p className="muted">
+                  {activeTask.status === 'completed'
+                    ? '只汇总真实执行报告与评审，不把模型回答直接当完成。'
+                    : '任务没有完成；下面只列真实停因、已有证据和目标物，不把停止写成交付。'}
+                </p>
                 <p>
                   <b>最终结论：</b>
                   {finalConclusion?.text ?? activeTask.summary ?? '任务尚未给出最终结论。'}
                 </p>
+                <h5>目标物（{finalConclusion?.deliverables.length ?? 0}）</h5>
+                {finalConclusion && finalConclusion.deliverables.length > 0 ? (
+                  <ul>
+                    {finalConclusion.deliverables.slice(0, 40).map(path => (
+                      <li key={path}><code>{path}</code></li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted">没有记录到交付文件。</p>
+                )}
                 {(() => {
                   // 交付物按「所有轮次报告的并集」列，不只看最后一轮验证。
                   // 空列表也要明确写「没有记录到」，不能把整块藏掉让人猜。

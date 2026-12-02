@@ -619,23 +619,29 @@ function DiffChangeBlock(props: {
   );
 }
 
-/** C3c 交付产物卡片：只展示真实路径，没有就不出卡片。 */
+/** C3c 交付产物卡片：只展示真实路径；没有也保留「目标物」栏并如实写空。 */
 function DeliverableCards(props: { paths: readonly string[] }) {
-  if (props.paths.length === 0) return null;
   return (
-    <ul className="chat-deliverables">
-      {props.paths.map(path => {
-        const name = path.split(/[\\/]/u).filter(Boolean).slice(-1)[0] ?? path;
-        const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toUpperCase() : 'FILE';
-        return (
-          <li key={path} className="chat-deliverable" title={path}>
-            <span className="chat-deliverable-icon" aria-hidden>▤</span>
-            <span className="chat-deliverable-name">{name}</span>
-            <span className="chat-deliverable-tag">{ext.slice(0, 6)}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="chat-deliverable-block">
+      <span className="chat-deliverable-label">目标物</span>
+      {props.paths.length === 0 ? (
+        <span className="muted">没有记录到交付文件</span>
+      ) : (
+        <ul className="chat-deliverables">
+          {props.paths.map(path => {
+            const name = path.split(/[\\/]/u).filter(Boolean).slice(-1)[0] ?? path;
+            const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toUpperCase() : 'FILE';
+            return (
+              <li key={path} className="chat-deliverable" title={path}>
+                <span className="chat-deliverable-icon" aria-hidden>▤</span>
+                <span className="chat-deliverable-name">{name}</span>
+                <span className="chat-deliverable-tag">{ext.slice(0, 6)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -681,6 +687,7 @@ export function TaskConversation(props: {
       prompt: props.showPrompt === false ? undefined : props.task.userPrompt,
       summary: props.task.summary,
       status: props.task.status,
+      error: props.task.error,
       live: props.live
     }),
     [props.events, props.task, props.live, props.showPrompt]
@@ -861,7 +868,8 @@ export function ProtocolArchive(props: {
     () => buildTaskConversation(props.events, {
       prompt: props.task.userPrompt,
       summary: props.task.summary,
-      status: props.task.status
+      status: props.task.status,
+      error: props.task.error
     }),
     [props.events, props.task]
   );

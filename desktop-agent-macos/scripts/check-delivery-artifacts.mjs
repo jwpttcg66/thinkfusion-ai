@@ -94,3 +94,39 @@ test('多轮报告：最后一轮只有验证时，结论仍保留前轮写出�
   assert.ok(conclusion.facts.some(item => /目标物 \d+ 个/.test(item)));
   assert.equal(conclusion.facts.includes('没有记录到交付文件'), false);
 });
+
+test('blocked 任务也必须给出最终结论与目标物栏，不能把规则审核写成通过', () => {
+  const blocked = [
+    {
+      type: 'plan.ready', at: 1000, taskId: 't-blocked', roundId: 'r1',
+      plan: {
+        planId: 'p1', taskId: 't-blocked', roundId: 'r1',
+        title: '删除编译产物', description: '清理构建产物', completion: '源文件仍在',
+        steps: [{ id: 's1', tool: 'fs.remove', args: { path: 'LocalTimeDemo.class' } }],
+        warnings: []
+      }
+    },
+    {
+      type: 'review.ready', at: 1100, taskId: 't-blocked', roundId: 'r1',
+      reviewer: '本机规则', backend: 'rules',
+      verdict: '规则审核通过，未调用模型', issues: [], needsFix: false,
+      modelReview: { model: false, reason: '单模型关闭模型审核', factors: ['risk=L3'] },
+      modelReviewRequired: true,
+      reviewSkippedReason: '模型审核未执行：单模型关闭模型审核'
+    },
+    {
+      type: 'task.updated', at: 1200,
+      task: { taskId: 't-blocked', status: 'blocked', error: '高风险计划需要你确认后才执行' }
+    }
+  ];
+  const entries = buildTaskConversation(blocked, {});
+  const conclusion = entries.find(entry => entry.kind === 'conclusion');
+  assert.ok(conclusion, 'blocked 任务必须有结论卡');
+  assert.match(conclusion.text, /高风险计划需要你确认/);
+  assert.deepEqual(conclusion.deliverables, []);
+  assert.ok(conclusion.facts.includes('没有记录到交付文件'));
+  assert.ok(conclusion.facts.some(item => /本机规则审核/.test(item)));
+  assert.ok(conclusion.facts.some(item => /模型评审未执行/.test(item)));
+  assert.equal(conclusion.facts.includes('独立评审：通过'), false);
+  assert.equal(conclusion.tone, 'warn');
+});

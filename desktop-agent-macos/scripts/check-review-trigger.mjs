@@ -297,7 +297,9 @@ test('跳过也留痕：plan.debated 无条件发出，debateRequired 透传给�
   assert.ok(callAt > 0, '计划轮收尾处应当调用 reviewPlanWithDebate');
   // 窗口要罩住评审后的两条收尾：完全权限直接执行，人工档才 transition。
   // 两条分支都必须在自动批准/等待人工之前设置 approvalOpenedAt。
-  const after = source.slice(callAt, callAt + 2200);
+  // 计划收尾后又加了「单模型高风险计划恢复人工审批」分支，窗口要覆盖到
+  // 最后的 else；原来的 2200 字会把人工档截断在半句上。
+  const after = source.slice(callAt, callAt + 5000);
   assert.match(after, /type: 'plan\.debated'/, '评审结果（含 skipped）必须落事件');
   assert.match(
     after,

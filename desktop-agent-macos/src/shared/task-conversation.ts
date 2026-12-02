@@ -670,6 +670,9 @@ function protocolConclusionText(text: string): string | null {
 function statusText(status: string | undefined): string {
   if (status === 'failed') return '任务失败';
   if (status === 'cancelled') return '任务已取消';
+  if (status === 'blocked') return '任务停在待处理';
+  if (status === 'interrupted') return '任务已中断';
+  if (status === 'budget_exhausted') return '任务因预算耗尽停下';
   if (status === 'completed') return '任务完成';
   return '任务尚未结束';
 }
@@ -708,6 +711,8 @@ export function buildTaskConversation(
     prompt?: string;
     summary?: string;
     status?: string;
+    /** 停住时的真实原因；结论卡优先用它，不能拿上一轮正文冒充。 */
+    error?: string;
     /** 运行中最后一段流式文本：还没有 `round.answer` 时也要能看到字在出。 */
     live?: {
       roundId: string | null;
@@ -1763,7 +1768,7 @@ export function deliverablesOfReport(report: ExecutionReport): string[] {
  */
 export function buildConclusion(
   events: readonly AgentEvent[],
-  options: { summary?: string; status?: string } = {}
+  options: { summary?: string; status?: string; error?: string } = {}
 ): {
   text: string;
   facts: string[];
@@ -1783,10 +1788,18 @@ export function buildConclusion(
   const report = [...reports].reverse()[0];
   const review = [...ordered].reverse().find(event => event.type === 'review.ready');
   const lastAnswer = [...ordered].reverse().find(event => event.type === 'round.answer');
+  const lastTaskUpdate = [...ordered].reverse().find(event => event.type === 'task.updated');
+  const updatedTask = lastTaskUpdate?.type === 'task.updated' ? lastTaskUpdate.task : null;
 
-  const status = options.status ?? (failed ? 'failed' : cancelled ? 'cancelled' : completed ? 'completed' : 'running');
-  // 只有结算过的任务才有「结论」：进行中写一句结论等于替模型下判断。
-  if (status !== 'completed' && status !== 'failed' && status !== 'cancelled') return null;
+  const status = options.status
+    ?? updatedTask?.status
+    ?? (failed ? 'failed' : cancelled ? 'cancelled' : completed ? 'completed' : 'running');
+  // 结算过的任务才有「结论」：完成、失败、取消，以及停住等用户处理的
+  // blocked / interrupted / budget_exhausted。进行中写一句结论等于替模型下判断。
+  if (!['completed', 'failed', 'cancelled', 'blocked', 'interrupted', 'budget_exhausted'].includes(status)) {
+    return null;
+  }
+  const stoppedError = (options.error ?? (updatedTask?.status === status ? updatedTask.error : undefined) ?? '').trim();
 
   const candidates = [
     options.summary,
@@ -1802,7 +1815,11 @@ export function buildConclusion(
   const optionSummary = typeof options.summary === 'string' && options.summary.trim() && !protocolKind(options.summary)
     ? options.summary.trim()
     : '';
-  const text = richText || completedSummary || optionSummary;
+  const text = status === 'blocked' || status === 'interrupted' || status === 'budget_exhausted'
+    // 停住的结论首先要说清「为什么停、哪一步没做」，不能拿上一轮的
+    // 计划协议或模型正文冒充任务结论。
+    ? stoppedError
+    : richText || completedSummary || optionSummary;
 
   const executionGoal = executionGoalFromEvents(ordered);
   // 执行结果仍取最近一份报告（最近一轮在干什么）；目标物取全轮并集（AGENTS §8.2）。
@@ -1866,17 +1883,30 @@ export function buildConclusion(
       );
       if (counted > 0) facts.push(`改动 ${String(counted)} 个文件`);
     }
-    if (deliverables.length > 0) {
-      facts.push(`目标物 ${String(deliverables.length)} 个`);
-    } else if (reports.length > 0) {
-      facts.push('没有记录到交付文件');
-    }
+  }
+  if (deliverables.length > 0) {
+    facts.push(`目标物 ${String(deliverables.length)} 个`);
+  } else {
+    facts.push('没有记录到交付文件');
   }
   if (review?.type === 'review.ready') {
-    facts.push(`独立评审：${review.needsFix ? `需修复（${String(review.issues.length)} 项）` : '通过'}`);
+    const modelReviewSkipped = review.modelReview?.model === false;
+    const needsFixText = review.needsFix ? `需修复（${String(review.issues.length)} 项）` : '未发现问题';
+    if (review.backend === 'rules' || modelReviewSkipped) {
+      facts.push(
+        `本机规则审核：${needsFixText}` +
+        (review.modelReviewRequired
+          ? '；模型评审未执行（原策略要求独立审核，单模型策略要求人工确认）'
+          : '；模型评审未执行（单模型策略）')
+      );
+    } else {
+      facts.push(`独立评审：${review.needsFix ? `需修复（${String(review.issues.length)} 项）` : '通过'}`);
+    }
   }
 
-  const tone: ConversationTone = status === 'failed' ? 'error' : status === 'cancelled' ? 'warn' : 'ok';
+  const tone: ConversationTone =
+    status === 'failed' ? 'error' :
+    status === 'completed' ? 'ok' : 'warn';
   // 结论文本不拿修轮/最近命令 stdout 顶替；执行明细进 executionResults，目标物进 deliverables。
   return {
     text: text
@@ -1884,9 +1914,15 @@ export function buildConclusion(
         ? (failed?.type === 'task.failed' ? failed.error : '任务失败，没有留下结论文本。')
         : status === 'cancelled'
           ? '任务已取消，没有留下结论文本。'
-          : deliverables.length > 0
-            ? `${statusText(status)}。目标物 ${String(deliverables.length)} 项见下方。`
-            : `${statusText(status)}，模型没有给出结论文本；执行结果与目标物见下方。`),
+          : status === 'blocked'
+            ? '任务停在待处理：没有执行完成，也没有记录到交付文件。'
+            : status === 'interrupted'
+              ? '任务已中断：已产生的证据保留，没有记录到交付文件。'
+              : status === 'budget_exhausted'
+                ? '任务因预算耗尽停下：已产生的证据保留，没有记录到交付文件。'
+                : deliverables.length > 0
+                  ? `${statusText(status)}。目标物 ${String(deliverables.length)} 项见下方。`
+                  : `${statusText(status)}，模型没有给出结论文本；执行结果与目标物见下方。`),
     facts,
     executionGoal,
     executionResults,

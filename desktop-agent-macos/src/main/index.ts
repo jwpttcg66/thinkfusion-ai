@@ -21,6 +21,7 @@ import {
   ApproveStepSchema,
   ClarificationAnswerSchema,
   ContinueTaskRoundSchema,
+  ResumeTaskWithInstructionSchema,
   RejectPlanSchema,
   RejectStepSchema,
   ReviewDispositionSchema,
@@ -3828,6 +3829,19 @@ function registerIpc() {
   ipcMain.handle('task:resume', async (event, taskId: unknown) => {
     trustedUiSender(event);
     await orchestrator.resume(TaskIdSchema.parse(taskId));
+  });
+
+  // 停住的任务把「下一步怎么处理」交回用户：直接确认现成计划，或按用户
+  // 写下的方案重新规划。两条都不换源、不改权限，也不绕过预算门禁。
+  ipcMain.handle('task:resume-and-approve', async (event, taskId: unknown) => {
+    trustedUiSender(event);
+    return orchestrator.resumeAndApprove(TaskIdSchema.parse(taskId));
+  });
+
+  ipcMain.handle('task:resume-with-instruction', async (event, raw: unknown) => {
+    trustedUiSender(event);
+    const input = ResumeTaskWithInstructionSchema.parse(raw);
+    return orchestrator.resumeWithInstruction(input.taskId, input.instruction);
   });
 
   // 目标修订（P0-03）：只改目标版本与受影响任务；重大变更需要显式确认，

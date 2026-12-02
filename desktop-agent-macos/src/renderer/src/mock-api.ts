@@ -371,6 +371,13 @@ export function createMockApi(): AgentApi {
     cancelTask: async () => undefined,
     pauseTask: async () => undefined,
     resumeTask: async () => undefined,
+    resumeTaskAndApprove: async () => ({ status: 'executing' as const }),
+    resumeTaskWithInstruction: async input => ({
+      roundId: 'round-preview',
+      roundNumber: 1,
+      fromStatus: tasks.find(item => item.taskId === input.taskId)?.status ?? 'blocked',
+      status: 'planning' as const
+    }),
     reviseTaskGoal: async () => ({
       kind: 'optimize' as const,
       nextVersion: 1,

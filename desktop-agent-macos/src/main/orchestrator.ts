@@ -1126,16 +1126,30 @@ export class AgentOrchestrator {
     }
 
     if (review?.modelReviewRequired) {
-      const reason = '原风险策略要求独立模型审核，但本轮单模型执行已关闭该调用；执行报告与本机规则审核已保留，任务停在待处理，不会自动完成或冒充已审核。';
-      this.tasks.transition(task.taskId, 'blocked', { error: reason });
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId: task.taskId,
-        level: 'warn',
-        message: reason
-      });
-      return;
+      // 单模型策略下高风险计划已在审批环节要求用户明确确认；执行后的模型
+      // 复核没有调用，是这条策略的已知边界，不能再把已经执行完的任务打回
+      // blocked。这里只如实记录「模型评审未执行」，规则审核、验证和交付
+      // 结果仍按真实报告进入统一决策，不能冒充独立审核通过。
+      if (singleModelTask(this.tasks.get(task.taskId))) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId: task.taskId,
+          level: 'warn',
+          message: '执行后模型评审未执行：本轮是单模型策略，且高风险计划已在审批时由你确认；本机规则审核、验证与执行报告照常保留，不把这次跳过写成审核通过。'
+        });
+      } else {
+        const reason = '原风险策略要求独立模型审核，但本轮没有完成该调用；执行报告与本机规则审核已保留，任务停在待处理，不会自动完成或冒充已审核。';
+        this.tasks.transition(task.taskId, 'blocked', { error: reason });
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId: task.taskId,
+          level: 'warn',
+          message: reason
+        });
+        return;
+      }
     }
 
     if (report.verification && !verificationIsComplete(report.verification)) {
@@ -1223,8 +1237,8 @@ export class AgentOrchestrator {
    * 规划并执行。用于验证失败的原因是本机环境（例如 Go 缓存目录）而代码
    * 本身没问题的情况——用户点一下就能让任务自己跑完，而不是接受未验证。
    */
-  /** 这轮交付是否留下“原策略要求独立审核、单模型配置未执行”的缺口。 */
-  private hasRequiredReviewGap(taskId: string): boolean {
+  /** 事件里是否真的记录过“原策略要求独立审核、本轮未执行”的缺口。 */
+  private recordedRequiredReviewGap(taskId: string): boolean {
     const events = this.deps.store.listEvents(taskId);
     const review = [...events].reverse()
       .find((event): event is Extract<AgentEvent, { type: 'review.ready' }> => event.type === 'review.ready');
@@ -1232,6 +1246,16 @@ export class AgentOrchestrator {
     const planReview = [...events].reverse()
       .find((event): event is Extract<AgentEvent, { type: 'plan.debated' }> => event.type === 'plan.debated');
     return planReview?.debate.requiredReviewMissing === true;
+  }
+
+  /** 这轮交付是否留下必须阻断用户继续/收尾的独立审核缺口。 */
+  private hasRequiredReviewGap(taskId: string): boolean {
+    // 单模型任务的缺口由「高风险计划必须人工确认」承接，不再作为用户侧
+    // 继续/收尾的阻断条件。审核是否真的执行仍写在 review.ready 的
+    // modelReview=false 与 reviewSkippedReason 里，不会被当成审核通过。
+    // 旧任务里已经落过 requiredReviewMissing 的事件也按同一策略处理。
+    if (singleModelTask(this.tasks.get(taskId))) return false;
+    return this.recordedRequiredReviewGap(taskId);
   }
 
   /** 必需独立审核缺失时，任何用户侧收尾/继续入口都不能把它当成已审核。 */
@@ -1354,6 +1378,100 @@ export class AgentOrchestrator {
       fromStatus,
       means,
       gate: { ok: view.gate.ok, reason: view.gate.reason },
+      status: this.tasks.get(taskId).status
+    };
+  }
+
+  /**
+   * 停住的任务：用户选择「确认并执行现成计划」。
+   *
+   * 单模型高风险计划不再直接 block，旧任务继续时也会先恢复到审批态；
+   * 这个入口把「恢复审批」和「确认执行」合成一次用户动作，避免让用户
+   * 先点继续、再找计划卡点确认。只接受停住状态，运行中的任务不能被它抢跑。
+   */
+  async resumeAndApprove(taskId: string): Promise<{ status: AgentTask['status'] }> {
+    const task = this.tasks.get(taskId);
+    if (!['blocked', 'interrupted', 'budget_exhausted'].includes(task.status)) {
+      throw new Error(`任务当前状态为 ${task.status}，没有可确认的计划`);
+    }
+    await this.resume(taskId);
+    const resumed = this.tasks.get(taskId);
+    if (resumed.status !== 'awaiting_approval' || !resumed.currentPlanId || !resumed.currentRoundId) {
+      throw new Error('当前没有可确认的现成计划；请在下方写出你的处理方案，按你的原话重新规划。');
+    }
+    await this.approve({
+      taskId,
+      roundId: resumed.currentRoundId,
+      planId: resumed.currentPlanId,
+      approved: true
+    });
+    return { status: this.tasks.get(taskId).status };
+  }
+
+  /**
+   * 停住的任务：用户写出自己的处理方案，按原话重新规划。
+   *
+   * 与 `resume` 的区别是「用户给了下一步内容」：旧计划不能继续偷偷生效，
+   * 必须先作废未确认的计划，再带着用户原话开一轮新的规划。预算门禁照过，
+   * 不另开绕过预算的后门。
+   */
+  async resumeWithInstruction(
+    taskId: string,
+    instruction: string
+  ): Promise<{ roundId: string; roundNumber: number; fromStatus: AgentTask['status']; status: AgentTask['status'] }> {
+    const task = this.tasks.get(taskId);
+    if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(task.status)) {
+      throw new Error(`任务当前状态为 ${task.status}，不能按新方案重新规划`);
+    }
+    const directive = instruction.trim();
+    if (!directive) throw new Error('请先写出希望采用的下一步方案');
+    const gate = this.tasks.budgetView(taskId).gate;
+    if (!gate.ok) {
+      throw new Error(`预算门禁拦下了这一轮：${gate.reason}。请先在预算卡「追加并继续」，再重新规划。`);
+    }
+    const fromStatus = task.status;
+    // 旧计划没有被用户确认，不能在新方案下继续被 approve。保留记录，标成
+    // rejected，让界面能看出「这份计划没被采用」，而不是静默丢掉。
+    const pendingPlan = task.currentPlanId ? this.deps.store.getPlan(task.currentPlanId) : null;
+    if (pendingPlan && pendingPlan.approvalStatus === 'pending') {
+      this.deps.store.updatePlan(pendingPlan.planId, { approvalStatus: 'rejected' });
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId,
+        level: 'warn',
+        message: `按你的新方案重新规划：上一份未确认计划 ${pendingPlan.planId} 已作废，不会在后台被批准或执行。`
+      });
+    }
+    this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
+    const round = this.tasks.createRound({ taskId, inputType: 'user_prompt', requestText: '' });
+    const prompt = buildInitialPrompt({
+      prompt: [
+        task.userPrompt,
+        '',
+        '用户在看到任务停下后补充的下一步方案（按这段原话重新规划；不要重复已经完成的写操作）：',
+        directive
+      ].join('\n'),
+      taskId,
+      roundId: round.roundId,
+      permissionPreset: task.permissionPreset,
+      workspaceRoot: task.workspaceRoot ?? '(未指定工作区)',
+      allowedTools: allowedToolsForPreset(task.permissionPreset),
+      maxSteps: task.maxSteps
+    });
+    this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
+    this.deps.emit({
+      type: 'log',
+      at: Date.now(),
+      taskId,
+      level: 'info',
+      message: `已按你的处理方案开第 ${String(round.roundNumber)} 轮：先重新规划，计划生成后仍需你确认才会执行。`
+    });
+    void this.driveRound(taskId, round.roundId, prompt).catch(error => this.fail(taskId, error));
+    return {
+      roundId: round.roundId,
+      roundNumber: round.roundNumber,
+      fromStatus,
       status: this.tasks.get(taskId).status
     };
   }
@@ -1557,6 +1675,33 @@ export class AgentOrchestrator {
     const task = this.tasks.get(taskId);
     if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，不能继续`);
+    }
+    // 旧版本把「单模型高风险计划」直接落到 blocked，计划本身其实还没批准。
+    // 继续时优先把它恢复到同一份计划的审批态：不重跑规划、不换源，也不
+    // 让用户先取消再重建任务。计划过期或哈希不符时才退回正常恢复/重规划。
+    if (task.status === 'blocked' && singleModelTask(task) && this.recordedRequiredReviewGap(taskId)) {
+      const plan = task.currentPlanId ? this.deps.store.getPlan(task.currentPlanId) : null;
+      const reusable = plan
+        && plan.taskId === taskId
+        && plan.roundId === task.currentRoundId
+        && plan.approvalStatus === 'pending'
+        && plan.contentHash === hashPlan(plan.plan)
+        && !approvalWindowExpired(plan, Date.now());
+      if (plan && reusable) {
+        this.tasks.transition(taskId, 'awaiting_approval', {
+          currentPlanId: plan.planId,
+          error: undefined
+        });
+        this.deps.store.updatePlan(plan.planId, { approvalOpenedAt: Date.now() });
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: '单模型已关闭独立模型评审；这份高风险计划仍在等你确认。确认后才会执行，原先的计划和步骤不重新生成。'
+        });
+        return;
+      }
     }
     if (task.status === 'blocked' && this.hasRequiredReviewGap(taskId)) {
       this.assertNoRequiredReviewGap(taskId, '继续');
@@ -3226,7 +3371,26 @@ export class AgentOrchestrator {
       type: 'plan.debated', at: debate.at, taskId, roundId, planId: stored.planId, debate
     });
     if (debate.requiredReviewMissing) {
-      const reason = '原风险策略要求独立模型审核，但本轮单模型执行已关闭该调用；计划保留，任务停在待处理，不会自动批准或冒充完整验收。';
+      // 单模型策略关闭的是「额外模型评审」这一调用，不是高风险操作的人工
+      // 确认。原风险策略要求独立审核时，计划不能自动批准；把它还原成
+      // awaiting_approval，让用户看到风险后自己确认，确认后才执行。
+      // 这样既不会静默绕过质量门禁，也不会把任务永久停在 blocked。
+      if (singleModelTask(this.tasks.get(taskId))) {
+        this.tasks.transition(taskId, 'awaiting_approval', {
+          currentPlanId: stored.planId,
+          error: undefined
+        });
+        this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: '单模型已关闭独立模型评审；计划含高风险操作，不能自动批准。请确认计划后执行，本机规则审核、计划校验、测试与执行验证仍照常运行。'
+        });
+        return;
+      }
+      const reason = '原风险策略要求独立模型审核，但本轮没有完成该调用；计划保留，任务停在待处理，不会自动批准或冒充完整验收。';
       this.tasks.transition(taskId, 'blocked', {
         currentPlanId: stored.planId,
         error: reason
@@ -3396,7 +3560,7 @@ export class AgentOrchestrator {
     if (singleModelTask(task)) {
       const required = defaultPolicyForRisk(assessCollaborationRisk(stored.plan).level).modelReview === 'required';
       const skippedReason = required
-        ? '单模型执行已关闭方案模型评审与辩论；原风险策略要求独立审核，任务不会自动批准或冒充已审核'
+        ? '单模型执行已关闭方案模型评审与辩论；原风险策略要求独立审核，计划不会自动批准，需你确认后执行，且不把本次跳过写成审核通过'
         : '单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行';
       this.deps.emit({
         type: 'log',
