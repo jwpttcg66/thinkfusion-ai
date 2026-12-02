@@ -22,6 +22,10 @@ import type {
 import { verifyExecution } from '../../../agent/verification';
 import { planEvidenceKinds } from '../../../shared/verification-evidence';
 import { sideEffectKey } from './side-effects';
+import {
+  journalStepMatchesPlan,
+  type JournalCompletedStep
+} from './agent-journal';
 import type { TaskPointerSource, TaskRecoveryResult } from './task-recovery';
 
 /** 一步「已经跑完」的证据。 */
@@ -29,7 +33,7 @@ export interface CompletedStep {
   /** 能还原出的步骤结果；纯事件来源带 args 与 result，报告来源就是报告里那一条。 */
   result: StepResult;
   /** 证据来自执行报告还是步骤事件——决定收尾时能不能原样还原这一步。 */
-  source: 'report' | 'events';
+  source: 'report' | 'events' | 'journal';
   /** 上一次真正执行完这一步的时间。 */
   executedAt: number;
 }
@@ -57,6 +61,10 @@ export interface ContinuationPlan {
   contextId?: string;
   /** 这次续跑读的指针来自哪里；M2-1 的口径在续跑事件里同样要带上。 */
   pointerSource?: TaskPointerSource;
+  /** Runtime journal 参与本轮续跑的证据，用于事件与界面核对。 */
+  journalCompletedStepIds: string[];
+  journalRetrySafeStepIds: string[];
+  journalIntentStepIds: string[];
   reasons: string[];
 }
 
@@ -116,6 +124,13 @@ export function collectCompletedSteps(input: {
   plan: StoredPlan;
   reports: readonly ExecutionReport[];
   events: readonly AgentEvent[];
+  /**
+   * Runtime journal 的完成证据：
+   * - `result`：主事件流没收到 step.completed，但 Runtime 已把结果落库；
+   * - `content`：结果没落库，但恢复时文件内容 hash 与派发意图完全一致。
+   * 两者都不能被当成「没执行过」重跑。
+   */
+  journalCompleted?: readonly JournalCompletedStep[];
 }): Map<string, CompletedStep> {
   const { plan } = input;
   const completed = new Map<string, CompletedStep>();
@@ -174,6 +189,26 @@ export function collectCompletedSteps(input: {
       executedAt: done.at
     });
   }
+
+  for (const evidence of input.journalCompleted ?? []) {
+    if (!journalStepMatchesPlan(
+      {
+        taskId: evidence.taskId,
+        startedAt: evidence.executedAt,
+        ...(evidence.roundId ? { roundId: evidence.roundId } : {}),
+        ...(evidence.planId ? { planId: evidence.planId } : {})
+      },
+      plan
+    )) continue;
+    if (!stepIds.has(evidence.stepId)) continue;
+    const key = roundKey(plan.roundId, evidence.stepId);
+    if (completed.has(key)) continue;
+    completed.set(key, {
+      result: evidence.result,
+      source: 'journal',
+      executedAt: evidence.executedAt
+    });
+  }
   return completed;
 }
 
@@ -204,15 +239,21 @@ export function splitPlanSteps(
  * 路径可核对），直达续跑会变成死代码。所以这里只挡**结局未知**的条目：
  * - 结局已知（报告 completed 或事件 step.completed）→ 本轮不重跑，无需再核对；
  * - 结局未知且路径核对为 applied → 允许（这一步会被重跑，路径还在说明没写坏）；
+ * - 派发意图核对为「未发现写入」（retrySafe）→ 允许重试；
  * - 结局未知又无路径可核对 → 挡住，交回重规划让模型看现状。
- * 路径消失（missing）永远挡住，由调用方另有一条判定。
+ * 非意图类条目的路径消失（missing）仍然挡住；派发意图核对为「未发现写入」
+ * 的 missing 带 `retrySafe`，由调用方放行重试。
  */
 export function unknownSideEffects(
-  entries: readonly { roundId?: string; stepId: string; status: string }[],
+  entries: readonly { roundId?: string; stepId: string; status: string; retrySafe?: boolean }[],
   completed: ReadonlyMap<string, CompletedStep>
 ): string[] {
   return entries
-    .filter(entry => entry.status !== 'applied' && !completed.has(sideEffectKey(entry)))
+    .filter(entry =>
+      entry.status !== 'applied' &&
+      entry.retrySafe !== true &&
+      !completed.has(sideEffectKey(entry))
+    )
     .map(entry => `${entry.stepId}（${entry.status}）`);
 }
 
@@ -226,11 +267,6 @@ export function decideContinuation(input: ContinuationInput): ContinuationVerdic
     reasons.push(RECOVERY_BLOCKERS[recovery.status] ?? `恢复结论为 ${recovery.status}`);
   }
 
-  const ledger = recovery?.ledger;
-  if (ledger && ledger.missing > 0) {
-    reasons.push(`${String(ledger.missing)} 个记录过的改动文件已不存在，需要重规划补做`);
-  }
-
   const plan = input.plan;
   if (!plan) reasons.push('任务没有当前计划可续跑');
   else {
@@ -242,12 +278,29 @@ export function decideContinuation(input: ContinuationInput): ContinuationVerdic
   }
 
   // 账本缺口要在拿到 completed 证据表之后判：同一份「无路径可核对」的条目，
-  // 结局已知就不是缺口，未知才是。
-  const completed = plan ? collectCompletedSteps({ plan, reports: input.reports, events: input.events }) : null;
+  // 结局已知就不是缺口，未知才是。missing 也一样——已完成步骤的文件后来被
+  // 后续步骤删掉/挪走，不能再把那条已完成记录当成「需要补做」。
+  const completed = plan
+    ? collectCompletedSteps({
+        plan,
+        reports: input.reports,
+        events: input.events,
+        journalCompleted: recovery?.journal?.completed
+      })
+    : null;
+  const ledger = recovery?.ledger;
+  const blockingMissing = ledger?.entries.filter(entry =>
+    entry.status === 'missing' &&
+    entry.retrySafe !== true &&
+    !completed?.has(sideEffectKey(entry))
+  ).length ?? 0;
+  if (blockingMissing > 0) {
+    reasons.push(`${String(blockingMissing)} 个记录过的改动文件已不存在，需要重规划补做`);
+  }
   if (plan && completed && ledger) {
     const blocked = unknownSideEffects(ledger.entries, completed);
     if (blocked.length > 0) {
-      reasons.push(`${String(blocked.length)} 个写操作结局未知且无路径可核对：${blocked.slice(0, 3).join('、')}`);
+      reasons.push(`${String(blocked.length)} 个写操作结局未核对：${blocked.slice(0, 3).join('、')}`);
     }
   }
 
@@ -275,6 +328,37 @@ export function decideContinuation(input: ContinuationInput): ContinuationVerdic
       executedAt: completed.get(roundKey(plan.roundId, stepId))?.executedAt ?? 0
     })),
     completed,
+    journalCompletedStepIds: [...new Set(
+      (recovery?.journal?.completed ?? [])
+        .filter(evidence => journalStepMatchesPlan(
+          {
+            taskId: evidence.taskId,
+            startedAt: evidence.executedAt,
+            ...(evidence.roundId ? { roundId: evidence.roundId } : {}),
+            ...(evidence.planId ? { planId: evidence.planId } : {})
+          },
+          plan
+        ))
+        .map(evidence => evidence.stepId)
+    )],
+    journalRetrySafeStepIds: [...new Set(
+      (ledger?.entries ?? [])
+        .filter(entry =>
+          entry.retrySafe === true &&
+          (!entry.roundId || entry.roundId === plan.roundId) &&
+          plan.plan.steps.some(step => step.id === entry.stepId)
+        )
+        .map(entry => entry.stepId)
+    )],
+    journalIntentStepIds: [...new Set(
+      (recovery?.journal?.steps ?? [])
+        .filter(step =>
+          step.status !== 'COMPLETED' &&
+          journalStepMatchesPlan(step, plan) &&
+          !completed.has(roundKey(plan.roundId, step.stepId))
+        )
+        .map(step => step.stepId)
+    )],
     ...(recovery?.checkpointId ? { checkpointId: recovery.checkpointId } : {}),
     ...(recovery?.contextId ? { contextId: recovery.contextId } : {}),
     ...(recovery?.pointerSource ? { pointerSource: recovery.pointerSource } : {}),

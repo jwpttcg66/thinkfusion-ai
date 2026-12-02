@@ -57,7 +57,19 @@ Qoder CLI 1.1.104 原生 `--resume` 已保存并复用 session id。真机任务
 复跑 `npm test` 通过；摘要放大失败样本 `8f0a0d9b-ce21-4966-928f-1188216f67c8` 两次拒绝
 替换指针。全量 `verify` 1083/1083，见
 [SM-04 验收](verification/reports/single-model/sm-04-20261203/README.md)。
-SM-05 持久化恢复、SM-06 联合验收尚未开工；SM-07 按用户 2026-12-03 要求跳过。
+SM-05「持久化及恢复」已 `IMPLEMENTED / TESTED / VERIFIED（2026-12-03 真机）`：
+Runtime journal 按任务/轮次/计划/步骤/调用记录派发意图与实际授权；恢复时用执行报告、
+事件与 journal 对账，文件有明确预期时核对内容 hash，`COMPLETED` 结果直接复用，
+`RUNNING + hash 一致` 按完成采纳，文件不存在/仍是写前版本标可安全重试；
+hash 不一致或不可核对则挡住自动续跑。真机覆盖暂停后检查点续跑（step-1 `step.reused`
+不重跑）、取消长命令后迟到报告不改 `cancelled`、执行中 SIGKILL 后 `interrupted`、
+暂停后 SIGKILL 仍 `paused` 并续跑；固定 `cli:qoder`，工作流任务成员只记
+`["cli:qoder"]`，网页源为空。定向恢复测试 56/56、源归属守卫 28/28、全量
+`verify` 1094/1094，见
+[SM-05 验收](verification/reports/single-model/sm-05-20261203/README.md)。
+已知限制：崩溃时在途 shell 由独立进程组启动，SIGKILL 不保证回收，可能继续写盘；
+恢复不会直达续跑或宣称副作用已停止，但重启回收进程组尚未实现。
+SM-06 长任务联合验收尚未完成；SM-07 按用户 2026-12-03 要求跳过。
 
 2026-12-02 补充「单模型收尾与停住后的玩家选项」：计划级必需独立审核缺口在单模型任务里
 不再直接落 `blocked`，而是转到 `awaiting_approval`，让用户看到风险后自己确认；非单模型
@@ -80,9 +92,10 @@ Harness 的提问方式，先给可执行选项（确认现成计划 / 继续任
 | Debate / Plan Review | `IMPLEMENTED / TESTED` | 按需触发；模型选择、收尾和预算受测试约束 |
 | 单模型执行（SM-01） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 任务保存有效策略与实际主源；关闭额外协作、方案模型评审/辩论与执行后模型审核，保留权限、计划校验、本机规则审核、真实测试和执行验证；计划级必需独立审核缺口改为人工确认（`awaiting_approval`），不再直接 `blocked`；真机固定 Qoder CLI 22/22，见 [验收](verification/reports/single-model/sm-01-20261202/README.md) |
 | 单模型执行（SM-02） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 六个场景全部通过：问答 15/15、分析 18/18、计划 17/17、实施 19/19、修复 14/14、暂停恢复取消 16/16；实施场景真实改 `src/value.js` 并跑通编译/运行/测试/诊断，修复场景在 3 轮内停住；Qoder 回答/规划源 `--tools ''`，执行链仍按 `danger-full-access` 映射 `bypass_permissions`；全量 `verify` 1072/1072，见 [验收](verification/reports/single-model/sm-02-20261202/README.md) |
+| 单模型执行（SM-05） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-03 真机）` | Runtime journal 记录任务/轮次/计划/步骤/调用身份与授权；内容 hash 对账、结果复用、可安全重试与阻塞口径分开；暂停续跑不重做已完成步骤，取消/崩溃不漂移终态；工作流入口单模型只记 `cli:qoder`。真机四段通过，定向 56/56、全量 `verify` 1094/1094；崩溃后在途 shell 的进程组回收仍是已知限制，见 [验收](verification/reports/single-model/sm-05-20261203/README.md) |
 | 单模型收尾与停住选项 | `IMPLEMENTED / TESTED / VERIFIED（停住选项真机）` | 执行后模型评审缺失只记录、不阻塞；停住结论带真实原因与目标物栏；停住卡提供确认现成计划 / 继续任务 / 先追加预算 + 自由输入。原 `2c913604` 任务在默认 `agent-store.json` 中只剩会话事件（任务记录已被此前的实例覆盖），无法重跑；改用新任务 `b0d54dca-28d5-4ab0-9f34-41cbe726916b` 验证 `paused` → 选项「继续任务」→ `planning`，`blocked` 现成计划审批由 `test:single-model` 覆盖。详见 [验收](verification/reports/single-model/final-conclusion-20261202/README.md) |
 | Global Memory | `IMPLEMENTED / TESTED / VERIFIED` | 存储、注入、治理已接线；历史 M2/M3 证据在 [verification/evidence/global-memory](verification/evidence/global-memory) |
-| 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；默认关闭，优先级为 env > `context-manager.json` > 默认值 |
+| 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；Runtime journal 记录派发意图/实际授权，文件内容 hash 只在有明确预期时核对，完成结果可复用，未知副作用挡住直达续跑；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；崩溃后在途独立进程组可能继续写盘，恢复按未知处理但不宣称已停止；默认关闭，优先级为 env > `context-manager.json` > 默认值 |
 | macOS Computer Use | `IMPLEMENTED / TESTED / VERIFIED` | 支持范围与锁屏限制见 [实现说明](features/computer-use/IMPLEMENTATION.md) |
 | 发布与运维 | `PARTIAL` | 有打包/备份/回滚流程；签名和公证未执行 |
 | 统一工作入口（自动 / 分析 / 计划 / 实施） | `PARTIAL / IMPLEMENTED / TESTED / VERIFIED（计划档真机）` | T0 契约、ADR 与 [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md) 已完成；四档输入与会话级计划产物已接线。计划档不建 Goal/Task/Execution、不写项目，只读扫描后停在会话里；失败保留原始输出。`requestMode`/`WorkTurnDecision` 逐轮最终决定仍未实现，当前计划档由旧字段 `taskKindOverride: 'plan'` 兼容接入。 |

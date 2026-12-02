@@ -219,6 +219,20 @@ export interface ContextOwnerFile {
  */
 export type SideEffectStatus = 'applied' | 'missing' | 'needs_reconciliation';
 
+/**
+ * 一条路径核对项。
+ *
+ * 只记路径存不存在不够：`fs.writeFile` 可能写成功但结果没落库，路径在、
+ * 内容却不对。`sha256` 是派发/报告当时记录的目标内容 hash，恢复时按它核对
+ * 真正写出的字节；`previousSha256` 是改文件前的版本，用来判断「这一步还没动手」。
+ */
+export interface SideEffectCheck {
+  path: string;
+  expectation: 'present' | 'absent';
+  sha256?: string;
+  previousSha256?: string;
+}
+
 export interface SideEffectEntry {
   stepId: string;
   /**
@@ -230,6 +244,19 @@ export interface SideEffectEntry {
   paths: string[];
   status: SideEffectStatus;
   detail: string;
+  /** 逐路径核对条件；缺省时按 `paths` 全部存在处理（兼容旧账本）。 */
+  checks?: SideEffectCheck[];
+  /**
+   * 这条记录只来自 Runtime 的派发意图，主进程还没看到 step.started。
+   * 用它把「派发前崩溃、可以安全重试」和「工具已执行、结果未知」分开。
+   */
+  intent?: boolean;
+  /** 核对结果：文件内容 hash 与记录一致（不是只看路径存在）。 */
+  contentChecked?: boolean;
+  /** 恢复时实际读到的文件 hash；读不到时不写。 */
+  observedSha256?: string;
+  /** 确定没有副作用、可以安全重试（只对未派发/未改动文件的意图成立）。 */
+  retrySafe?: boolean;
 }
 
 export interface SideEffectLedger {
@@ -332,6 +359,15 @@ export interface ContextEventPayload {
     pendingStepIds?: string[];
     /** 判定理由；replan 时是「为什么不续跑」。 */
     reasons?: string[];
+    /**
+     * Runtime journal 参与本轮恢复的证据：哪些步骤的结果/内容 hash 已经
+     * 证明完成、哪些意图可以安全重试、哪些还只是派发意图。
+     */
+    journal?: {
+      completedStepIds: string[];
+      retrySafeStepIds: string[];
+      intentStepIds: string[];
+    };
   };
 }
 

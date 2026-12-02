@@ -121,6 +121,100 @@ test('检查点：runId 不匹配不恢复；归档被篡改标 stale', async ()
   }
 });
 
+test('F04 摘要 hash 不一致/归档失败：拒绝提交，不写 Journal 指针', async () => {
+  const dir = tempDir();
+  try {
+    const store = new ContextCheckpointStore({ baseDir: dir, now: () => 2 });
+    const archive = new ContextArchiveStore(dir);
+    const calls = [];
+    const journal = { commitContextCheckpoint: input => calls.push(input) };
+    const badSummary = { ...checkpoint, summaryHash: '0'.repeat(64) };
+    await assert.rejects(
+      () => commitContextCheckpoint({
+        owner, runId: 'r1', contextId: 'ctx1', checkpoint: badSummary, sourceEvents: []
+      }, { store, archive, journal }),
+      /摘要 hash/
+    );
+    assert.equal(calls.length, 0);
+    assert.equal(await store.find(owner, 'cp1'), null);
+
+    const brokenArchive = {
+      write: async () => { throw new Error('archive failed'); },
+      verify: async () => true
+    };
+    await assert.rejects(
+      () => commitContextCheckpoint({
+        owner, runId: 'r1', contextId: 'ctx1', checkpoint,
+        sourceEvents: [{ eventId: 'e1' }, { eventId: 'e2' }]
+      }, { store, archive: brokenArchive, journal }),
+      /archive failed/
+    );
+    assert.equal(calls.length, 0, '归档没写成功不能推进指针');
+    assert.equal(await store.find(owner, 'cp1'), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('F04 Journal 提交失败：检查点文件不是活动检查点，恢复拿不到指针', async () => {
+  const dir = tempDir();
+  try {
+    const store = new ContextCheckpointStore({ baseDir: dir, now: () => 2 });
+    const archive = new ContextArchiveStore(dir);
+    const journal = {
+      commitContextCheckpoint: () => { throw new Error('journal failed'); }
+    };
+    await assert.rejects(
+      () => commitContextCheckpoint({
+        owner, runId: 'r1', contextId: 'ctx1', checkpoint,
+        sourceEvents: [{ eventId: 'e1' }, { eventId: 'e2' }]
+      }, { store, archive, journal }),
+      /journal failed/
+    );
+    assert.ok(await store.find(owner, 'cp1'), '检查点文件可以留在 prepared');
+    const recovered = await recoverContext({
+      owner, runId: 'r1', pointer: null
+    }, { store, archive });
+    assert.equal(recovered, null, '没有 Journal 指针就不是活动检查点');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('F04 Journal 已提交但校验失败：恢复判 stale，不返回半可用摘要', async () => {
+  const dir = tempDir();
+  try {
+    const store = new ContextCheckpointStore({ baseDir: dir, now: () => 2 });
+    const archive = new ContextArchiveStore(dir);
+    const journal = {
+      commitContextCheckpoint: () => {
+        // 模拟 Journal 已经提交之后检查点文件被写坏：提交事务的校验必须发现，
+        // 恢复也必须判 stale，不能拿半份摘要继续。
+        const file = store.ownerFile(owner);
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        parsed.checkpoints[0].summaryHash = '0'.repeat(64);
+        fs.writeFileSync(file, JSON.stringify(parsed), 'utf8');
+      }
+    };
+    await assert.rejects(
+      () => commitContextCheckpoint({
+        owner, runId: 'r1', contextId: 'ctx1', checkpoint,
+        sourceEvents: [{ eventId: 'e1' }, { eventId: 'e2' }]
+      }, { store, archive, journal }),
+      /hash 不一致/
+    );
+    await assert.rejects(
+      () => recoverContext({
+        owner, runId: 'r1',
+        pointer: { contextId: 'ctx1', checkpointId: 'cp1', activeRunId: 'r1' }
+      }, { store, archive }),
+      error => error instanceof ContextCheckpointStaleError
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('AgentStore.commitContextCheckpoint 一次持久化更新指针与事件', () => {
   const dir = tempDir();
   try {

@@ -9,55 +9,32 @@
  * 暂停与恢复必须共用 `collectReportedAndInFlightSideEffects`：两侧算出的
  * needs_reconciliation 不一样时，检查点写着「有缺口」、续跑门槛却按「无缺口」放行。
  *
- * 没有记录内容 hash，所以 `applied` 不声称「文件内容与当时一致」。
+ * 报告/事件/journal 只要带了目标内容 hash，恢复时就必须核对真实文件内容；
+ * 没有 hash 的条目可以按路径核对，但 `contentChecked=false`，不声称内容一致。
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import type { AgentEvent, ExecutionReport, StepResult } from '../../../shared/contracts';
 import type {
+  SideEffectCheck,
   SideEffectEntry,
   SideEffectLedger
 } from '../../../shared/context';
+import type { AgentJournalStep } from './agent-journal';
+import {
+  checksForTool,
+  OPAQUE_WRITE_TOOLS,
+  PATH_WRITE_TOOLS,
+  pathsFromArgs,
+  sideEffectKey
+} from './side-effect-expectations';
 
-const PATH_KEYS = ['path', 'file', 'filePath', 'target', 'from', 'to', 'source', 'destination'] as const;
-const PATH_LIST_KEYS = ['paths', 'files', 'changedPaths'] as const;
-
-const PATH_WRITE_TOOLS = new Set([
-  'fs.mkdir', 'fs.writeFile', 'fs.edit', 'fs.remove', 'fs.move', 'fs.copy',
-  'fs.applyPatch', 'fs.revert', 'archive.extract', 'archive.create',
-  'image.resize', 'screen.capture'
-]);
-
-const OPAQUE_WRITE_TOOLS = new Set([
-  'test.run', 'shell.run', 'code.run', 'agent.exec', 'term.send',
-  'git.stash', 'git.branch', 'git.worktree', 'clipboard.write'
-]);
-
-function pathsFromArgs(args: Record<string, unknown> = {}): string[] {
-  const found: string[] = [];
-  for (const key of PATH_KEYS) {
-    const value = args[key];
-    if (typeof value === 'string' && value.trim()) found.push(value.trim());
-  }
-  for (const key of PATH_LIST_KEYS) {
-    const value = args[key];
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (typeof item === 'string' && item.trim()) found.push(item.trim());
-      }
-    }
-  }
-  return [...new Set(found)];
-}
+export { sideEffectKey } from './side-effect-expectations';
 
 function pathsOf(result: StepResult): string[] {
   return pathsFromArgs(result.args ?? {});
-}
-
-/** 核对项的身份：同一个 stepId 每轮都会重新出现，必须带轮次才唯一。 */
-export function sideEffectKey(entry: { roundId?: string; stepId: string }): string {
-  return `${entry.roundId ?? ''}:${entry.stepId}`;
 }
 
 /**
@@ -75,7 +52,13 @@ export function collectInFlightSideEffects(
   events: readonly AgentEvent[],
   reported?: readonly SideEffectEntry[]
 ): SideEffectEntry[] {
-  const started = new Map<string, { stepId: string; roundId: string; tool: string; paths: string[] }>();
+  const started = new Map<string, {
+    stepId: string;
+    roundId: string;
+    tool: string;
+    args: Record<string, unknown>;
+    paths: string[];
+  }>();
   const keyOf = (event: { roundId?: string; stepId: string }) => `${event.roundId ?? ''}:${event.stepId}`;
 
   for (const event of events) {
@@ -86,6 +69,7 @@ export function collectInFlightSideEffects(
       stepId: event.stepId,
       roundId: event.roundId ?? '',
       tool,
+      args: event.args ?? {},
       paths: pathsFromArgs(event.args)
     });
   }
@@ -99,7 +83,11 @@ export function collectInFlightSideEffects(
       ...(item.roundId ? { roundId: item.roundId } : {}),
       tool: item.tool,
       paths: item.paths,
+      ...(checksForTool(item.tool, item.args).length > 0
+        ? { checks: checksForTool(item.tool, item.args) }
+        : {}),
       status: 'needs_reconciliation' as const,
+      intent: false,
       detail: item.paths.length > 0
         ? '暂停或中断时这一步在途、报告未落；它记录的路径必须人工核对'
         : '暂停或中断时这一步在途、报告未落，也没有可核对路径'
@@ -115,9 +103,51 @@ export function collectInFlightSideEffects(
 export function collectReportedAndInFlightSideEffects(input: {
   reports: readonly ExecutionReport[];
   events: readonly AgentEvent[];
+  /**
+   * Runtime journal 里的派发意图/失败行。只补主事件流看不到的窗口：
+   * 同一 roundId+stepId 已经有报告或 step.started 时以主 Journal 为准。
+   */
+  journalSteps?: readonly AgentJournalStep[];
 }): SideEffectEntry[] {
   const entries = collectSideEffects(input.reports);
-  return [...entries, ...collectInFlightSideEffects(input.events, entries)];
+  const merged = [...entries, ...collectInFlightSideEffects(input.events, entries)];
+  if (!input.journalSteps || input.journalSteps.length === 0) return merged;
+  const known = new Set(merged.map(sideEffectKey));
+  const fromJournal = collectJournalSideEffects(input.journalSteps)
+    .filter(entry => !known.has(sideEffectKey(entry)));
+  return [...merged, ...fromJournal];
+}
+
+/**
+ * Runtime journal 的 RUNNING/FAILED 行翻译成待核对项。
+ *
+ * COMPLETED 行是「结果已落库」的证据，不是缺口；它由 `completedFromJournal`
+ * 采纳为完成步骤。RUNNING 行只记了意图和参数，恢复时能核对多少就说多少：
+ * 内容 hash 一致才算内容已核对，路径仍不存在/仍是写前版本才可以安全重试。
+ */
+export function collectJournalSideEffects(
+  steps: readonly AgentJournalStep[]
+): SideEffectEntry[] {
+  return steps
+    .filter(step => step.status !== 'COMPLETED')
+    .map(step => {
+      const paths = pathsFromArgs(step.args);
+      const checks = checksForTool(step.tool, step.args, step.result);
+      return {
+        stepId: step.stepId,
+        ...(step.roundId ? { roundId: step.roundId } : {}),
+        tool: step.tool,
+        paths,
+        ...(checks.length > 0 ? { checks } : {}),
+        status: 'needs_reconciliation' as const,
+        intent: true,
+        detail: step.status === 'FAILED'
+          ? 'Runtime 记录了失败；失败不等于没写过文件，恢复前核对路径与内容'
+          : paths.length > 0
+            ? 'Runtime 已落派发意图，但主进程没有收到结果；恢复时核对路径与内容'
+            : 'Runtime 已落派发意图，但没有可核对路径；结果未知，需人工核对'
+      };
+    });
 }
 
 /** 从全部轮次报告提取待核对项；同一 step 只保留一条。 */
@@ -142,14 +172,25 @@ export function collectSideEffects(reports: readonly ExecutionReport[]): SideEff
       if (result.status === 'skipped' && !result.reusedFrom) continue;
 
       const key = `${report.roundId}:${result.stepId}`;
+      // 已报告完成/复用的步骤按路径核对即可：后续步骤可能合法地改同一个文件，
+      // 拿它当时的 hash 对最终工作区会把「已完成」误判成「写坏了」。
+      // 结果未知的失败/在途步骤才需要内容 hash 核对。
+      const withContentHash = result.status !== 'completed' && result.status !== 'skipped';
+      const checks = checksForTool(
+        tool,
+        result.args ?? {},
+        withContentHash ? result.result : undefined,
+        { contentHash: withContentHash }
+      );
       entries.set(key, {
         stepId: result.stepId,
         roundId: report.roundId,
         tool,
         paths,
-        // 报告只能说明「这一步写过这些路径」，内容是否仍是当时的版本没有 hash 可证，
-        // 所以初始一律 needs_reconciliation，由 reconcileSideEffects 按路径是否还在
-        // 落成 applied / missing。
+        ...(checks.length > 0 ? { checks } : {}),
+        // 报告只能说明「这一步写过这些路径」。结局未知的条目会带内容 hash；
+        // 已完成条目只按路径核对，避免后续步骤改同一文件造成假缺口。
+        // 初始一律 needs_reconciliation，由 reconcileSideEffects 落成 applied / missing。
         status: 'needs_reconciliation' as const,
         detail: paths.length > 0
           ? (result.status === 'completed'
@@ -170,6 +211,7 @@ export function collectSideEffects(reports: readonly ExecutionReport[]): SideEff
         roundId: report.roundId,
         tool: 'report',
         paths: [...new Set(changed)],
+        checks: [...new Set(changed)].map(path => ({ path, expectation: 'present' as const })),
         status: 'needs_reconciliation',
         detail: '执行报告记录的改动文件，恢复时核对是否仍存在'
       });
@@ -186,6 +228,8 @@ export interface ReconcileSideEffectsOptions {
   workspaceRoot?: string;
   /** 测试注入；默认读取文件系统。 */
   exists?: (absolutePath: string) => Promise<boolean>;
+  /** 测试注入；默认读取文件并算 sha256。读不到返回 null。 */
+  hashOf?: (absolutePath: string) => Promise<string | null>;
 }
 
 function resolvePath(workspaceRoot: string | undefined, file: string): string {
@@ -201,34 +245,131 @@ async function defaultExists(absolutePath: string): Promise<boolean> {
   }
 }
 
+async function defaultHashOf(absolutePath: string): Promise<string | null> {
+  try {
+    const buffer = await fs.readFile(absolutePath);
+    return createHash('sha256').update(buffer).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+function checksOf(entry: SideEffectEntry): SideEffectCheck[] {
+  if (entry.checks && entry.checks.length > 0) return entry.checks;
+  return entry.paths.map(path => ({ path, expectation: 'present' as const }));
+}
+
 /**
- * 按报告核对副作用。不改文件、不重做写操作；失败也不抛给调用方，
+ * 按报告/事件/journal 核对副作用。不改文件、不重做写操作；失败也不抛给调用方，
  * 返回 `needs_reconciliation` 让恢复流程要求人工确认。
+ *
+ * 关键区别：
+ * - 报告/事件里的写操作：路径存在即可 `applied`，没有 hash 就不声称内容一致；
+ * - journal 意图：只有 hash 对上才算内容已核对；路径不存在/仍是写前版本才可安全重试；
+ * - 删除：路径应当消失；删除意图与现状一致也不能直接当成「这一步删的」。
  */
 export async function reconcileSideEffects(
   entries: readonly SideEffectEntry[],
   options: ReconcileSideEffectsOptions = {}
 ): Promise<SideEffectLedger> {
   const exists = options.exists ?? defaultExists;
+  const hashOf = options.hashOf ?? defaultHashOf;
   const checked: SideEffectEntry[] = [];
   for (const entry of entries) {
-    if (entry.paths.length === 0) {
+    const checks = checksOf(entry);
+    if (checks.length === 0) {
       checked.push({ ...entry, status: 'needs_reconciliation' });
       continue;
     }
-    let allPresent = true;
-    for (const file of entry.paths) {
-      if (!(await exists(resolvePath(options.workspaceRoot, file)))) {
-        allPresent = false;
-        break;
+
+    let expectedMissing = false;
+    let absentButPresent = false;
+    let hashMismatch = false;
+    let hashExpected = 0;
+    let hashChecked = 0;
+    let uncheckedPresent = false;
+    let observedSha256: string | undefined;
+    let retrySafe = entry.retrySafe === true;
+    let onlyAbsentChecks = true;
+
+    for (const check of checks) {
+      const absolute = resolvePath(options.workspaceRoot, check.path);
+      const present = await exists(absolute);
+      if (check.expectation === 'absent') {
+        if (present) absentButPresent = true;
+        continue;
+      }
+      onlyAbsentChecks = false;
+      if (!present) {
+        expectedMissing = true;
+        continue;
+      }
+      if (check.sha256) {
+        hashExpected += 1;
+        const actual = await hashOf(absolute);
+        if (actual) observedSha256 = actual;
+        if (actual && actual === check.sha256) hashChecked += 1;
+        else hashMismatch = true;
+      } else if (check.previousSha256) {
+        const actual = await hashOf(absolute);
+        if (actual) observedSha256 = actual;
+        if (actual && actual === check.previousSha256) {
+          // 文件仍是写前版本：这一步没有改动它。只有派发意图能据此判定可重试；
+          // 报告/事件已经说明工具跑过，不能拿写前 hash 反推「没执行」。
+          if (entry.intent) retrySafe = true;
+          else uncheckedPresent = true;
+        } else {
+          hashMismatch = true;
+        }
+      } else {
+        uncheckedPresent = true;
       }
     }
+
+    const contentChecked = hashExpected > 0 && hashChecked === hashExpected;
+    let status: SideEffectEntry['status'];
+    let detail: string;
+    let nextRetrySafe = retrySafe;
+
+    if (hashMismatch || absentButPresent) {
+      status = 'needs_reconciliation';
+      nextRetrySafe = false;
+      detail = hashMismatch
+        ? '路径存在但内容 hash 与记录不一致；不能视为已完成写入'
+        : '记录为应当删除的路径仍然存在；不能视为已完成删除';
+    } else if (expectedMissing) {
+      status = 'missing';
+      if (entry.intent) {
+        nextRetrySafe = true;
+        detail = '派发意图已落库，但目标路径不存在；未发现写入，可安全重试';
+      } else {
+        detail = '记录过的路径在恢复时不存在；不能视为已完成写入';
+      }
+    } else if (entry.intent && retrySafe) {
+      status = 'needs_reconciliation';
+      detail = '文件仍是派发前读取的版本，未发现写入；可安全重试';
+    } else if (entry.intent && onlyAbsentChecks) {
+      status = 'needs_reconciliation';
+      nextRetrySafe = false;
+      detail = '删除意图与现状一致，但无法证明是该步骤删除的；需人工核对';
+    } else if (entry.intent && !contentChecked && uncheckedPresent) {
+      status = 'needs_reconciliation';
+      nextRetrySafe = false;
+      detail = '目标路径存在，但派发意图没有内容 hash；不能按路径存在认定写入完成';
+    } else {
+      status = 'applied';
+      detail = contentChecked
+        ? '文件内容 hash 与记录一致'
+        : '路径存在；未记录内容 hash，不能声称内容一致';
+    }
+
     checked.push({
       ...entry,
-      status: allPresent ? 'applied' : 'missing',
-      detail: allPresent
-        ? '报告记录的路径在恢复时仍然存在；未校验内容 hash'
-        : '报告记录的路径在恢复时不存在；不能视为已完成写入'
+      status,
+      retrySafe: nextRetrySafe,
+      ...(contentChecked ? { contentChecked: true } : {}),
+      ...(observedSha256 ? { observedSha256 } : {}),
+      detail
     });
   }
 

@@ -15,12 +15,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  collectReportedAndInFlightSideEffects,
   collectSideEffects,
   reconcileSideEffects
 } from '../out-test/main/context/recovery/side-effects.js';
+import {
+  completedFromJournal,
+  journalAuthorizationMismatch,
+  normalizeAgentJournalSteps,
+  readAgentJournal
+} from '../out-test/main/context/recovery/agent-journal.js';
 import {
   recoverTaskContext,
   recoveryPromptData
@@ -31,6 +39,10 @@ import { commitContextCheckpoint } from '../out-test/main/context/checkpoint/com
 import { hashContextSummary } from '../out-test/main/context/compaction/summary.js';
 
 const owner = { ownerType: 'agent-task', ownerId: 't1', taskId: 't1', runId: 'r1' };
+
+function sha(text) {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
 
 function report(overrides = {}) {
   return {
@@ -93,6 +105,117 @@ test('副作用核对：存在=applied，缺失=missing，无路径=needs_reconc
   assert.equal(ledger.missing, 1);
   assert.ok(ledger.needsReconciliation >= 1);
   assert.equal(ledger.applied + ledger.missing + ledger.needsReconciliation, ledger.entries.length);
+});
+
+test('写操作核对：内容 hash 不一致不能 applied；删除/移动按目标语义核对', async () => {
+  const withHashes = {
+    ...report(),
+    results: [
+      {
+        stepId: 'w1', tool: 'fs.writeFile', status: 'failed', verified: true, durationMs: 1,
+        args: { path: 'src/a.ts' }, result: { path: 'src/a.ts', sha256: sha('expected') }
+      },
+      {
+        // 已完成报告不按最终文件 hash 核对：后续步骤可能合法地改同一个文件。
+        stepId: 'c1', tool: 'fs.writeFile', status: 'completed', verified: true, durationMs: 1,
+        args: { path: 'src/c.ts' }, result: { path: 'src/c.ts', sha256: sha('expected') }
+      },
+      {
+        stepId: 'r1', tool: 'fs.remove', status: 'completed', verified: true, durationMs: 1,
+        args: { path: 'src/gone.ts' }
+      },
+      {
+        stepId: 'm1', tool: 'fs.move', status: 'completed', verified: true, durationMs: 1,
+        args: { from: 'src/old.ts', to: 'src/new.ts' }
+      }
+    ],
+    verification: { verified: true, reasons: [], changedFiles: 3, changedPaths: [] }
+  };
+  const entries = collectSideEffects([withHashes]);
+  const present = new Set(['/workspace/src/a.ts', '/workspace/src/c.ts', '/workspace/src/new.ts']);
+  const exists = async absolute => present.has(absolute);
+
+  const match = await reconcileSideEffects(entries, {
+    workspaceRoot: '/workspace',
+    exists,
+    hashOf: async absolute => {
+      if (absolute.endsWith('/a.ts')) return sha('expected');
+      if (absolute.endsWith('/c.ts')) return sha('tampered');
+      return null;
+    }
+  });
+  assert.equal(match.entries.find(item => item.stepId === 'w1').status, 'applied');
+  assert.equal(match.entries.find(item => item.stepId === 'w1').contentChecked, true);
+  assert.equal(match.entries.find(item => item.stepId === 'c1').status, 'applied');
+  assert.equal(match.entries.find(item => item.stepId === 'c1').contentChecked, undefined);
+  assert.equal(match.entries.find(item => item.stepId === 'r1').status, 'applied', '删除的目标路径消失才算完成');
+  assert.equal(match.entries.find(item => item.stepId === 'm1').status, 'applied');
+
+  const mismatch = await reconcileSideEffects(entries, {
+    workspaceRoot: '/workspace',
+    exists,
+    hashOf: async absolute => {
+      if (absolute.endsWith('/a.ts')) return sha('tampered');
+      if (absolute.endsWith('/c.ts')) return sha('tampered');
+      return null;
+    }
+  });
+  const write = mismatch.entries.find(item => item.stepId === 'w1');
+  assert.equal(write.status, 'needs_reconciliation', '路径存在但内容不同不能算写完');
+  assert.notEqual(write.contentChecked, true);
+  assert.equal(mismatch.entries.find(item => item.stepId === 'c1').status, 'applied');
+});
+
+test('Runtime journal：内容 hash 证明已完成；不一致/无路径保持待核对；未写入可重试', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-runtime-journal-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'hello', 'utf8');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'tampered', 'utf8');
+    const rows = [
+      {
+        id: 't1:s1:u1', task_id: 't1', step_id: 's1', round_id: 'round-1', plan_id: 'plan-1',
+        tool: 'fs.writeFile', args_json: JSON.stringify({ path: 'a.txt', content: 'hello' }),
+        status: 'RUNNING', started_at: 10
+      },
+      {
+        id: 't1:s2:u2', task_id: 't1', step_id: 's2', round_id: 'round-1', plan_id: 'plan-1',
+        tool: 'fs.writeFile', args_json: JSON.stringify({ path: 'b.txt', content: 'hello' }),
+        status: 'RUNNING', started_at: 20
+      },
+      {
+        id: 't1:s3:u3', task_id: 't1', step_id: 's3', round_id: 'round-1', plan_id: 'plan-1',
+        tool: 'fs.writeFile', args_json: JSON.stringify({ path: 'missing.txt', content: 'x' }),
+        status: 'RUNNING', started_at: 30
+      },
+      {
+        id: 't1:s4:u4', task_id: 't1', step_id: 's4', round_id: 'round-1', plan_id: 'plan-1',
+        tool: 'shell.run', args_json: JSON.stringify({ command: 'echo hi' }),
+        status: 'RUNNING', started_at: 40
+      }
+    ];
+    const file = path.join(dir, 'agent-journal.json');
+    fs.writeFileSync(file, JSON.stringify({ tasks: [], steps: rows, grants: [] }), 'utf8');
+
+    const snapshot = await readAgentJournal(file);
+    assert.equal(snapshot.steps.length, 4);
+    const ledger = await reconcileSideEffects(
+      collectReportedAndInFlightSideEffects({ reports: [], events: [], journalSteps: snapshot.steps }),
+      { workspaceRoot: dir }
+    );
+    const byStep = new Map(ledger.entries.map(entry => [entry.stepId, entry]));
+    assert.equal(byStep.get('s1').status, 'applied');
+    assert.equal(byStep.get('s1').contentChecked, true);
+    assert.equal(byStep.get('s2').status, 'needs_reconciliation');
+    assert.notEqual(byStep.get('s2').contentChecked, true);
+    assert.equal(byStep.get('s3').status, 'missing');
+    assert.equal(byStep.get('s3').retrySafe, true, '文件不存在说明还没写入，可以安全重试');
+    assert.equal(byStep.get('s4').status, 'needs_reconciliation');
+
+    const completed = completedFromJournal(snapshot.steps, ledger);
+    assert.deepEqual(completed.map(item => item.stepId), ['s1']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function writeCheckpoint(dir, sourceEvents, summary, evidenceRefs = []) {
@@ -228,6 +351,86 @@ test('M2-1：任务字段没落全时按事件流重建指针，重建后仍要�
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('恢复时派发权限/源与当前任务不一致：needs_replan，不直接续跑', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-recovery-auth-'));
+  try {
+    const { store, archive } = await writeCheckpoint(dir, [{ eventId: 'e1' }], summary);
+    const task = {
+      taskId: 't1',
+      runId: 'r1',
+      contextId: 'ctx-1',
+      checkpointId: 'cp-1',
+      activeRunId: 'r1',
+      workspaceRoot: '/workspace',
+      title: 't',
+      userPrompt: 'p',
+      status: 'interrupted',
+      permissionPreset: 'read-only',
+      createdAt: 1,
+      updatedAt: 1,
+      maxRounds: 20,
+      maxSteps: 30,
+      timeoutMs: 1000
+    };
+    const result = await recoverTaskContext(task, [], {
+      store,
+      archive,
+      agentJournal: async () => ({
+        steps: normalizeAgentJournalSteps([{
+          id: 't1:s1:u1', task_id: 't1', step_id: 's1',
+          tool: 'fs.writeFile', args_json: JSON.stringify({ path: 'a.ts', content: 'x' }),
+          status: 'RUNNING', permission_preset: 'workspace-write',
+          root_dir: '/workspace', started_at: 2
+        }])
+      })
+    });
+    assert.equal(result.status, 'needs_replan');
+    assert.equal(result.authorization?.ok, false);
+    assert.equal(result.journal?.steps.length, 1);
+    assert.match(recoveryPromptData(result), /授权\/源已变化/);
+
+    // 源也不一致：agent.exec 的 cli 不在任务勾选的源里，不能拿旧意图继续跑。
+    const sourceRows = normalizeAgentJournalSteps([{
+      id: 't1:s2:u2', task_id: 't1', step_id: 's2',
+      tool: 'agent.exec', args_json: JSON.stringify({ cli: 'claude', task: 'x' }),
+      status: 'RUNNING', permission_preset: 'danger-full-access', started_at: 3
+    }]);
+    assert.match(
+      journalAuthorizationMismatch(sourceRows, {
+        permissionPreset: 'danger-full-access',
+        debateAgentIds: ['cli:qoder']
+      }),
+      /不在当前任务选择的源/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Runtime journal 读坏：恢复 blocked，不把未知当没有执行', async () => {
+  const result = await recoverTaskContext({
+    taskId: 't1',
+    runId: 'r1',
+    title: 't',
+    userPrompt: 'p',
+    status: 'interrupted',
+    permissionPreset: 'workspace-write',
+    createdAt: 1,
+    updatedAt: 1,
+    maxRounds: 20,
+    maxSteps: 30,
+    timeoutMs: 1000
+  }, [], {
+    store: {},
+    archive: {},
+    agentJournal: async () => ({ steps: [], reason: 'unreadable', error: 'bad json' })
+  });
+  assert.equal(result.status, 'blocked');
+  assert.ok(result.ledger.entries.some(entry =>
+    entry.tool === 'agent-journal' && entry.status === 'needs_reconciliation'
+  ));
 });
 
 test('归档被篡改：stale，不返回半可用摘要', async () => {
