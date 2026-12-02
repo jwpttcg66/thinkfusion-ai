@@ -34,6 +34,10 @@ write immutable source archive
 Journal 指针提交前失败，旧上下文仍有效；最坏情况是留下未被引用的孤儿归档/检查点。指针提交后发现
 文件或 hash 不匹配，恢复必须标 stale，不能使用半成品。
 
+摘要进入提交事务前必须先构建试算上下文并重新估算 token。试算结果没有实际小于压缩前时，
+不写检查点、不推进 Journal 指针，事件记 `context.compaction.failed`；失败摘要不能靠
+“已生成”就替换旧有效上下文。
+
 ## 3. 恢复与保留
 
 - `recoverContext()` 只接受匹配的 owner、runId、Journal 活动指针、摘要 hash 和来源归档。

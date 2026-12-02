@@ -14,6 +14,12 @@ export interface ContextManagerSwitch {
   reason: string;
 }
 
+export interface ContextManagerTuning {
+  triggerAfter?: number;
+  retainRecent?: number;
+  maxToolResultChars?: number;
+}
+
 export function normalizeContextManagerConfig(raw: unknown): boolean | null {
   if (!raw || typeof raw !== 'object') return null;
   const enabled = (raw as { enabled?: unknown }).enabled;
@@ -40,4 +46,24 @@ export function resolveContextManagerSwitch(input: {
     };
   }
   return { enabled: false, source: 'default', reason: '默认关闭' };
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * 可调的压缩边界只从配置文件读取；环境变量只管开关，不顺手覆盖容量数字。
+ * 数字非法时返回 undefined，由 Manager 用默认值，不把 NaN 传进预算。
+ */
+export function contextManagerTuning(raw: unknown): ContextManagerTuning {
+  if (!raw || typeof raw !== 'object') return {};
+  const config = raw as Record<string, unknown>;
+  return {
+    ...(positiveInt(config.triggerAfter) ? { triggerAfter: positiveInt(config.triggerAfter) } : {}),
+    ...(positiveInt(config.retainRecent) ? { retainRecent: positiveInt(config.retainRecent) } : {}),
+    ...(positiveInt(config.maxToolResultChars)
+      ? { maxToolResultChars: positiveInt(config.maxToolResultChars) }
+      : {})
+  };
 }

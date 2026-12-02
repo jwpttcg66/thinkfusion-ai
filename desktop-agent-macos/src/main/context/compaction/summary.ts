@@ -110,7 +110,7 @@ export function validateContextSummary(
     }
   }
 
-  for (const key of ['constraints', 'openIssues', 'nextActions', 'risks', 'stopConditions']) {
+  for (const key of ['constraints', 'assumptions', 'openIssues', 'nextActions', 'risks', 'stopConditions']) {
     const value = raw[key];
     if (value !== undefined && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) {
       reasons.push(`${key} 不是字符串数组`);

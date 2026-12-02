@@ -67,11 +67,12 @@ export function systemTag(): string {
   return `${os.platform()} ${os.arch()}`;
 }
 
-export function capabilityFingerprint(config: Pick<CliAgentConfig, 'command' | 'args' | 'permissionArgs' | 'interactiveArgs'>): string {
+export function capabilityFingerprint(config: Pick<CliAgentConfig, 'command' | 'args' | 'permissionArgs' | 'interactiveArgs' | 'resumeArgs'>): string {
   const payload = JSON.stringify({
     command: path.basename(config.command),
     args: config.args,
     permissionArgs: config.permissionArgs ?? [],
+    resumeArgs: config.resumeArgs ?? [],
     interactiveArgs: config.interactiveArgs ?? []
   });
   return createHash('sha256').update(payload).digest('hex').slice(0, 16);

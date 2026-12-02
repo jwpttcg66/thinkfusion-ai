@@ -51,6 +51,12 @@ export interface CliAgentConfig {
   /** 权限参数单独列，便于界面说明与按版本调整；同样逐项作为 argv。 */
   permissionArgs?: string[];
   /**
+   * 原生续会话参数；`{sessionId}` 是唯一占位符。没有这一项表示该 CLI
+   * 未核对原生 resume，适配器必须明确报「不支持原生恢复」，不能把重新发问
+   * 当作恢复原会话。
+   */
+  resumeArgs?: string[];
+  /**
    * 除基础变量外，额外透传的环境变量名。
    * 基础变量固定为 HOME / PATH / USER / LOGNAME / SHELL / TMPDIR / LANG / TZ / TERM。
    */

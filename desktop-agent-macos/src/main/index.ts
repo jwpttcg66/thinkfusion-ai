@@ -73,7 +73,11 @@ import {
 } from '../shared/subtask-cycle';
 import { listWorkflows } from '../shared/workflow-registry';
 import { loadPermissionPreset, savePermissionPreset } from './permission-store';
-import { resolveContextManagerSwitch } from '../shared/context-manager-setting';
+import {
+  contextManagerTuning,
+  resolveContextManagerSwitch,
+  type ContextManagerTuning
+} from '../shared/context-manager-setting';
 import { ProviderPlanningAdapter } from './execution/provider-planning-adapter';
 import type { PlanningAdapter } from './adapters/browser/page-driver';
 import { CollaborationModeStore, collaborationModePath } from './collaboration/mode';
@@ -1405,19 +1409,22 @@ function extractTaskMemoryAsync(taskId: string, summary: string): void {
     .catch(() => undefined);
 }
 
-/** LT-P4：优先级 环境变量 > 配置文件 > 默认关闭（见 shared/context-manager-setting）。 */
-function contextManagerEnabled(): boolean {
-  let config: unknown = null;
+function contextManagerConfig(): unknown {
   try {
-    config = JSON.parse(
+    return JSON.parse(
       fs.readFileSync(path.join(app.getPath('userData'), 'context-manager.json'), 'utf8')
     );
   } catch {
     /* 没有配置文件就走默认 */
+    return null;
   }
+}
+
+/** LT-P4：优先级 环境变量 > 配置文件 > 默认关闭（见 shared/context-manager-setting）。 */
+function contextManagerEnabled(): boolean {
   return resolveContextManagerSwitch({
     env: process.env.THINKFUSION_CONTEXT_MANAGER,
-    config
+    config: contextManagerConfig()
   }).enabled;
 }
 /**
@@ -1462,8 +1469,9 @@ async function summarizeContextHistory(input: {
 }): Promise<Awaited<ReturnType<typeof summarizeHistory>>> {
   // 优先用这一问实际使用的模型；找不到就退到任一本地/云端成员。
   // 网页通道不参与：它没有 system/JSON 契约，摘要必须可校验。
-  const agent = extraAgents.find(item =>
-    item.sourceType !== 'web' && (item.modelId === input.modelId || item.id === input.modelId)
+  const agent = [...extraAgents, ...cliAnswerAgents].find(item =>
+    item.sourceType !== 'web' && (item.id === input.modelId
+      || ('modelId' in item && item.modelId === input.modelId))
   );
   if (!agent) {
     throw new Error(`本轮模型 ${input.modelId} 没有可用的 Provider 摘要口，不改用其他未勾选来源`);
@@ -1484,6 +1492,7 @@ async function summarizeContextHistory(input: {
 function contextManagerFor(): DefaultContextManager | null {
   if (!contextManagerEnabled()) return null;
   if (defaultContextManager) return defaultContextManager;
+  const tuning: ContextManagerTuning = contextManagerTuning(contextManagerConfig());
   defaultContextManager = new DefaultContextManager({
     onEvent: ({ type, owner, payload }) => {
       const base = {
@@ -1497,6 +1506,7 @@ function contextManagerFor(): DefaultContextManager | null {
         : { ...base, conversationId: owner.conversationId });
     },
     compaction: {
+      ...tuning,
       summarize: summarizeContextHistory,
       commit: async input => {
         const { store: cps, archive } = checkpointStores();
@@ -1536,6 +1546,7 @@ function contextManagerFor(): DefaultContextManager | null {
             ownerId: input.owner.ownerId,
             modelId: input.modelId,
             inputTokensBefore: input.inputTokensBefore,
+            inputTokensAfter: input.inputTokensAfter,
             sourceEventIdsPreview: checkpoint.sourceEventIdsPreview
           },
           ...(input.owner.ownerType === 'agent-task'

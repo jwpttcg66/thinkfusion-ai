@@ -49,7 +49,15 @@ SM-03「长任务持续推进」已 `IMPLEMENTED / TESTED / VERIFIED（2026-12-0
 [SM-03 验收](verification/reports/single-model/sm-03-20261202/README.md)。
 架构边界同时补记：每个源一个适配器、请求状态不跨源共享，见
 [ARCHITECTURE.md §1.1](../architecture/ARCHITECTURE.md) 与 [ADR 0015](../adr/0015-per-source-adapter-isolation.md)。
-SM-04 上下文与源适配、SM-05 持久化恢复、SM-06 联合验收、SM-07 逐项恢复协作尚未开工。
+SM-04「上下文与源适配」已 `IMPLEMENTED / TESTED / VERIFIED（2026-12-03 真机）`：
+大工具输出在估算/摘要前统一裁剪，未配对工具与用户原话保留；摘要必须试算证明实际缩减，
+放大摘要拒绝提交并保留旧指针；工程上下文保留目标、权限、计划版本、未完成项与失败证据；
+Qoder CLI 1.1.104 原生 `--resume` 已保存并复用 session id。真机任务
+`fe52f2a3-3dfe-4af1-9e98-2b392fc66cf6` 在 `8089 → 7676` 压缩后继续完成，交付五文件并
+复跑 `npm test` 通过；摘要放大失败样本 `8f0a0d9b-ce21-4966-928f-1188216f67c8` 两次拒绝
+替换指针。全量 `verify` 1083/1083，见
+[SM-04 验收](verification/reports/single-model/sm-04-20261203/README.md)。
+SM-05 持久化恢复、SM-06 联合验收尚未开工；SM-07 按用户 2026-12-03 要求跳过。
 
 2026-12-02 补充「单模型收尾与停住后的玩家选项」：计划级必需独立审核缺口在单模型任务里
 不再直接落 `blocked`，而是转到 `awaiting_approval`，让用户看到风险后自己确认；非单模型

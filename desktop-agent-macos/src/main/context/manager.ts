@@ -21,6 +21,7 @@ import { contextOwnerKey } from '../../shared/context';
 import { buildContext, type BuiltContext, type ContextBuildInput } from './builder';
 import { decideBudget, computeContextBudget, type ContextBudgetInput } from './budget';
 import { TokenEstimator } from './estimator';
+import { pruneContextHistory } from './compaction/pruner';
 import {
   providerContextCapability,
   type ProviderContextInput
@@ -56,6 +57,8 @@ export interface ContextManagerOptions {
     triggerAfter?: number;
     /** 最近多少条不压缩；默认 8。 */
     retainRecent?: number;
+    /** 单条工具结果进模型前最多保留的字符数；默认 4000。 */
+    maxToolResultChars?: number;
     summarize: (input: {
       owner: PrepareContextInput['owner'];
       runId: string;
@@ -79,6 +82,8 @@ export interface ContextManagerOptions {
       summaryHash: string;
       modelId: string;
       inputTokensBefore: number;
+      /** 预计提交后的输入估算；用于事件与“必须实际缩减”判定。 */
+      inputTokensAfter: number;
     }) => Promise<{
       checkpointId: string;
       retainedEventIds?: string[];
@@ -113,8 +118,13 @@ export class DefaultContextManager implements ContextManager {
     systemLines: string[];
   }> {
     const extras = this.options.extrasOf?.(input) ?? {};
+    const maxToolResultChars = Math.max(200, this.options.compaction?.maxToolResultChars ?? 4_000);
+    // 先裁剪大输出再估算/摘要：摘要模型不该先吃一遍完整 stdout，再让人去裁剪。
+    const prunedInput = pruneContextHistory(input.history, { maxResultChars: maxToolResultChars });
+    const history = prunedInput.history;
     const buildInput: ContextBuildInput = {
       ...input,
+      history,
       ...(extras.summary ? { summary: extras.summary } : {}),
       ...(extras.memory && extras.memory.length > 0 ? { memory: extras.memory } : {}),
       ...(extras.retainedEventIds ? { retainedEventIds: extras.retainedEventIds } : {})
@@ -150,6 +160,8 @@ export class DefaultContextManager implements ContextManager {
     let decision = decideBudget(budget);
     let compactionStatus: PreparedContext['compactionStatus'] = 'not-needed';
     let checkpointId: string | undefined;
+    let overflow: boolean | undefined;
+    let compactionFailure: string | undefined;
 
     const compaction = this.options.compaction;
     const compactionKey = `${contextOwnerKey(input.owner)}:${input.runId}`;
@@ -162,8 +174,8 @@ export class DefaultContextManager implements ContextManager {
     );
     if (compaction && wantsCompaction) {
       const retainRecent = Math.max(1, compaction.retainRecent ?? 8);
-      const head = input.history.slice(0, Math.max(0, input.history.length - retainRecent));
-      const tail = input.history.slice(Math.max(0, input.history.length - retainRecent));
+      const head = history.slice(0, Math.max(0, history.length - retainRecent));
+      const tail = history.slice(Math.max(0, history.length - retainRecent));
       // 未配对工具调用不压缩：它们的调用/结果还没成对，压掉就查不回去了。
       const paired = (item: ContextHistoryItem) => item.kind !== 'tool' || Boolean(item.toolCallId);
       const compressible = head.filter(paired);
@@ -203,6 +215,24 @@ export class DefaultContextManager implements ContextManager {
               sourceEventIdsPreview: summarized.sourceEventIds.slice(0, 20)
             }
           });
+          const kept = [...unpaired, ...tail];
+          const trial = buildContext({
+            ...buildInput,
+            history: kept,
+            summary: JSON.stringify(summarized.summary),
+            retainedEventIds: kept.map(item => item.eventId)
+          });
+          const trialEstimated = this.estimator.estimateLines(
+            [...trial.systemLines, ...trial.contextLines, trial.question],
+            input.modelId
+          );
+          // 摘要比原历史还长时不能拿它替换：那会把“压缩”做成放大。
+          // 此时不提交检查点，原有效指针保持不变，由调用方决定是否继续。
+          if (trialEstimated >= estimated) {
+            throw new Error(
+              `摘要未实际缩减上下文：压缩前 ${String(estimated)}，压缩后 ${String(trialEstimated)}`
+            );
+          }
           const committed = await compaction.commit({
             owner,
             runId: input.runId,
@@ -212,26 +242,53 @@ export class DefaultContextManager implements ContextManager {
             summary: summarized.summary,
             summaryHash: summarized.summaryHash,
             modelId: summarized.modelId,
-            inputTokensBefore: estimated
+            inputTokensBefore: estimated,
+            inputTokensAfter: trialEstimated
           });
           if (!committed) throw new Error('检查点未提交');
           checkpointId = committed.checkpointId;
-          const kept = [...unpaired, ...tail];
           const tokensBefore = estimated;
-          built = buildContext({
-            ...buildInput,
-            history: kept,
-            summary: JSON.stringify(summarized.summary, null, 2),
-            retainedEventIds: kept.map(item => item.eventId)
-          });
-          estimated = this.estimator.estimateLines(
-            [...built.systemLines, ...built.contextLines, built.question],
-            input.modelId
-          );
+          built = trial;
+          estimated = trialEstimated;
           budget = budgetFor(estimated);
           decision = decideBudget(budget);
           compactionStatus = 'committed';
           this.compactedAt.set(compactionKey, input.history.length);
+          if (decision.level === 'overflow') {
+            const retryMax = Math.max(400, Math.floor(maxToolResultChars / 3));
+            const retry = pruneContextHistory(kept, {
+              maxResultChars: retryMax,
+              clipAssistantMessages: true
+            });
+            built = buildContext({
+              ...buildInput,
+              history: retry.history,
+              summary: JSON.stringify(summarized.summary),
+              retainedEventIds: retry.history.map(item => item.eventId)
+            });
+            estimated = this.estimator.estimateLines(
+              [...built.systemLines, ...built.contextLines, built.question],
+              input.modelId
+            );
+            budget = budgetFor(estimated);
+            decision = decideBudget(budget);
+            if (decision.level === 'overflow') {
+              overflow = true;
+              compactionFailure = `摘要并裁剪后仍超容量：估算 ${String(estimated)}，上限 ${String(decision.inputLimit ?? '未知')}`;
+              compactionStatus = 'failed';
+              this.options.onEvent?.({
+                type: 'context.compaction.failed',
+                owner,
+                runId: input.runId,
+                payload: {
+                  contextId: built.contextId,
+                  ownerType: owner.ownerType,
+                  ownerId: owner.ownerId,
+                  reason: compactionFailure
+                }
+              });
+            }
+          }
           if (!committed.eventPersisted) {
             this.options.onEvent?.({
               type: 'context.compaction.committed',
@@ -251,6 +308,7 @@ export class DefaultContextManager implements ContextManager {
           }
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
+          compactionFailure = reason;
           this.options.onEvent?.({
             type: 'context.compaction.failed',
             owner,
@@ -264,8 +322,39 @@ export class DefaultContextManager implements ContextManager {
           });
           // 摘要失败/校验失败/提交失败：保留未压缩上下文，不阻塞请求。
           compactionStatus = 'failed';
+          if (decision.level === 'overflow') {
+            // 摘要失败但输入已超容量：只做一次确定性裁剪，仍超就停下，
+            // 不能拿「失败后继续用原输入」把超容量请求无限发出去。
+            const retryMax = Math.max(400, Math.floor(maxToolResultChars / 3));
+            const retry = pruneContextHistory(history, {
+              maxResultChars: retryMax,
+              clipAssistantMessages: true
+            });
+            if (retry.pruned > 0) {
+              built = buildContext({
+                ...buildInput,
+                history: retry.history,
+                retainedEventIds: retry.history.map(item => item.eventId)
+              });
+              estimated = this.estimator.estimateLines(
+                [...built.systemLines, ...built.contextLines, built.question],
+                input.modelId
+              );
+              budget = budgetFor(estimated);
+              decision = decideBudget(budget);
+            }
+            if (decision.level === 'overflow') {
+              overflow = true;
+              compactionFailure = `${reason}；裁剪后仍超容量：估算 ${String(estimated)}，上限 ${String(decision.inputLimit ?? '未知')}`;
+            }
+          }
         }
       }
+    }
+
+    if (!compaction && decision.level === 'overflow') {
+      overflow = true;
+      compactionFailure = `上下文超容量且未启用压缩：估算 ${String(estimated)}，上限 ${String(decision.inputLimit ?? '未知')}`;
     }
 
     this.last.set(built.contextId, { built, budget, decision });
@@ -288,7 +377,7 @@ export class DefaultContextManager implements ContextManager {
         runId: input.runId,
         payload: common
       });
-      if (decision.level !== 'normal') {
+      if (decision.level === 'warning' || decision.level === 'compaction' || decision.level === 'overflow') {
         this.options.onEvent({
           type: 'context.budget.warning',
           owner,
@@ -311,7 +400,9 @@ export class DefaultContextManager implements ContextManager {
       evidenceRefs: built.evidenceRefs,
       estimatedTokens: estimated,
       contextWindow: normalized.contextWindow,
-      compactionStatus
+      compactionStatus,
+      ...(overflow ? { overflow } : {}),
+      ...(compactionFailure ? { compactionFailure } : {})
     };
 
     return {

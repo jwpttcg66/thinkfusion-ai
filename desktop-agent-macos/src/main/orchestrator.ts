@@ -921,6 +921,9 @@ export class AgentOrchestrator {
       // 完全权限下是 `off`——那一档已经等于「都允许」，再逐步问是重复确认。
       stepApproval: this.deps.stepApproval?.() ?? approvalPolicyFor(task.permissionPreset).stepApproval
     };
+    if (task.cliSessions && Object.keys(task.cliSessions).length > 0) {
+      grant.cliSessions = { ...task.cliSessions };
+    }
 
     // 外部 CLI 自带工具循环，不能让它直接改主工作区：审批时先建独立
     // Worktree，把路径写进授权。取消/失败保留这棵树，合并是用户的下一个显式动作。
@@ -992,6 +995,7 @@ export class AgentOrchestrator {
     }
 
     this.deps.store.insertReport(report);
+    this.recordCliSessions(task.taskId, report);
     this.emitCycleStage(task.taskId, 'IMPLEMENTATION', 'completed');
     this.emitCycleStage(task.taskId, 'REVIEW', 'started');
     this.deps.emit({ type: 'report.ready', at: Date.now(), taskId: task.taskId, roundId: stored.roundId, report });
@@ -1193,6 +1197,36 @@ export class AgentOrchestrator {
     this.deps.store.updatePlan(input.planId, { approvalStatus: 'rejected' });
     this.tasks.transition(input.taskId, 'cancelled', { error: input.reason ?? '用户拒绝执行计划' });
     this.deps.emit({ type: 'task.cancelled', at: Date.now(), taskId: input.taskId });
+  }
+
+  /**
+   * 把本轮 CLI 自己声明的 session_id 记到任务上。
+   *
+   * 只存 id；凭据仍在 CLI 自己的 HOME 里。下一轮/恢复时才按同一个 cliId
+   * 追加 `--resume <id>`，不会跨任务共享，也不会把重新发问冒充成续会话。
+   */
+  private recordCliSessions(taskId: string, report: ExecutionReport): void {
+    const task = this.tasks.get(taskId);
+    const next = { ...(task.cliSessions ?? {}) };
+    let changed = false;
+    for (const result of report.results) {
+      const raw = result.result as
+        | { cli?: unknown; sessionId?: unknown; result?: { cli?: unknown; sessionId?: unknown } }
+        | null
+        | undefined;
+      const value = raw && typeof raw === 'object' && raw.result && typeof raw.result === 'object'
+        ? raw.result
+        : raw;
+      if (!value || typeof value !== 'object') continue;
+      const cli = typeof value.cli === 'string' ? value.cli : null;
+      const sessionId = typeof value.sessionId === 'string' ? value.sessionId : null;
+      if (!cli || !sessionId) continue;
+      if (next[cli] !== sessionId) {
+        next[cli] = sessionId;
+        changed = true;
+      }
+    }
+    if (changed) this.tasks.patch(taskId, { cliSessions: next });
   }
 
   /**
@@ -3030,18 +3064,62 @@ export class AgentOrchestrator {
       for (const [index, result] of report.results.entries()) {
         const args = result.args as { path?: unknown } | undefined;
         const file = typeof args?.path === 'string' ? ` ${args.path}` : '';
+        const argsText = result.args === undefined ? '' : ` args=${safeContextText(result.args)}`;
+        const resultText = result.result === undefined ? '' : ` result=${safeContextText(result.result)}`;
+        const paired = result.status === 'completed' || result.status === 'failed';
         history.push({
           eventId: `step:${report.roundId}:${result.stepId}`,
           kind: 'tool',
-          text: `${result.tool} ${result.status}${file}${result.error ? ` error=${result.error}` : ''}`,
+          text: `${result.tool} ${result.status}${file}${result.error ? ` error=${result.error}` : ''}${argsText}${resultText}`,
           at: report.createdAt + index,
           roundId: report.roundId,
           stepId: result.stepId,
-          toolCallId: result.stepId
+          // 只有已出结果的调用才配对；运行中的调用不能被压进摘要。
+          ...(paired ? { toolCallId: `${report.roundId}:${result.stepId}` } : {}),
+          sourceRef: `step:${report.roundId}:${result.stepId}`
         });
       }
     }
     return scopeHistory('engineering', history);
+  }
+
+  /**
+   * 压缩后仍要留下的稳定锚点：目标、权限、计划版本、未完成项与失败证据。
+   * 这些是数据，不是给模型加的角色/流程话术。
+   */
+  private taskContextAnchors(taskId: string): string[] {
+    const task = this.tasks.get(taskId);
+    const lines = [
+      `[目标] ${task.userPrompt}`,
+      `[权限] preset=${task.permissionPreset} workspace=${task.workspaceRoot ?? '未记录'}`
+    ];
+    const plan = task.currentPlanId ? this.deps.store.getPlan(task.currentPlanId) : null;
+    if (plan) {
+      lines.push(
+        `[计划] planId=${plan.planId} roundId=${plan.roundId} steps=${String(plan.plan.steps.length)}`
+      );
+    }
+    const report = this.deps.store.reportFor(taskId, task.currentPlanId ?? undefined);
+    if (report) {
+      const byStep = new Map(report.results.map(result => [result.stepId, result]));
+      const unfinished = (plan?.plan.steps ?? [])
+        .filter(step => byStep.get(step.id)?.status !== 'completed')
+        .map(step => `${step.id}:${step.description}`);
+      if (unfinished.length > 0) {
+        lines.push(`[未完成] ${unfinished.join('；')}`);
+      }
+      const failed = report.results
+        .filter(result => result.status === 'failed')
+        .map(result => `${result.stepId}:${result.error ?? result.tool}`);
+      if (failed.length > 0) {
+        lines.push(`[失败证据] ${failed.join('；')}`);
+      }
+      const changed = report.verification?.changedPaths ?? [];
+      if (changed.length > 0) {
+        lines.push(`[已改文件] ${changed.join('；')}`);
+      }
+    }
+    return lines;
   }
 
   /** 只在适配器支持时准备上下文；失败降级为原适配器，不阻塞规划。 */
@@ -3058,18 +3136,34 @@ export class AgentOrchestrator {
         taskId,
         runId,
         question: prompt,
-        context: [],
+        context: this.taskContextAnchors(taskId),
         system: [],
         history: this.taskContextHistory(taskId),
         evidenceRefs: [],
         providerId: meta.providerId,
         modelId: meta.modelId
       });
+      if (prepared.context?.overflow) {
+        throw Object.assign(
+          new Error(prepared.context.compactionFailure ?? '上下文超容量，已停止发送'),
+          { code: 'CONTEXT_OVERFLOW' }
+        );
+      }
       return adapter.withContext({
         system: prepared.systemLines,
         context: prepared.contextLines
       });
     } catch (error) {
+      if ((error as { code?: string }).code === 'CONTEXT_OVERFLOW') {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'error',
+          message: error instanceof Error ? error.message : String(error)
+        });
+        throw error;
+      }
       this.deps.emit({
         type: 'log',
         at: Date.now(),
@@ -4845,6 +4939,16 @@ export class AgentOrchestrator {
         });
       }
     }
+  }
+}
+
+/** 历史里的工具参数/结果只做可回查文本；裁剪由 Context Manager 统一做。 */
+function safeContextText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
   }
 }
 

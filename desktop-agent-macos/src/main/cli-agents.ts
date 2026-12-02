@@ -44,6 +44,9 @@ const DEFAULTS: readonly CliAgentConfig[] = [
     interactiveArgs: [],
     glyph: 'Q',
     permissionArgs: ['--permission-mode', 'accept_edits'],
+    // 2026-12-03 实测：Qoder CLI 1.1.104 支持 --resume/--session-id，
+    // JSON 输出带 session_id；执行链按这个 id 续同一会话。
+    resumeArgs: ['--resume', '{sessionId}'],
     // 2026-11-15 实测（Qoder CLI 1.1.89，macOS）：-p + JSON 输出可用，
     // accept_edits 下能创建文件，退出码 0；permission_denials 为空。
     headless: 'verified',
@@ -58,6 +61,8 @@ const DEFAULTS: readonly CliAgentConfig[] = [
     interactiveArgs: [],
     glyph: 'C',
     permissionArgs: ['--permission-mode', 'acceptEdits'],
+    // 未在 2026-12-03 实测；保留参数形状，能力结论按实际 probe 记录，未测不标通过。
+    resumeArgs: ['--resume', '{sessionId}'],
     // 2026-11-15 实测（Claude Code 2.1.325）：同上；JSON 里的
     // modelUsage.canonicalModel 可能是第三方模型，不能按品牌猜。
     headless: 'verified',
@@ -113,6 +118,9 @@ function load(): CliAgentConfig[] {
         ...(Array.isArray(patch.permissionArgs) && patch.permissionArgs.every(item => typeof item === 'string')
           ? { permissionArgs: patch.permissionArgs }
           : {}),
+        ...(Array.isArray(patch.resumeArgs) && patch.resumeArgs.every(item => typeof item === 'string')
+          ? { resumeArgs: patch.resumeArgs }
+          : {}),
         ...(Array.isArray(patch.interactiveArgs) && patch.interactiveArgs.every(item => typeof item === 'string')
           ? { interactiveArgs: patch.interactiveArgs }
           : {}),
@@ -138,6 +146,7 @@ function save(): void {
       args: item.args,
       answerArgs: item.answerArgs ?? [],
       permissionArgs: item.permissionArgs ?? [],
+      resumeArgs: item.resumeArgs ?? [],
       interactiveArgs: item.interactiveArgs ?? [],
       envAllowlist: item.envAllowlist ?? [],
       ...(item.softwareSource ? { softwareSource: item.softwareSource } : {})

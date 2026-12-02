@@ -12,7 +12,8 @@
 - Memory 是跨会话记忆，Evidence 是本轮可核验材料，Context Summary 是模型输入压缩表示。三者不能互相冒充。
 - 原始问题逐字不改。Memory 只进 system；Web 保持原话，CLI 不伪造 system turn。
 - Provider 上下文窗口/Usage 未知时保留 `null`，不能构造百分比或费用。
-- 摘要生成/校验/提交失败时保留旧上下文，不阻塞原请求。
+- 摘要生成/校验/提交失败时保留旧上下文；只有试算证明实际缩减后才允许切换指针。
+  原输入已超容量时只做一次确定性裁剪，仍超容量就停止发送，不能无限溢出重试。
 
 ## 2. 请求准备链路
 
@@ -27,8 +28,9 @@ owner + current question + scoped history
   → send summary + retained recent history to supported Provider
 ```
 
-Web/CLI 没有可注入的 system/context 时维持各自原请求语义。工程 Provider 规划器和模型池入口可使用
-Context Manager；进入评审前须等本轮并行模型收尾，避免未完成输出与评审并行。
+Web 没有可注入的 system/context 时维持网页原话语义。CLI 不伪造 system turn；规划上下文作为数据
+随提示传入，用户原话不改。工程 Provider 规划器和模型池入口可使用 Context Manager；进入评审前须等
+本轮并行模型收尾，避免未完成输出与评审并行。
 
 ## 3. 检查点与恢复
 
@@ -37,6 +39,8 @@ Context Manager；进入评审前须等本轮并行模型收尾，避免未完�
 3. 恢复按 owner、runId、checkpointId 核验文件、摘要 hash 和来源归档。
 4. 读取执行报告，核对已记录的写路径：存在、缺失、或需要人工核对；“路径仍存在”不声称内容 hash 一致。
 5. 指针不匹配或文件/归档过期时返回 stale，停止自动恢复；摘要永远不是执行事实，不自动重做已完成写操作。
+6. CLI 原生会话只保存 session id，不复制凭据；没有核对 resume 参数的 CLI 必须明确停止，
+   不能把重新发问当作恢复原会话。
 
 存储布局、崩溃窗口和事务顺序见 [CONTEXT_CHECKPOINT_STORAGE.md](../archive/architecture/CONTEXT_CHECKPOINT_STORAGE-2026-11-24.md)。
 

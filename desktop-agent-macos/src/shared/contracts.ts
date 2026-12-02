@@ -1496,6 +1496,8 @@ export interface AgentTask {
   activeRunId?: string;
   /** 暂停/中断/预算/阻塞前状态；恢复时回到这里。 */
   resumeStatus?: TaskStatus;
+  /** CLI 原生会话关联：cliId → 该任务的 session id；只保存 id，不复制凭据。 */
+  cliSessions?: Record<string, string>;
   /** 编码工作流的业务状态；老任务没有这个字段，按 task.status 推导。 */
   codingState?: import('./coding-workflow').CodingState;
   title: string;
@@ -1777,7 +1779,9 @@ export const TaskGrantSchema = z
     maxSteps: z.number().int().min(1).max(30),
     grantVersion: z.number().int().min(1).optional(),
     /** 缺省 `mutating`：老计划、老脚本不带这个字段时按「只问写操作」处理。 */
-    stepApproval: z.enum(STEP_APPROVAL_MODES).optional()
+    stepApproval: z.enum(STEP_APPROVAL_MODES).optional(),
+    /** 已保存的 CLI 原生会话；执行链按 cliId 取 resume id，不跨任务共享。 */
+    cliSessions: z.record(z.string(), z.string()).optional()
   })
   .strict();
 
