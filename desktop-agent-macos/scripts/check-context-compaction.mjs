@@ -9,6 +9,7 @@
  * Run with: npm run test:context-compaction
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 
 import { DefaultContextManager } from '../out-test/main/context/manager.js';
@@ -235,4 +236,16 @@ test('摘要比原文长：不提交检查点，不把压缩做成放大', async
   assert.equal(prepared.context.compactionStatus, 'failed');
   assert.equal(prepared.contextLines.filter(line => line.includes('短 ')).length, 8);
   assert.ok(events.includes('context.compaction.failed'));
+});
+
+test('上下文摘要调用必须进入任务级模型调用账本，不能只留一条摘要事件', () => {
+  const source = fs.readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('async function summarizeContextHistory');
+  const end = source.indexOf('function contextManagerFor', start);
+  assert.ok(start >= 0 && end > start, '找不到 summarizeContextHistory');
+  const body = source.slice(start, end);
+  assert.match(body, /purpose:\s*'context_summary'/);
+  assert.match(body, /recordModelCall\(/);
+  assert.match(body, /ownerType\s*!==\s*'agent-task'/);
+  assert.match(body, /statusOf:/);
 });

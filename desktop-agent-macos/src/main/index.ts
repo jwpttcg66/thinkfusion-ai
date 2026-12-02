@@ -1500,7 +1500,11 @@ async function summarizeContextHistory(input: {
   if (!agent) {
     throw new Error(`本轮模型 ${input.modelId} 没有可用的 Provider 摘要口，不改用其他未勾选来源`);
   }
-  return summarizeHistory(input, {
+  const sourceType = agent.sourceType;
+  if (sourceType === 'web') {
+    throw new Error('网页通道没有可校验的摘要契约，不改用网页会话做上下文摘要');
+  }
+  const run = () => summarizeHistory(input, {
     ask: async ({ prompt, timeoutMs, signal }) => {
       const answer = await agent.ask({
         question: prompt,
@@ -1511,6 +1515,29 @@ async function summarizeContextHistory(input: {
       return answer.text;
     }
   });
+  if (input.owner.ownerType !== 'agent-task') return run();
+  const callId = `context-summary-${randomUUID()}`;
+  return recordModelCall(
+    emit,
+    {
+      taskId: input.owner.taskId,
+      callId,
+      requestId: callId,
+      purpose: 'context_summary',
+      sourceType,
+      modelId: input.modelId,
+      participantId: agent.id
+    },
+    run,
+    {
+      statusOf: error => {
+        if (error instanceof Error && error.name === 'SummaryTimeoutError') return 'timeout';
+        if (error instanceof Error && /取消|abort/i.test(error.message)) return 'cancelled';
+        return 'failed';
+      },
+      describe: result => ({ outputChars: JSON.stringify(result.summary).length })
+    }
+  );
 }
 
 function contextManagerFor(): DefaultContextManager | null {

@@ -11,6 +11,7 @@ import {
   reportDeliveryFacts,
   buildStreamLandmarks,
   buildTaskConversation,
+  deliverablesOfReport,
   memberBodyView,
   protocolDerivation,
   protocolKind,
@@ -456,6 +457,49 @@ test('修复轮长命令不得顶成核心结论；目标物取全轮并集', ()
   assert.equal(conclusion.text, '执行完成，验证通过');
   assert.doesNotMatch(conclusion.text, /httpdemo|RUN_OK|pid=/);
   assert.ok(conclusion.deliverables.some(path => path.includes('go-http-demo/main.go')));
+});
+
+test('读取过的文件不得冒充目标物；写入结果仍去重保留', () => {
+  const deliverables = deliverablesOfReport({
+    status: 'completed',
+    results: [
+      {
+        stepId: 's1',
+        tool: 'fs.readFile',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { path: 'tests/app.test.js' },
+        result: { path: '/work/tests/app.test.js', content: 'test' }
+      },
+      {
+        stepId: 's2',
+        tool: 'fs.stat',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { path: 'package.json' },
+        result: { path: '/work/package.json', size: 10 }
+      },
+      {
+        stepId: 's3',
+        tool: 'fs.writeFile',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { path: 'src/app.js', content: 'export {}' },
+        result: { path: '/work/src/app.js' }
+      }
+    ],
+    verification: {
+      verified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/app.js'],
+      checks: {}
+    }
+  });
+  assert.deepEqual(deliverables, ['src/app.js']);
 });
 
 test('协议计划抽出可读推导：步骤与完成条件', () => {
