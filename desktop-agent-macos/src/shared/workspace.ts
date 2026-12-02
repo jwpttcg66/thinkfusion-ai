@@ -22,7 +22,7 @@ import { classifyIntent, type IntentKind } from './intent';
 
 export type WorkspaceMode = 'knowledge' | 'engineering';
 export type EngineeringTaskKind = 'analysis' | 'execution';
-/** 本轮输入框的显式选择：只分析 / 只做计划 / 实施。 */
+/** 本轮输入框的显式选择：分析 / 只做计划 / 实施。 */
 export type TaskModeOverride = EngineeringTaskKind | 'plan';
 export type DebateMode = 'auto' | 'on' | 'off';
 

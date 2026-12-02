@@ -180,7 +180,7 @@ export function TaskInput(props: {
           <span className="routing-actions">
             {([
               { id: null, label: '自动' },
-              { id: 'analysis', label: '只分析' },
+              { id: 'analysis', label: '分析' },
               { id: 'plan', label: '计划' },
               { id: 'execution', label: '实施' }
             ] as const).map(item => (

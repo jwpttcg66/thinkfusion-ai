@@ -728,7 +728,7 @@ export class ConversationRunner {
           attachmentCount: attachments.length
         })
       : undefined;
-    // 旧知识会话也接受本轮显式「只分析 / 只做计划 / 实施」：统一流程不靠空间
+    // 旧知识会话也接受本轮显式「分析 / 只做计划 / 实施」：统一流程不靠空间
     // 字段决定这一问能不能转分析或实施，用户明确选择优先。
     const overrideRule = !engineeringRule && input.taskKindOverride
       ? routeTask({

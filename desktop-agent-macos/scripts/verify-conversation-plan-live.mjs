@@ -5,7 +5,7 @@
  * 附着同一实例；项目夹具由公共 harness 收尾删除，探针会话也逐条清理。
  *
  * 验收点：
- * - 输入框四档：自动 / 只分析 / 计划 / 实施；
+ * - 输入框四档：自动 / 分析 / 计划 / 实施；
  * - 计划提交后只产出 ConversationPlanArtifact，不建任务、不改项目；
  * - 计划卡显示步骤、风险、验收、回退与「尚未实施」；
  * - 再出一版时旧版标 superseded，版本递增；
@@ -22,19 +22,16 @@ const OUT_DIR = process.env.CONVERSATION_PLAN_DIR
 const TIMEOUT_MS = Number(process.env.CONVERSATION_PLAN_TIMEOUT_MS ?? 240_000);
 const FIRST_TEXT = '先给一个给这个示例项目接入 Redis 连接池的计划，不要改代码';
 const SECOND_TEXT = '在这个计划上再补一版，仍然不要改代码';
-
-const CLOUD_CANDIDATES = [
-  'user:超算:Qwen4-Max',
-  'user:超算:DeepSeek-V4.1-Flash',
-  'user:超算:GLM-5.3',
-  'opencode-go:glm-5.3',
-  'opencode-go:gpt-5.6-luna'
-];
+/**
+ * 固定回答源。调试/验收不得换源：这里指定哪个源，不可用就直接失败，
+ * 不再遍历其他本地或云端候选。
+ */
+const SOURCE_ID = process.env.CONVERSATION_PLAN_SOURCE ?? 'ollama:deepseek-r1:14b';
 
 const probe = createProbe({
   name: 'conversation-plan-live',
   outDir: OUT_DIR,
-  meta: { mode: '默认数据目录 / 附着已运行 dev:local / CDP 9333 / 真实回答源（本地 Ollama 优先）' }
+  meta: { mode: `默认数据目录 / 附着已运行 dev:local / CDP 9333 / 固定回答源 ${SOURCE_ID}` }
 });
 
 function snapshot(root) {
@@ -87,31 +84,26 @@ try {
   const localIds = (options?.debateCandidates ?? [])
     .filter(item => item.type === 'local' && item.available)
     .map(item => item.id);
-  const cloudIds = CLOUD_CANDIDATES.filter(id => byId.get(id)?.hasKey);
-  const candidates = [
-    ...localIds.map(id => ({
-      id,
-      config: {
-        ...defaults,
-        executionMode: 'local',
-        selectedCloudModels: [],
-        selectedWebChannels: [],
-        selectedCliAgents: []
-      }
-    })),
-    ...cloudIds.map(id => ({
-      id,
-      config: {
-        ...defaults,
-        executionMode: 'cloud',
-        selectedCloudModels: [id],
-        selectedWebChannels: [],
-        selectedCliAgents: []
-      }
-    }))
-  ];
-  probe.check('有可用的真实回答源候选', candidates.length > 0, candidates.map(item => item.id));
-  if (candidates.length === 0) throw new Error('没有可用模型，无法做真实计划验收');
+  const localSource = localIds.includes(SOURCE_ID);
+  const cloudSource = Boolean(byId.get(SOURCE_ID)?.hasKey);
+  probe.check('指定回答源可用（不可用就失败，不换源）', localSource || cloudSource, {
+    sourceId: SOURCE_ID,
+    local: localSource,
+    cloud: cloudSource
+  });
+  if (!localSource && !cloudSource) {
+    throw new Error(`指定回答源 ${SOURCE_ID} 不可用；按规则不切换其他源`);
+  }
+  const candidates = [{
+    id: SOURCE_ID,
+    config: {
+      ...defaults,
+      executionMode: localSource ? 'local' : 'cloud',
+      selectedCloudModels: localSource ? [] : [SOURCE_ID],
+      selectedWebChannels: [],
+      selectedCliAgents: []
+    }
+  }];
 
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-plan-live-'));
   probe.trackFixture(fixture);
@@ -169,7 +161,7 @@ try {
       break;
     }
   }
-  probe.check('至少一个候选产出可解析计划', Boolean(first), attempts);
+  probe.check('指定来源产出可解析计划', Boolean(first), attempts);
   if (!first) throw new Error(`所有候选都没有产出计划：${JSON.stringify(attempts)}`);
   probe.check('提交返回会话 id', Boolean(conversationId), conversationId);
   probe.check('计划提交不建任务', !first?.taskId, first?.taskId ?? null);
@@ -230,7 +222,7 @@ try {
     };
   })()`, 30_000);
   probe.check('输入框四档齐全',
-    ['自动', '只分析', '计划', '实施'].every(label => ui1?.routingButtons?.includes(label)),
+    ['自动', '分析', '计划', '实施'].every(label => ui1?.routingButtons?.includes(label)),
     ui1?.routingButtons ?? []);
   probe.check('计划卡显示 v1', Boolean(ui1?.planText?.includes('计划 v1')), ui1?.planText ?? null);
   probe.check('计划卡显示尚未实施',
