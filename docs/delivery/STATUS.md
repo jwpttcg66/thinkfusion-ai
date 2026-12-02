@@ -1,6 +1,6 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。当前实现基线为 `main@7c97bfa`（2026-12-01，七项清单第5项合入点）。
+**唯一当前状态来源**。当前实现基线为 `main` 的 SM-01 合入点（2026-12-02）。
 P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普通问答与工程生命周期解耦，
 以及提交转交/原对话流式追加/协作判断状态三项后续修复均已合入 `main`。
 历史调用链审计仍以 `main@0cf8dda` 为观察基线，该 SHA 保留在审计文档内，不在此处充当当前实现基线。
@@ -27,8 +27,14 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 ## 当前能力
 
 单模型专项按 [实施任务书](plans/active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md) 推进，
-当前为 `PLANNED`：先关闭辩论、方案模型评审、执行后模型审核及额外协作者，再验基本闭环，
-随后收敛长任务能力。尚未修改运行配置或新增真机证据，既有能力状态不由此升格。
+SM-01「关闭配置与派发隔离」已 `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）`：
+设置、提交、恢复和会话转交保存并使用同一任务策略；单模型只保留选定主源，
+旁听、协作咨询、方案模型评审/辩论、执行后模型审核与额外协作者均不派发；
+完全权限从计划完成直接执行，不再先进入 `awaiting_approval`。
+自动化 `test:single-model` 18/18、`test:protocol` 79/79、`test:approval-policy` 10/10，
+全量 `verify` 1064/1064；默认数据目录固定 `cli:qoder` 真机 22/22，任务真实完成并复测通过，
+见 [SM-01 验收](verification/reports/single-model/sm-01-20261202/README.md)。
+SM-02 及后续基本闭环、长任务推进、上下文/源适配、持久化恢复尚未开工。
 
 | 能力 | 状态 | 当前边界/证据 |
 | --- | --- | --- |
@@ -37,6 +43,7 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 | Engineering | `VERIFIED` | 分流、计划、审批、独立 Runtime、验证/评审、交付和中断恢复有真实链路 |
 | Collaboration / DMOCA / GDC / TDL / ECO | `IMPLEMENTED / TESTED` | 共用现有协作与任务运行时；详见 [acceptance](verification/reports/README.md)，不要据某专项测试推断所有场景均真机通过 |
 | Debate / Plan Review | `IMPLEMENTED / TESTED` | 按需触发；模型选择、收尾和预算受测试约束 |
+| 单模型执行（SM-01） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 任务保存有效策略与实际主源；关闭额外协作、方案模型评审/辩论与执行后模型审核，保留权限、计划校验、本机规则审核、真实测试和执行验证；必需独立审核缺失时停在 `blocked`；真机固定 Qoder CLI 22/22，见 [验收](verification/reports/single-model/sm-01-20261202/README.md) |
 | Global Memory | `IMPLEMENTED / TESTED / VERIFIED` | 存储、注入、治理已接线；历史 M2/M3 证据在 [verification/evidence/global-memory](verification/evidence/global-memory) |
 | 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；默认关闭，优先级为 env > `context-manager.json` > 默认值 |
 | macOS Computer Use | `IMPLEMENTED / TESTED / VERIFIED` | 支持范围与锁屏限制见 [实现说明](features/computer-use/IMPLEMENTATION.md) |

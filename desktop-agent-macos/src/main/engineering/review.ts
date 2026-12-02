@@ -42,6 +42,8 @@ export interface ReviewVerdict {
    * 「没审」和「审了没问题」是两种事实，界面必须分得开（AGENTS.md §8）。
    */
   modelReview?: { model: boolean; reason: string; factors: string[] };
+  /** 原策略要求模型审核，但本轮被单模型配置关闭。 */
+  modelReviewRequired?: boolean;
   /** 跳过模型审核时的完整说明（含「五项不得关闭」）。 */
   reviewSkippedReason?: string;
   at: number;
@@ -177,6 +179,13 @@ export async function collectReviewStream(input: {
 export interface ReviewOptions {
   /** 独立评审模型的调用口；不给就用规则版。 */
   ask?: (material: string) => Promise<string>;
+  /**
+   * 本轮明确禁止模型审核（单模型执行）。
+   *
+   * 与“没有可用 ask”不同：前者是用户策略，后者是能力不可用。两者都不能冒充
+   * 模型已审核，但界面文案与任务落点必须分得开。
+   */
+  modelReviewDisabledReason?: string;
   reviewer?: string;
   now?: () => number;
   /** 总墙钟兜底；活跃流的判停看的是静默时长（`REVIEW_IDLE_MS`），不在此处。 */
@@ -788,13 +797,25 @@ export async function reviewExecution(
   const base = ruleReview(report, plan, { workspaceRoot: options.workspaceRoot });
   const ask = options.ask;
   const gate = shouldModelReviewExecution(report, plan, base.issues, base.facts);
-  if (!ask || !gate.model) {
-    const unavailable = !ask && gate.model;
-    const skippedModel = !gate.model || unavailable;
+  const modelReviewDisabledReason = options.modelReviewDisabledReason?.trim();
+  const modelReviewDisabled = Boolean(modelReviewDisabledReason);
+  const risk = assessCollaborationRisk(plan);
+  const modelReviewRequired = modelReviewDisabled
+    && gate.model
+    && defaultPolicyForRisk(risk.level).modelReview === 'required';
+  if (!ask || !gate.model || modelReviewDisabled) {
+    const unavailable = !ask && gate.model && !modelReviewDisabled;
+    const skippedModel = !gate.model || unavailable || modelReviewDisabled;
     const verdict = base.issues.length > 0
       ? `执行结果有 ${String(base.issues.length)} 处待处理，建议修复后再验一次。${base.summary}`
       : skippedModel
-        ? `规则审核通过，未调用模型（${unavailable ? `没有可用模型调用口；${gate.reason}` : gate.reason}）。${base.summary}`
+        ? `规则审核通过，未调用模型（${
+            unavailable
+              ? `没有可用模型调用口；${gate.reason}`
+              : modelReviewDisabled
+                ? modelReviewDisabledReason
+                : gate.reason
+          }）。${base.summary}`
         : `执行结果与计划一致，没有发现可核查的问题。${base.summary}`;
     const at = now();
     return {
@@ -807,11 +828,23 @@ export async function reviewExecution(
       needsFix: base.issues.length > 0,
       modelReview: {
         model: false,
-        reason: unavailable ? `没有可用模型调用口；${gate.reason}` : gate.reason,
+        reason: unavailable
+          ? `没有可用模型调用口；${gate.reason}`
+          : modelReviewDisabled
+            ? modelReviewDisabledReason!
+            : gate.reason,
         factors: gate.factors
       },
-      ...(unavailable
-        ? { reviewSkippedReason: `模型审核未调用：没有可用模型调用口；${gate.reason}` }
+      ...(modelReviewRequired ? { modelReviewRequired: true } : {}),
+      ...(unavailable || modelReviewDisabled
+        ? {
+            reviewSkippedReason: modelReviewDisabled
+              ? `模型审核未执行：${modelReviewDisabledReason}。本机规则审核、权限检查、安全检查、计划校验、关键验收条件与执行结果验证照常执行；` +
+                (modelReviewRequired
+                  ? '原风险策略要求独立审核，任务不得因此自动完成。'
+                  : '原风险策略未要求独立审核，可继续按规则结果处理。')
+              : `模型审核未调用：没有可用模型调用口；${gate.reason}`
+          }
         : gate.skippedReason ? { reviewSkippedReason: gate.skippedReason } : {}),
       at
     };

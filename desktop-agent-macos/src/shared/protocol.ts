@@ -351,6 +351,10 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       if (typeof item.id === 'number' || typeof item.id === 'bigint') item.id = String(item.id);
       if (!item.id) item.id = item.stepId ?? `step-${String(index + 1)}`;
       delete item.stepId;
+      // dependsOn 的协议形状是数组；模型写单个 id 时归一成一项，语义不变。
+      if (typeof item.dependsOn === 'string' && item.dependsOn.trim()) {
+        item.dependsOn = [item.dependsOn.trim()];
+      }
       // 工具名别名不在这里改：交给下面的机械修正，改了什么要能写进 planNotes 给审批的人看。
       if (item.tool === 'git.status') {
         item.tool = 'shell.run';
@@ -368,6 +372,23 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
           const at = raw.indexOf(marker);
           if (at >= 0) args.path = raw.slice(at + marker.length).split('/').slice(2).join('/') || '.';
         }
+      }
+      // 编辑器习惯命名与协议名是同一语义：oldText/newText = oldString/newString，
+      // expectSha256 = expectedHash。只改名，不补值、不猜值；缺的仍由 schema 拒绝。
+      if (item.tool === 'fs.edit' && typeof item.args === 'object' && item.args) {
+        const args = item.args as Record<string, unknown>;
+        if (args.oldString === undefined && typeof args.oldText === 'string') {
+          args.oldString = args.oldText;
+        }
+        if (args.newString === undefined && typeof args.newText === 'string') {
+          args.newString = args.newText;
+        }
+        if (args.expectedHash === undefined && typeof args.expectSha256 === 'string') {
+          args.expectedHash = args.expectSha256;
+        }
+        delete args.oldText;
+        delete args.newText;
+        delete args.expectSha256;
       }
       // 下面这两组都是模型爱回吐、但执行器没有对应概念、删掉不改变任何一步会执行什么的键。
       // 不删的代价在真机上量得出来：run1–run4 的 14 份被拒草稿里，步骤键出现频次
@@ -399,6 +420,15 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
       delete item.why;
       delete item.expectedExitCode;
       delete item.createDirs;
+      // Qoder 真机计划会回吐这些说明性键；执行器不读它们，删掉不改变任何一步。
+      // fallback / optional / condition 等执行意图键仍不在此列，照旧整份拒绝。
+      delete item.intent;
+      delete item.unverified;
+      delete item.successCriteria;
+      delete item.passCriteria;
+      delete item.successWhen;
+      delete item.path;
+      delete item.verification;
       // 真机第二轮里模型还会回吐两个不属于它的键：`step: 1` 是人写的序号（id 上面已经补过），
       // `status: "planned"` 是运行态字段被模型照抄回来。删掉，不让它把整份计划顶掉；
       // 但执行意图键不在此列——`optional` / `skipIfMissing`（这步可以不做）、`condition`

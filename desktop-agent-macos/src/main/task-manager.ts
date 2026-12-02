@@ -12,6 +12,7 @@ import { DEFAULT_TASK_BUDGET, budgetStateOf, canOpenRound, extendTaskBudget, nor
 import { autoContinueOf } from '../shared/task-continue';
 import { aggregateModelCallUsage } from '../shared/model-call-accounting';
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
+import { isEffectiveExecutionPolicy, type EffectiveExecutionPolicy } from '../shared/execution-policy';
 
 /** Transitions the spec allows. Anything else is a bug, not a warning. */
 const ALLOWED: Record<TaskStatus, TaskStatus[]> = {
@@ -25,7 +26,9 @@ const ALLOWED: Record<TaskStatus, TaskStatus[]> = {
   // from here to anything else: a question that is not answered cannot be
   // executed, approved or skipped.
   awaiting_clarification: ['planning', 'paused', 'interrupted', 'blocked', 'failed', 'cancelled'],
-  plan_ready: ['awaiting_approval', 'paused', 'interrupted', 'blocked', 'failed', 'cancelled'],
+  // 完全权限的计划由编排器直接批准执行，不经过 awaiting_approval；
+  // 需要人确认的档位仍先到 awaiting_approval。
+  plan_ready: ['awaiting_approval', 'executing', 'paused', 'interrupted', 'blocked', 'failed', 'cancelled'],
   awaiting_approval: ['executing', 'paused', 'interrupted', 'blocked', 'failed', 'cancelled'],
   executing: ['verifying', 'paused', 'interrupted', 'budget_exhausted', 'blocked', 'failed', 'cancelled'],
   verifying: ['report_pending', 'paused', 'interrupted', 'budget_exhausted', 'blocked', 'failed', 'cancelled'],
@@ -81,11 +84,16 @@ export class TaskManager {
     /** V2.1 D-03：默认 auto——小计划不辩，带写/测的多步计划才辩。 */
     planDebate?: 'auto' | 'on' | 'off';
     debateAgentIds?: string[];
+    /** 创建任务时冻结的实际执行策略；旧任务不传。 */
+    executionPolicy?: EffectiveExecutionPolicy;
     /** 目标与版本；缺省按「一个任务一个目标 v1」建立，后续修订会递增。 */
     goalId?: string;
     goalVersion?: number;
     goalCriteria?: string[];
   }): AgentTask {
+    if (input.executionPolicy && !isEffectiveExecutionPolicy(input.executionPolicy)) {
+      throw new Error('任务执行策略不合法：需要 version=1、有效 profile 与非空主源 id');
+    }
     const now = Date.now();
     const firstLine = input.prompt.trim().split('\n')[0] ?? '';
     const taskId = randomUUID();
@@ -105,6 +113,7 @@ export class TaskManager {
         : {}),
       planDebate: input.planDebate ?? 'auto',
       ...(input.debateAgentIds && input.debateAgentIds.length > 0 ? { debateAgentIds: input.debateAgentIds } : {}),
+      ...(input.executionPolicy ? { executionPolicy: { ...input.executionPolicy } } : {}),
       createdAt: now,
       updatedAt: now,
       // 预算从建立那天就落盘：`maxRounds` 只作显示别名，判定读的是 `budget`（M3-3 单点）。

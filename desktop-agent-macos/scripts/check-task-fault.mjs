@@ -185,11 +185,12 @@ test('执行参数一格都不放宽：args 多写键仍判非法', () => {
   assert.match(result.error, /recurse/);
 });
 
-test('接住的说明字段仍有形状约束：dependsOn 不是万能口袋', () => {
+test('说明字段只做明确的形状归一：dependsOn 单值转数组，expect 仍受长度约束', () => {
   const asString = parseAnswer(fenced(plan([
     { id: 'step-1', tool: 'fs.list', args: { path: '.' }, dependsOn: 'step-0' }
   ])), { taskId: TASK, roundId: ROUND });
-  assert.equal(asString.kind, 'invalid');
+  assert.equal(asString.kind, 'plan', asString.kind === 'invalid' ? asString.error : asString.kind);
+  assert.deepEqual(asString.plan.steps[0].dependsOn, ['step-0'], '单值统一成一项，不改变依赖对象');
   const tooLong = parseAnswer(fenced(plan([
     { id: 'step-1', tool: 'fs.list', args: { path: '.' }, expect: 'x'.repeat(1001) }
   ])), { taskId: TASK, roundId: ROUND });

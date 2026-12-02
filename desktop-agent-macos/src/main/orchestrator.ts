@@ -84,10 +84,12 @@ import { deliveryFromReport, evidenceFacts, repeatedCommands, shouldOpenRepairRo
 import {
   applyEcoGateToDecision,
   assertDecisionSnapshotIntegrity,
+  defaultPolicyForRisk,
   decideParticipation,
   dispatchedParticipantIds,
   snapshotFromExchanges
 } from '../shared/dmoca';
+import { singleModelTask, type EffectiveExecutionPolicy } from '../shared/execution-policy';
 import {
   buildEngineeringContextPackage,
   contextInvalidation,
@@ -418,15 +420,17 @@ export class AgentOrchestrator {
         this.planningAdapters.set(taskId, rebuilt);
         return rebuilt;
       }
+      const task = this.tasks.get(taskId);
+      if (task.executionPolicy) {
+        throw new Error(
+          `Planner 不可用：任务记录的主源 ${task.executionPolicy.selectedSourceId} 无法重建；不会改用网页或其他未勾选源。`
+        );
+      }
       // 任务已经记录了模型/CLI 成员时，重建失败只能点名报错；退回网页会
       // 违反 AGENTS.md §9.1，也会把用户没选的源塞进任务。
-      try {
-        const memberId = this.tasks.get(taskId).debateAgentIds?.[0];
-        if (memberId) {
-          throw new Error(`Planner 不可用：任务记录的成员 ${memberId} 无法重建；不会改用网页或其他未勾选源。`);
-        }
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith('Planner 不可用')) throw error;
+      const memberId = task.debateAgentIds?.[0];
+      if (memberId) {
+        throw new Error(`Planner 不可用：任务记录的成员 ${memberId} 无法重建；不会改用网页或其他未勾选源。`);
       }
     }
     return this.deps.adapter(taskId);
@@ -441,7 +445,7 @@ export class AgentOrchestrator {
     } catch {
       return null;
     }
-    const memberId = task.debateAgentIds?.[0];
+    const memberId = task.executionPolicy?.selectedSourceId ?? task.debateAgentIds?.[0];
     if (!memberId) return null;
     try {
       return this.deps.memberAdapter(memberId);
@@ -497,6 +501,8 @@ export class AgentOrchestrator {
      */
     planners?: readonly PlannerMember[];
     collaborationCandidates?: readonly PlannerMember[];
+    /** 创建时冻结的实际执行策略；候选池不因该字段被删改。 */
+    executionPolicy?: EffectiveExecutionPolicy;
     /**
      * V4 M1-2：把这条新任务挂到既有目标下。
      *
@@ -505,7 +511,19 @@ export class AgentOrchestrator {
      */
     goalId?: string;
   }): Promise<AgentTask> {
-    const members = (input.planners ?? []).filter(member => member.id);
+    const requestedMembers = (input.planners ?? []).filter(member => member.id);
+    const singleModel = input.executionPolicy?.profile === 'single-model';
+    const members = singleModel ? requestedMembers.slice(0, 1) : requestedMembers;
+    if (input.executionPolicy && members.length === 0) {
+      throw new Error(
+        `执行策略缺少实际规划成员：主源 ${input.executionPolicy.selectedSourceId} 无法绑定；拒绝提交，避免回退默认源。`
+      );
+    }
+    if (input.executionPolicy && members[0] && members[0].id !== input.executionPolicy.selectedSourceId) {
+      throw new Error(
+        `执行策略主源 ${input.executionPolicy.selectedSourceId} 与实际规划成员 ${members[0].id} 不一致；拒绝提交，避免静默换源。`
+      );
+    }
     const planner = members[0]?.adapter ?? input.planningAdapter ?? this.deps.adapter();
     const site = planner.siteLabel;
     const status = await planner.getStatus();
@@ -528,7 +546,12 @@ export class AgentOrchestrator {
       ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       ...(input.sourceFacts ? { sourceFacts: input.sourceFacts } : {}),
       planDebate: input.planDebate,
-      ...(input.debateAgentIds && input.debateAgentIds.length > 0 ? { debateAgentIds: [...input.debateAgentIds] } : {}),
+      ...(singleModel
+        ? { debateAgentIds: [members[0]?.id ?? input.executionPolicy!.selectedSourceId] }
+        : input.debateAgentIds && input.debateAgentIds.length > 0
+          ? { debateAgentIds: [...input.debateAgentIds] }
+          : {}),
+      ...(input.executionPolicy ? { executionPolicy: input.executionPolicy } : {}),
       ...(boundGoalId ? { goalId: boundGoalId } : {}),
       ...(boundGoal && boundGoal.version !== null ? { goalVersion: boundGoal.version } : {}),
       ...(boundGoal && boundGoal.criteria.length > 0 ? { goalCriteria: boundGoal.criteria } : {})
@@ -539,8 +562,10 @@ export class AgentOrchestrator {
     // 单成员也记：成员卡片与「按模型统计」需要一个身份，不然主导这一路
     // 在界面上没有名字、统计里也没有它。
     const leadMember = members[0] ?? { id: `lead:${planner.siteLabel}`, label: planner.siteLabel, adapter: planner };
-    this.plannerMembers.set(task.taskId, [leadMember, ...members.slice(1)]);
-    if (input.debateAgentIds && input.debateAgentIds.length > 0) {
+    this.plannerMembers.set(task.taskId, singleModel ? [leadMember] : [leadMember, ...members.slice(1)]);
+    if (singleModel) {
+      this.debateAgents.set(task.taskId, [leadMember.id]);
+    } else if (input.debateAgentIds && input.debateAgentIds.length > 0) {
       this.debateAgents.set(task.taskId, input.debateAgentIds);
     }
 
@@ -561,7 +586,13 @@ export class AgentOrchestrator {
       maxSteps: task.maxSteps
     });
 
-    void this.driveRound(task.taskId, round.roundId, input.prompt, buildPlan, input.collaborationCandidates).catch(error => this.fail(task.taskId, error));
+    void this.driveRound(
+      task.taskId,
+      round.roundId,
+      input.prompt,
+      buildPlan,
+      singleModel ? [] : input.collaborationCandidates
+    ).catch(error => this.fail(task.taskId, error));
     return this.tasks.get(task.taskId);
   }
 
@@ -736,9 +767,8 @@ export class AgentOrchestrator {
         args: step.args as Record<string, unknown>
       });
     }
-    this.tasks.transition(task.taskId, 'awaiting_approval', { currentPlanId: stored.planId });
-
     if (built.requiresApproval) {
+      this.tasks.transition(task.taskId, 'awaiting_approval', { currentPlanId: stored.planId });
       this.deps.emit({
         type: 'log', at: Date.now(), taskId: task.taskId, level: 'warn',
         message: `工作流包含审批节点：即使权限为「完全权限」也必须人工确认（逐步骤审批档位 ${perStep}）。`
@@ -746,14 +776,27 @@ export class AgentOrchestrator {
       return this.tasks.get(task.taskId);
     }
     if (approvalPolicyFor(task.permissionPreset).autoApprovePlan && !seededWork.blocked) {
+      // 完全权限不经过 awaiting_approval：那是一个公开的“等人确认”状态，
+      // 即使随后自动批准，界面也会先闪出一次权限申请。这里从 plan_ready
+      // 直接进入执行，人工审批档仍在下面落到 awaiting_approval。
+      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
       this.autoApprovePlan(task.taskId, round.roundId, stored.planId);
+      return this.tasks.get(task.taskId);
     }
+    this.tasks.transition(task.taskId, 'awaiting_approval', { currentPlanId: stored.planId });
     return this.tasks.get(task.taskId);
   }
 
   async approve(input: ApprovePlanInput): Promise<void> {
     const task = this.tasks.get(input.taskId);
-    if (task.status !== 'awaiting_approval') throw new Error(`任务当前状态为 ${task.status}，不接受审批`);
+    // 完全权限的自动路径从 plan_ready 直接启动；人工提交仍必须等任务
+    // 真正进入 awaiting_approval，避免把“正在评审”误当成“可以批准”。
+    const autoStart =
+      task.status === 'plan_ready'
+      && approvalPolicyFor(task.permissionPreset).autoApprovePlan;
+    if (task.status !== 'awaiting_approval' && !autoStart) {
+      throw new Error(`任务当前状态为 ${task.status}，不接受审批`);
+    }
     if (task.currentRoundId !== input.roundId) throw new Error('审批的轮次不是当前轮次');
     if (task.currentPlanId !== input.planId) throw new Error('审批的计划不是当前计划');
 
@@ -981,6 +1024,7 @@ export class AgentOrchestrator {
       rawVerdict?: string;
       issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
       modelReview?: { model: boolean; reason: string; factors: string[] };
+      modelReviewRequired?: boolean;
       reviewSkippedReason?: string;
     } | null = null;
     if (this.deps.review) {
@@ -1010,6 +1054,7 @@ export class AgentOrchestrator {
           ...(verdict.rawVerdict ? { rawVerdict: verdict.rawVerdict } : {}),
           ...(issueDetails ? { issueDetails } : {}),
           ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
+          ...(verdict.modelReviewRequired ? { modelReviewRequired: true } : {}),
           ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
         };
         this.deps.emit({
@@ -1020,6 +1065,7 @@ export class AgentOrchestrator {
           ...(issueDetails ? { issueDetails } : {}),
           // 审核来源归属与「这次没问模型」的依据都要能回查（AGENTS.md §8、任务书 §7 验收）。
           ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
+          ...(verdict.modelReviewRequired ? { modelReviewRequired: true } : {}),
           ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
         });
         if (!verdict.modelReview?.model) {
@@ -1077,6 +1123,19 @@ export class AgentOrchestrator {
         this.fail(task.taskId, new Error(message));
         return;
       }
+    }
+
+    if (review?.modelReviewRequired) {
+      const reason = '原风险策略要求独立模型审核，但本轮单模型执行已关闭该调用；执行报告与本机规则审核已保留，任务停在待处理，不会自动完成或冒充已审核。';
+      this.tasks.transition(task.taskId, 'blocked', { error: reason });
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId: task.taskId,
+        level: 'warn',
+        message: reason
+      });
+      return;
     }
 
     if (report.verification && !verificationIsComplete(report.verification)) {
@@ -1147,6 +1206,7 @@ export class AgentOrchestrator {
     if (!isDeliveryCloseAllowed(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，没有待确认的交付`);
     }
+    this.assertNoRequiredReviewGap(taskId, '接受未验证');
     this.tasks.transition(taskId, 'completed', { summary: '执行完成（未验证，已确认接受）', error: undefined });
     this.deps.emit({
       type: 'log', at: Date.now(), taskId, level: 'warn',
@@ -1163,6 +1223,27 @@ export class AgentOrchestrator {
    * 规划并执行。用于验证失败的原因是本机环境（例如 Go 缓存目录）而代码
    * 本身没问题的情况——用户点一下就能让任务自己跑完，而不是接受未验证。
    */
+  /** 这轮交付是否留下“原策略要求独立审核、单模型配置未执行”的缺口。 */
+  private hasRequiredReviewGap(taskId: string): boolean {
+    const events = this.deps.store.listEvents(taskId);
+    const review = [...events].reverse()
+      .find((event): event is Extract<AgentEvent, { type: 'review.ready' }> => event.type === 'review.ready');
+    if (review?.modelReviewRequired === true) return true;
+    const planReview = [...events].reverse()
+      .find((event): event is Extract<AgentEvent, { type: 'plan.debated' }> => event.type === 'plan.debated');
+    return planReview?.debate.requiredReviewMissing === true;
+  }
+
+  /** 必需独立审核缺失时，任何用户侧收尾/继续入口都不能把它当成已审核。 */
+  private assertNoRequiredReviewGap(taskId: string, action: string): void {
+    if (this.hasRequiredReviewGap(taskId)) {
+      throw new Error(
+        `这份交付缺少风险策略要求的独立模型审核；${action}不会绕过它。` +
+        '当前任务的单模型策略已经冻结，不能切回协作补审；请取消后新建任务并使用“现有协作”完成独立审核。'
+      );
+    }
+  }
+
   /** 从落库事件恢复上一轮审核意见，供用户推动的修复轮继续喂统一决策。 */
   private lastReviewFor(taskId: string): {
     reviewer: string;
@@ -1189,6 +1270,7 @@ export class AgentOrchestrator {
     if (!isDeliveryCloseAllowed(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，没有待修复的交付`);
     }
+    this.assertNoRequiredReviewGap(taskId, '继续修复');
     const report = this.deps.store.reportFor(taskId, task.currentPlanId ?? undefined);
     if (!report) throw new Error('没有找到这一轮的执行报告，无法继续修复');
     if (report.verification && verificationIsComplete(report.verification)) {
@@ -1225,6 +1307,7 @@ export class AgentOrchestrator {
         (task.status === 'budget_exhausted' ? '；预算已用尽，请先在预算卡「追加并继续」' : '')
       );
     }
+    this.assertNoRequiredReviewGap(taskId, '再来一轮');
     const fromStatus = task.status;
     const report = this.deps.store.reportFor(taskId, task.currentPlanId ?? undefined);
     if (!report) throw new Error('没有找到这一轮的执行报告，无法带着上一轮的手段清单开新一轮');
@@ -1292,6 +1375,7 @@ export class AgentOrchestrator {
     if (!isDeliveryCloseAllowed(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，只有等待确认的交付可以重新判定`);
     }
+    this.assertNoRequiredReviewGap(taskId, '重新判定并收尾');
     const report = this.deps.store.reportFor(taskId, task.currentPlanId ?? undefined);
     if (!report) throw new Error('没有找到这一轮的执行报告，无法重新判定');
 
@@ -1473,6 +1557,9 @@ export class AgentOrchestrator {
     const task = this.tasks.get(taskId);
     if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，不能继续`);
+    }
+    if (task.status === 'blocked' && this.hasRequiredReviewGap(taskId)) {
+      this.assertNoRequiredReviewGap(taskId, '继续');
     }
 
     const waitingStates = ['awaiting_clarification', 'awaiting_approval', 'plan_ready', 'report_pending', 'awaiting_next_round'];
@@ -2383,7 +2470,8 @@ export class AgentOrchestrator {
           });
           this.emitCycleStage(taskId, 'GOAL_REASONING', 'completed');
 
-          const evidence = lead && collaborationCandidates.length > 0
+          const optionalCollaboration = !singleModelTask(this.tasks.get(taskId));
+          const evidence = optionalCollaboration && lead && collaborationCandidates.length > 0
             ? await this.consultPlanningPeer(taskId, roundId, prompt, response, lead, collaborationCandidates, planningRun)
             : undefined;
           const planPrompt = buildPlan(response, evidence);
@@ -2499,6 +2587,7 @@ export class AgentOrchestrator {
     candidates: readonly PlannerMember[],
     run: PlanningRun
   ): Promise<string | undefined> {
+    if (singleModelTask(this.tasks.get(taskId))) return undefined;
     const request = JSON.stringify({
       operation: 'select_planning_consultant',
       input: { question, leadResponse, candidates: candidates.map(({ id, label }) => ({ id, label })) },
@@ -2543,7 +2632,8 @@ export class AgentOrchestrator {
     purpose: ModelCallPurpose = this.planningPurpose(roundId),
     leadResponseHash?: string
   ): Promise<string> {
-    const members = this.plannerMembers.get(taskId) ?? [];
+    const allMembers = this.plannerMembers.get(taskId) ?? [];
+    const members = singleModelTask(this.tasks.get(taskId)) ? allMembers.slice(0, 1) : allMembers;
     const [lead, ...peers] = members;
     if (!lead) return this.askPage(taskId, roundId, prompt, run, undefined, { purpose, leadResponseHash });
     // 主导先报「开始」：无论有没有旁听，工作台都要有它这张卡片。
@@ -2572,6 +2662,9 @@ export class AgentOrchestrator {
     purpose: ModelCallPurpose,
     leadResponseHash?: string
   ): Promise<string> {
+    if (singleModelTask(this.tasks.get(taskId))) {
+      return this.askPage(taskId, roundId, prompt, run, lead.id, { purpose, leadResponseHash });
+    }
     // 主导的「开始」已经在 askRound 里报过；这里只发旁听。
     // 旁听者与主导并行发；它们的回答不影响主线，失败也只落到自己卡片上。
     const peerRuns = peers.map(peer => this.askPeer(taskId, roundId, prompt, peer, run, purpose));
@@ -3128,21 +3221,36 @@ export class AgentOrchestrator {
     }
 
     const debate = await this.reviewPlanWithDebate(taskId, roundId, stored);
-    this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
-    // 审批窗从这一刻起算：评审可能跑十几分钟，若仍从落库时间起算，门一开
-    // 计划就已经「过期」，人还没来得及看（2026-11-29 真机）。
-    this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
     // 无条件留痕：跳过也是一条记录，界面上要看得见「这次没评审」以及为什么。
     this.deps.emit({
       type: 'plan.debated', at: debate.at, taskId, roundId, planId: stored.planId, debate
     });
+    if (debate.requiredReviewMissing) {
+      const reason = '原风险策略要求独立模型审核，但本轮单模型执行已关闭该调用；计划保留，任务停在待处理，不会自动批准或冒充完整验收。';
+      this.tasks.transition(taskId, 'blocked', {
+        currentPlanId: stored.planId,
+        error: reason
+      });
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId,
+        level: 'warn',
+        message: reason
+      });
+      return;
+    }
 
     // 完全权限就不再要人点两次：计划审批与逐步骤审批问的都是「这台机器允许
     // 做这些吗」，而这一档已经回答过了。方案评审、NEEDS_ANALYSIS 都是质量
     // 问题，照常跑、照常记警告，但不能把它们变成第二次权限申请。
     if (planGate.autoApprovePlan && !seededWork.blocked) {
+      // 审批窗仍从评审结束起算：自动批准失败时，计划上的手动入口不能是过期状态。
+      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
       this.autoApprovePlan(taskId, roundId, stored.planId);
     } else if (planGate.autoApprovePlan && seededWork.blocked) {
+      this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
+      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
       this.deps.emit({
         type: 'log',
         at: Date.now(),
@@ -3150,6 +3258,11 @@ export class AgentOrchestrator {
         level: 'warn',
         message: '完全权限也没有自动批准：目标标准没有任务承接，先补齐任务分解或调整目标。'
       });
+    } else {
+      this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
+      // 审批窗从这一刻起算：评审可能跑十几分钟，若仍从落库时间起算，门一开
+      // 计划就已经「过期」，人还没来得及看（2026-11-29 真机）。
+      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
     }
   }
 
@@ -3245,6 +3358,14 @@ export class AgentOrchestrator {
       });
       void this.approve({ taskId, roundId, planId, approved: true }).catch(error => {
         const detail = error instanceof Error ? error.message : String(error);
+        const current = this.tasks.get(taskId);
+        if (current.status === 'plan_ready') {
+          // 完全权限不再预先落到审批态；自动启动若失败，必须把计划重新暴露成
+          // 可手动确认的状态，不能把任务留在没有审批入口的 plan_ready。
+          try {
+            this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: planId });
+          } catch { /* 状态已变化时由下面的日志保留真实失败原因 */ }
+        }
         this.deps.emit({
           type: 'log', at: Date.now(), taskId, level: 'warn',
           message: `自动批准没有成功：${detail}。计划仍可手动确认后执行。`
@@ -3270,6 +3391,29 @@ export class AgentOrchestrator {
       return {
         status: 'stopped', topics: [], participants: [], summary: '',
         skippedReason: `任务已${task.status === 'paused' ? '暂停' : '停止'}，未开始方案评审`, at: Date.now()
+      };
+    }
+    if (singleModelTask(task)) {
+      const required = defaultPolicyForRisk(assessCollaborationRisk(stored.plan).level).modelReview === 'required';
+      const skippedReason = required
+        ? '单模型执行已关闭方案模型评审与辩论；原风险策略要求独立审核，任务不会自动批准或冒充已审核'
+        : '单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行';
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId,
+        level: required ? 'warn' : 'info',
+        message: skippedReason
+      });
+      return {
+        status: 'skipped',
+        topics: [],
+        participants: [],
+        summary: '',
+        skippedReason,
+        ...(required ? { requiredReviewMissing: true } : {}),
+        reason: '单模型执行策略优先于旧辩论开关',
+        at: Date.now()
       };
     }
     const decision = shouldReviewPlan(task.planDebate, stored.plan);

@@ -241,6 +241,15 @@ export function TaskProgressCard(props: {
           <b>{nextStep}</b>
         </div>
       </div>
+      {task.executionPolicy && (
+        <p className="task-progress-line">
+          <span className="task-progress-key">执行策略</span>
+          {task.executionPolicy.profile === 'single-model'
+            ? `单模型 · 主源 ${task.executionPolicy.selectedSourceId} · 已关闭旁听/协作咨询/方案评审与辩论/执行后模型审核`
+            : `现有协作 · 主源 ${task.executionPolicy.selectedSourceId}`}
+          {` · ${task.executionPolicy.origin}`}
+        </p>
+      )}
       <p className="task-progress-line">
         <span className="task-progress-key">最近活动</span>
         {lastEvent

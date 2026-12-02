@@ -471,6 +471,31 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
                 {STRATEGIES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
 
+              <h3>单模型执行</h3>
+              <p className="muted">
+                开启后只调用本轮选定的主源，关闭旁听、协作咨询、方案模型评审/辩论、执行后模型审核与额外协作者。
+                权限、安全、计划结构检查、本机规则审核、真实测试和执行验证照常运行；高风险策略要求的独立审核缺失时，
+                任务停在待处理，不会自动完成或冒充已审核。此设置保存为新任务偏好，已启动任务沿用创建时策略。
+              </p>
+              <select
+                value={config.collaborationProfile ?? 'existing'}
+                onChange={event => onConfigChange({
+                  collaborationProfile: event.target.value as 'existing' | 'single-model'
+                })}
+              >
+                <option value="existing">现有协作（保留原评审、辩论与协作者规则）</option>
+                <option value="single-model">单模型执行（关闭可选模型协作）</option>
+              </select>
+              {config.collaborationProfileDiagnostic && (
+                <p className="muted">{config.collaborationProfileDiagnostic}</p>
+              )}
+              {config.collaborationProfile === 'single-model' && config.debateMode === 'on' && (
+                <p className="muted">
+                  当前“评审与辩论＝开启”会被单模型策略覆盖；你原文明确提出多视角/多个模型要求时，提交会被拦下，
+                  需要显式切回现有协作后再提交。
+                </p>
+              )}
+
               <h3>评审与辩论</h3>
               <p className="muted">
                 自动＝按任务风险决定这次值不值得花模型调用：只读小任务不再走五段评审，

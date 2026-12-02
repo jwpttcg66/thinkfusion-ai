@@ -135,6 +135,8 @@ export interface ReviewView {
    * 界面按「未记录」处理——不得把它画成「模型审核过且没问题」。
    */
   modelReview?: { model: boolean; reason: string; factors: string[] };
+  /** 原策略要求模型审核，但本轮被单模型配置关闭。 */
+  modelReviewRequired?: boolean;
   skippedReason?: string;
   issues: ReviewIssueView[];
   sourceRefs: SourceReference[];
@@ -471,6 +473,7 @@ export function projectEngineeringCollaborationResult(input: {
       verdict: event.verdict,
       needsFix: event.needsFix,
       ...(event.modelReview ? { modelReview: event.modelReview } : {}),
+      ...(event.modelReviewRequired ? { modelReviewRequired: true } : {}),
       ...(event.reviewSkippedReason ? { skippedReason: event.reviewSkippedReason } : {}),
       issues,
       sourceRefs: [source]
