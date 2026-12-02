@@ -20,6 +20,7 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 | `VERIFIED` | 有可核对真实应用/任务证据 |
 | `PARTIAL` | 核心路径存在，但仍有已知缺口 |
 | `DESIGN` | 目标设计，不声明实现 |
+| `PLANNED` | 已定任务书与契约，尚未开工 |
 | `NOT STARTED` | 尚无可交付实现 |
 | `HISTORICAL` | 旧基线材料，只供追溯 |
 
@@ -36,6 +37,7 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 | 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；默认关闭，优先级为 env > `context-manager.json` > 默认值 |
 | macOS Computer Use | `IMPLEMENTED / TESTED / VERIFIED` | 支持范围与锁屏限制见 [实现说明](features/computer-use/IMPLEMENTATION.md) |
 | 发布与运维 | `PARTIAL` | 有打包/备份/回滚流程；签名和公证未执行 |
+| 统一工作入口（自动 / 只分析 / 计划 / 实施） | `PLANNED` | T0 契约、ADR 与 [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md) 已完成；`requestMode`、会话计划产物与逐轮最终决定均未接线。当前仍按 `workspaceMode` + `deliverable(answer/implementation)` + `taskKindOverride` 运行。 |
 
 ## V4 P0 流程收敛与工程路由整改（2026-11-30 重排）
 
@@ -245,6 +247,10 @@ live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡
 7. **深层 Java 分析**：AST/类型绑定/调用图不属于当前已交付能力。
 8. **发布门禁**：签名、公证、干净机器安装和发布回滚仍需完成。
 9. **关闭通道的上游门禁**：P1-03「关闭通道不得被上游门禁绕开」尚未闭合（P1-02 Token 记账已关闭，不等于本项关闭）。
+10. **统一工作入口**：只分析与计划尚无独立交付产物；`deliverable` 仍按提交时规则先写、
+    未在工程路由模型返回后更新；追问没有逐轮决定记录。设计与任务拆分见
+    [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md)，
+    当前状态 `PLANNED`，不能据文档宣称已实现。
 
 这些缺口按计划排序见 [plans/README.md](plans/README.md)。某项代码变动关闭缺口时，应同步补测试、状态和对应验收证据。
 
