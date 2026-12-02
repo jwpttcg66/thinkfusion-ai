@@ -131,6 +131,26 @@ function planFromPrompt(prompt) {
   }) + '\n```';
 }
 
+function dangerPlanFromPrompt(prompt) {
+  const taskId = /taskId：(\S+)/.exec(prompt)?.[1];
+  const roundId = /roundId：(\S+)/.exec(prompt)?.[1];
+  assert.ok(taskId && roundId, '计划 prompt 必须带 taskId/roundId');
+  return '```json\n' + JSON.stringify({
+    protocol: 'desktop-agent/v1',
+    type: 'plan',
+    taskId,
+    roundId,
+    title: '删除编译产物',
+    description: '删除构建产物，源文件保留。',
+    kind: 'implementation',
+    steps: [
+      { id: 's1', tool: 'fs.remove', args: { path: 'LocalTimeDemo.class' }, description: '清理编译产物' },
+      { id: 's2', tool: 'test.run', args: { command: 'npm test' }, description: '跑测试' }
+    ],
+    completion: { condition: '源文件仍存在' }
+  }) + '\n```';
+}
+
 function planningAdapter(id) {
   return {
     ...fakeAdapter(id),
@@ -138,6 +158,16 @@ function planningAdapter(id) {
       sentText.includes('desktop-agent/v1')
         ? planFromPrompt(sentText)
         : '目标理解：读取工程文件并返回事实。'
+  };
+}
+
+function dangerPlanningAdapter(id) {
+  return {
+    ...fakeAdapter(id),
+    waitForAnswer: async (requestId, snapshot, timeoutMs, sentText = '') =>
+      sentText.includes('desktop-agent/v1')
+        ? dangerPlanFromPrompt(sentText)
+        : '目标理解：清理编译产物并保留源码。'
   };
 }
 
@@ -418,6 +448,94 @@ test('完全权限计划从 plan_ready 直达执行，不经过 awaiting_approva
   }
 });
 
+test('单模型高风险计划不再直接 blocked：先人工确认，执行后审核缺口也不阻塞交付', async () => {
+  const lead = dangerPlanningAdapter('cli:qoder');
+  const { tasks, events, orchestrator } = setup({
+    adapter: () => lead,
+    runPlan: async () => report([
+      step('fs.remove', { path: 'LocalTimeDemo.class' }, { stepId: 's1' }),
+      step('test.run', { command: 'npm test' }, { stepId: 's2' })
+    ], {
+      verification: {
+        ...passedChecks,
+        // 本轮真的删掉了一个产物：不给 changedPaths 会被当成零改动基线，
+        // 测试通过只算 UNKNOWN，任务会按目标缺口再开一轮而不是收尾。
+        changedPaths: ['LocalTimeDemo.class']
+      }
+    }),
+    review: async () => ({
+      reviewer: '本机规则',
+      backend: 'rules',
+      verdict: '规则审核通过，未调用模型',
+      issues: [],
+      needsFix: false,
+      modelReview: { model: false, reason: '单模型关闭模型审核', factors: ['risk=L3'] },
+      modelReviewRequired: true,
+      reviewSkippedReason: '模型审核未执行：单模型关闭模型审核',
+      at: Date.now()
+    })
+  });
+  const task = await orchestrator.submit({
+    prompt: '删除编译产物并跑测试',
+    permissionPreset: 'danger-full-access',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
+    executionPolicy: policy()
+  });
+  assert.equal(
+    await waitForTaskStatus(tasks, task.taskId, ['awaiting_approval', 'blocked', 'failed']),
+    'awaiting_approval',
+    '高风险计划必须停在人工确认，而不是直接 blocked'
+  );
+  assert.ok(events.some(event =>
+    event.type === 'plan.debated' && event.debate.requiredReviewMissing === true
+  ));
+
+  const current = tasks.get(task.taskId);
+  await orchestrator.approve({
+    taskId: current.taskId,
+    roundId: current.currentRoundId,
+    planId: current.currentPlanId,
+    approved: true
+  });
+  const finalStatus = await waitForTaskStatus(
+    tasks,
+    task.taskId,
+    ['completed', 'failed', 'blocked'],
+    5000
+  );
+  assert.notEqual(finalStatus, 'blocked', '执行后模型审核缺失不能再次把任务打回 blocked');
+  assert.ok(events.some(event =>
+    event.type === 'review.ready' && event.modelReviewRequired === true
+  ), '缺口仍必须如实留在事件里');
+  assert.ok(events.some(event =>
+    event.type === 'log' && /高风险计划已在审批时由你确认/.test(event.message)
+  ), '必须写清模型评审未执行，且不冒充审核通过');
+});
+
+test('停住的任务可按用户写下的方案重新规划，原话进入计划请求', async () => {
+  const lead = planningAdapter('cli:qoder');
+  const { tasks, orchestrator } = setup({
+    adapter: () => lead,
+    memberAdapter: id => (id === 'cli:qoder' ? lead : null)
+  });
+  const task = tasks.create({
+    prompt: '原任务：写一个 Java 时间程序',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionPolicy: policy()
+  });
+  tasks.transition(task.taskId, 'blocked');
+  const result = await orchestrator.resumeWithInstruction(task.taskId, '不要删除编译产物，保留 .class');
+  assert.equal(result.fromStatus, 'blocked');
+  assert.equal(tasks.get(task.taskId).status, 'planning');
+  const roundId = tasks.get(task.taskId).currentRoundId;
+  assert.ok(roundId);
+  assert.match(tasks.getRound(roundId).requestText, /不要删除编译产物，保留 \.class/);
+  await orchestrator.cancel(task.taskId);
+});
+
 test('非完全权限仍停在 awaiting_approval，等待人工确认', async () => {
   const lead = planningAdapter('cli:qoder');
   const { tasks, orchestrator } = setup({ adapter: () => lead });
@@ -559,12 +677,11 @@ test('策略任务没有实际规划成员时拒绝提交，不回退默认源',
   );
 });
 
-test('计划级必需审核缺口不能被 resume 自动放行', async () => {
+test('非单模型任务的计划级审核缺口仍不能 resume 自动放行', async () => {
   const { tasks, store, orchestrator } = setup();
   const task = tasks.create({
     prompt: '计划审核缺口',
-    permissionPreset: 'workspace-write',
-    executionPolicy: policy()
+    permissionPreset: 'workspace-write'
   });
   tasks.transition(task.taskId, 'blocked');
   store.appendEvent({
@@ -586,12 +703,68 @@ test('计划级必需审核缺口不能被 resume 自动放行', async () => {
   await assert.rejects(orchestrator.resume(task.taskId), /独立模型审核|不能切回协作补审/);
 });
 
-test('执行级必需审核缺口拦住接受未验证、继续修复、再来一轮和重判收尾', async () => {
+test('单模型计划级审核缺口在 resume 时恢复为同一份计划的人工审批', async () => {
+  const { tasks, store, orchestrator } = setup();
+  const task = tasks.create({
+    prompt: '单模型高风险计划',
+    permissionPreset: 'workspace-write',
+    executionPolicy: policy()
+  });
+  tasks.transition(task.taskId, 'planning');
+  const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const storedPlan = {
+    planId: 'plan-single-gap',
+    taskId: task.taskId,
+    roundId: round.roundId,
+    plan: {
+      protocol: 'desktop-agent/v1',
+      type: 'plan',
+      taskId: task.taskId,
+      roundId: round.roundId,
+      title: '清理编译产物',
+      description: '删除构建产物并验证源文件仍在',
+      kind: 'implementation',
+      steps: [{ id: 's1', tool: 'fs.remove', args: { path: 'LocalTimeDemo.class' } }],
+      completion: { condition: '源文件仍存在' }
+    }
+  };
+  store.insertPlan({
+    ...storedPlan,
+    contentHash: hashPlan(storedPlan.plan),
+    approvalStatus: 'pending',
+    createdAt: Date.now()
+  });
+  tasks.patch(task.taskId, { currentPlanId: storedPlan.planId });
+  tasks.updateRound(round.roundId, { status: 'plan_ready' });
+  tasks.transition(task.taskId, 'plan_ready');
+  tasks.transition(task.taskId, 'blocked');
+  store.appendEvent({
+    type: 'plan.debated',
+    at: Date.now(),
+    taskId: task.taskId,
+    roundId: round.roundId,
+    planId: storedPlan.planId,
+    debate: {
+      status: 'skipped',
+      topics: [],
+      participants: [],
+      summary: '',
+      requiredReviewMissing: true,
+      skippedReason: '单模型关闭方案评审',
+      at: Date.now()
+    }
+  });
+
+  await orchestrator.resume(task.taskId);
+  assert.equal(tasks.get(task.taskId).status, 'awaiting_approval');
+  assert.equal(store.getPlan(storedPlan.planId).approvalStatus, 'pending');
+});
+
+test('非单模型任务的执行级审核缺口仍拦住接受未验证、继续修复、再来一轮和重判收尾', async () => {
   const { tasks, store, orchestrator } = setup();
   const task = tasks.create({
     prompt: '执行审核缺口',
-    permissionPreset: 'workspace-write',
-    executionPolicy: policy()
+    permissionPreset: 'workspace-write'
   });
   for (const status of ['planning', 'plan_ready', 'awaiting_approval', 'executing', 'verifying', 'report_pending']) {
     tasks.transition(task.taskId, status);
@@ -614,6 +787,34 @@ test('执行级必需审核缺口拦住接受未验证、继续修复、再来�
   await assert.rejects(orchestrator.resumeRepair(task.taskId), /独立模型审核|不能切回协作补审/);
   await assert.rejects(orchestrator.continueWithUserInstruction(task.taskId, '继续'), /独立模型审核|不能切回协作补审/);
   await assert.rejects(orchestrator.recheckVerification(task.taskId), /独立模型审核|不能切回协作补审/);
+});
+
+test('单模型执行级审核缺口不再拦住接受未验证', async () => {
+  const { tasks, store, orchestrator } = setup();
+  const task = tasks.create({
+    prompt: '单模型执行审核缺口',
+    permissionPreset: 'workspace-write',
+    executionPolicy: policy()
+  });
+  for (const status of ['planning', 'plan_ready', 'awaiting_approval', 'executing', 'verifying', 'report_pending']) {
+    tasks.transition(task.taskId, status);
+  }
+  store.appendEvent({
+    type: 'review.ready',
+    at: Date.now(),
+    taskId: task.taskId,
+    roundId: 'r1',
+    reviewer: 'rules',
+    backend: 'rules',
+    verdict: '规则审核通过，未调用模型',
+    issues: [],
+    needsFix: false,
+    modelReview: { model: false, reason: '单模型关闭模型审核', factors: ['risk=L3'] },
+    modelReviewRequired: true,
+    reviewSkippedReason: '模型审核未执行：单模型关闭模型审核'
+  });
+  await orchestrator.acceptUnverified(task.taskId);
+  assert.equal(tasks.get(task.taskId).status, 'completed');
 });
 
 test('历史投影保留必需审核缺口，不会显示成审核通过', () => {

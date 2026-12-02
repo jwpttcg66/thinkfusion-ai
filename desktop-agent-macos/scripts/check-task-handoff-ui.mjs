@@ -77,7 +77,7 @@ test('转交工程前必须先落系统提示，不能先跑 shadow plan 再让�
   const handoffStart = src.indexOf('const handoff = async');
   assert.ok(handoffStart >= 0);
   const slice = src.slice(handoffStart, handoffStart + 2500);
-  const msgAt = slice.indexOf('已判定为工程任务，正在准备计划');
+  const msgAt = slice.indexOf('已判定为工程任务，正在生成执行计划');
   const shadowAt = slice.indexOf('await buildShadowPlan');
   assert.ok(msgAt >= 0, '必须有转交提示');
   assert.ok(shadowAt >= 0, '仍会跑 shadow plan');

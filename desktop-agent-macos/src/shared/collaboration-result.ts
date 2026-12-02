@@ -419,12 +419,13 @@ export function projectEngineeringCollaborationResult(input: {
   events: readonly AgentEvent[];
   summary?: string;
   status?: string;
+  error?: string;
 }): CollaborationResultView {
-  const { taskId, events, summary, status } = input;
+  const { taskId, events, summary, status, error } = input;
   const ordered = [...events].sort((a, b) => a.at - b.at);
   const taskView = projectTaskView(ordered);
-  const entries = buildTaskConversation(ordered, { summary, status });
-  const conclusionRaw = buildConclusion(ordered, { summary, status });
+  const entries = buildTaskConversation(ordered, { summary, status, error });
+  const conclusionRaw = buildConclusion(ordered, { summary, status, error });
 
   const reviewsRaw: ReviewView[] = [];
   let reviewIndex = 0;

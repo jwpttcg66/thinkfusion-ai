@@ -41,6 +41,18 @@ SM-02「基本闭环验收及局部修复」已 `IMPLEMENTED / TESTED / VERIFIED
 全量 `verify` 1072/1072，见 [SM-02 验收](verification/reports/single-model/sm-02-20261202/README.md)。
 SM-03 及后续长任务推进、上下文/源适配、持久化恢复尚未开工。
 
+2026-12-02 补充「单模型收尾与停住后的玩家选项」：计划级必需独立审核缺口在单模型任务里
+不再直接落 `blocked`，而是转到 `awaiting_approval`，让用户看到风险后自己确认；非单模型
+仍保持 `blocked`。执行后模型评审未执行只记录事实，不再把已执行完的任务打回 `blocked`；
+本机规则审核、验证与执行报告照常保留，且不能写成「审核通过」。旧单模型任务带
+`requiredReviewMissing`、当前计划仍 `pending`、哈希一致且未过期时，继续会恢复同一份计划的
+审批，不重跑规划、不换源。`blocked` / `interrupted` / `budget_exhausted` 的结论卡与输出页
+始终带「目标物」栏（没有文件就写「没有记录到交付文件」）。停住卡按本机 OpenCode / DeepSeek
+Harness 的提问方式，先给可执行选项（确认现成计划 / 继续任务 / 先追加预算）并标推荐，再保留
+自由输入；选项由 `src/shared/task-stop.ts` 纯函数生成，不造点了没反应的按钮。
+全量 `verify` 1078/1078；停住选项与「继续任务」已在默认数据目录、固定 `cli:qoder` 的新任务上
+真机走通，见 [验收](verification/reports/single-model/final-conclusion-20261202/README.md)。
+
 | 能力 | 状态 | 当前边界/证据 |
 | --- | --- | --- |
 | Web / Local / Cloud / CLI 参与者 | `IMPLEMENTED / TESTED` | 按执行配置和任务选择；**网页源出厂全部关闭**（2026-12-02），一个都不开也能提问（走模型 / CLI），右侧源窗口默认收起；网页与 CLI 输入边界见 [ADR 0008/0009](../adr/README.md) 与 `AGENTS.md` |
@@ -48,8 +60,9 @@ SM-03 及后续长任务推进、上下文/源适配、持久化恢复尚未开�
 | Engineering | `VERIFIED` | 分流、计划、审批、独立 Runtime、验证/评审、交付和中断恢复有真实链路 |
 | Collaboration / DMOCA / GDC / TDL / ECO | `IMPLEMENTED / TESTED` | 共用现有协作与任务运行时；详见 [acceptance](verification/reports/README.md)，不要据某专项测试推断所有场景均真机通过 |
 | Debate / Plan Review | `IMPLEMENTED / TESTED` | 按需触发；模型选择、收尾和预算受测试约束 |
-| 单模型执行（SM-01） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 任务保存有效策略与实际主源；关闭额外协作、方案模型评审/辩论与执行后模型审核，保留权限、计划校验、本机规则审核、真实测试和执行验证；必需独立审核缺失时停在 `blocked`；真机固定 Qoder CLI 22/22，见 [验收](verification/reports/single-model/sm-01-20261202/README.md) |
+| 单模型执行（SM-01） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 任务保存有效策略与实际主源；关闭额外协作、方案模型评审/辩论与执行后模型审核，保留权限、计划校验、本机规则审核、真实测试和执行验证；计划级必需独立审核缺口改为人工确认（`awaiting_approval`），不再直接 `blocked`；真机固定 Qoder CLI 22/22，见 [验收](verification/reports/single-model/sm-01-20261202/README.md) |
 | 单模型执行（SM-02） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 六个场景全部通过：问答 15/15、分析 18/18、计划 17/17、实施 19/19、修复 14/14、暂停恢复取消 16/16；实施场景真实改 `src/value.js` 并跑通编译/运行/测试/诊断，修复场景在 3 轮内停住；Qoder 回答/规划源 `--tools ''`，执行链仍按 `danger-full-access` 映射 `bypass_permissions`；全量 `verify` 1072/1072，见 [验收](verification/reports/single-model/sm-02-20261202/README.md) |
+| 单模型收尾与停住选项 | `IMPLEMENTED / TESTED / VERIFIED（停住选项真机）` | 执行后模型评审缺失只记录、不阻塞；停住结论带真实原因与目标物栏；停住卡提供确认现成计划 / 继续任务 / 先追加预算 + 自由输入。原 `2c913604` 任务在默认 `agent-store.json` 中只剩会话事件（任务记录已被此前的实例覆盖），无法重跑；改用新任务 `b0d54dca-28d5-4ab0-9f34-41cbe726916b` 验证 `paused` → 选项「继续任务」→ `planning`，`blocked` 现成计划审批由 `test:single-model` 覆盖。详见 [验收](verification/reports/single-model/final-conclusion-20261202/README.md) |
 | Global Memory | `IMPLEMENTED / TESTED / VERIFIED` | 存储、注入、治理已接线；历史 M2/M3 证据在 [verification/evidence/global-memory](verification/evidence/global-memory) |
 | 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；默认关闭，优先级为 env > `context-manager.json` > 默认值 |
 | macOS Computer Use | `IMPLEMENTED / TESTED / VERIFIED` | 支持范围与锁屏限制见 [实现说明](features/computer-use/IMPLEMENTATION.md) |

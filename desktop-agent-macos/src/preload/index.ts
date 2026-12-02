@@ -166,6 +166,9 @@ const api: AgentApi = {
   cancelTask: (taskId: string) => ipcRenderer.invoke('task:cancel', taskId),
   pauseTask: (taskId: string) => ipcRenderer.invoke('task:pause', taskId),
   resumeTask: (taskId: string) => ipcRenderer.invoke('task:resume', taskId),
+  resumeTaskAndApprove: (taskId: string) => ipcRenderer.invoke('task:resume-and-approve', taskId),
+  resumeTaskWithInstruction: (input: { taskId: string; instruction: string }) =>
+    ipcRenderer.invoke('task:resume-with-instruction', input),
   reviseTaskGoal: (input: {
     taskId: string;
     nextCriteria: string[];

@@ -833,12 +833,14 @@ export class ConversationRunner {
           executionConfig.leadAgentId
           ?? executionConfig.selectedCloudModels?.[0]
           ?? (executionConfig.executionMode === 'local' ? '本地模型' : '已选云端模型');
-        this.addMessage(conversation, {
-          role: 'system',
-          text: executionConfig.executionMode === 'web'
-            ? '正在按规则判定是否转入工程工作空间…'
-            : `正在请 ${routingTarget} 判定是否转入工程工作空间；下方「工程判定」卡会先显示连通进度，再流出思考与结论。`
-        });
+        // 非网页档只留「工程判定」卡本身：卡的 reasoning 已经写明准备询问谁，
+        // 再叠一条系统提示只会把同一次判定说两遍。网页档仍保留规则判定提示。
+        if (executionConfig.executionMode === 'web') {
+          this.addMessage(conversation, {
+            role: 'system',
+            text: '正在按规则判定是否转入工程工作空间…'
+          });
+        }
         // 先挂卡再 await：即使模型还在握手，界面也立刻有「工程判定」可读。
         this.deps.emit({
           type: 'answer.delta',
@@ -889,7 +891,7 @@ export class ConversationRunner {
           role: 'channel',
           channelId: routingChannelId,
           text: [
-            `判定：${routingLabel(routing)}（${routing.reason}）`,
+            `判定：${routingLabel(routing)}（${routing.reason}）。这只是任务类型，下一步是生成执行计划，计划确认前不会改动任何文件。`,
             routingText.trim() ? `模型输出：\n${routingText.trim()}` : ''
           ].filter(Boolean).join('\n\n'),
           ...(routingReasoning.trim() ? { reasoning: routingReasoning.trim() } : {})
@@ -941,7 +943,7 @@ export class ConversationRunner {
         conversation.updatedAt = Date.now();
         this.addMessage(conversation, {
           role: 'system',
-          text: '已判定为工程任务，正在准备计划；计划、评审与执行记录会继续显示在本对话中。'
+          text: '已判定为工程任务，正在生成执行计划；计划生成后会停下来等你确认，确认前不会改动任何文件。'
         });
         this.save(conversation);
 
@@ -987,7 +989,7 @@ export class ConversationRunner {
         this.save(conversation);
         this.addMessage(conversation, {
           role: 'system',
-          text: `${label}，已转交执行计划（任务 ${task.taskId.slice(0, 8)}）${expertise.length > 0 ? `，已加载 ${String(expertise.length)} 项技能` : ''}。计划与审批会继续显示在本对话中；未审批前不会改动任何文件。`
+          text: `${label}；已进入工程规划（任务 ${task.taskId.slice(0, 8)}）${expertise.length > 0 ? `，已加载 ${String(expertise.length)} 项技能` : ''}。当前还没有执行计划；计划生成后会停下来等你确认，确认前不会改动任何文件。`
         });
         trace?.event({
           stage: 'execute',
@@ -1028,7 +1030,7 @@ export class ConversationRunner {
         );
       }
       if (routing.taskKind === 'engineering_execution') {
-        return handoff(`已识别为${routingLabel(routing)}（${routing.reason}）`);
+        return handoff(`意图：${routingLabel(routing)}（${routing.reason}）`);
       }
 
       // 工程分析：先真实读工程，然后把回答交给能拿到证据的成员——
@@ -1740,7 +1742,7 @@ export class ConversationRunner {
           this.save(conversation);
           this.addMessage(conversation, {
             role: 'system',
-            text: `已转交执行计划（任务 ${task.taskId.slice(0, 8)}）。计划与审批会继续显示在本对话中；未审批前不会改动任何文件。`
+            text: `已进入工程规划（任务 ${task.taskId.slice(0, 8)}）。当前还没有执行计划；计划生成后会停下来等你确认，确认前不会改动任何文件。`
           });
           trace?.event({
             stage: 'execute',

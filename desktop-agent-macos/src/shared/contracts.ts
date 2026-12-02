@@ -3738,6 +3738,18 @@ export interface AgentApi {
   pauseTask(taskId: string): Promise<void>;
   /** 继续任务；中断/预算/阻塞会开新一轮。 */
   resumeTask(taskId: string): Promise<void>;
+  /** 停住的任务：确认当前现成计划并立即开始执行。 */
+  resumeTaskAndApprove(taskId: string): Promise<{ status: TaskStatus }>;
+  /** 停住的任务：按用户写下的下一步方案重新规划。 */
+  resumeTaskWithInstruction(input: {
+    taskId: string;
+    instruction: string;
+  }): Promise<{
+    roundId: string;
+    roundNumber: number;
+    fromStatus: TaskStatus;
+    status: TaskStatus;
+  }>;
   /**
    * 目标修订：澄清/优化不抬版本；重大变更需要 userConfirmedChange，
    * 未确认时返回 requiresUserConfirmation=true 且不落库。
