@@ -98,6 +98,9 @@ export function runCliAnswer(
   const started = Date.now();
   const args = config.args.map(arg => arg.split('{task}').join(input.task));
   // permissionArgs 故意不加：回答不该顺手拿到写盘权限。
+  // answerArgs 只放该 CLI 的“纯回答”参数（例如 Qoder 的 --tools ''），
+  // 让没有审批 UI 的规划/回答进程不要去尝试 Bash。
+  args.push(...(config.answerArgs ?? []));
 
   let child: ChildProcess;
   try {

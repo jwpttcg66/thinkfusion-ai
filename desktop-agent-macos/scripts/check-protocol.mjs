@@ -284,6 +284,21 @@ test('计划提示把主导模型回复作为数据，保留用户原话与协�
   assert.match(prompt, /desktop-agent\/v1/);
 });
 
+test('计划提示允许同计划读后写，不再要求只读一轮再等下一轮', () => {
+  const prompt = buildInitialPrompt({
+    prompt: '把 src/value.js 的 OLD 改成 READY',
+    taskId: TASK,
+    roundId: ROUND,
+    permissionPreset: 'danger-full-access',
+    workspaceRoot: '/tmp/ws',
+    allowedTools: ['fs.readFile', 'fs.edit', 'test.run'],
+    maxSteps: 30
+  });
+  assert.match(prompt, /同一份计划里先安排同一路径的 fs\.readFile/);
+  assert.match(prompt, /"step:<读取步骤 id>"/);
+  assert.doesNotMatch(prompt, /这一轮\*\*只规划 fs\.readFile\*\*/);
+});
+
 test('report prompt embeds the structured report', () => {
   const prompt = buildReportPrompt({
     taskId: TASK,
@@ -343,7 +358,7 @@ test('report prompt 带上评审问题，并明确要求重新验证', () => {
 
 // 真机第一次「改已有文件」：模型在同一份计划里给 expectedHash 填了占位值，
 // 用户看到一串 zod 路径，任务当场失败。这类错误必须说得出「下一步做什么」。
-test('占位 expectedHash 的报错能指导下一步：先读再写', () => {
+test('占位 expectedHash 的报错能指导下一步：用真实哈希或前序读取步骤引用', () => {
   const bad = plan({
     steps: [
       { id: 's1', tool: 'fs.writeFile', args: { path: 'README.md', content: 'x', overwrite: true, expectedHash: '读取后回填' } }
@@ -352,8 +367,67 @@ test('占位 expectedHash 的报错能指导下一步：先读再写', () => {
   const result = parseAnswer(JSON.stringify(bad), { taskId: TASK, roundId: ROUND });
   assert.equal(result.kind, 'invalid');
   assert.match(result.error, /64 位十六进制/);
-  assert.match(result.error, /先只输出 fs\.readFile/);
+  assert.match(result.error, /step:<读取步骤 id>/);
   assert.doesNotMatch(result.error, /invalid_string/);
+});
+
+test('同一计划里可以读后写：expectedHash 引用前面的同路径读取步骤', () => {
+  const candidate = plan({
+    steps: [
+      { id: 'read-1', tool: 'fs.readFile', args: { path: 'README.md' } },
+      {
+        id: 'write-1',
+        tool: 'fs.edit',
+        args: {
+          path: './README.md',
+          oldString: 'old',
+          newString: 'new',
+          expectedHash: 'step:read-1'
+        }
+      }
+    ]
+  });
+  const result = parseAnswer(fenced(candidate), { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'plan');
+  assert.equal(result.plan.steps[1].args.expectedHash, 'step:read-1');
+});
+
+test('expectedHash 引用必须指向更早的同路径读取步骤', () => {
+  const forward = plan({
+    steps: [
+      {
+        id: 'write-1',
+        tool: 'fs.edit',
+        args: { path: 'README.md', oldString: 'old', newString: 'new', expectedHash: 'step:read-1' }
+      },
+      { id: 'read-1', tool: 'fs.readFile', args: { path: 'README.md' } }
+    ]
+  });
+  const wrongPath = plan({
+    steps: [
+      { id: 'read-1', tool: 'fs.readFile', args: { path: 'src/a.ts' } },
+      {
+        id: 'write-1',
+        tool: 'fs.applyPatch',
+        args: { path: 'README.md', patch: '@@ -1 +1 @@\n-a\n+b\n', expectedHash: 'step:read-1' }
+      }
+    ]
+  });
+  const wrongTool = plan({
+    steps: [
+      { id: 'list-1', tool: 'fs.list', args: { path: '.' } },
+      {
+        id: 'write-1',
+        tool: 'fs.edit',
+        args: { path: 'README.md', oldString: 'old', newString: 'new', expectedHash: 'step:list-1' }
+      }
+    ]
+  });
+  for (const candidate of [forward, wrongPath, wrongTool]) {
+    const result = parseAnswer(fenced(candidate), { taskId: TASK, roundId: ROUND });
+    assert.equal(result.kind, 'invalid');
+    assert.match(result.error, /同一路径|之前/);
+  }
 });
 
 test('计划修复提示带着失败原因和新 id，不夹带上一轮的 id', () => {

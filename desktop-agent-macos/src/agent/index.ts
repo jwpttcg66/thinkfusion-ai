@@ -17,6 +17,7 @@ import { assertGrant } from './policy';
 import { localCapabilities, type AskUserInput, type AskUserOutcome, type LocalStepOutcome } from './local-plugins';
 import { needsApproval, previewArgs, riskOf } from './step-approval';
 import { buildEffectiveExecution } from './effective-args';
+import { resolveExpectedHashReference } from './tools/expected-hash';
 import { redactSecrets, type EffectiveExecution } from '../shared/redact';
 import { redactComputerArgs } from './computer/types';
 import {
@@ -465,7 +466,13 @@ async function runTask(message: {
     }
 
     for (const [index, step] of plan.steps.entries()) {
-      const recordedArgs = (step.tool.startsWith('computer.') ? redactComputerArgs(step.args) : step.args) as typeof step.args;
+      const resolvedArgs = resolveExpectedHashReference(
+        step.args as Record<string, unknown>,
+        results
+      );
+      const recordedArgs = (step.tool.startsWith('computer.')
+        ? redactComputerArgs(resolvedArgs as typeof step.args)
+        : resolvedArgs) as typeof step.args;
       if (cancelled.has(taskId)) {
         aborted = true;
         results.push({ stepId: step.id, tool: step.tool, status: 'skipped', verified: false, durationMs: 0, error: '任务已取消', args: recordedArgs });
@@ -568,7 +575,7 @@ async function runTask(message: {
         // 能力插件是唯一的分派入口：宿主不认识任何具体工具，未装载与已停用
         // 都由注册表明确报错。退出码算不算失败、写文件要不要回读，由插件自己
         // 在 LocalStepOutcome 里交代。
-        const outcome = await localCapabilities.execute<LocalStepOutcome>(step.tool, step.args, {
+        const outcome = await localCapabilities.execute<LocalStepOutcome>(step.tool, resolvedArgs, {
           grant,
           ask: (input: AskUserInput) => askUser(taskId, step.id, input),
           callMain,

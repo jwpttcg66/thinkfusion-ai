@@ -34,6 +34,14 @@ export interface CliAgentConfig {
   /** 参数模板：必须且只能含一个 `{task}` 占位符。 */
   args: string[];
   /**
+   * 只作为回答/规划源时追加的参数。
+   *
+   * 回答源没有可应答审批的界面，不应该带着 Qoder 的 Bash/Edit 工具去尝试执行；
+   * 这里用 CLI 自己的“禁用内置工具”参数把它限制成纯文本回答。执行链
+   * `agent.exec` 不读这个字段，仍按任务权限另走一套参数。
+   */
+  answerArgs?: string[];
+  /**
    * 交互模式参数。空数组表示直接运行 CLI 本身（Qoder / Claude 不带参数就是交互模式）。
    * 与 headless 参数分开，避免把 `-p` 带到终端窗口里。
    */

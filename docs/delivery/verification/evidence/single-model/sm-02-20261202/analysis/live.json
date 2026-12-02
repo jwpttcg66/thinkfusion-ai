@@ -1,0 +1,277 @@
+{
+  "name": "single-model-sm02-analysis-live",
+  "startedAt": "2026-12-02T10:22:03.546Z",
+  "finishedAt": "2026-12-02T10:22:03.547Z",
+  "meta": {
+    "scenario": "analysis",
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "answerArgs": [
+          "--tools",
+          ""
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.103",
+        "available": true
+      }
+    },
+    {
+      "name": "研究设置落盘后仍为单模型",
+      "ok": true,
+      "detail": "single-model"
+    },
+    {
+      "name": "研究设置钉住 Qoder CLI",
+      "ok": true,
+      "detail": {
+        "executionMode": "cloud",
+        "fallbackEnabled": false,
+        "privacyMode": "allow-cloud",
+        "collaborationProfile": "single-model",
+        "leadAgentId": "cli:qoder",
+        "selectedWebChannels": [],
+        "selectedCloudModels": [],
+        "selectedCliAgents": [
+          "cli:qoder"
+        ],
+        "debateMode": "on"
+      }
+    },
+    {
+      "name": "只使用固定 Qoder CLI 会话",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "没有创建 Goal/Task/Execution",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "任务列表没有新增",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "name": "只记录一个回答源",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。用户点名选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      }
+    },
+    {
+      "name": "实际回答源是 cli:qoder",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "answered": [
+          "cli:qoder"
+        ]
+      }
+    },
+    {
+      "name": "只有一个通道回答落库",
+      "ok": true,
+      "detail": [
+        "cli:qoder"
+      ]
+    },
+    {
+      "name": "没有额外路由判定气泡",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "路由为工程只读分析",
+      "ok": true,
+      "detail": "engineering_analysis"
+    },
+    {
+      "name": "读取了真实项目证据",
+      "ok": true,
+      "detail": [
+        "README.md:2",
+        "src/index.js:1",
+        "package.json:1"
+      ]
+    },
+    {
+      "name": "证据包含 README.md 或 src/index.js",
+      "ok": true,
+      "detail": [
+        "README.md",
+        "src/index.js",
+        "package.json"
+      ]
+    },
+    {
+      "name": "回答引用真实标记",
+      "ok": true,
+      "detail": "README 里的唯一标记（原样）：`SM02_ANALYSIS_7F3C` —— 依据 README.md:2\n\n导出的函数名：`buildAnswer`，具名导出，无返回值参数，调用后返回字符串 `\"analysis-ready\"` —— 依据 src/index.js:1（`export function buildAnswer()`）\n\n补充可核对的规模数据：README.md 共 3 行 / 56 B，src/index.js 共 3 行 / 61 B（本机文件统计）；模块形态为 ESM（`\"type\": \"module\"`，package.json:1-5）。未对任何文件做修改。"
+    },
+    {
+      "name": "回答说出导出函数 buildAnswer",
+      "ok": true,
+      "detail": "README 里的唯一标记（原样）：`SM02_ANALYSIS_7F3C` —— 依据 README.md:2\n\n导出的函数名：`buildAnswer`，具名导出，无返回值参数，调用后返回字符串 `\"analysis-ready\"` —— 依据 src/index.js:1（`export function buildAnswer()`）\n\n补充可核对的规模数据：README.md 共 3 行 / 56 B，src/index.js 共 3 行 / 61 B（本机文件统计）；模块形态为 ESM（`\"type\": \"module\"`，package.json:1-5）。未对任何文件做修改。"
+    },
+    {
+      "name": "分析场景项目零写入",
+      "ok": true,
+      "detail": {
+        "before": [
+          "README.md",
+          "package.json",
+          "src/index.js"
+        ],
+        "after": [
+          "README.md",
+          "package.json",
+          "src/index.js"
+        ]
+      }
+    },
+    {
+      "name": "场景执行没有未捕获异常",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "研究默认值已恢复",
+      "ok": true,
+      "detail": {
+        "before": "single-model",
+        "after": "single-model"
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "c925d565-01bb-4a97-9dfe-521e240db5bc",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-sm02-analysis-VHRd2F",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 18,
+    "fail": 0
+  },
+  "scenario": "analysis",
+  "source": {
+    "id": "cli:qoder"
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  },
+  "result": {
+    "scenario": "analysis",
+    "fixture": {
+      "root": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-sm02-analysis-VHRd2F",
+      "before": {
+        "README.md": "6127895a2fb11deb4f6704318cb524256c9496a75f0c9e4d7249662279daf7b7",
+        "package.json": "cd75de85e7c6daa2cab0995a3c6de40ea45415dd35f8302de98771fe846d22a5",
+        "src/index.js": "6333ebcbf9d531ad6ae42292e701fd8e691fda2f80c240a339e1cf604e1b2956"
+      },
+      "after": {
+        "README.md": "6127895a2fb11deb4f6704318cb524256c9496a75f0c9e4d7249662279daf7b7",
+        "package.json": "cd75de85e7c6daa2cab0995a3c6de40ea45415dd35f8302de98771fe846d22a5",
+        "src/index.js": "6333ebcbf9d531ad6ae42292e701fd8e691fda2f80c240a339e1cf604e1b2956"
+      },
+      "files": {
+        "README.md": "# SM-02 分析夹具\n\n唯一标记：SM02_ANALYSIS_7F3C\n",
+        "package.json": "{\n  \"name\": \"sm02-analysis-fixture\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
+        "src/index.js": "export function buildAnswer() {\n  return \"analysis-ready\";\n}\n"
+      }
+    },
+    "conversation": {
+      "id": "c925d565-01bb-4a97-9dfe-521e240db5bc",
+      "status": "answered",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "engineering_analysis",
+        "reason": "用户本轮明确指定",
+        "source": "user_selected",
+        "engineeringKind": "analysis"
+      },
+      "modelRoute": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。用户点名选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      },
+      "answered": [
+        "cli:qoder"
+      ],
+      "taskId": null
+    },
+    "messages": [
+      {
+        "role": "user",
+        "channelId": null,
+        "text": "只读分析这个项目：读取 README.md 与 src/index.js，原样说出 README 里的唯一标记，并说出导出的函数名。不要修改任何文件。",
+        "reasoning": null
+      },
+      {
+        "role": "channel",
+        "channelId": "cli:qoder",
+        "text": "README 里的唯一标记（原样）：`SM02_ANALYSIS_7F3C` —— 依据 README.md:2\n\n导出的函数名：`buildAnswer`，具名导出，无返回值参数，调用后返回字符串 `\"analysis-ready\"` —— 依据 src/index.js:1（`export function buildAnswer()`）\n\n补充可核对的规模数据：README.md 共 3 行 / 56 B，src/index.js 共 3 行 / 61 B（本机文件统计）；模块形态为 ESM（`\"type\": \"module\"`，package.json:1-5）。未对任何文件做修改。",
+        "reasoning": null
+      }
+    ]
+  }
+}

@@ -20,7 +20,7 @@ export const COMPILE_COMMAND = /typecheck|build/i;
 const SHELL_TEST =
   /(?:\bnpm\s+(?:run\s+)?test\b|\byarn\s+test\b|\bpnpm\s+test\b|\bnode\s+--test\b|\bmvn\b[^&|;]*?\b(?:test|verify)\b|\bgradlew?\b[^&|;]*?\btest\b|\bpytest\b|\bgo\s+test\b|\bcargo\s+test\b|\bdotnet\s+test\b|\bvitest\b|\brspec\b|\bphpunit\b|\bctest\b)/;
 const SHELL_BUILD =
-  /(?:\bjavac\b|\bmvn\b|\bgradlew?\b|\btsc\b|\bcmake\b|\bdotnet\s+build\b|\bgo\s+build\b|\bgo\s+run\b|\bcargo\s+(?:build|check)\b|\bnpm\s+run\s+(?:build|compile)\b|\byarn\s+build\b|\bvite\s+build\b|\bwebpack\b)/;
+  /(?:\bjavac\b|\bmvn\b|\bgradlew?\b|\btsc\b|\bcmake\b|\bdotnet\s+build\b|\bgo\s+build\b|\bgo\s+run\b|\bcargo\s+(?:build|check)\b|\bnpm\s+run\s+(?:build|compile)\b|\byarn\s+build\b|\bvite\s+build\b|\bwebpack\b|\bnode\s+--check\b)/;
 /**
  * 真的把程序跑起来。
  *
@@ -36,7 +36,7 @@ const SHELL_MAKE = /(?:^|[;&|(]\s*)make\b/;
 /** `[ "$out" = "hello" ]` / `test "$x" = y` / `grep -q` 才算断言；只 echo 不算。 */
 const SHELL_ASSERT = /\[\s*"?\$[A-Za-z_]\w*"?\s*=\s*"|\[\s*"?\$\(|\btest\s+"?\$[A-Za-z_]\w*"?\s*=|\btest\s+"?\$\(|\bgrep\s+-q\b/;
 /** 静态检查/诊断：和编译不同，它不产出可执行文件，但要单独记一项。 */
-const SHELL_DIAGNOSTICS = /(?:\bgo\s+vet\b|\bcargo\s+clippy\b|\btsc\s+--noEmit\b|\beslint\b|\bruff\b|\blint\b)/;
+const SHELL_DIAGNOSTICS = /(?:\bgo\s+vet\b|\bcargo\s+clippy\b|\btsc\s+--noEmit\b|\bnode\s+--check\b|\beslint\b|\bruff\b|\blint\b)/;
 
 /** 去掉 `javac -version` / `java --version` 这类探测，免得「查了版本」被读成「编译过」。 */
 export function stripVersionProbes(command: string): string {
@@ -98,6 +98,9 @@ export function stepEvidenceKinds(step: { tool: string; args?: unknown }): Evide
     if (command === undefined) return ['tests'];
     return COMPILE_COMMAND.test(command) ? ['compile'] : ['tests'];
   }
+  // `code.run` 不是「写了一段代码」：它在真实解释器里跑完并返回退出码，
+  // 与 `node x.js` / `python3 x.py` / `bash x.sh` 是同一类运行证据。
+  if (step.tool === 'code.run') return ['run'];
   if (step.tool === 'shell.run') return command ? shellEvidenceKinds(command) : [];
   return [];
 }

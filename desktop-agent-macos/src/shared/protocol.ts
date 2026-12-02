@@ -465,7 +465,12 @@ function normalizePlanShape(value: Record<string, unknown>): Record<string, unkn
 
   if (completion && typeof completion === 'object' && !Array.isArray(completion)) {
     const record = completion as Record<string, unknown>;
-    if (typeof record.condition === 'string' && record.condition.trim()) return value;
+    if (typeof record.condition === 'string' && record.condition.trim()) {
+      // completion 协议只有 condition。模型常把 verification/criteria 等
+      // 说明塞在同一个对象里；它们不改变完成条件本身，收敛掉，避免整份
+      // 有效计划因为解释性字段被 strict schema 拒绝。
+      return { ...value, completion: { condition: record.condition } };
+    }
     for (const key of ['criteria', 'conditions', 'when', 'done']) {
       const alt = asCondition(record[key]);
       if (alt) return { ...value, completion: { condition: alt } };
@@ -787,7 +792,7 @@ export function describePlanIssues(
     .map(issue => {
       const path = (issue.path ?? []).join('.');
       if (path.endsWith('expectedHash')) {
-        return '修改已有文件必须带 64 位十六进制的 sha256。同一份计划里拿不到它：先只输出 fs.readFile，下一轮拿到 sha256 再改';
+        return '修改已有文件必须带 64 位十六进制的 sha256，或引用本计划里更早、同一路径的读取步骤：expectedHash: "step:<读取步骤 id>"。两种都不能填占位值或猜';
       }
       if (path.endsWith('overwrite')) return 'overwrite 只能是 true 或 false';
       // 未知键原来直接吐 zod 的英文原文「Unrecognized key(s) in object: 'optional'」，模型看得懂
@@ -867,9 +872,9 @@ const TOOL_SPEC = `可用工具（只能使用这些，args 必须严格匹配�
 - fs.writeFile: { "path": string, "content": string, "overwrite"?: boolean, "expectedHash"?: string }
                  默认只创建新文件；要改已有文件必须 overwrite=true 并附上
                  先前 fs.readFile 结果里的 sha256，不匹配会被拒绝。
-                 ⚠ 同一份计划里你还没读过文件，所以拿不到 sha256：
-                 改已有文件要分两轮——这一轮只输出 fs.readFile（必要时加 fs.list），
-                 下一轮看到执行报告里的 sha256 再写。不要填占位值或猜一个哈希。
+                 expectedHash 可写 64 位 sha256，也可写 "step:<读取步骤 id>"，引用
+                 本计划里更早、同一路径的 fs.readFile / fs.stat。Runtime 会在前一步
+                 完成后解析真实 sha256；不要填占位值或猜一个哈希。
 - fs.tree:      { "path": string, "maxDepth"?: number, "maxEntries"?: number }
                  递归列出工程目录（忽略 node_modules / .git / 构建产物）。
 - fs.search:    { "query": string, "path"?: string, "maxResults"?: number }
@@ -883,7 +888,8 @@ const TOOL_SPEC = `可用工具（只能使用这些，args 必须严格匹配�
                  按字面量替换已有文件。oldString 必须逐字一致，默认只允许出现一次；
                  出现多次就补上下文或显式 replaceAll。必须带 fs.readFile/fs.stat
                  结果里的 sha256；缺失或与磁盘不一致会被拒绝（OBSERVATION_REQUIRED）。
-                 同一份计划里还没读过文件时，先只输出 fs.readFile，下一轮再改。
+                 同一份计划里可以先 fs.readFile，再在后续步骤写
+                 "expectedHash": "step:<读取步骤 id>"，不必额外拆一轮。
 - fs.remove:    { "path": string, "recursive"?: boolean, "permanent"?: boolean }
                  默认移入废纸篓；目录必须 recursive。permanent 只有完全权限才生效。
 - fs.move:      { "from": string, "to": string }      移动/改名；目标已存在会被拒绝。
@@ -895,7 +901,8 @@ const TOOL_SPEC = `可用工具（只能使用这些，args 必须严格匹配�
 - fs.applyPatch: { "path": string, "patch": string, "expectedHash": string }
                  按单文件 unified diff 一次改多处。patch 必须含 @@ hunk 头；
                  上下文与原文件对不上就整份拒绝，不会写入一半。必须带读到的
-                 sha256；缺失或与磁盘不一致会被拒绝（OBSERVATION_REQUIRED）。
+                 sha256，或引用本计划里更早、同一路径读取步骤的 "step:<id>"；
+                 缺失或与磁盘不一致会被拒绝（OBSERVATION_REQUIRED）。
 - git.worktree: { "action": "list" | "add" | "remove", "path"?: string, "branch"?: string,
                  "create"?: boolean, "force"?: boolean }
                  列出/新增/移除 git 工作树。add 要 path 与 branch；create=true 时用 -b
@@ -1157,12 +1164,16 @@ export function buildInitialPrompt(input: {
 8. taskId 和 roundId 必须原样回填，不能改写。
 9. 所有 path 都是相对工作区的相对路径，不要拼接下面的工作区路径，不要写绝对路径，也不要使用 ".."。
    写绝对路径会被本地 Runtime 直接拒绝，白白浪费一轮。
-10. 要修改已有文件，这一轮**只规划 fs.readFile**（必要时加 fs.list），把 sha256 留到下一轮：
-    计划阶段拿不到文件指纹，编一个会被 schema 拒绝，整个任务当场失败。
+10. 要修改已有文件，就在同一份计划里先安排同一路径的 fs.readFile / fs.stat，后续
+    fs.edit / fs.writeFile / fs.applyPatch 的 expectedHash 写 "step:<读取步骤 id>"；
+    Runtime 会在前一步完成后解析真实 sha256。不要拆成只读一轮再等下一轮，也不要
+    填占位值或猜一个哈希；计划阶段编造的哈希会被 schema 拒绝，整个任务当场失败。
 11. 需要外部事实（最新版本、官方文档地址、某个库怎么用、最近发生了什么）时，先规划
     web.search；拿到结果后再决定是否 web.fetch 读正文。引用必须带 url。
     搜索返回 0 条就如实说没查到，不要用记忆里的链接凑数——链接失效比没有链接更糟。
-12. 写完代码要验证时用 code.run 跑一遍真实的解释器，不要只描述「理论上可行」。
+12. 写完代码要验证时用真实检查：code.run 算运行证据，node --check 同时算编译/诊断；
+    不要只描述「理论上可行」。代码改动的验证闸门会分别看编译、运行、测试、诊断，
+    没有执行的项目会如实保留为 skipped，不能靠模型自述补成通过。
 13. 如果这次产出的是**设计文档或设计观点**（不是直接改代码），把 kind 设为 design，
     并在 design 里给出完整文档与观点列表；design 计划会强制评审。其余情况 kind=implementation。
 14. 改代码的计划要把四类检查都排进去：编译（javac/go build/tsc 等）、运行（java/go run/./产物）、
