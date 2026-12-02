@@ -37,7 +37,7 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 | 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；默认关闭，优先级为 env > `context-manager.json` > 默认值 |
 | macOS Computer Use | `IMPLEMENTED / TESTED / VERIFIED` | 支持范围与锁屏限制见 [实现说明](features/computer-use/IMPLEMENTATION.md) |
 | 发布与运维 | `PARTIAL` | 有打包/备份/回滚流程；签名和公证未执行 |
-| 统一工作入口（自动 / 只分析 / 计划 / 实施） | `PLANNED` | T0 契约、ADR 与 [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md) 已完成；`requestMode`、会话计划产物与逐轮最终决定均未接线。当前仍按 `workspaceMode` + `deliverable(answer/implementation)` + `taskKindOverride` 运行。 |
+| 统一工作入口（自动 / 只分析 / 计划 / 实施） | `PARTIAL / IMPLEMENTED / TESTED / VERIFIED（计划档真机）` | T0 契约、ADR 与 [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md) 已完成；四档输入与会话级计划产物已接线。计划档不建 Goal/Task/Execution、不写项目，只读扫描后停在会话里；失败保留原始输出。`requestMode`/`WorkTurnDecision` 逐轮最终决定仍未实现，当前计划档由旧字段 `taskKindOverride: 'plan'` 兼容接入。 |
 
 ## V4 P0 流程收敛与工程路由整改（2026-11-30 重排）
 
@@ -65,7 +65,9 @@ P1 工程能力推进。**≥2 小时无人值守生产验收暂缓，不阻塞 
 | P1-06 自主选规划主导 | `IMPLEMENTED / TESTED / VERIFIED（短时真机）` | 决策见 [ADR 0013](../adr/0013-autonomous-planning-lead-assignment.md)。用户点名 → 执行档/勾选名单/探活合法池 → 来源类别能力 + 任务信号排序 → `selectionReason` 随两条提交入口落 `log` 事件。排序不扩池、不跨类、不改用户原话；CLI 点名不再被模型池排序覆盖；云端勾选模型探活失败仍失败关闭。`test:lead-assignment` 10/10，默认数据目录真机 8/8，见 `acceptance/v4-p1-06-lead-assignment/README.md`。 |
 | Runtime API / Host / 双向 MCP 后续规划（P1-07） | `DESIGN` | [长期规划](../architecture/V4-RUNTIME-MCP-ROADMAP.md) 已保存并接入规划索引。2026-12-01 用户决定先整理现有验收、完成主链定向验收与流程整合，再按外部接入需求启动服务化。当前 Runtime API、独立 Host 和 MCP 协议适配均未在本任务实施，现有业务模块与 CDP 继续复用。 文档集成检查通过新增链接核对、typecheck、73 项协议回归；使用 `dev:local` 与默认数据目录完成只读窗口/API 冒烟，未提交业务探针。 |
 
-> **2026-12-02 修正（统一入口）**：知识问答并入工程工作空间的分析链路，不再作为独立业务入口。侧栏合并为一个会话列表，不再用空间页签过滤；输入框统一提供「自动 / 只分析 / 实施」，知识问题默认走只读分析，普通问答不强制选择项目；分析结束后保留「分析建议 / 是否实施」移交卡。旧 `workspaceMode=knowledge` 会话继续可读、可追问，但显式分析/实施也按统一路由执行。本次不引入知识卡、证据闭环或跨会话索引；T1 的逐轮决定与 `requestMode`、T2/T3 的会话计划产物仍未实施。
+> **2026-12-02 修正（统一入口）**：知识问答并入工程工作空间的分析链路，不再作为独立业务入口。侧栏合并为一个会话列表，不再用空间页签过滤；输入框统一提供「自动 / 只分析 / 计划 / 实施」，知识问题默认走只读分析，普通问答不强制选择项目；分析结束后保留「分析建议 / 是否实施」移交卡。旧 `workspaceMode=knowledge` 会话继续可读、可追问，显式分析/计划/实施也按统一路由执行。本次不引入知识卡、证据闭环或跨会话索引。
+>
+> **2026-12-02 计划档第一版**：新增 `ConversationPlanArtifact`、`plan.artifact.*` 事件与计划卡；计划完成后显示「计划已完成，尚未实施」，不自动审批或实施。计划阶段会做一次只读工程扫描，但零项目写入、零任务新增；解析失败保留模型原始输出和错误。真机用默认数据目录与本地 Ollama 跑通两版计划，`27/27` 通过，见 [证据](verification/evidence/unified-knowledge-plan-20261202/live.json)。T1 的 `requestMode`/逐轮最终决定与 T3 的计划转实施仍未实现。
 
 ### F1–F15 处置清单（2026-11-30 代码核验）
 

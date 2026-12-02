@@ -111,6 +111,12 @@ export function conversationEventToTaskEvent(
                 : event.phase === 'failed'
                   ? 'terminal'
                   : 'execution'
+              : event.type === 'plan.artifact.started' ||
+                  event.type === 'plan.artifact.ready' ||
+                  event.type === 'plan.artifact.failed' ||
+                  event.type === 'plan.artifact.cancelled' ||
+                  event.type === 'plan.artifact.superseded'
+                ? 'planning'
               : event.type === 'conversation.created' || event.type === 'conversation.updated'
                 ? toEventPhase(lifecycleOfConversation(event.conversation.status))
                 : 'understanding';

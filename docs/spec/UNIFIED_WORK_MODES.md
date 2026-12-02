@@ -4,6 +4,10 @@
 [STATUS](../delivery/STATUS.md)，任务拆分见
 [统一工作入口任务书](../delivery/plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md)。
 
+> **2026-12-02 实现注记：** `plan` 档第一版已接线，但走的是旧字段
+> `taskKindOverride: 'plan'` 的兼容映射；`requestMode` 与 `WorkTurnDecision`
+> 仍未实现。计划产物、事件、版本与停止点已按本契约落地，计划转实施尚未实现。
+
 ## 1. 范围
 
 本契约约束一条用户请求从提交到收口的四件事：
@@ -34,6 +38,9 @@
 ```ts
 type RequestMode = 'auto' | 'analysis' | 'plan' | 'implementation';
 ```
+
+当前实现先额外接受 `taskKindOverride: 'plan'`；目标 `requestMode` 接线后，
+两者按下面的优先级收敛，不得长期并存两套判定。
 
 优先级从高到低：
 

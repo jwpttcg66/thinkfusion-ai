@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CloudMemberView, PermissionPreset } from '../../../shared/contracts';
-import type { EngineeringTaskKind } from '../../../shared/workspace';
+import type { TaskModeOverride } from '../../../shared/workspace';
 import { describeBytes, type ConversationAttachment } from '../../../shared/attachments';
 import { PlusMenu, type PlusMenuProps } from './PlusMenu';
 
@@ -23,8 +23,8 @@ export function TaskInput(props: {
    * 输入框规则预览只是参考。
    */
   routingByModel?: boolean;
-  taskKindOverride: EngineeringTaskKind | null;
-  onTaskKindChange: (kind: EngineeringTaskKind | null) => void;
+  taskKindOverride: TaskModeOverride | null;
+  onTaskKindChange: (kind: TaskModeOverride | null) => void;
   /**
    * 研究设置的口子就开在这个输入框里。
    *
@@ -181,6 +181,7 @@ export function TaskInput(props: {
             {([
               { id: null, label: '自动' },
               { id: 'analysis', label: '只分析' },
+              { id: 'plan', label: '计划' },
               { id: 'execution', label: '实施' }
             ] as const).map(item => (
               <button
@@ -189,7 +190,11 @@ export function TaskInput(props: {
                 className={`routing-btn${props.taskKindOverride === item.id ? ' active' : ''}`}
                 disabled={props.disabled}
                 onClick={() => props.onTaskKindChange(item.id)}
-                title={item.id === 'execution' ? '交去生成执行计划，仍需审批才可能改文件' : '按只读分析跑'}
+                title={item.id === 'execution'
+                  ? '交去生成执行计划，仍需审批才可能改文件'
+                  : item.id === 'plan'
+                    ? '只生成会话计划并停止，不建任务、不改文件'
+                    : '按只读分析跑'}
               >
                 {item.label}
               </button>

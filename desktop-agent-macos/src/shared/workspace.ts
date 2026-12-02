@@ -22,6 +22,8 @@ import { classifyIntent, type IntentKind } from './intent';
 
 export type WorkspaceMode = 'knowledge' | 'engineering';
 export type EngineeringTaskKind = 'analysis' | 'execution';
+/** 本轮输入框的显式选择：只分析 / 只做计划 / 实施。 */
+export type TaskModeOverride = EngineeringTaskKind | 'plan';
 export type DebateMode = 'auto' | 'on' | 'off';
 
 /** 路由结果。`taskKind` 是给界面看的，`engineeringKind` 是给执行链用的。 */
@@ -29,6 +31,7 @@ export type TaskRoutingKind =
   | IntentKind
   | 'engineering_analysis'
   | 'engineering_execution'
+  | 'plan'
   | 'clarify';
 
 export interface TaskRouting {
@@ -372,7 +375,7 @@ export interface RouteInput {
   text: string;
   workspaceMode?: WorkspaceMode;
   /** 用户在输入框里手动选的「本次按分析 / 本次按实施」。 */
-  override?: EngineeringTaskKind | null;
+  override?: TaskModeOverride | null;
   /** 工程空间是否已有项目目录。 */
   hasProject?: boolean;
   /**
@@ -396,7 +399,18 @@ export function routeTask(input: RouteInput): TaskRouting {
   const workspaceMode = normalizeWorkspaceMode(input.workspaceMode);
   const text = (input.text ?? '').trim();
 
-  if (input.override === 'analysis' || input.override === 'execution') {
+  if (input.override === 'analysis' || input.override === 'execution' || input.override === 'plan') {
+    if (input.override === 'plan') {
+      return {
+        workspaceMode,
+        taskKind: 'plan',
+        reason: '用户本轮明确只做计划',
+        source: 'user_selected',
+        // 计划要对着真实工程写才有用；只读扫描，不写文件。没有项目时按
+        // 通用计划走，不强行要求先选项目。
+        ...(input.hasProject ? { readsProject: true } : {})
+      };
+    }
     return {
       workspaceMode,
       taskKind: input.override === 'analysis' ? 'engineering_analysis' : 'engineering_execution',
@@ -484,6 +498,7 @@ export function routingLabel(routing: TaskRouting | null | undefined): string {
   switch (routing.taskKind) {
     case 'engineering_analysis': return '工程分析';
     case 'engineering_execution': return '工程实施';
+    case 'plan': return '计划';
     case 'clarify': return '待确认';
     case 'workspace': return '工作区任务';
     case 'research': return '专题研究';

@@ -3,7 +3,8 @@ import type { IntentKind } from './intent';
 import type { TraceEntry } from './trace';
 import type { PageEvidence } from './evidence';
 import type { ModelRoute } from './model-route';
-import type { DebateMode, EngineeringTaskKind, TaskRouting, WorkspaceMode } from './workspace';
+import type { DebateMode, TaskModeOverride, TaskRouting, WorkspaceMode } from './workspace';
+import type { ConversationPlanArtifact } from './conversation-plan';
 
 /**
  * 工程证据：一次工程分析里，**真实从磁盘读到过**的文件片段。
@@ -197,7 +198,7 @@ export interface Conversation {
    * 由统一入口 resolveWorkItem 算出并记录，供 UI 解释「为什么这条没走工程实施」。
    * 老会话没有这个字段，读取方按 intent + workspaceMode 现算，不写迁移。
    */
-  deliverable?: 'answer' | 'implementation';
+  deliverable?: 'answer' | 'plan' | 'implementation';
   /**
    * 第5项：分析阶段的产物与移交建议。
    *
@@ -208,6 +209,12 @@ export interface Conversation {
    * 老会话没有这个字段，读取方按 intent + workspaceMode 现算，不写迁移。
    */
   analysis?: import('./work-item').WorkItemAnalysis;
+  /**
+   * 会话级计划产物：本轮明确「只做计划」时生成，完成后停止，不建任务。
+   * `plan` 是最近一版；旧版本保留在 `planHistory` 并标 superseded。
+   */
+  plan?: ConversationPlanArtifact;
+  planHistory?: ConversationPlanArtifact[];
   /**
    * 这条会话是「直接辩论」建出来的：没有第一轮问答，五段进度条不适用。
    * 老会话没有这个字段，按普通问答处理。
@@ -487,6 +494,11 @@ export type ChannelPhase = 'resetting' | 'asking' | 'leading' | 'answered' | 'fa
 export type ConversationEvent = { at: number } & (
   | { type: 'conversation.created'; conversation: Conversation }
   | { type: 'conversation.updated'; conversation: Conversation }
+  | { type: 'plan.artifact.started'; conversationId: string; plan: ConversationPlanArtifact }
+  | { type: 'plan.artifact.ready'; conversationId: string; plan: ConversationPlanArtifact }
+  | { type: 'plan.artifact.failed'; conversationId: string; plan: ConversationPlanArtifact }
+  | { type: 'plan.artifact.cancelled'; conversationId: string; plan: ConversationPlanArtifact }
+  | { type: 'plan.artifact.superseded'; conversationId: string; planId: string; supersededBy: string }
   /** Emitted by whoever deletes, so every open list drops the row. */
   | { type: 'conversation.deleted'; conversationId: string }
   | { type: 'message.added'; message: ConversationMessage }
@@ -617,7 +629,7 @@ export interface SubmitConversationInput {
   /** 本次提问归到哪个工作区（侧栏分组）。不给 = 未分组。 */
   workspaceId?: string;
   /** V2.1：用户在输入框里手动选的「本次按分析 / 本次按实施」。 */
-  taskKindOverride?: EngineeringTaskKind;
+  taskKindOverride?: TaskModeOverride;
   /**
    * 「＋ · 添加文件」挑的本机文件，绝对路径。
    *
@@ -642,7 +654,7 @@ export interface FollowupConversationInput {
   text: string;
   executionConfig?: Partial<ConversationExecutionConfig>;
   /** 追问时可以重新指定分析/实施，例如「先分析再修改」的第二阶段。 */
-  taskKindOverride?: EngineeringTaskKind;
+  taskKindOverride?: TaskModeOverride;
   /** 同 `SubmitConversationInput.attachments`：这一句额外带的文件。 */
   attachments?: string[];
 }

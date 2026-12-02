@@ -591,6 +591,56 @@ button:disabled {
 .task-plan-capsule.is-terminal .task-plan-card {
   opacity: 0.92;
 }
+.conversation-plan {
+  margin-bottom: 12px;
+}
+.plan-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+.plan-status.is-ready {
+  color: var(--accent, #4d6bfe);
+}
+.plan-status.is-failed {
+  color: #b42318;
+}
+.plan-goal {
+  margin: 4px 0 2px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.plan-steps {
+  margin: 10px 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plan-step-title {
+  font-weight: 600;
+}
+.plan-step-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.plan-line {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.plan-error {
+  color: #b42318;
+}
+.plan-raw pre {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.plan-stop {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .task-plan-goal {
   font-size: 13px;
   line-height: 1.45;

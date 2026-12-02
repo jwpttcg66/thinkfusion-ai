@@ -1,0 +1,217 @@
+{
+  "name": "conversation-plan-live",
+  "startedAt": "2026-12-02T04:43:10.739Z",
+  "finishedAt": "2026-12-02T04:43:10.740Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 真实回答源（本地 Ollama 优先）"
+  },
+  "checks": [
+    {
+      "name": "有可用的真实回答源候选",
+      "ok": true,
+      "detail": [
+        "ollama:deepseek-r1:14b",
+        "ollama:gpt-oss:20b",
+        "user:超算:Qwen4-Max",
+        "user:超算:DeepSeek-V4.1-Flash",
+        "user:超算:GLM-5.3",
+        "opencode-go:glm-5.3",
+        "opencode-go:gpt-5.6-luna"
+      ]
+    },
+    {
+      "name": "至少一个候选产出可解析计划",
+      "ok": true,
+      "detail": [
+        {
+          "model": "ollama:deepseek-r1:14b",
+          "status": "answered",
+          "planStatus": "ready",
+          "taskId": null,
+          "error": null
+        }
+      ]
+    },
+    {
+      "name": "提交返回会话 id",
+      "ok": true,
+      "detail": "b768fe4c-107f-4bd2-900c-286347e884b2"
+    },
+    {
+      "name": "计划提交不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "计划会话真实收口",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "路由为 plan",
+      "ok": true,
+      "detail": "plan"
+    },
+    {
+      "name": "交付目标为 plan",
+      "ok": true,
+      "detail": "plan"
+    },
+    {
+      "name": "计划解析成功",
+      "ok": true,
+      "detail": "ready"
+    },
+    {
+      "name": "计划 v1",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "计划有步骤",
+      "ok": true,
+      "detail": 4
+    },
+    {
+      "name": "计划有验收/风险/回退中的至少一项",
+      "ok": true,
+      "detail": {
+        "acceptance": 1,
+        "risks": 0,
+        "rollback": 0
+      }
+    },
+    {
+      "name": "计划来源含真实文件与通道",
+      "ok": true,
+      "detail": [
+        "channel:ollama:deepseek-r1:14b",
+        "file:package.json",
+        "file:src/config.ts",
+        "file:src/server.ts"
+      ]
+    },
+    {
+      "name": "提交后仍无任务号",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "计划模式零项目写入",
+      "ok": true,
+      "detail": {
+        "before": [
+          "package.json",
+          "src/config.ts",
+          "src/server.ts"
+        ],
+        "after": [
+          "package.json",
+          "src/config.ts",
+          "src/server.ts"
+        ]
+      }
+    },
+    {
+      "name": "任务列表零新增",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "name": "侧栏点开计划会话",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "输入框四档齐全",
+      "ok": true,
+      "detail": [
+        "自动",
+        "只分析",
+        "计划",
+        "实施"
+      ]
+    },
+    {
+      "name": "计划卡显示 v1",
+      "ok": true,
+      "detail": "计划 v1\n计划已完成，尚未实施\n\n为示例项目接入 Redis 连接池\n\n范围：计划为项目 src/server.ts 中的 Redis 连接池功能提供配置和实现方案，不包括实际代码修改\n\n确定 Redis 连接池实现方案\n验证：确定 Redis 库和连接池实现方案\n配置 Redis 连接池参数\n依赖：1\n改动：src/config.ts\n验证：在 config.ts 中添加 Redis 连接池配置参数\n创建 Redis 连接池管理模块\n依赖：2\n改动：src/redis.ts\n验证：创建并导出 Redis 连接池管理模块\n整合 Redis 连接池到服务中\n依赖：3\n改动：src/server.ts\n验证：在 server.ts 中使用 Redis 连接池\n\n验收：项目能够使用 Redis 连接池管理 Redis 连接\n\n来源：channel:ollama:deepseek-r1:14b、file:package.json、file:src/config.ts、file:src/server.ts\n\n计划到此为止；需要执行时请明确选择「实施」。"
+    },
+    {
+      "name": "计划卡显示尚未实施",
+      "ok": true,
+      "detail": "计划 v1\n计划已完成，尚未实施\n\n为示例项目接入 Redis 连接池\n\n范围：计划为项目 src/server.ts 中的 Redis 连接池功能提供配置和实现方案，不包括实际代码修改\n\n确定 Redis 连接池实现方案\n验证：确定 Redis 库和连接池实现方案\n配置 Redis 连接池参数\n依赖：1\n改动：src/config.ts\n验证：在 config.ts 中添加 Redis 连接池配置参数\n创建 Redis 连接池管理模块\n依赖：2\n改动：src/redis.ts\n验证：创建并导出 Redis 连接池管理模块\n整合 Redis 连接池到服务中\n依赖：3\n改动：src/server.ts\n验证：在 server.ts 中使用 Redis 连接池\n\n验收：项目能够使用 Redis 连接池管理 Redis 连接\n\n来源：channel:ollama:deepseek-r1:14b、file:package.json、file:src/config.ts、file:src/server.ts\n\n计划到此为止；需要执行时请明确选择「实施」。"
+    },
+    {
+      "name": "计划卡不显示原始 JSON",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "第二版计划收口",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "第二版版本递增",
+      "ok": true,
+      "detail": 2
+    },
+    {
+      "name": "旧版进入计划历史并标 superseded",
+      "ok": true,
+      "detail": [
+        {
+          "version": 1,
+          "status": "superseded"
+        }
+      ]
+    },
+    {
+      "name": "旧版指向新 planId",
+      "ok": true,
+      "detail": {
+        "supersededBy": "a1879142-36e0-48c5-8782-55e507b5b940",
+        "planId": "a1879142-36e0-48c5-8782-55e507b5b940"
+      }
+    },
+    {
+      "name": "计划卡更新到 v2",
+      "ok": true,
+      "detail": "计划 v2\n计划已完成，尚未实施\n\n为示例项目接入 Redis 连接池\n\n范围：本次计划覆盖 Redis 连接池的配置和实现，不包括实际代码修改和依赖安装\n\n确定 Redis 连接池实现方案\n验证：确认 Redis 库和连接池实现方案\n配置 Redis 连接池参数\n依赖：1\n改动：src/config.ts\n验证：在 config.ts 中添加 Redis 连接池配置参数\n创建 Redis 连接池管理模块\n依赖：2\n改动：src/redis.ts\n验证：创建并导出 Redis 连接池管理模块\n整合 Redis 连接池到服务中\n依赖：3\n改动：src/server.ts\n验证：在 server.ts 中使用 Redis 连接池\n\n风险：无法确定 Redis 库和连接池实现方案的具体细节\n\n验收：项目能够使用 Redis 连接池管理 Redis 连接；测试通过\n\n来源：channel:ollama:deepseek-r1:14b、file:package.json、file:src/config.ts、file:src/server.ts\n\n计划到此为止；需要执行时请明确选择「实施」。"
+    },
+    {
+      "name": "第二版仍未建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "第二版仍零项目写入",
+      "ok": true,
+      "detail": [
+        "package.json",
+        "src/config.ts",
+        "src/server.ts"
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "b768fe4c-107f-4bd2-900c-286347e884b2",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-live-1m9Kj9",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 27,
+    "fail": 0
+  }
+}

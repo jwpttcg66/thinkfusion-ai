@@ -1586,6 +1586,174 @@ test('旧知识会话显式只分析：无需项目，按工程只读分析回�
   assert.equal(asked.length >= 1, true, '仍要通过真实通道回答');
 });
 
+const CONVERSATION_PLAN = JSON.stringify({
+  goal: '接入 Redis 连接池',
+  scope: '只读分析配置与初始化代码，给出实施步骤，不改文件',
+  steps: [
+    {
+      id: '1',
+      title: '定位配置入口',
+      dependsOn: [],
+      changeTargets: [],
+      verification: ['确认配置读取路径']
+    },
+    {
+      id: '2',
+      title: '设计连接池参数',
+      dependsOn: ['1'],
+      changeTargets: [],
+      verification: ['参数与现有上限不冲突']
+    }
+  ],
+  risks: ['连接数上限'],
+  acceptance: ['计划可核对且未执行'],
+  rollback: ['不改代码，无需回退']
+});
+
+test('计划模式：只生成会话计划，不建任务、不写项目、不把 JSON 流进聊天', async () => {
+  let submitted = 0;
+  const asked = [];
+  const targetFile = join(v21Root, 'src', 'index.ts');
+  const before = readFileSync(targetFile, 'utf8');
+  const { runner, events, store } = makeRunner([
+    fakeChannel('a', input => {
+      asked.push(input.question);
+      return answer(CONVERSATION_PLAN);
+    })
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
+      submitWorkspace: async () => { submitted += 1; return { taskId: 'plan-must-not-create-task' }; }
+    }
+  });
+
+  const started = await runner.start({
+    text: '先给一个接入 Redis 连接池的计划，不要改代码',
+    workspaceMode: 'engineering',
+    workspaceRoot: v21Root,
+    taskKindOverride: 'plan',
+    executionConfig: { executionMode: 'cloud' }
+  });
+  const done = await settle(runner, started.conversationId);
+
+  assert.equal(done.routing?.taskKind, 'plan');
+  assert.equal(done.routing?.source, 'user_selected');
+  assert.equal(done.deliverable, 'plan');
+  assert.equal(done.taskId, undefined, '计划模式不得创建任务');
+  assert.equal(submitted, 0, '计划模式不得调用 submitWorkspace');
+  assert.equal(done.plan?.status, 'ready');
+  assert.equal(done.plan?.version, 1);
+  assert.equal(done.plan?.steps.length, 2);
+  assert.equal(done.plan?.raw, undefined, '解析成功时不把原始 JSON 当计划正文');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /只生成计划/);
+  assert.match(asked[0], /接入 Redis 连接池/);
+  assert.match(asked[0], /"steps"/);
+  assert.ok((done.engineeringEvidence?.length ?? 0) > 0, '计划模式允许只读扫描工程');
+  assert.equal(readFileSync(targetFile, 'utf8'), before, '计划模式零项目写入');
+  assert.ok(events.some(event => event.type === 'plan.artifact.started'));
+  assert.ok(events.some(event => event.type === 'plan.artifact.ready'));
+  assert.ok(!events.some(event => event.type === 'answer.delta' && event.channelId === 'a'),
+    '原始计划 JSON 不应按普通回答流式显示');
+  const messages = store.listMessages(started.conversationId);
+  assert.ok(!messages.some(message => message.role === 'channel' && message.text.includes('"steps"')),
+    '原始计划 JSON 不应落成聊天消息');
+  assert.ok(messages.some(message => message.role === 'system' && message.text.includes('计划 v1')));
+  assert.ok(messages.some(message => message.role === 'system' && message.text.includes('尚未实施')));
+});
+
+test('旧知识会话追问也能显式只做计划', async () => {
+  const asked = [];
+  const { runner } = makeRunner([
+    fakeChannel('a', input => {
+      asked.push(input.question);
+      return answer(asked.length === 1 ? '先直接回答上一问。' : CONVERSATION_PLAN);
+    })
+  ]);
+
+  const started = await runner.start({ text: '你好' });
+  await settle(runner, started.conversationId);
+  await runner.followup(started.conversationId, '先给我一个接入 Redis 的计划', undefined, 'plan');
+  await waitFor(() => asked.length >= 2);
+  const done = await settle(runner, started.conversationId);
+
+  assert.equal(done.routing?.taskKind, 'plan');
+  assert.equal(done.deliverable, 'plan');
+  assert.equal(done.plan?.status, 'ready');
+  assert.equal(done.taskId, undefined);
+});
+
+test('计划解析失败保留原始输出和错误，不建任务、不自动改成实施', async () => {
+  const raw = '先做这一步，再做那一步。';
+  let submitted = 0;
+  const { runner } = makeRunner([
+    fakeChannel('a', () => answer(raw))
+  ], {
+    deps: {
+      submitWorkspace: async () => { submitted += 1; return { taskId: 'must-not-exist' }; }
+    }
+  });
+
+  const started = await runner.start({
+    text: '先给一个接入 Redis 连接池的计划',
+    workspaceMode: 'engineering',
+    taskKindOverride: 'plan',
+    executionConfig: { executionMode: 'web' }
+  });
+  const done = await settle(runner, started.conversationId);
+
+  assert.equal(done.plan?.status, 'failed');
+  assert.equal(done.plan?.raw, raw, '失败时保留模型原始输出');
+  assert.match(done.plan?.error ?? '', /计划 JSON|没有可执行/);
+  assert.equal(done.taskId, undefined);
+  assert.equal(submitted, 0, '计划失败不能自动改成实施');
+  assert.equal(done.status, 'answered', '失败也是这一轮的明确收口，不是挂起');
+});
+
+test('重出计划升版本，旧版进历史并标 superseded', async () => {
+  const asked = [];
+  const second = JSON.parse(CONVERSATION_PLAN);
+  second.goal = '接入 Redis 连接池（第二版）';
+  second.steps.push({
+    id: '3',
+    title: '补充回滚检查',
+    dependsOn: ['2'],
+    changeTargets: [],
+    verification: ['回滚步骤可执行']
+  });
+  const { runner, events } = makeRunner([
+    fakeChannel('a', input => {
+      asked.push(input.question);
+      return answer(asked.length === 1 ? CONVERSATION_PLAN : JSON.stringify(second));
+    })
+  ]);
+
+  const started = await runner.start({
+    text: '先给一个接入 Redis 连接池的计划',
+    workspaceMode: 'engineering',
+    taskKindOverride: 'plan',
+    executionConfig: { executionMode: 'web' }
+  });
+  const first = await settle(runner, started.conversationId);
+  const firstId = first.plan?.planId;
+
+  await runner.followup(started.conversationId, '在这个计划上再补一版', undefined, 'plan');
+  await waitFor(() => asked.length >= 2);
+  const done = await settle(runner, started.conversationId);
+
+  assert.equal(done.plan?.version, 2);
+  assert.notEqual(done.plan?.planId, firstId);
+  assert.equal(done.plan?.steps.length, 3);
+  assert.equal(done.planHistory?.length, 1);
+  assert.equal(done.planHistory?.[0]?.status, 'superseded');
+  assert.equal(done.planHistory?.[0]?.supersededBy, done.plan?.planId);
+  assert.ok(events.some(event =>
+    event.type === 'plan.artifact.superseded' &&
+    event.planId === firstId &&
+    event.supersededBy === done.plan?.planId
+  ));
+});
+
 test('统一入口：知识研究问题直接回答后也回填 analysis.sources', async () => {
   const { runner } = makeRunner([
     fakeChannel('a', async () => answer('Redis 连接数按场景配置'))

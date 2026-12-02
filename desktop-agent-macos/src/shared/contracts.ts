@@ -13,7 +13,7 @@ import type { PageSource } from './sources';
 import type { IntentKind } from './intent';
 import type { TaskBudget } from './task-budget';
 import type { BudgetDimension, BudgetState } from './task-budget';
-import type { EngineeringTaskKind, TaskRouting, WorkspaceEntry, WorkspaceMode, WorkspaceState } from './workspace';
+import type { TaskModeOverride, TaskRouting, WorkspaceEntry, WorkspaceMode, WorkspaceState } from './workspace';
 import type { LearnSelectorsReport } from './selectors';
 import type { SearchSettingsPatch, SearchSettingsView, SearchTestResult } from './search';
 import type {
@@ -3462,7 +3462,7 @@ export interface AgentApi {
     text: string;
     workspaceMode: WorkspaceMode;
     hasProject: boolean;
-    override?: EngineeringTaskKind;
+    override?: TaskModeOverride;
     /** 随这一问带了几份文件：带文件时「没说做什么」按只读分析，不再要求确认。 */
     attachmentCount?: number;
   }): Promise<TaskRouting>;

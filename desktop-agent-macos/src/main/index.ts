@@ -251,7 +251,7 @@ import { compactPlanDebateResult } from './engineering/plan-debate-result';
 import {
   normalizeWorkspaceState,
   routeTask,
-  type EngineeringTaskKind as WorkspaceTaskKind,
+  type TaskModeOverride as WorkspaceTaskKind,
   type WorkspaceEntry
 } from '../shared/workspace';
 import { deviceLabel, initialOf, DEFAULT_DISPLAY_NAME } from '../shared/identity';
@@ -4246,7 +4246,7 @@ function isMissingTerminal(error: unknown): boolean {
           ? input.workspaceId
           : undefined,
       taskKindOverride:
-        input.taskKindOverride === 'analysis' || input.taskKindOverride === 'execution'
+        input.taskKindOverride === 'analysis' || input.taskKindOverride === 'execution' || input.taskKindOverride === 'plan'
           ? (input.taskKindOverride as WorkspaceTaskKind)
           : undefined,
       attachments: trustedAttachmentPaths(input.attachments)
@@ -4285,7 +4285,7 @@ function isMissingTerminal(error: unknown): boolean {
       input.executionConfig && typeof input.executionConfig === 'object'
         ? (input.executionConfig as Record<string, unknown>)
         : undefined,
-      input.taskKindOverride === 'analysis' || input.taskKindOverride === 'execution'
+      input.taskKindOverride === 'analysis' || input.taskKindOverride === 'execution' || input.taskKindOverride === 'plan'
         ? (input.taskKindOverride as WorkspaceTaskKind)
         : undefined,
       trustedAttachmentPaths(input.attachments, stored)
@@ -4407,7 +4407,7 @@ function isMissingTerminal(error: unknown): boolean {
         ? Math.max(0, Math.floor(input.attachmentCount))
         : 0,
       override:
-        input.override === 'analysis' || input.override === 'execution'
+        input.override === 'analysis' || input.override === 'execution' || input.override === 'plan'
           ? (input.override as WorkspaceTaskKind)
           : undefined
     });
