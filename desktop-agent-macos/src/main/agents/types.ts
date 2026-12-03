@@ -151,6 +151,7 @@ export interface SubAgent {
    */
   readonly sourceType?: 'web' | 'local' | 'cloud' | 'cli';
   /** Usable right now, from the adapter plus this agent's own failure record. */
+  runToolSession?(session: import('../../shared/tool-session').ToolSession): Promise<string>;
   health(): Promise<ChannelStatus>;
   ask(task: SubAgentTask): Promise<SubAgentAnswer>;
   /**

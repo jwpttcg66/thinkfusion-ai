@@ -331,6 +331,23 @@ export class OllamaProvider implements ModelProvider {
     });
   }
 
+  async toolTurn(history: import('../../shared/tool-session').NativeMessage[], tools: import('../../shared/tool-session').NativeTool[], modelId: string | undefined, signal: AbortSignal): Promise<import('../../shared/tool-session').NativeTurn> {
+    const model=await this.resolveModel({question:'',modelId});
+    const facts=await this.factsOf(model);
+    if(!facts.toolCalling)throw new Error(`选中的 ${model} 未提供原生工具调用能力；不会回退模型协议或更换源`);
+    return this.admission.run(`工具调用（${model}）`,async()=>{
+      await this.evictOthers(model);
+      const {controller,detach}=this.fork(signal,this.generateTimeoutMs);
+      try {
+        const messages=history.map(message=>({...message,...(message.tool_calls?{tool_calls:message.tool_calls.map(call=>({function:{name:call.function.name,arguments:JSON.parse(call.function.arguments)}}))}:{}),...(message.role==='tool'?{tool_name:message.name}:{})}));
+        const response=await this.call('/api/chat',{method:'POST',body:JSON.stringify({model,messages,stream:false,tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.inputSchema}})),keep_alive:this.keepAlive,options:{num_ctx:await this.contextFor(model),num_predict:this.maxOutputTokens}})},controller.signal);
+        const data=await response.json() as {message?:{content?:string;thinking?:string;tool_calls?:Array<{id?:string;function:{name:string;arguments:unknown}}>};prompt_eval_count?:number;eval_count?:number};
+        if(!data.message)throw new Error('本地源没有返回原生消息');
+        return {text:data.message.content ?? '',reasoning:data.message.thinking,calls:(data.message.tool_calls ?? []).map((call,index)=>({id:call.id ?? `${this.newRequestId()}-${index}`,name:call.function.name,args:call.function.arguments})),usage:{inputTokens:data.prompt_eval_count ?? null,outputTokens:data.eval_count ?? null},modelId:model};
+      } finally {detach();}
+    });
+  }
+
   async *stream(request: ModelRequest, signal?: AbortSignal): AsyncGenerator<string> {
     for await (const chunk of this.streamChunks(request, signal)) {
       if (chunk.text) yield chunk.text;

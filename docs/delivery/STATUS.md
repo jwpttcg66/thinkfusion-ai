@@ -39,7 +39,9 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 2026-12-03 单次工具循环硬替换：**DESIGN / PLANNED，尚未 IMPLEMENTED**。
 用户裁决禁止模型编写整份执行/审核控制协议，旧生成/解析/修复/批量执行链必须删除，无生产 fallback。
 当前按最新要求先完成架构书、强制标准、TL-00～TL-12 任务书、验收清单和 ADR-0019。
-早期原生接口代码只是未完成草稿，已封存且未合入；当前 main 的旧执行链尚未替换，不能标记新标准已完全符合。
+用户后续要求将原生 schema/循环/Provider 接口草稿也合入，供另开分支接续；草稿标 DRAFT，未接生产主入口、Runtime 或 CLI。
+草稿类型/纯回归通过不代表真实工具能力已验证；旧执行链尚未替换，不能标记新标准已完全符合。
+见 [草稿接续说明](../architecture/TOOL-LOOP-DRAFT-HANDOFF.md)。
 详见 [最终架构书](../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md)、
 [强制标准](../spec/MODEL-TOOL-INTERACTION-STANDARD.md)、
 [实施任务书](plans/active/TOOL-LOOP-HARD-REPLACEMENT.md)、

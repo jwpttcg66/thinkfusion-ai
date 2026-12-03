@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-03",
+  "scope": "草稿恢复后现有默认数据窗口只读回归；未触发新原生执行或旧协议任务",
+  "launch": "npm run dev:local",
+  "defaultDataDirectory": true,
+  "ui": {
+    "title": "ThinkFusion",
+    "overlay": false,
+    "bodyPresent": true
+  },
+  "source": "cli:qoder",
+  "mode": "cloud",
+  "taskCount": 2,
+  "active": 0,
+  "nativeExecutionLiveVerified": false
+}
