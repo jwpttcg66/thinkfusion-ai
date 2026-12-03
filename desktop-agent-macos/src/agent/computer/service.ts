@@ -387,6 +387,31 @@ export class ComputerService {
     return snapshot;
   }
 
+  /**
+   * 只用截图落一份快照。
+   *
+   * 截图本身由 `screencapture` 完成，不需要 AX helper；之前截图无条件
+   * 走 `observe()`，helper 没构建或没有辅助功能权限时整次截图都会失败。
+   * AX 只是附加信息，取不到就退化成「只有截图」的快照。
+   */
+  private async snapshotFromScreenshot(session: Session, shot: ScreenShot): Promise<StoredSnapshot> {
+    const snapshot: StoredSnapshot = {
+      snapshotId: `snap_${randomUUID()}`,
+      capturedAt: this.now(),
+      screen: shot.width > 0 && shot.height > 0
+        ? { width: shot.width, height: shot.height, scaleFactor: 1 }
+        : undefined,
+      screenshotRef: shot.path,
+      windows: [],
+      elements: new Map(),
+      tree: null
+    };
+    const evidence = await this.writeEvidence(snapshot);
+    snapshot.accessibilityTreeRef = evidence;
+    session.snapshots.set(snapshot.snapshotId, snapshot);
+    return snapshot;
+  }
+
   private describe(snapshot: StoredSnapshot, summary: string, verified: boolean, events: ComputerEventRecord[], extra: Partial<ComputerToolResult> = {}): ComputerToolResult {
     const treeText = snapshot.tree ? JSON.stringify(redactNode(snapshot.tree)) : '';
     const truncated = treeText.length > 80_000;
@@ -475,14 +500,31 @@ export class ComputerService {
     const session = this.session(grant.taskId);
     const cacheOnly = grant.permissionPreset === 'read-only' || !args.path;
     const shot = await this.capture(grant, args, cacheOnly);
-    const snapshot = await this.observe(grant, ctx, session, shot);
+    let snapshot: StoredSnapshot;
+    let axWarning = '';
+    try {
+      snapshot = await this.observe(grant, ctx, session, shot);
+    } catch (error) {
+      // 取消/超时是用户或运行时明确要求停下，不能拿一张已截的图掩盖它。
+      if (error instanceof ComputerError && (error.code === 'CANCELLED' || error.code === 'TIMEOUT')) throw error;
+      axWarning = error instanceof Error ? error.message : String(error);
+      snapshot = await this.snapshotFromScreenshot(session, shot);
+    }
     const event = this.event(grant, session, ctx, 'computer.snapshot.created', {
       snapshotId: snapshot.snapshotId,
       windowId: snapshot.windowId,
       evidenceRefs: [shot.path, ...(snapshot.accessibilityTreeRef ? [snapshot.accessibilityTreeRef] : [])]
     });
     return {
-      ...this.describe(snapshot, '已截取当前屏幕并记下快照', true, [event], { screenshotRef: shot.path }),
+      ...this.describe(
+        snapshot,
+        axWarning
+          ? `已截取当前屏幕；AX 快照不可用（${axWarning}）`
+          : '已截取当前屏幕并记下快照',
+        true,
+        [event],
+        { screenshotRef: shot.path }
+      ),
       taskId: grant.taskId,
       runId: grant.taskId,
       stepId: ctx.stepId,

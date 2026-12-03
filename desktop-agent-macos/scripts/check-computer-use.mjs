@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { ComputerService } from '../out/agent/computer/service.js';
-import { redactComputerArgs } from '../out/agent/computer/types.js';
+import { ComputerError, redactComputerArgs } from '../out/agent/computer/types.js';
 import { PlanSchema, READ_ONLY_TOOLS, MUTATING_TOOLS, TOOL_NAMES } from '../out/shared/contracts.js';
 import { assertGrant } from '../out/agent/policy.js';
 import { localCapabilities } from '../out/agent/local-plugins.js';
@@ -355,6 +355,34 @@ test('非 macOS 明确降级，缺 helper 不报成功', async () => {
   assert.equal(status.available, false);
   assert.equal(status.code, 'HELPER_MISSING');
   assert.equal(status.verified, true);
+});
+
+test('截图不依赖 AX helper：观察失败仍保存截图并说明降级', async () => {
+  const missing = new ComputerService({
+    platform: 'darwin',
+    evidenceDir,
+    bridge: {
+      async available() { return { ok: false, code: 'HELPER_MISSING' }; },
+      async call() { throw new ComputerError('HELPER_MISSING', 'AX helper 不存在'); }
+    },
+    capture: async () => ({ path: join(evidenceDir, 'shot.png'), bytes: 8, width: 10, height: 10, sha256: 'abc' })
+  });
+  const shot = await missing.screenshot(grant(), {}, {});
+  assert.equal(shot.verified, true);
+  assert.equal(shot.screenshotRef, join(evidenceDir, 'shot.png'));
+  assert.equal(shot.evidenceRefs.includes(join(evidenceDir, 'shot.png')), true);
+  assert.match(shot.summary, /AX 快照不可用/);
+
+  const cancelled = new ComputerService({
+    platform: 'darwin',
+    evidenceDir,
+    bridge: {
+      async available() { return { ok: true }; },
+      async call() { throw new ComputerError('CANCELLED', '桌面操作已取消'); }
+    },
+    capture: async () => ({ path: join(evidenceDir, 'shot.png'), bytes: 8, width: 10, height: 10, sha256: 'abc' })
+  });
+  assert.equal(await codeOf(() => cancelled.screenshot(grant(), {}, {})), 'CANCELLED');
 });
 
 test('工具都进了契约、权限分区和注册表', () => {

@@ -7,7 +7,7 @@ export function locateHelper(): string | undefined {
   const candidates = [
     process.resourcesPath ? path.join(process.resourcesPath, 'ax-bridge') : '',
     path.resolve(process.cwd(), 'resources/ax-bridge'),
-    path.resolve(__dirname, '../../../resources/ax-bridge')
+    path.resolve(__dirname, '../../resources/ax-bridge')
   ].filter(Boolean);
   return candidates.find(candidate => fs.existsSync(candidate));
 }
@@ -18,7 +18,11 @@ export class MacComputerBridge implements ComputerBridge {
       return { ok: false, code: 'UNSUPPORTED_PLATFORM', message: '当前平台没有桌面控制实现' };
     }
     if (!locateHelper()) {
-      return { ok: false, code: 'HELPER_MISSING', message: 'AX helper 不存在。先运行 npm run build:ax:mac' };
+      return {
+        ok: false,
+        code: 'HELPER_MISSING',
+        message: '桌面窗口/控件操作需要 AX helper；先运行 npm run build:ax:mac。截图不需要它。'
+      };
     }
     return { ok: true };
   }
@@ -28,7 +32,12 @@ export class MacComputerBridge implements ComputerBridge {
     if (process.platform !== 'darwin') {
       return Promise.reject(new ComputerError('UNSUPPORTED_PLATFORM', '当前平台没有桌面控制实现'));
     }
-    if (!helper) return Promise.reject(new ComputerError('HELPER_MISSING', 'AX helper 不存在。先运行 npm run build:ax:mac'));
+    if (!helper) {
+      return Promise.reject(new ComputerError(
+        'HELPER_MISSING',
+        '桌面窗口/控件操作需要 AX helper；先运行 npm run build:ax:mac。截图不需要它。'
+      ));
+    }
     return new Promise((resolve, reject) => {
       const child = spawn(helper, [], { shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
       let stdout = '';
