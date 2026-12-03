@@ -1852,7 +1852,7 @@ test('D2：每轮各通道回答成独立 lane，新一轮追加不清空上一�
   assert.equal(turns[0].lanes[0].messageId, 'm1', '关联到真实主流消息');
   assert.equal(turns[1].lanes.length, 1, '第二轮单独一组，不清空第一轮');
   assert.equal(turns[1].lanes[0].text, '回答 C');
-  assert.equal(shouldShowParallelRail(turns), true);
+  assert.equal(shouldShowParallelRail(turns), false, '历史记录不是正在并行输出');
 });
 
 test('D2：没有真实回答不出线；提问名单不冒充并行对话', async () => {
