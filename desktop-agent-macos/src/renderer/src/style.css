@@ -7223,6 +7223,19 @@ button:disabled {
   font-size: 10px;
 }
 
+/* 目标物链接样式：路径是主体；预览与打开动作已回退。 */
+.artifact-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-deliverable-link { flex: 1; }
+
+
 /* C2 步骤聚合：一行计数，展开后仍是逐条原始 step（失败输出可看）。 */
 .chat-step-cluster { margin-left: 14px; border-left: 2px solid var(--line); padding-left: 10px; }
 .chat-step-cluster > summary {

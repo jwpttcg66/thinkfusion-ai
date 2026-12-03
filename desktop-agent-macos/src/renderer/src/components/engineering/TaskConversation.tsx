@@ -4,6 +4,7 @@ import type { StepCard } from '../../../../shared/execution-timeline';
 import { duration, statusText, target, toolLabel } from '../../../../shared/execution-timeline';
 import { TASK_MODEL_PURPOSE_LABEL } from '../../../../shared/task-stream';
 import { MarkdownBody } from '../MarkdownBody';
+import { ArtifactLink } from '../ArtifactLink';
 import {
   agentRoleLabel,
   buildTaskConversation,
@@ -583,7 +584,10 @@ function DiffChangeBlock(props: {
 }
 
 /** C3c 交付产物卡片：只展示真实路径；没有也保留「目标物」栏并如实写空。 */
-function DeliverableCards(props: { paths: readonly string[] }) {
+function DeliverableCards(props: {
+  paths: readonly string[];
+  workspaceRoot?: string | null;
+}) {
   return (
     <div className="chat-deliverable-block">
       <span className="chat-deliverable-label">目标物</span>
@@ -597,7 +601,11 @@ function DeliverableCards(props: { paths: readonly string[] }) {
             return (
               <li key={path} className="chat-deliverable" title={path}>
                 <span className="chat-deliverable-icon" aria-hidden>▤</span>
-                <span className="chat-deliverable-name">{name}</span>
+                <ArtifactLink
+                  path={path}
+                  workspaceRoot={props.workspaceRoot}
+                  className="chat-deliverable-link"
+                />
                 <span className="chat-deliverable-tag">{ext.slice(0, 6)}</span>
               </li>
             );
@@ -751,7 +759,10 @@ export function TaskConversation(props: {
                   <pre>{detail}</pre>
                 </details>
               ) : null}
-              <DeliverableCards paths={deliverables} />
+              <DeliverableCards
+                paths={deliverables}
+                workspaceRoot={props.task.workspaceRoot}
+              />
             </div>
           ));
         }

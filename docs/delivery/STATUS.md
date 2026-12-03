@@ -11,6 +11,16 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
 > 缺证据时标“未确认”，不要从目录、类型或任务书标题推断完成。
 
+2026-12-03 补充「目标物链接」：对齐本机 DeepSeek Harness 的 `presented files[].path` /
+`workspace/changes`（path + display）与 OpenCode 的路径优先约定，三处目标物出口（工程流结论卡、
+协作结果面板、输出页最终交付）都从只显示文件名改为显示工作区相对路径并保留完整路径，
+路径带链接样式。**用户最终裁决：应用内预览与打开文件都回退，暂不考虑**；
+没有预览面板、没有内容读取、没有相关 IPC，链接只负责把路径显示清楚。
+契约与接线见 [目标物链接](../../spec/ARTIFACT_LINK.md)。
+`test:artifact-link` 2/2，定向 `check-delivery-artifacts` / `check-collaboration-result` /
+`check-task-conversation` 通过；用户明确指示跳过真机验证，故本项记为
+`IMPLEMENTED / TESTED`，不宣称 `VERIFIED`。
+
 ## 状态口径
 
 | 标记 | 含义 |
