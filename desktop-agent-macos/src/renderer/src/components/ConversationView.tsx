@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   normalizeExecutionConfig,
   type ChannelStatus,
@@ -96,7 +96,6 @@ export function ConversationView(props: {
    * U7：上方已有 CollaborationResultPanel 时，综合卡只保留交锋原文与过程，
    * 不再重复结论 / 结构化分歧 / 辩后裁决条。
    */
-  preserveScroll?: boolean;
   suppressStructuredResult?: boolean;
 }) {
   const { conversation, messages } = props;
@@ -163,157 +162,16 @@ export function ConversationView(props: {
   const rootRef = useRef<HTMLElement | null>(null);
   const lastTurnRef = useRef<HTMLElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  /**
-   * 正文往下长时是否跟着滚到底。
-   *
-   * 用户往上翻超过一屏就松手，别把正在读的人拽回去；滚回底部附近或发了
-   * 新问题再贴回去。第二轮进度卡 / 综合卡出现时也要看得见，不能停在第一轮。
-   */
-  const stickToBottom = useRef(true);
-  /** 程序化滚底会触发 scroll 事件；若此刻布局未完成，gap 会短暂变大，把贴底标志误关掉。 */
-  const ignoreScroll = useRef(false);
-  const lastUserId = [...messages].reverse().find(message => message.role === 'user')?.messageId ?? '';
-  const liveRun = props.busy || liveStatus.includes(conversation.status);
-
-  function scrollPaneToBottom(behavior: ScrollBehavior = 'auto') {
-    if (props.preserveScroll) return;
-    const container = rootRef.current?.closest('.scroll') as HTMLElement | null;
-    if (!container) {
-      bottomRef.current?.scrollIntoView({ block: 'end', behavior });
-      return;
-    }
-    stickToBottom.current = true;
-    ignoreScroll.current = true;
-    const apply = () => {
-      container.scrollTop = container.scrollHeight;
-    };
-    apply();
-    // 双 rAF：等本帧布局与下一帧长高后再贴一次，流式输出才跟得住。
-    requestAnimationFrame(() => {
-      apply();
-      requestAnimationFrame(() => {
-        apply();
-        ignoreScroll.current = false;
-      });
-    });
-  }
-
-  /**
-   * 打开一条会话时直接停在最底下，而不是从第一条开始往下拉。
-   *
-   * 原来用的是「把最后一轮顶到视口顶部」：老会话有十几轮，内容要比视口高得多，
-   * 顶上去看到的还是中间那段，而且平滑动画是从头往下滑过去的——点开一条几天前
-   * 的会话，先看到的是几天前那一问。打开会话要看的是「说到哪儿了」，所以这里
-   * 直接落到底、不做动画。
-   *
-   * 等一会儿再停手，是因为消息和会话不是同一次渲染到的：先切会话，消息随后
-   * 才塞进来；只在切会话那一刻落底，落的是上一屏的高度。
-   */
-  const [settling, setSettling] = useState(true);
-  useEffect(() => {
-    setSettling(true);
-    stickToBottom.current = true;
-    const timer = setTimeout(() => setSettling(false), 1200);
-    return () => clearTimeout(timer);
-  }, [conversation.conversationId]);
-
-  useEffect(() => {
-    const container = rootRef.current?.closest('.scroll') as HTMLElement | null;
-    if (!container) return;
-    function onScroll() {
-      if (!container || ignoreScroll.current) return;
-      const gap = container.scrollHeight - container.scrollTop - container.clientHeight;
-      stickToBottom.current = gap < 160;
-    }
-    container.addEventListener('scroll', onScroll, { passive: true });
-    return () => container.removeEventListener('scroll', onScroll);
-  }, [conversation.conversationId]);
-
-  const scrolledUser = useRef('');
-  useLayoutEffect(() => {
-    if (!settling) return;
-    scrollPaneToBottom('auto');
-    // 这一句已经在眼前了，settling 结束以后不要再用平滑滚动把它拽一次。
-    scrolledUser.current = lastUserId;
-  }, [settling, messages, lastUserId]);
-
-  useEffect(() => {
-    if (!lastUserId || settling) return;
-    if (scrolledUser.current === lastUserId) return;
-    scrolledUser.current = lastUserId;
-    scrollPaneToBottom('auto');
-  }, [lastUserId, settling]);
-
-  // 进行中：消息、相位、增量、状态一变就跟着正文落底（贴底时才跟）。
-  useLayoutEffect(() => {
-    if (settling || !liveRun || !stickToBottom.current) return;
-    scrollPaneToBottom('auto');
-  }, [settling, liveRun, messages, props.phases, props.deltas, conversation.status, props.busy]);
-
-  // 正文变高（综合卡/结果卡/流式字）时也要贴底，不能停在半截。
-  useEffect(() => {
-    if (props.preserveScroll) return;
-    const container = rootRef.current?.closest('.scroll') as HTMLElement | null;
-    const root = rootRef.current;
-    if (!container || !root) return;
-    const sync = () => {
-      if (!stickToBottom.current) return;
-      ignoreScroll.current = true;
-      container.scrollTop = container.scrollHeight;
-      requestAnimationFrame(() => {
-        container.scrollTop = container.scrollHeight;
-        ignoreScroll.current = false;
-      });
-    };
-    const resizeObserver = new ResizeObserver(sync);
-    resizeObserver.observe(root);
-    const inner = container.querySelector('.inner');
-    if (inner) resizeObserver.observe(inner);
-    // 流式字符增长有时只改 text，不一定立刻触发 conversation 根节点 resize。
-    const mutationObserver = new MutationObserver(sync);
-    mutationObserver.observe(container, {
-      subtree: true,
-      childList: true,
-      characterData: true
-    });
-    return () => {
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-    };
-  }, [conversation.conversationId, props.preserveScroll]);
-
-  // 进行中用短间隔兜底贴底：增量/布局偶发漏事件时仍自动下拉。
-  useEffect(() => {
-    if (!liveRun || props.preserveScroll) return;
-    stickToBottom.current = true;
-    const timer = window.setInterval(() => {
-      if (!stickToBottom.current) return;
-      const container = rootRef.current?.closest('.scroll') as HTMLElement | null;
-      if (!container) return;
-      const gap = container.scrollHeight - container.scrollTop - container.clientHeight;
-      if (gap > 8) {
-        ignoreScroll.current = true;
-        container.scrollTop = container.scrollHeight;
-        requestAnimationFrame(() => {
-          ignoreScroll.current = false;
-        });
-      }
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [liveRun, conversation.conversationId, props.preserveScroll]);
-
   const lifecycleLabel: Record<RunView['phase'], string> = {
     understanding: '理解任务', planning: '规划', approval: '等待审批',
     execution: '执行', verification: '验证', review: '评审', delivery: '交付',
     terminal: '已结束'
   };
   const lifecycleCard = runView && runView.count > 0 ? (
-    <section className="card run-view">
-      <div className="card-head">
-        <h2>任务生命周期</h2>
-        <span className="muted">{lifecycleLabel[runView.phase]} · {runView.count} 个事件</span>
-      </div>
-    </section>
+    <details className="session-disclosure run-view">
+      <summary>会话轨迹 · {lifecycleLabel[runView.phase]} · {runView.count} 个事件</summary>
+      <p className="muted">原始事件与执行详情可在轨迹页核对。</p>
+    </details>
   ) : null;
 
   return (
@@ -826,10 +684,9 @@ function LiveCard({
       </header>
       {/* 思考条从卡片出现就在，不等到第一块推理才插进来——插进来会把下面的
           正文整体推下去，看起来就是「突然出现在最上方」。 */}
-      <details className="channel-reasoning is-live">
-        <summary>{delta?.reasoning ? `思考中（${delta.reasoning.length} 字）` : '思考中…'}</summary>
-        <pre>{delta?.reasoning ?? ''}</pre>
-      </details>
+      {delta?.reasoning
+        ? <ChannelReasoning text={delta.reasoning} live={!delta.done} />
+        : <span className="session-reasoning-unavailable">思考过程未提供</span>}
       <div className="channel-card-body">
         {delta?.text ? <MarkdownBody text={delta.text} /> : <span className="muted">正在思考…</span>}
         {!delta?.done && <span className="stream-cursor" aria-hidden="true" />}

@@ -16,7 +16,7 @@ import { MarkdownBody } from './MarkdownBody';
  *   新一轮追加、不清空上一轮；
  * - 中断交互复用 App 的 `cancel()`，不在浮层里另造第二套停止逻辑。
  *
- * 没有真实并行回答就不画（空壳不冒充并行对话）。
+ * 仅在当前轮多源仍有输出时显示；结束后原始内容继续保留在主会话。
  */
 function statusLabel(lane: ParallelLane): string {
   if (lane.status === 'streaming') return '输出中';
@@ -54,7 +54,7 @@ function LaneCard(props: { lane: ParallelLane; onJump: (messageId: string) => vo
       )}
       {!lane.text && lane.reasoning && (
         <details className="parallel-lane-body">
-          <summary>思考中 · {lane.reasoning.length} 字</summary>
+          <summary>{lane.status === 'streaming' ? '思考中' : '思考过程'} · {lane.reasoning.length} 字</summary>
           <pre>{lane.reasoning}</pre>
         </details>
       )}
@@ -88,10 +88,11 @@ export function ParallelConversationRail(props: {
     }),
     [props.messages, props.deltas, labels, props.live, props.now]
   );
-  const show = shouldShowParallelRail(turns);
+  const show = shouldShowParallelRail(turns, props.live);
   if (!show) return null;
 
-  const laneCount = turns.reduce((sum, turn) => sum + turn.lanes.length, 0);
+  const currentTurns = turns.slice(-1);
+  const laneCount = new Set(currentTurns.flatMap(turn => turn.lanes.map(lane => lane.channelId))).size;
   const jumpTo = (messageId: string) => {
     document.getElementById(`parallel-msg-${messageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
@@ -99,7 +100,7 @@ export function ParallelConversationRail(props: {
   return (
     <aside
       className={`parallel-rail${expanded ? ' is-expanded' : ''}`}
-      aria-label="并行对话"
+      aria-label="多源回答"
     >
       <button
         type="button"
@@ -108,19 +109,21 @@ export function ParallelConversationRail(props: {
         onClick={() => setExpanded(value => !value)}
       >
         <span className="parallel-rail-glyph" aria-hidden>∥</span>
-        <span>并行对话</span>
+        <span>多源回答</span>
         <span className="parallel-rail-count">{String(laneCount)}</span>
       </button>
       {expanded && (
         <div className="parallel-rail-panel">
           <header className="parallel-rail-head">
-            <b>并行对话</b>
-            <button type="button" className="btn ghost" onClick={props.onInterrupt}>
-              停止等待
+            <b>本轮多源回答</b>
+            <button type="button" className="btn ghost" onClick={() => {
+              if (shouldShowParallelRail(turns, props.live)) props.onInterrupt();
+            }}>
+              停止本轮回答
             </button>
           </header>
           <div className="parallel-rail-scroll">
-            {turns.map(turn => (
+            {currentTurns.map(turn => (
               <section key={turn.key} className="parallel-turn">
                 <h4>第 {String(turn.index || 1)} 轮 · {String(turn.lanes.length)} 路</h4>
                 {turn.prompt && <p className="parallel-turn-prompt">{turn.prompt}</p>}

@@ -55,7 +55,7 @@ test('工程转交在同一对话持续追加，任务就绪后也保留原消�
   assert.match(src, /showPrompt=\{!linkedTask\}/);
   assert.ok(src.indexOf('<ConversationView') < src.indexOf('<TaskConversation'));
   assert.match(src, /const workbenchTab = linkedTask \? \(conversationTab === 'chat'/);
-  assert.match(src, /if \(!scrollEl \|\| activeConversation\?\.taskId\) return;/);
+  assert.match(src, /useSessionScroll\(/);
   assert.match(src, /const \[task, history\] = await Promise.all/);
   assert.match(src, /setDerived\(projectTaskView\(merged\)\);\s*setLoadedTaskId\(taskId\)/);
   assert.match(src, /getTask\(taskId\)/);
@@ -118,7 +118,9 @@ test('工程判定前先建会话，并把模型思考推到 __routing__ 增量'
   assert.doesNotMatch(capsule, /task-plan-ticks/);
   assert.match(app, /jumpToUserMsg|cssAttrEscape/);
   assert.match(app, /UserMsgLocateRail/);
-  assert.match(view, /ResizeObserver/);
+  assert.doesNotMatch(view, /ResizeObserver/);
+  const scrollOwner = readFileSync(join(ROOT, 'src/renderer/src/hooks/useSessionScroll.ts'), 'utf8');
+  assert.match(scrollOwner, /ResizeObserver/);
   const rail = readFileSync(join(ROOT, 'src/renderer/src/components/UserMsgLocateRail.tsx'), 'utf8');
   assert.match(rail, /user-msg-locate-rail/);
   assert.match(rail, /user-msg-locate-hit/);

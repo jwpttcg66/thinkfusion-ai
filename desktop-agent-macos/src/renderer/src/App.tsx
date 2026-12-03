@@ -42,6 +42,7 @@ import {
   userTicksFromMessages
 } from './components/TaskPlanCapsule';
 import { UserMsgLocateRail } from './components/UserMsgLocateRail';
+import { useSessionScroll } from './hooks/useSessionScroll';
 import { EventInspector } from './components/EventInspector';
 import { ComputerUsePanel } from './components/ComputerUsePanel';
 import { TrajectoryPanel } from './components/TrajectoryPanel';
@@ -373,7 +374,11 @@ export default function App() {
   const [repairReport, setRepairReport] = useState<StyleReportData | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [messageRecords, setMessages] = useState<ConversationMessage[]>([]);
+  const messages = useMemo(
+    () => messageRecords.filter(message => message.conversationId === activeConversationId),
+    [messageRecords, activeConversationId]
+  );
   const [channelStatuses, setChannelStatuses] = useState<ChannelStatus[]>([]);
   const [phases, setPhases] = useState<Record<string, { phase: string; detail?: string; at?: number }>>({});
   /** 流式增量：按 channelId 累积，落盘消息一到就清掉。 */
@@ -643,12 +648,18 @@ export default function App() {
   const planUserTicks = useMemo(() => userTicksFromMessages(messages), [messages]);
   const planUserMsgIds = useMemo(() => planUserTicks.map(item => item.messageId), [planUserTicks]);
   const activeUserMsgId = useUserMsgActiveId(planUserMsgIds, scrollEl);
+  const sessionScroll = useSessionScroll(
+    (activeConversation ? conversationTab === 'chat' : taskTab === 'conversation') ? scrollEl : null,
+    `${activeConversationId ?? activeId ?? 'new'}:${activeConversation ? conversationTab : taskTab}`,
+    planUserMsgIds[planUserMsgIds.length - 1] ?? ''
+  );
   const jumpToUserMsg = (messageId: string) => {
     if (!scrollEl) return;
     const node = scrollEl.querySelector(
       `[data-user-msg="${cssAttrEscape(messageId)}"]`
     ) as HTMLElement | null;
     if (!node) return;
+    sessionScroll.stopFollowing();
     // 用 scroll 容器自己算偏移：scrollIntoView 偶发停在错误滚动父级上。
     const top =
       node.getBoundingClientRect().top -
@@ -734,50 +745,10 @@ export default function App() {
    * 「验证待你决定」——原来那句话在 awaiting_next_round 上是错的（闸门没拦，是设置停的）。
    */
   const continueExit = activeTask ? continueExitText(activeTask.status) : null;
-  const roundCount = events.filter(event => event.type === 'round.started').length;
-  /**
-   * 工程对话流进行中：规划/方案评审(plan_ready)/执行/澄清都会往 `.scroll` 追加时序条。
-   * 注意：方案评审五段与辩论多发生在 plan_ready，不能只认 ACTIVE_STATUSES（缺 plan_ready）。
-   */
-  const engineeringStreamBusy = Boolean(
-    activeTask &&
-      workbenchTab === 'conversation' &&
-      (busy ||
-        awaitingAnswer ||
-        activeTask.status === 'plan_ready' ||
-        // 刚转入等待审批时最后几条评审笔记仍可能入流，短窗内继续贴底。
-        activeTask.status === 'awaiting_approval')
-  );
-
-  // 知识问答 + 工程时序流：正文自动下拉。用户明显上翻（gap>160）时不抢。
-  useEffect(() => {
-    if (!scrollEl || activeConversation?.taskId) return;
-    const engPanel = Boolean(activeTask && workbenchTab === 'conversation');
-    const streamLive = conversationBusy || engineeringStreamBusy;
-    if (!streamLive && !conversationResult && !engPanel) return;
-    const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-    if (gap > 160 && !streamLive) return;
-    // 进行中强制贴底；结束后 / 工程面板仅在本来就靠近底部时贴一次。
-    if (streamLive || gap <= 160) {
-      scrollEl.scrollTop = scrollEl.scrollHeight;
-    }
-  }, [
-    scrollEl,
-    activeConversation?.taskId,
-    conversationBusy,
-    conversationResult,
-    messages,
-    answerDeltas,
-    phases,
-    engineeringStreamBusy,
-    events,
-    activeTask,
-    workbenchTab
-  ]);
-
+  const roundCount = activeTask ? events.filter(event => event.type === 'round.started').length : 0;
   useEffect(() => {
     if (focusRequest === 0) return;
-    composerRef.current?.focus();
+    composerRef.current?.focus({ preventScroll: true });
   }, [focusRequest]);
 
   useEffect(() => {
@@ -1408,7 +1379,7 @@ export default function App() {
       // The send button is disabled in this state, but Enter gets here too, and
       // a keystroke that does nothing at all is indistinguishable from a hang.
       setNotice('先写一句目标，再发送。');
-      composerRef.current?.focus();
+      composerRef.current?.focus({ preventScroll: true });
       return;
     }
 
@@ -1577,6 +1548,7 @@ export default function App() {
   }
 
   async function selectConversation(conversationId: string) {
+    activeConversationRef.current = conversationId;
     setActiveConversationId(conversationId);
     setActiveId(null);
     setError('');
@@ -1590,6 +1562,7 @@ export default function App() {
         window.agentAPI.getConversationMessages(conversationId),
         window.agentAPI.getConversation(conversationId)
       ]);
+      if (activeConversationRef.current !== conversationId) return;
       setMessages(list);
       // 面板跟着会话走。这个会话上次存的是「本地主导」，打开它就该显示本地主导，
       // 下一条追问也按它跑——而不是停在另一个会话留下的那一份设置上。
@@ -1647,7 +1620,7 @@ export default function App() {
     const question = prompt.trim();
     if (!question) {
       setNotice('先写一句要辩论的问题。');
-      composerRef.current?.focus();
+      composerRef.current?.focus({ preventScroll: true });
       return;
     }
     if (submitting || conversationBusy) return;
@@ -2589,6 +2562,11 @@ export default function App() {
         {!linkedTask && taskBar}
 
         <div className="scroll-with-rail">
+          {!sessionScroll.following && sessionScroll.overflow && (
+            <button type="button" className="session-follow-latest" onClick={sessionScroll.followLatest}>
+              回到最新 ↓
+            </button>
+          )}
           {showingConversation &&
             activeConversation &&
             conversationTab === 'chat' &&
@@ -2613,7 +2591,9 @@ export default function App() {
           )}
           <div
             ref={setScrollEl}
-            className={`scroll${activeTask || showingConversation || handoffPending ? '' : ' is-empty'}`}
+            className={`scroll${activeTask || showingConversation || handoffPending ? '' : ' is-empty'}${(activeConversation && conversationTab === 'chat') || (activeTask && workbenchTab === 'conversation') ? ' is-session' : ''}`}
+            tabIndex={0}
+            aria-label="会话活动流"
           >
           <div className="inner">
             {showingConversation && activeConversation && conversationTab === 'chat' && !activeConversation.debateOnly && (
@@ -2646,7 +2626,6 @@ export default function App() {
                 debate={debateLive}
                 busy={conversationBusy}
                 suppressStructuredResult={Boolean(conversationResult)}
-                preserveScroll={Boolean(activeConversation.taskId)}
               />
             )}
             {/* 进度改挂 dock 任务规划胶囊，正文里不再插 ProgressPanel。 */}
@@ -2728,6 +2707,7 @@ export default function App() {
                 />
                 {/* 主会话只保留时序流；结果大卡 / 任务分解不贴在流尾。完整证据去「轨迹」。 */}
                 <TaskConversation
+                  following={sessionScroll.following}
                   task={activeTask}
                   events={events}
                   live={derived.live}
@@ -2877,7 +2857,7 @@ export default function App() {
 
             {activeTask && workbenchTab === 'conversation' && (derived.questions.length > 0 || awaitingAnswer) && (
               <section className="card clarify">
-                <h2>DeepSeek 需要澄清</h2>
+                <h2>需要补充信息</h2>
                 {derived.questions.length > 0 ? (
                   <ol>
                     {derived.questions.map((question, index) => (
@@ -2893,7 +2873,6 @@ export default function App() {
                   onChange={event => setClarifyText(event.target.value)}
                   placeholder="回答后继续规划"
                   disabled={!awaitingAnswer}
-                  autoFocus={awaitingAnswer}
                 />
                 <button
                   className="btn"
@@ -3393,8 +3372,9 @@ export default function App() {
                 })}
                 conversationStatus={activeConversation.status}
                 taskStatus={activeTask?.status ?? null}
-                events={events}
+                events={linkedTask ? events : []}
                 startedAt={activeConversation.createdAt}
+                updatedAt={activeTask?.updatedAt ?? activeConversation.updatedAt}
                 messages={messages}
                 userTicks={planUserTicks}
               />
@@ -3415,6 +3395,7 @@ export default function App() {
                 taskStatus={activeTask.status}
                 events={events}
                 startedAt={activeTask.createdAt}
+                updatedAt={activeTask.updatedAt}
                 userTicks={[]}
               />
             )}
