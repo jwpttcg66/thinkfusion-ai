@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-03",
+  "launch": "npm run dev:local",
+  "dataDirectory": "default ~/Library/Application Support/thinkfusion-ai",
+  "scope": "只读窗口检查；无新任务、无模型调用、无执行链变更",
+  "ui": {
+    "title": "ThinkFusion",
+    "overlay": false,
+    "bodyPresent": true
+  },
+  "source": "cli:qoder",
+  "executionMode": "cloud",
+  "taskCount": 2,
+  "sourceChanges": false,
+  "productionCodeChanges": false
+}

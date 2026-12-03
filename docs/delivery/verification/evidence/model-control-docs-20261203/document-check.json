@@ -1,0 +1,13 @@
+{
+  "documents": 10,
+  "localLinksChecked": 140,
+  "missing": [],
+  "productionCodeChanges": false,
+  "verify": {
+    "typecheck": "passed",
+    "protocolChecks": 89,
+    "regressions": 1123,
+    "failed": 0
+  },
+  "newExecutionChainImplemented": false
+}

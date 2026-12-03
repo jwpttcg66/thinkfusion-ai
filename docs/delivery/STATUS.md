@@ -16,7 +16,7 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 协作结果面板、输出页最终交付）都从只显示文件名改为显示工作区相对路径并保留完整路径，
 路径带链接样式。**用户最终裁决：应用内预览与打开文件都回退，暂不考虑**；
 没有预览面板、没有内容读取、没有相关 IPC，链接只负责把路径显示清楚。
-契约与接线见 [目标物链接](../../spec/ARTIFACT_LINK.md)。
+契约与接线见 [目标物链接](../spec/ARTIFACT_LINK.md)。
 `test:artifact-link` 2/2，定向 `check-delivery-artifacts` / `check-collaboration-result` /
 `check-task-conversation` 通过；用户明确指示跳过真机验证，故本项记为
 `IMPLEMENTED / TESTED`，不宣称 `VERIFIED`。
@@ -35,6 +35,15 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 | `HISTORICAL` | 旧基线材料，只供追溯 |
 
 ## 当前能力
+
+2026-12-03 单次工具循环硬替换：**DESIGN / PLANNED，尚未 IMPLEMENTED**。
+用户裁决禁止模型编写整份执行/审核控制协议，旧生成/解析/修复/批量执行链必须删除，无生产 fallback。
+当前按最新要求先完成架构书、强制标准、TL-00～TL-12 任务书、验收清单和 ADR-0019。
+早期原生接口代码只是未完成草稿，已封存且未合入；当前 main 的旧执行链尚未替换，不能标记新标准已完全符合。
+详见 [最终架构书](../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md)、
+[强制标准](../spec/MODEL-TOOL-INTERACTION-STANDARD.md)、
+[实施任务书](plans/active/TOOL-LOOP-HARD-REPLACEMENT.md)、
+[验收清单](verification/checklists/tool-loop-hard-replacement.md)。
 
 2026-12-03 流程观察统一入口（IMPLEMENTED / TESTED / VERIFIED）：工程任务顶部可按需展开侧面板，
 集中查看当前阶段、真实调用、等待原因、阶段记录、验收标准、逐轮验证/审核/决策与交付文件。

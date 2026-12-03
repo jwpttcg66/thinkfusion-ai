@@ -7,6 +7,10 @@
 
 仍有未闭合项、会继续推进的计划：
 
+- [active/TOOL-LOOP-HARD-REPLACEMENT.md](active/TOOL-LOOP-HARD-REPLACEMENT.md)：
+  单次原生工具循环硬替换（TL-00～TL-12），删除模型生成/解析/修补整份执行协议的旧链。
+  当前先交付架构与计划；原型代码已封存，运行代码尚未替换。
+
 - [active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md](active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md)：
   先关闭辩论及额外模型审核，再验单模型基本闭环，随后补齐长任务、上下文与恢复，最后逐项恢复协作。
   实施状态见 [STATUS](../STATUS.md)，第一交付仅做关闭配置与派发隔离。
