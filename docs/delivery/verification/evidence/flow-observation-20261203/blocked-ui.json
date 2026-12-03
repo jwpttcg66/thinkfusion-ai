@@ -1,0 +1,6 @@
+{
+  "taskId": "d66305a3-04a0-426d-817b-782598b40636",
+  "active": 0,
+  "text": "需要处理最近阶段规划 · 开始当前动作没有显示为正在执行的调用等待／停止原因任务受阻，需要处理原因后再继续：计划校验失败：kind：Invalid enum value. Expected 'design' | 'implementation', received 'design | implementation'；steps.2.args.content：Required下一步以当前任务状态为准；本轮未记录下一步决策4 次模型调用 · 0 次工具执行 · 43 条原始事件单模型 · ollama:qwen3:0.6b最近记录 14:04:20 · log",
+  "overlay": false
+}
