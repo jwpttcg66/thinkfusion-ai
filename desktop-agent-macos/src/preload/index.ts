@@ -258,6 +258,9 @@ const api: AgentApi = {
     ipcRenderer.invoke('worktree:merge', taskId),
   removeTaskWorktree: (input: TaskWorktreeRemoveInput): Promise<void> =>
     ipcRenderer.invoke('worktree:remove', input),
+  previewArtifact: input => ipcRenderer.invoke('artifact:preview', input),
+  revealArtifact: input => ipcRenderer.invoke('artifact:reveal', input),
+  openArtifact: input => ipcRenderer.invoke('artifact:open', input),
 
   getCollaborationPlanView: (conversationId: string) =>
     ipcRenderer.invoke('collaboration:view:get', conversationId),

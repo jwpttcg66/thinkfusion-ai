@@ -561,6 +561,15 @@ export function createMockApi(): AgentApi {
       message: '预览模式没有合并'
     }),
     removeTaskWorktree: async () => undefined,
+    previewArtifact: async input => ({
+      path: input.path,
+      displayPath: input.path,
+      name: input.path.split('/').filter(Boolean).slice(-1)[0] ?? input.path,
+      kind: 'text' as const,
+      content: '预览模式没有真实文件；这里只显示目标物路径。'
+    }),
+    revealArtifact: async () => ({ ok: false, error: '预览模式不能打开 Finder' }),
+    openArtifact: async () => ({ ok: false, error: '预览模式不能打开外部应用' }),
     getCollaborationPlanView: async () => null,
     getCollaborationDetails: async () => null,
     getCollaborationSettings: async () => null,

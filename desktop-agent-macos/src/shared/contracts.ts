@@ -15,6 +15,7 @@ import type { TaskBudget } from './task-budget';
 import type { BudgetDimension, BudgetState } from './task-budget';
 import type { TaskModeOverride, TaskRouting, WorkspaceEntry, WorkspaceMode, WorkspaceState } from './workspace';
 import type { EffectiveExecutionPolicy } from './execution-policy';
+import type { ArtifactPreviewInput, ArtifactPreviewView } from './artifact-preview';
 import type { LearnSelectorsReport } from './selectors';
 import type { SearchSettingsPatch, SearchSettingsView, SearchTestResult } from './search';
 import type {
@@ -3885,6 +3886,11 @@ export interface AgentApi {
   commitTaskWorktree(input: TaskWorktreeCommitInput): Promise<TaskWorktreeView>;
   mergeTaskWorktree(taskId: string): Promise<TaskWorktreeMergeResult>;
   removeTaskWorktree(input: TaskWorktreeRemoveInput): Promise<void>;
+
+  // 目标物（对齐 DSH / OpenCode：路径即目标物，可打开/显示，不只是文件名）
+  previewArtifact(input: ArtifactPreviewInput): Promise<ArtifactPreviewView>;
+  revealArtifact(input: ArtifactPreviewInput): Promise<{ ok: boolean; error?: string }>;
+  openArtifact(input: ArtifactPreviewInput): Promise<{ ok: boolean; error?: string }>;
 
   // environment
   getCollaborationPlanView(conversationId: string): Promise<CollaborationPlanView | null>;

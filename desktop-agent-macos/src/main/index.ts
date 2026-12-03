@@ -194,6 +194,8 @@ import {
   removeTaskWorktree,
   taskWorktreeDiff
 } from './task-worktree';
+import { ArtifactPreviewInputSchema } from '../shared/artifact-preview';
+import { changesFromEvents, previewArtifact, resolveArtifactPath } from './artifact-preview';
 import { collapsedSplit, computePageBounds, computeSplit, type PageBounds } from '../shared/layout';
 import {
   MIN_WINDOW_HEIGHT,
@@ -4214,6 +4216,61 @@ function isMissingTerminal(error: unknown): boolean {
     for (const [cliId, session] of cliSessions) {
       if (session === id) cliSessions.delete(cliId);
     }
+  });
+
+  /**
+   * 目标物允许读取的范围：任务工作区、任务工作树、应用内的截图/快照目录。
+   *
+   * 渲染层只能交回路径，不能自己读任意文件；解析、越界判断和真实读取都在
+   * 主进程做，这样「点开预览」不会变成一条任意文件读取通道。
+   */
+  async function artifactRoots(taskId?: string, workspaceRoot?: string): Promise<string[]> {
+    const roots: string[] = [];
+    if (taskId) {
+      const task = tasks.get(taskId);
+      if (task?.workspaceRoot) roots.push(task.workspaceRoot);
+      try {
+        const worktree = await getTaskWorktree(taskId);
+        if (worktree?.exists) roots.push(worktree.dir);
+      } catch { /* 没有工作树不是错误 */ }
+    }
+    if (workspaceRoot) roots.push(workspaceRoot);
+    roots.push(path.join(app.getPath('userData'), 'captures'));
+    roots.push(path.join(app.getPath('userData'), 'snapshots'));
+    return [...new Set(roots.map(root => path.resolve(root)))];
+  }
+
+  async function artifactInput(raw: unknown) {
+    const input = ArtifactPreviewInputSchema.parse(raw);
+    const roots = await artifactRoots(input.taskId, input.workspaceRoot);
+    const changes = input.taskId ? changesFromEvents(store.listEvents(input.taskId)) : [];
+    return { input, roots, changes };
+  }
+
+  ipcMain.handle('artifact:preview', async (event, raw: unknown) => {
+    trustedUiSender(event);
+    const { input, roots, changes } = await artifactInput(raw);
+    return previewArtifact(input, { roots, changes });
+  });
+
+  ipcMain.handle('artifact:reveal', async (event, raw: unknown) => {
+    trustedUiSender(event);
+    const { input, roots } = await artifactInput(raw);
+    const resolved = resolveArtifactPath(input.path, roots);
+    if (!resolved) return { ok: false, error: '目标物不在本次任务允许的工作区范围内' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: '目标物文件不存在' };
+    shell.showItemInFolder(resolved);
+    return { ok: true };
+  });
+
+  ipcMain.handle('artifact:open', async (event, raw: unknown) => {
+    trustedUiSender(event);
+    const { input, roots } = await artifactInput(raw);
+    const resolved = resolveArtifactPath(input.path, roots);
+    if (!resolved) return { ok: false, error: '目标物不在本次任务允许的工作区范围内' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: '目标物文件不存在' };
+    const error = await shell.openPath(resolved);
+    return error === '' ? { ok: true } : { ok: false, error };
   });
 
   // 任务级 Worktree：只按 taskId 操作；路径与分支由主进程记账，界面传不进来。
