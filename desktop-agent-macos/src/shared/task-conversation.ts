@@ -271,6 +271,34 @@ function unfence(text: string): string {
  * 澄清请求 / 完成消息）。原文必须留着（它是证据），但它不是「给我的结论」，
  * 界面上要分开写，否则用户读到的最后一句就是一大段机器 JSON。
  */
+/** 将机器协议代码块与前后说明分开；流式未闭合代码块仍保留在原文详情中。 */
+export function modelOutputParts(text: string, purpose?: ModelCallPurpose): { body: string; protocol: string | null } {
+  const blocks: string[] = [];
+  let cursor = 0;
+  let body = '';
+  const fences = /```([A-Za-z0-9_-]*)[ \t]*\r?\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = fences.exec(text))) {
+    const start = match.index;
+    const contentStart = fences.lastIndex;
+    const end = text.indexOf('```', contentStart);
+    const content = text.slice(contentStart, end < 0 ? text.length : end);
+    const recognized = (!match[1] || match[1].toLowerCase() === 'json') && /"protocol"\s*:\s*"desktop-agent\/v1"/.test(content);
+    const pending = end < 0 && purpose === 'planning' && /^\s*(?:\{|$)/.test(content);
+    if (recognized || pending) {
+      body += text.slice(cursor, start);
+      cursor = end < 0 ? text.length : end + 3;
+      blocks.push(text.slice(start, cursor));
+    }
+    fences.lastIndex = end < 0 ? text.length : end + 3;
+  }
+  body += text.slice(cursor);
+  if (blocks.length) return { body: body.trim(), protocol: blocks.join('\n\n') };
+  const plain = text.trim();
+  if (protocolKind(text) || (purpose === 'planning' && plain.startsWith('{'))) return { body: '', protocol: text };
+  return { body: text, protocol: null };
+}
+
 export function protocolKind(text: string): ConversationProtocol {
   const body = unfence(text);
   if (!body.startsWith('{')) return null;
