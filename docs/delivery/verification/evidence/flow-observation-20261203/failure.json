@@ -1,0 +1,32 @@
+{
+  "taskId": "d5b5f1c0-ce04-40c9-b400-dc7b3e55091e",
+  "root": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-flow-observation-in4903",
+  "error": "Error: Command failed: /opt/homebrew/Cellar/node/26.0.0/bin/node math.test.mjs\nnode:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n-1 !== 5\n\n    at file:///private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-flow-observation-in4903/math.test.mjs:3:8\n    at ModuleJob.run (node:internal/modules/esm/module_job:437:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:642:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: -1,\n  expected: 5,\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v26.0.0\n",
+  "checks": [
+    {
+      "name": "新任务完成",
+      "ok": false,
+      "detail": "planning"
+    },
+    {
+      "name": "运行中面板显示真实调用",
+      "ok": true
+    },
+    {
+      "name": "单一原选源且没有额外协作调用",
+      "ok": false
+    },
+    {
+      "name": "完成后当前动作停止",
+      "ok": false
+    },
+    {
+      "name": "有阶段证据验证和决策",
+      "ok": true
+    },
+    {
+      "name": "交付文件可观察",
+      "ok": false
+    }
+  ]
+}

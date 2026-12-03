@@ -19,5 +19,6 @@
 | 0013 | 规划主导的自主分配 | Accepted（最小实现：点名 → 执行档合法池 → 能力/任务信号排序 → 落理由；不扩池、不跨类、不改用户问题） |
 | 0014 | 统一工作入口与计划交付 | Proposed（T0 文档完成；T1–T7 未开工，代码行为未变化） |
 | 0015 | 每个源一个适配器，互不干扰 | Accepted / IMPLEMENTED |
+| 0018 | [只读流程观察入口](0018-flow-observation.md) | Accepted / IMPLEMENTED |
 
 更早的 Gate 0 材料见 git 提交历史。

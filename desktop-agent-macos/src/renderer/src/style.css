@@ -7696,3 +7696,37 @@ button:disabled {
 /* V4 M1-2：同目标一起生效的任务，与「在此目标下新建任务」入口 */
 .grc-goal-tasks { margin: 0 0 8px; font-size: 12px; }
 .goal-new-task { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+
+/* 流程观察只在明确打开时覆盖右侧，不改变主对话滚动容器或焦点。 */
+
+.flow-observation { position: fixed; z-index: 80; top: 82px; right: 14px; bottom: 14px; width: min(540px, calc(100vw - 28px)); display: flex; flex-direction: column; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 48px #0002; overflow: hidden; }
+.flow-observation-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 18px; border-bottom: 1px solid var(--line); flex: none; }
+.flow-observation h2, .flow-observation h3, .flow-observation h4 { margin: 0 0 8px; font-size: 14px; }
+.flow-observation h2 { font-size: 16px; }
+.flow-observation p { margin: 6px 0; line-height: 1.7; overflow-wrap: anywhere; }
+.flow-observation-header p { color: var(--text-2); font-size: 12px; }
+.flow-observation-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 18px 20px; min-height: 0; font-size: 12px; }
+.flow-observation-body > section, .flow-raw-events { padding: 18px 0; border-bottom: 1px solid var(--line); }
+.flow-overview dl { margin: 12px 0; }
+.flow-overview dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 6px 0; }
+.flow-overview dt { color: var(--text-2); }
+.flow-overview dd { margin: 0; overflow-wrap: anywhere; }
+.flow-observation ul, .flow-observation ol { margin: 8px 0; padding-left: 18px; }
+.flow-observation li { margin: 7px 0; line-height: 1.65; overflow-wrap: anywhere; }
+.flow-event-link { appearance: none; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 2px 0; }
+.flow-counts { font-variant-numeric: tabular-nums; }
+.flow-stage-list { list-style: none; padding: 0 !important; }
+.flow-stage-list > li { border-left: 2px solid var(--line); padding: 8px 0 8px 12px; }
+.flow-stage-list > li > div { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.flow-stage-list time, .flow-stage-list small { color: var(--text-2); }
+.flow-stage-list [data-stage-state="skipped"] { color: var(--text-2); }
+.flow-warnings { color: var(--text-2); }
+.flow-report { margin: 14px 0; }
+.flow-observation code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.flow-report code { display: block; margin: 4px 0; }
+.flow-observation summary { cursor: pointer; }
+.flow-event-inspector { flex: none; max-height: 48%; overflow: auto; padding: 14px 18px; border-top: 1px solid var(--line); background: var(--bg); font-size: 12px; overscroll-behavior: contain; }
+.flow-event-inspector > header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.flow-event-inspector pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .flow-observation { top: 82px; right: 6px; bottom: 6px; width: calc(100vw - 12px); } }
+.flow-observation-header > button { flex: none; white-space: nowrap; }

@@ -1,0 +1,76 @@
+{
+  "taskId": "0b8c5b8a-e13e-4454-a222-05d22b87fa44",
+  "source": "cli:qoder",
+  "status": "cancelled",
+  "counts": {
+    "models": 7,
+    "tools": 19,
+    "events": 310
+  },
+  "checks": [
+    {
+      "name": "新任务完成",
+      "ok": false,
+      "detail": "cancelled"
+    },
+    {
+      "name": "运行中面板显示真实调用",
+      "ok": true
+    },
+    {
+      "name": "单一原选源且没有额外协作调用",
+      "ok": true
+    },
+    {
+      "name": "完成后当前动作停止",
+      "ok": true
+    },
+    {
+      "name": "有阶段证据验证和决策",
+      "ok": true
+    },
+    {
+      "name": "交付文件可观察",
+      "ok": false
+    },
+    {
+      "name": "独立重跑测试成功",
+      "ok": true
+    },
+    {
+      "name": "真实面板计数与原始事件一致",
+      "ok": true,
+      "detail": {
+        "models": 7,
+        "tools": 19,
+        "events": 310
+      }
+    },
+    {
+      "name": "面板无报错和完成残留",
+      "ok": true
+    },
+    {
+      "name": "面板开关不改变主会话阅读位置",
+      "ok": true,
+      "detail": {
+        "position": 7094,
+        "after": 7094
+      }
+    },
+    {
+      "name": "事件详情保留任务与原始关联",
+      "ok": true
+    },
+    {
+      "name": "定位到输出页原始详情",
+      "ok": true
+    },
+    {
+      "name": "Escape 关闭并返回入口焦点",
+      "ok": true
+    }
+  ],
+  "independent": "value test passed\n",
+  "defaultDataDirectory": true
+}

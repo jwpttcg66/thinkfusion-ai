@@ -61,6 +61,7 @@ import { ParallelConversationRail } from './components/ParallelConversationRail'
 import { CollaborationResultPanel } from './components/CollaborationResultPanel';
 import { ArtifactLink } from './components/ArtifactLink';
 import { MemoryTraceCard } from './components/MemoryTraceCard';
+import { FlowObservationPanel } from './components/engineering/FlowObservationPanel';
 import { TaskTrajectory } from './components/engineering/TaskTrajectory';
 import { GoalContractCard } from './components/engineering/GoalContractCard';
 import { GoalRevisionConfirm } from './components/engineering/GoalRevisionConfirm';
@@ -185,6 +186,8 @@ export default function App() {
   const [prompt, setPrompt] = useState('');
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [flowObservationOpen, setFlowObservationOpen] = useState(false);
+  const flowObservationButton = useRef<HTMLButtonElement | null>(null);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [activityQuery, setActivityQuery] = useState('');
   const [activityCategory, setActivityCategory] = useState('all');
@@ -673,7 +676,12 @@ export default function App() {
     () => projectActivity(events.map(fromAgentEvent).filter((item): item is ObservabilityEvent => item !== null)),
     [events]
   );
-  const selectedActivity = activity.find(item => item.eventId === selectedActivityId) ?? null;
+  const selectedActivity = useMemo(() => {
+    if (!selectedActivityId) return null;
+    return events.map(fromAgentEvent).find(item => item?.eventId === selectedActivityId)
+      ?? activity.find(item => item.eventId === selectedActivityId)
+      ?? null;
+  }, [events, activity, selectedActivityId]);
   const stepActivity = useMemo(() => {
     const map = new Map<string, ObservabilityEvent>();
     for (const event of activity) if (event.stepId) map.set(event.stepId, event);
@@ -2459,6 +2467,7 @@ export default function App() {
             )}
           </div>
           <div className="topbar-right">
+            {activeTask && <button ref={flowObservationButton} type="button" className="btn ghost" aria-expanded={flowObservationOpen} aria-controls="flow-observation" onClick={() => setFlowObservationOpen(open => !open)}>流程观察</button>}
             {/* 跟设置里「启动时打开网页源」同一开关：打开就显示就绪条，关闭就不显示。 */}
             {showWebSourceStatusBar(sources.openOnLaunch) && (() => {
               // 只数网页：`channel:statuses` 现在也带 CLI 软件源（它跟网页同一
@@ -2559,6 +2568,14 @@ export default function App() {
           </nav>
         )}
 
+        {activeTask && flowObservationOpen && <FlowObservationPanel
+          key={activeTask.taskId}
+          task={activeTask}
+          events={events}
+          workbench={engineeringWorkbench}
+          onClose={() => { setFlowObservationOpen(false); flowObservationButton.current?.focus({ preventScroll: true }); }}
+          onLocate={eventId => { setSelectedActivityId(eventId); setActivityQuery(''); setActivityCategory('all'); setWorkbenchTab('output'); setFlowObservationOpen(false); }}
+        />}
         {!linkedTask && taskBar}
 
         <div className="scroll-with-rail">
