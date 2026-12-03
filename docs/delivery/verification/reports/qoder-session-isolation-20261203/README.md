@@ -65,6 +65,39 @@ npm run verify
 
 ## 真机验收
 
-真机必须使用默认数据目录 `~/Library/Application Support/thinkfusion-ai`，
-固定 `cli:qoder`，不换源。最新基线真机结果记录在本任务合并前的验收记录里；
-没有真机证据时不把本项标为 `VERIFIED`。
+启动方式：从本任务工作树执行 `npm run dev:local`（CDP 9333），先停掉旧实例，
+未并行开第二套数据。数据目录固定为默认
+`~/Library/Application Support/thinkfusion-ai`；执行档固定
+`executionMode=cloud`、单模型、`leadAgentId=cli:qoder`、完全权限，未换源。
+
+### 任务 A：新建文本文件
+
+`735f5e16-9df3-4945-96f5-712bb8c93b2c`
+（`在当前工作区新建 hello.txt…写完读一遍确认内容`）
+
+- 1 轮完成；2 个工具步骤全部完成，0 失败。
+- `report.status=completed`、`nextAction=complete`、`verified=true`、
+  `fullyVerified=true`、`changedFiles=1`。
+- 交付物：`/private/tmp/tf-qoder-verify-20261203a/hello.txt`，内容为
+  `hello from qoder isolation`。
+- Qoder 会话：`cli-isolation/qoder/735f5e16…/projects/.../473c137b-….jsonl`，
+  搜索不到 `/app/project`、`Remaining active task objective`、`plugin_tf523`。
+- 隔离配置根只有 `.auth`、`settings.json`（仅 `model`）和 Qoder 自己生成的空
+  `plugins/`；没有用户级插件文件。
+
+### 任务 B：生成网页
+
+`af7ea74b-30a2-4dd3-be44-5c2d5edba08f`
+（`生成一个 hello world 网页，文件名 hello.html，浏览器可以打开`）
+
+- 第 1 轮：写 `hello.html` 成功，后续 `shell.run ls/open` 成功，但没有回读；
+  报告 `completed` 但 `verified=false`，规则评审要求补验证 → 开 1 轮修复。
+- 第 2 轮：再次写同一个 `hello.html`（内容相同）成功，随后 `fs.readFile` 回读成功；
+  报告 `completed` / `verified=true` / `fullyVerified=true`，决策 `COMPLETE`。
+- 证明网关的幂等写入修复在真机生效：同内容重写已有文件没有再报
+  “目标文件已存在，必须先读取它再修改”。
+- Qoder 会话 `a33245a1-…` 同样没有旧任务 objective / 用户插件注入。
+
+两轮里的失败步骤全部是 0；第 1 轮的修复是模型没有回读造成的正常验证补证，
+不是截图权限/app.open 失败触发的无限修复轮。缺陷样本 `c88651fe…` 的 13 轮
+循环未在新基线复现。

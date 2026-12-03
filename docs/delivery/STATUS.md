@@ -56,7 +56,7 @@ Runtime 单次 `tool.run` → 真实结果回源。模型不再生成执行/审�
 [实施任务书](plans/active/TOOL-LOOP-HARD-REPLACEMENT.md)、
 [验收清单](verification/checklists/tool-loop-hard-replacement.md)。
 
-2026-12-03 Qoder 会话隔离与报告完成度（IMPLEMENTED / TESTED）：旧任务的目标
+2026-12-03 Qoder 会话隔离与报告完成度（IMPLEMENTED / TESTED / VERIFIED）：旧任务的目标
 `读取 /app/project/README.md 并总结内容` 来自 Qoder **用户级插件/会话状态**，不是
 ThinkFusion 发给它的请求。现在每个任务使用独立 CLI 配置根，只复制 `.auth` 与
 `settings.json.model`，不加载用户级 plugins / hooks / mcpServers；新任务显式给
@@ -68,9 +68,13 @@ ThinkFusion 发给它的请求。现在每个任务使用独立 CLI 配置根，
 自动回归：`test:cli-answer`（任务级配置根/显式 session/恢复）、
 `test:repair-loop`（辅助失败、已恢复失败与只读失败分级）、
 `test:exec-review`（辅助失败不成为待修项）、`test:tool-gateway`（幂等写入与完全权限覆盖）；
-完整 `verify` 1108/1108 通过。真机样本 `382049a5…`（多读旧任务路径）与
-`c88651fe…`（截图/app.open 辅助失败 + 重写已有文件）已作为缺陷证据保存；
-最新基线真机验收另行记录。详见
+完整 `verify` 1108/1108 通过。默认数据目录、固定 `cli:qoder`、完全权限真机：
+`735f5e16-9df3-4945-96f5-712bb8c93b2c` 新建 `hello.txt`，1 轮 2 步、
+`report.status=completed` / `verified=true`，交付路径可见，Qoder 隔离会话无
+`/app/project`、旧 objective 与 `plugin_tf523`；`af7ea74b-30a2-4dd3-be44-5c2d5edba08f`
+生成 `hello.html`，第 1 轮写成功但缺回读，第 2 轮补回读后完成，重写已有文件不再被
+“必须先读”误拦。缺陷样本 `382049a5…`（多读旧任务路径）与 `c88651fe…`
+（截图/app.open 辅助失败 + 重写已有文件）保留为对照证据。详见
 [Qoder 会话隔离与报告完成度验收](verification/reports/qoder-session-isolation-20261203/README.md)。
 
 2026-12-03 流程观察统一入口（IMPLEMENTED / TESTED / VERIFIED）：工程任务顶部可按需展开侧面板，
