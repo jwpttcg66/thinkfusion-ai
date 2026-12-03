@@ -186,6 +186,8 @@ export interface ModelProvider {
   listModels(): Promise<ModelMetadata[]>;
   health(): Promise<ProviderHealth>;
   generate(request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse>;
+  /** 原生工具调用；参数仅包含业务工具，不接受模型执行计划。 */
+  toolTurn?(history: import('../../shared/tool-session').NativeMessage[], tools: import('../../shared/tool-session').NativeTool[], modelId: string | undefined, signal: AbortSignal): Promise<import('../../shared/tool-session').NativeTurn>;
 
   /**
    * 流式输出。不支持就不实现这个方法——返回一个空的可迭代对象比抛错更难查：

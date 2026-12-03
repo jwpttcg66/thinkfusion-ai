@@ -2611,6 +2611,7 @@ export interface PlanningCallMeta {
 }
 
 export interface PlanningAdapter {
+  runToolSession?(session: import('../../../shared/tool-session').ToolSession): Promise<string>;
   readonly siteLabel: string;
   /** 真实通道类型；老网页适配器不声明时按 web 记账。 */
   readonly sourceType?: ModelCallSourceType;

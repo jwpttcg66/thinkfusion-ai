@@ -68,6 +68,11 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
     };
   }
 
+  async runToolSession(session: import('../../shared/tool-session').ToolSession): Promise<string> {
+    if(!this.agent.runToolSession)throw new Error(`${this.siteLabel} 没有可授权的原生工具调用接口，不会回退旧链路`);
+    return this.agent.runToolSession(session);
+  }
+
   async getStatus(): Promise<DeepSeekStatus> {
     const status = await this.agent.health();
     return {

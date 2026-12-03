@@ -240,6 +240,18 @@ export class OpenAICompatibleProvider implements ModelProvider {
     };
   }
 
+  async toolTurn(history: import('../../shared/tool-session').NativeMessage[], tools: import('../../shared/tool-session').NativeTool[], modelId: string | undefined, signal: AbortSignal): Promise<import('../../shared/tool-session').NativeTurn> {
+    this.assertBudget();
+    const model=modelId ?? this.defaultModel;
+    const data=await this.withRetry(JSON.stringify({model,messages:history,stream:false,tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.inputSchema}}))}),signal);
+    const message=data.choices?.[0]?.message as {content?: string; reasoning_content?: string; tool_calls?: Array<{id:string;function:{name:string;arguments:string}}> } | undefined;
+    if(!message)throw new Error('源没有返回原生消息');
+    const usage=this.usageOf(data.usage?.prompt_tokens,data.usage?.completion_tokens,model,this.cacheOf(data.usage));
+    this.record(usage,model);
+    const calls=(message.tool_calls ?? []).map(call=>({id:call.id,name:call.function.name,args:JSON.parse(call.function.arguments)}));
+    return {text:message.content ?? '',reasoning:message.reasoning_content,calls,usage,modelId:model,rawAssistant:{role:'assistant',content:message.content ?? '',...(message.reasoning_content?{reasoning_content:message.reasoning_content}:{}),...(calls.length?{tool_calls:calls.map(call=>({id:call.id,type:'function' as const,function:{name:call.name,arguments:JSON.stringify(call.args)}}))}:{})}};
+  }
+
   async *stream(request: ModelRequest, signal?: AbortSignal): AsyncGenerator<string> {
     for await (const chunk of this.streamChunks(request, signal)) {
       if (chunk.text) yield chunk.text;
