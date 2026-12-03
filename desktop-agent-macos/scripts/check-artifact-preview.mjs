@@ -84,5 +84,11 @@ test('三个目标物出口都接了可点击链接，预览窗口接通 preload
   assert.match(conversation, /<ArtifactLink/);
   assert.match(result, /<ArtifactLink/);
   assert.match(preload, /previewArtifact: input => ipcRenderer\.invoke\('artifact:preview', input\)/);
+  assert.match(preload, /setArtifactPane/);
+  const preview = readFileSync(
+    new URL('../src/renderer/src/components/ArtifactPreview.tsx', import.meta.url), 'utf8');
+  assert.match(preview, /<aside className="artifact-preview-pane"/, '预览必须是右侧面板不是弹窗');
+  assert.match(preview, /MarkdownBody/, 'Markdown 目标物要富文本渲染');
+  assert.equal(preview.includes('artifact-preview-tree'), false, '用户明确不要左侧预览树');
   assert.match(conversation, /function DeliverableCards\(/);
 });

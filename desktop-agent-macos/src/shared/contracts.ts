@@ -3888,6 +3888,8 @@ export interface AgentApi {
   removeTaskWorktree(input: TaskWorktreeRemoveInput): Promise<void>;
 
   // 目标物（对齐 DSH / OpenCode：路径即目标物，可打开/显示，不只是文件名）
+  /** 打开/收起右侧目标物预览面板；主进程据此把内嵌页面移出屏幕。 */
+  setArtifactPane(open: boolean): Promise<void>;
   previewArtifact(input: ArtifactPreviewInput): Promise<ArtifactPreviewView>;
   revealArtifact(input: ArtifactPreviewInput): Promise<{ ok: boolean; error?: string }>;
   openArtifact(input: ArtifactPreviewInput): Promise<{ ok: boolean; error?: string }>;

@@ -16,7 +16,7 @@ OpenCode 侧本仓库没有独立的改动文件契约；CLI 结果按通用 JSO
 因此本实现只做三件事：
 
 1. 目标物始终带路径（工作区内相对路径 + 原始完整路径可查）；
-2. 点击目标物打开应用内预览，内容来自磁盘，不是模型描述；
+2. 点击目标物在右侧面板打开预览（像 OpenCode 一样占用右边窗口，不是弹窗），内容来自磁盘，不是模型描述；
 3. 保留 `open`（默认应用）与 `reveal`（Finder）两个真实动作，越界路径一律拒绝。
 
 ## 2. 数据来源与边界
@@ -36,7 +36,7 @@ OpenCode 侧本仓库没有独立的改动文件契约；CLI 结果按通用 JSO
 - `main/index.ts`：`artifact:preview` / `artifact:reveal` / `artifact:open` 三个窄 IPC；
 - `preload/index.ts` / `shared/contracts.ts` / `renderer/src/mock-api.ts`：白名单 API 同步；
 - `renderer/src/components/ArtifactLink.tsx`：把三处只读路径变成可点击目标物链接；
-- `renderer/src/components/ArtifactPreview.tsx`：应用内预览窗口；
+- `renderer/src/components/ArtifactPreview.tsx`：右侧预览面板（顶部条 + Markdown 富文本/文本/图片/目录 + 真实 diff + open/reveal）；
 - 三处出口都已接线：工程流结论卡、协作结果面板、输出页「最终交付」。
 
 ## 4. 明确不做

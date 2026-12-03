@@ -1,12 +1,14 @@
 /**
- * 应用内目标物预览窗口。
+ * 右侧目标物预览面板。
  *
- * 只读真实磁盘内容：主进程按任务工作区解析路径并返回文本/图片/目录，
- * 读不到就显示真实原因。这里不生成摘要，不把模型输出当文件内容。
+ * 像 OpenCode 一样占用右边窗口，而不是弹窗：顶部条显示文件名与完整路径，
+ * 内容区只渲染当前目标物的真实磁盘内容。Markdown 走富文本渲染，
+ * 其余按文本/图片/目录显示；内容来自主进程，读不到就如实报错。
  */
 
 import React, { useEffect, useState } from 'react';
-import type { ArtifactPreviewView } from '../../../shared/artifact-preview';
+import { artifactDisplayPath, type ArtifactPreviewView } from '../../../shared/artifact-preview';
+import { MarkdownBody } from './MarkdownBody';
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -32,6 +34,11 @@ export function ArtifactPreview(props: {
   const [view, setView] = useState<ArtifactPreviewView | null>(null);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    void window.agentAPI.setArtifactPane(true).catch(() => undefined);
+    return () => { void window.agentAPI.setArtifactPane(false).catch(() => undefined); };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -76,26 +83,25 @@ export function ArtifactPreview(props: {
 
   const shown = view ?? {
     path: props.path,
-    displayPath: props.path,
+    displayPath: artifactDisplayPath(props.path, props.workspaceRoot),
     name: props.path.split(/[\\/]/u).filter(Boolean).slice(-1)[0] ?? props.path,
     kind: 'binary' as const
   };
   const patch = view?.diff ? diffText(view.diff) : '';
+  const isMarkdown = /\.md$/i.test(shown.name);
 
   return (
-    <div className="artifact-preview-backdrop" role="presentation" onMouseDown={event => {
-      if (event.target === event.currentTarget) props.onClose();
-    }}>
-      <section className="artifact-preview" role="dialog" aria-modal="true" aria-label="目标物预览">
+    <aside className="artifact-preview-pane" aria-label="目标物预览">
+      <div className="artifact-preview-bar">
+        <span className="page-dot ok" aria-hidden="true" />
+        <span className="artifact-preview-bar-name">{shown.name}</span>
+        <span className="artifact-preview-bar-path" title={shown.path}>{shown.displayPath}</span>
+        <button type="button" className="artifact-preview-close" aria-label="关闭目标物预览" onClick={props.onClose}>✕</button>
+      </div>
+      <section className="artifact-preview-content">
         <header className="artifact-preview-head">
-          <div>
-            <h3>目标物预览</h3>
-            <p className="artifact-preview-path" title={shown.path}>
-              {shown.displayPath}
-              {shown.displayPath !== shown.path ? <span className="muted"> · {shown.path}</span> : null}
-            </p>
-          </div>
-          <button type="button" className="icon-button" aria-label="关闭预览" onClick={props.onClose}>✕</button>
+          <h3>{shown.name}</h3>
+          <p className="artifact-preview-path" title={shown.path}>{shown.path}</p>
         </header>
         <div className="artifact-preview-meta">
           <span className="badge">{shown.kind === 'image' ? '图片' : shown.kind === 'directory' ? '目录' : shown.kind === 'text' ? '文本' : '文件'}</span>
@@ -115,7 +121,9 @@ export function ArtifactPreview(props: {
             </div>
           ) : null}
           {view?.kind === 'text' && view.content !== undefined ? (
-            <pre className="artifact-preview-text">{view.content}</pre>
+            isMarkdown
+              ? <MarkdownBody text={view.content} />
+              : <pre className="artifact-preview-text">{view.content}</pre>
           ) : null}
           {view?.kind === 'directory' && view.entries ? (
             <ul className="artifact-preview-entries">
@@ -127,10 +135,9 @@ export function ArtifactPreview(props: {
         <footer className="artifact-preview-actions">
           <button type="button" onClick={() => void act('reveal')}>在 Finder 中显示</button>
           <button type="button" onClick={() => void act('open')}>用默认应用打开</button>
-          <button type="button" className="primary" onClick={props.onClose}>关闭</button>
           {actionError ? <span className="error">{actionError}</span> : null}
         </footer>
       </section>
-    </div>
+    </aside>
   );
 }

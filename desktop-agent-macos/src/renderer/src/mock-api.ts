@@ -561,6 +561,7 @@ export function createMockApi(): AgentApi {
       message: '预览模式没有合并'
     }),
     removeTaskWorktree: async () => undefined,
+    setArtifactPane: async () => undefined,
     previewArtifact: async input => ({
       path: input.path,
       displayPath: input.path,

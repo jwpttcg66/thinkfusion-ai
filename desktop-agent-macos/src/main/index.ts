@@ -507,6 +507,8 @@ const terminalWindows = new Map<string, BrowserWindow>();
 const cliSessions = new Map<string, string>();
 /** 右侧面板占用网页区域时，内嵌网页停止绘制（否则原生视图会盖住 DOM）。 */
 let pageHiddenForTerminal = false;
+/** 目标物预览占用右侧面板时，把内嵌页面移出屏幕，避免原生视图盖住 DOM 预览。 */
+let pageHiddenForArtifactPreview = false;
 
 /** Height of the toolbar drawn above the page inside a detached window. */
 const DETACHED_BAR_HEIGHT = 40;
@@ -2278,7 +2280,7 @@ function layout() {
     // is not laid out against the current split. A folded pane is the same
     // situation, which is why it goes through this branch rather than through a
     // zero-width bounds.
-    const onScreen = id === activeSourceId && !draggingPage && !pageCollapsed && !pageHiddenForTerminal;
+    const onScreen = id === activeSourceId && !draggingPage && !pageCollapsed && !pageHiddenForTerminal && !pageHiddenForArtifactPreview;
     const bounds = onScreen ? shown : offstage;
     const last = applied.get(id);
     if (!last || last.x !== bounds.x || last.y !== bounds.y || last.width !== bounds.width || last.height !== bounds.height) {
@@ -4184,6 +4186,12 @@ function isMissingTerminal(error: unknown): boolean {
   ipcMain.handle('terminal:set-pane', (event, open: unknown) => {
     trustedUiSender(event);
     pageHiddenForTerminal = open === true;
+    layout();
+  });
+
+  ipcMain.handle('artifact:set-pane', (event, open: unknown) => {
+    trustedUiSender(event);
+    pageHiddenForArtifactPreview = open === true;
     layout();
   });
 
