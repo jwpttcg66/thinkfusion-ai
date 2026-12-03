@@ -1940,6 +1940,18 @@ test('主会话按流式文档排版，不再套卡片', async () => {
   assert.match(css, /\.chat-feed \.chat-note \{ font-size: 13px/);
 });
 
+test('主会话不再额外挂规划思考卡：计划说明只由计划流与工作计划胶囊展示', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const ui = readFileSync(join(root, 'src/renderer/src/App.tsx'), 'utf8');
+  // 截图里的「规划思考」与下方「工作计划」胶囊、流里的「计划 · …」重复。
+  assert.doesNotMatch(ui, /规划思考/, '主会话不能再出现重复的规划思考卡');
+  const conversation = readFileSync(join(root, 'src/renderer/src/components/engineering/TaskConversation.tsx'), 'utf8');
+  assert.match(conversation, /entry\.description\?\.trim\(\)/, '计划说明仍要留在计划流的展开详情里');
+});
+
 test('思考流式正文默认停在最新一行', async () => {
   const { readFileSync } = await import('node:fs');
   const { dirname, join } = await import('node:path');

@@ -2744,12 +2744,6 @@ export default function App() {
                     ))}
                   </details>
                 )}
-                {planThinking(derived.answer) && (
-                  <details className="card thinking">
-                    <summary>规划思考</summary>
-                    <p>{planThinking(derived.answer)}</p>
-                  </details>
-                )}
               </>
             )}
 
