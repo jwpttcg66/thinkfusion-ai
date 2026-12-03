@@ -4,6 +4,40 @@ import { readFileSync } from 'node:fs';
 import { nearSessionBottom, activeSessionMessage } from '../out-test/shared/session-scroll.js';
 import { sessionElapsed, sessionStatus } from '../out-test/shared/session-progress.js';
 import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
+import { buildParallelLanes, shouldShowParallelRail } from '../out-test/shared/parallel-lanes.js';
+
+const user = (id, at) => ({ role: 'user', conversationId: 'parallel-test', messageId: id, text: id, at });
+const answer = (id, channelId, at) => ({ role: 'channel', conversationId: 'parallel-test', messageId: id, channelId, text: '实际回答', at });
+
+test('已完成工程判定、单源和重复同源回答不冒充并行运行', () => {
+  for (const messages of [
+    [user('u', 1), answer('routing', '__routing__', 2)],
+    [user('u', 1), answer('a', 'cli:qoder', 2)],
+    [user('u', 1), answer('a', 'cli:qoder', 2), answer('b', 'cli:qoder', 3)]
+  ]) assert.equal(shouldShowParallelRail(buildParallelLanes({ messages }), true), false);
+});
+
+test('多源当前轮仍有实际输出才显示，完成或停止后不再显示停止操作', () => {
+  const input = { messages: [user('u', 1), answer('a', 'source-a', 2)], deltas: { 'source-b': { text: '实际增量', reasoning: '', done: false } }, live: true, now: 3 };
+  assert.equal(shouldShowParallelRail(buildParallelLanes(input), true), true);
+  assert.equal(shouldShowParallelRail(buildParallelLanes(input), false), false);
+  const finished = { ...input, deltas: { 'source-b': { text: '已结束', reasoning: '', done: true } } };
+  assert.equal(shouldShowParallelRail(buildParallelLanes(finished), true), false);
+});
+
+test('旧轮多源记录不能触发新轮单源浮层，旧回答不吞掉本轮同源增量', () => {
+  const messages = [user('u1', 1), answer('a', 'source-a', 2), answer('b', 'source-b', 3), user('u2', 4)];
+  const turns = buildParallelLanes({ messages, deltas: { 'source-a': { text: '本轮增量', reasoning: '', done: false } }, live: true, now: 5 });
+  assert.equal(turns[0].lanes.length, 2);
+  assert.equal(turns[1].lanes[0].text, '本轮增量');
+  assert.equal(shouldShowParallelRail(turns, true), false);
+});
+
+test('停止按钮复核当前运行条件，不再对终态无条件派发停止', () => {
+  const source = readFileSync(new URL('../src/renderer/src/components/ParallelConversationRail.tsx', import.meta.url), 'utf8');
+  assert.match(source, /if \(shouldShowParallelRail\(turns, props\.live\)\) props\.onInterrupt\(\)/);
+  assert.doesNotMatch(source, /onClick=\{props\.onInterrupt\}/);
+});
 
 test('阅读历史时没有用户消息可见，也能定位到此前最近一轮', () => {
   assert.equal(activeSessionMessage([{ id: 'first', top: -1500 }, { id: 'second', top: -500 }, { id: 'third', top: 900 }], 0), 'second');

@@ -107,6 +107,7 @@ export function buildParallelLanes(input: ParallelInput): ParallelTurn[] {
   // 落盘回答：每次回答都是一条真实 lane，同轮同通道重复回答各自保留。
   for (const message of ordered) {
     if (message.role !== 'channel') continue;
+    if (!message.channelId || message.channelId.startsWith('__')) continue;
     const channelId = message.channelId ?? 'unknown';
     const turn = turnOf(message);
     turn.lanes.push({
@@ -127,14 +128,16 @@ export function buildParallelLanes(input: ParallelInput): ParallelTurn[] {
   // 否则同一路会既在主流有卡、又在浮层多一条假线。
   if (live && input.deltas) {
     for (const [channelId, delta] of Object.entries(input.deltas)) {
-      const hasSettled = ordered.some(
-        message => message.role === 'channel' && message.channelId === channelId
-      );
-      if (hasSettled || (!delta.text && !delta.reasoning)) continue;
+      if (channelId.startsWith('__')) continue;
       const last = ordered[ordered.length - 1];
       const turn = last
         ? turnOf(last)
         : { key: 'turn-leading', index: 0, prompt: '', lanes: [] } as ParallelTurn;
+      const hasSettled = ordered.some(
+        message => message.role === 'channel' && message.channelId === channelId
+          && turnKeyFor(ordered, ordered.indexOf(message)).turnKey === turn.key
+      );
+      if (hasSettled || (!delta.text && !delta.reasoning)) continue;
       if (!turns.has(turn.key)) turns.set(turn.key, turn);
       turn.lanes.push({
         key: `${turn.key}::${channelId}::delta`,
@@ -156,7 +159,10 @@ export function buildParallelLanes(input: ParallelInput): ParallelTurn[] {
     .sort((a, b) => a.index - b.index);
 }
 
-/** 浮层只在至少一轮真有 lane 时出现；空壳不画。 */
-export function shouldShowParallelRail(turns: readonly ParallelTurn[]): boolean {
-  return turns.some(turn => turn.lanes.length > 0);
+/** 当前轮至少两路真实来源且仍在输出才显示；历史记录留在主流。 */
+export function shouldShowParallelRail(turns: readonly ParallelTurn[], live = false): boolean {
+  const current = turns[turns.length - 1];
+  if (!live || !current) return false;
+  const sources = new Set(current.lanes.map(lane => lane.channelId));
+  return sources.size >= 2 && current.lanes.some(lane => lane.status === 'streaming');
 }
