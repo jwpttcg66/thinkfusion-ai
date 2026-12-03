@@ -10,10 +10,10 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 
 async function fixture(options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tf-tool-gateway-'));
-  const { allowedTools, ...gatewayOptions } = options;
+  const { allowedTools, permissionPreset = 'workspace-write', ...gatewayOptions } = options;
   const grant = {
     taskId: 't1',
-    permissionPreset: 'workspace-write',
+    permissionPreset,
     approvalPolicy: 'ask',
     rootDir: root,
     allowedTools: allowedTools ?? ['fs.readFile', 'fs.writeFile', 'fs.edit', 'fs.list'],
@@ -113,6 +113,30 @@ test('读取后文件再变化，旧版本不能继续覆盖', async () => {
   assert.equal(write.status, 'rejected');
   assert.equal(write.errorCode, 'OBSERVATION_REQUIRED');
   assert.equal(calls.length, before);
+});
+
+test('重发同一份内容不需要先读：幂等写不制造假失败', async () => {
+  const { root, gateway, calls } = await fixture();
+  await fs.writeFile(path.join(root, 'hello.html'), '<h1>hello</h1>');
+  const again = await gateway.call({
+    nativeName: 'fs_writeFile',
+    args: { path: 'hello.html', content: '<h1>hello</h1>' }
+  });
+  assert.equal(again.status, 'completed');
+  assert.equal(calls.length, 1, '内容相同应直接放行给文件系统做幂等处理');
+  assert.equal(await fs.readFile(path.join(root, 'hello.html'), 'utf8'), '<h1>hello</h1>');
+});
+
+test('完全权限档覆盖已有文件不要求先读，expectedHash 由应用绑定', async () => {
+  const { root, gateway, calls } = await fixture({ permissionPreset: 'danger-full-access' });
+  await fs.writeFile(path.join(root, 'hello.html'), 'before');
+  const written = await gateway.call({
+    nativeName: 'fs_writeFile',
+    args: { path: 'hello.html', content: 'after' }
+  });
+  assert.equal(written.status, 'completed');
+  assert.equal(calls.at(-1).args.expectedHash, hash('before'));
+  assert.equal(await fs.readFile(path.join(root, 'hello.html'), 'utf8'), 'after');
 });
 
 test('未知工具和非法参数明确拒绝，不派发执行', async () => {

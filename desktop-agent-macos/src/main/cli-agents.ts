@@ -58,6 +58,16 @@ const DEFAULTS: readonly CliAgentConfig[] = [
     // 2026-12-03 实测：Qoder CLI 1.1.104 支持 --resume/--session-id，
     // JSON 输出带 session_id；执行链按这个 id 续同一会话。
     resumeArgs: ['--resume', '{sessionId}'],
+    // 新任务显式给一个 id，不沿用用户最近一次会话。
+    newSessionArgs: ['--session-id', '{sessionId}'],
+    // 2026-12-03 真机：用户级 ~/.qoder 里的插件会把旧任务的 objective 注入新任务；
+    // 每个 ThinkFusion 任务用自己的配置根，只复制认证与模型选择。
+    sessionIsolation: {
+      userConfigDir: '~/.qoder',
+      configDirArgs: ['--config-dir', '{configDir}'],
+      authPaths: ['.auth'],
+      keepSettingsKeys: ['model']
+    },
     // 2026-11-15 实测（Qoder CLI 1.1.89，macOS）：-p + JSON 输出可用，
     // accept_edits 下能创建文件，退出码 0；permission_denials 为空。
     headless: 'verified',

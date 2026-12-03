@@ -48,7 +48,7 @@ import {
 import { checkCodingBudget } from '../shared/coding-workflow';
 import { collectDiffStats, withDiffStats } from './engineering/diff-stats';
 import { applyReviewDispositions, reviewDecisionInput, type ReviewVerdict } from './engineering/review';
-import { verifyExecution, hasGenuineDelivery } from '../agent/verification';
+import { assessExecutionCompletion, verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { verificationIsComplete } from '../shared/task-view';
 import { planEvidenceKinds, requestedEvidenceKinds } from '../shared/verification-evidence';
 import {
@@ -730,13 +730,14 @@ export class AgentOrchestrator {
     const verification = verifyExecution(stepResults, {
       plannedKinds: requestedEvidenceKinds(task.userPrompt)
     });
+    const completion = assessExecutionCompletion(stepResults, verification);
     const report: ExecutionReport = {
       protocol: PROTOCOL,
       type: 'execution_report',
       taskId,
       roundId,
       planId: `native-${roundId}`,
-      status: stepResults.some(item => item.status === 'failed') ? 'partial' : 'completed',
+      status: completion.status,
       results: stepResults,
       errors: stepResults
         .filter(item => item.status === 'failed')
@@ -745,7 +746,7 @@ export class AgentOrchestrator {
           code: 'TOOL_EXECUTION_FAILED',
           message: item.error ?? `${item.tool} 执行失败`
         })),
-      nextAction: stepResults.some(item => item.status === 'failed') ? 'retry' : 'complete',
+      nextAction: completion.nextAction,
       createdAt: Date.now(),
       evidence: buildEvidenceLedger(stepResults),
       verification

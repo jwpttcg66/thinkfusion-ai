@@ -50,7 +50,7 @@ file inventories or contracts.
 | --- | --- | --- |
 | 网页 | `adapters/browser/page-adapter.ts`、`page-driver.ts`（每个 channel id 一个） | 页面、站点会话、发送/等待/取消、页面探测结果 |
 | 本地 / 云端模型 | `providers/ollama.ts`、`providers/openai-compatible.ts`，由 `execution/provider-sub-agent.ts`、`provider-planning-adapter.ts` 包装（每个 provider / model 一个） | HTTP 请求、超时、`cancel(requestId)`、usage / reasoning 能力 |
-| CLI | `execution/cli-answer-agent.ts` 的 `CliAnswerAgent` + `execution/subagent-planning-adapter.ts`（每个 `cli:<id>` 一个） | 子进程组、requestId、超时、取消、stdout/stderr 清洗 |
+| CLI | `execution/cli-answer-agent.ts` 的 `CliAnswerAgent` + `execution/subagent-planning-adapter.ts`（每个 `cli:<id>` 一个） | 子进程组、requestId、超时、取消、stdout/stderr 清洗、任务级配置根、原生 session id |
 
 硬边界：
 
@@ -63,11 +63,18 @@ file inventories or contracts.
 - 跨源协作只发生在编排层（选人、辩论、汇总、评审），材料通过 `memberId` /
   `requestId` 显式传递；编排层不读适配器的内部状态，也不替适配器重试另一个源。
 - 重启恢复按任务里记录的实际成员 id 重建同一个源的适配器；不得退回网页或默认源。
+- CLI 原生工具会话的**用户级配置不跨任务共享**：每个 ThinkFusion 任务有独立配置根
+  （`userData/cli-isolation/<cli>/<taskId>`），只复制登录认证与白名单里的最小设置；
+  用户自己的 plugins / hooks / mcpServers / 历史会话不进入任务配置根。
+  新任务显式给一个 session id，同一任务恢复必须继续用同一个配置根与 `--resume`。
+  这条边界防止旧任务的插件提醒或 objective 串进新任务（2026-12-03 真机：
+  Qoder 读到另一个任务的 `Remaining active task objective`）。
 - 适配器差异优先用配置表达（ADR 0007）；只有配置表达不了的行为差异才新增专用实现，
   并先写 ADR 说明差异。
 
 实现位置：`desktop-agent-macos/src/main/adapters/`、`providers/`、`execution/`。
 防回归：`test:cli-answer`（取消一个 CLI 请求不影响另一个）、
+`test:cli-answer`（Qoder 新任务使用任务级配置根与显式 session id、恢复沿用原会话）、
 `test:cli-answer`（云端/本地挑不出主导时报错而不是回退网页）、
 `test:planning-source-gate`（执行档只从勾选源里选）。
 

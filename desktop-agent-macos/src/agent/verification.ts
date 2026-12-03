@@ -16,6 +16,87 @@ import { WORKSPACE_WRITE_TOOLS } from '../shared/workspace-write-tools';
 
 const WRITE_TOOLS = WORKSPACE_WRITE_TOOLS;
 
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, item]) => [key, canonicalValue(item)])
+    );
+  }
+  return value;
+}
+
+function stepArgsKey(step: StepResult): string {
+  try {
+    return JSON.stringify(canonicalValue(step.args ?? null));
+  } catch {
+    return String(step.args);
+  }
+}
+
+/**
+ * 哪些失败调用已经被同一轮里更晚的相同调用恢复。
+ *
+ * 只认「同工具 + 同参数 + 更晚成功」：模型先写失败、原样再写一次成功，
+ * 这是一次已恢复的失败；先成功后失败、或换参数再试，都不算恢复。
+ */
+export function recoveredFailureSteps(results: readonly StepResult[]): Set<StepResult> {
+  const recovered = new Set<StepResult>();
+  results.forEach((step, index) => {
+    if (step.status !== 'failed') return;
+    const key = stepArgsKey(step);
+    const laterSuccess = results
+      .slice(index + 1)
+      .some(next => next.status === 'completed' && next.tool === step.tool && stepArgsKey(next) === key);
+    if (laterSuccess) recovered.add(step);
+  });
+  return recovered;
+}
+
+/** 只读完成度判定需要的字段；老报告允许缺 `fullyVerified` / `changedPaths`。 */
+export interface CompletionVerificationInput {
+  verified?: boolean;
+  changedFiles?: number;
+  checks?: {
+    compile?: { status?: CheckStatus };
+    run?: { status?: CheckStatus };
+    tests?: { status?: CheckStatus };
+    diagnostics?: { status?: CheckStatus };
+  };
+}
+
+function anyCheckPassed(verification: CompletionVerificationInput | null | undefined): boolean {
+  const checks = verification?.checks;
+  return Boolean(
+    checks && (
+      checks.compile?.status === 'passed' ||
+      checks.run?.status === 'passed' ||
+      checks.tests?.status === 'passed' ||
+      checks.diagnostics?.status === 'passed'
+    )
+  );
+}
+
+/**
+ * 本轮有没有可验收的交付证据。
+ *
+ * 只读任务没有写操作、也没有检查项，不能因为 `verification.verified` 在
+ * 「无需验证」时默认为 true 就把失败的读取当成已交付。反过来，只要真的写了
+ * 文件并验证/回读通过，或者真的跑过通过的检查，非写工具的辅助失败（截图权限、
+ * 一次打不开窗口）就不该把整轮判成未完成。
+ */
+function hasAcceptedDelivery(
+  results: readonly StepResult[],
+  verification: CompletionVerificationInput | null | undefined
+): boolean {
+  if (!verification?.verified) return false;
+  const wrote = (verification.changedFiles ?? 0) > 0 ||
+    results.some(step => WRITE_TOOLS.has(step.tool) && step.status === 'completed');
+  return wrote || anyCheckPassed(verification);
+}
+
 export type CheckStatus = 'passed' | 'failed' | 'skipped';
 
 export interface CommandCheck {
@@ -210,7 +291,9 @@ export function verifyExecution(
 ): ExecutionVerification {
   const writes = results.filter(item => WRITE_TOOLS.has(item.tool));
   const completedWrites = writes.filter(item => item.status === 'completed');
-  const failedWrites = writes.filter(item => item.status === 'failed');
+  const recovered = recoveredFailureSteps(results);
+  const failedWrites = writes.filter(item => item.status === 'failed' && !recovered.has(item));
+  const recoveredWrites = writes.filter(item => item.status === 'failed' && recovered.has(item));
 
   // 外部 CLI 的写操作不会以 fs.writeFile 出现：它自己改文件，我们只在运行
   // 前后各取一次 git status，把差集当作「改过」的事实。少了这一段，一个把
@@ -292,6 +375,9 @@ export function verifyExecution(
   if (failedWrites.length > 0) {
     reasons.push(`${String(failedWrites.length)} 个写操作失败：本轮不能算已验证`);
   }
+  if (recoveredWrites.length > 0) {
+    reasons.push(`${String(recoveredWrites.length)} 个写操作失败后已由相同调用成功重试`);
+  }
   if (externalChanged.length > 0 && !anyCheckPassed) {
     reasons.push(
       `外部 Agent 改了 ${String(externalChanged.length)} 个文件，但没有独立的构建 / 测试 / 运行断言或诊断：本轮不能算已验证`
@@ -348,6 +434,75 @@ export function verifyExecution(
     changedFiles: completedWrites.length + externalChanged.length,
     changedPaths,
     checks
+  };
+}
+
+export interface ExecutionCompletionAssessment {
+  status: 'completed' | 'partial';
+  nextAction: 'complete' | 'retry';
+  /** 真正阻止本轮收尾的失败。 */
+  blockingFailures: StepResult[];
+  /** 更晚的相同调用已经成功，失败痕迹保留在报告里但不阻塞收尾。 */
+  recoveredFailures: StepResult[];
+  /** 已经有真实交付/检查证据时，辅助工具失败不阻塞收尾。 */
+  auxiliaryFailures: StepResult[];
+  reasons: string[];
+}
+
+/**
+ * 报告完成度：失败调用仍然逐条保留、可追溯，但不能用「有一条失败」替代
+ * 「活有没有干完」。
+ *
+ * 判定顺序：
+ * 1. 更晚的相同工具 + 相同参数成功 => 已恢复；
+ * 2. 未恢复的写操作失败 => 阻塞（本轮没写成功，不能收尾）；
+ * 3. 非写失败：本轮已有写入/检查交付证据 => 辅助失败，不阻塞；
+ * 4. 其余失败（典型是只读任务的读取失败）=> 阻塞，交回用户而不是无限重试。
+ */
+export function assessExecutionCompletion(
+  results: readonly StepResult[],
+  verification: CompletionVerificationInput | null | undefined
+): ExecutionCompletionAssessment {
+  const recovered = recoveredFailureSteps(results);
+  const acceptedDelivery = hasAcceptedDelivery(results, verification);
+  const blockingFailures: StepResult[] = [];
+  const recoveredFailures: StepResult[] = [];
+  const auxiliaryFailures: StepResult[] = [];
+  for (const step of results) {
+    if (step.status !== 'failed') continue;
+    if (recovered.has(step)) {
+      recoveredFailures.push(step);
+      continue;
+    }
+    if (WRITE_TOOLS.has(step.tool)) {
+      blockingFailures.push(step);
+      continue;
+    }
+    if (acceptedDelivery) auxiliaryFailures.push(step);
+    else blockingFailures.push(step);
+  }
+  const reasons: string[] = [];
+  if (blockingFailures.length > 0) {
+    reasons.push(
+      `${String(blockingFailures.length)} 个失败调用没有被恢复或没有交付证据支撑，本轮不能收尾`
+    );
+  }
+  if (recoveredFailures.length > 0) {
+    reasons.push(`${String(recoveredFailures.length)} 个失败调用已由相同调用成功重试`);
+  }
+  if (auxiliaryFailures.length > 0) {
+    reasons.push(
+      `${String(auxiliaryFailures.length)} 个辅助调用失败，但本轮已有成功交付与验证证据`
+    );
+  }
+  const completed = blockingFailures.length === 0;
+  return {
+    status: completed ? 'completed' : 'partial',
+    nextAction: completed ? 'complete' : 'retry',
+    blockingFailures,
+    recoveredFailures,
+    auxiliaryFailures,
+    reasons
   };
 }
 

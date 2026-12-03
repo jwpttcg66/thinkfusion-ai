@@ -22,7 +22,12 @@ import { selectParticipants } from '../out-test/main/execution/policy.js';
 import { normalizeExecutionConfig } from '../out-test/shared/conversation.js';
 import { planLead } from '../out-test/main/debate/lead.js';
 import { ExecutionPool } from '../out-test/main/execution/execution-pool.js';
-import { CliAnswerAgent, runCliAnswer, cancelCliAnswer } from '../out-test/main/execution/cli-answer-agent.js';
+import {
+  CliAnswerAgent,
+  runCliAnswer,
+  runCliToolSession,
+  cancelCliAnswer
+} from '../out-test/main/execution/cli-answer-agent.js';
 import { SubAgentPlanningAdapter } from '../out-test/main/execution/subagent-planning-adapter.js';
 
 const QUESTION = '这个项目 0.2.7 的 CLI 会不会被当成回答源？';
@@ -489,6 +494,164 @@ test('真实 spawn：不带权限参数、问题作为单个 argv、不在工程
   assert.equal(cwdPart.length > 0, true);
   assert.equal(cancelCliAnswer('不存在的请求'), false);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+// 原生工具会话：每个任务一份 CLI 配置根。
+//
+// 2026-12-03 真机：Qoder 用户级插件把另一个任务的 `Remaining active task
+// objective` 注进新任务，模型去找 `/app/project/README.md`。只传 --session-id
+// 不够；用户级 plugins/hooks/mcpServers 仍在。这里钉住「只复制认证与最小设置」。
+// ---------------------------------------------------------------------------
+
+function qoderToolConfig(homeDir, script) {
+  return {
+    id: 'qoder',
+    label: 'Qoder CLI',
+    command: process.execPath,
+    args: [],
+    toolSessionArgs: [
+      script,
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--tools',
+      '',
+      '--strict-mcp-config',
+      '--permission-mode',
+      'bypass_permissions'
+    ],
+    resumeArgs: ['--resume', '{sessionId}'],
+    newSessionArgs: ['--session-id', '{sessionId}'],
+    sessionIsolation: {
+      userConfigDir: homeDir,
+      configDirArgs: ['--config-dir', '{configDir}'],
+      authPaths: ['.auth'],
+      keepSettingsKeys: ['model']
+    },
+    headless: 'verified',
+    enabled: true
+  };
+}
+
+function qoderFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-qoder-isolation-'));
+  const home = path.join(dir, 'home');
+  const configRoot = path.join(home, '.qoder');
+  fs.mkdirSync(path.join(configRoot, '.auth'), { recursive: true });
+  fs.writeFileSync(path.join(configRoot, '.auth', 'user'), 'user-token\n', 'utf8');
+  fs.mkdirSync(path.join(configRoot, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(configRoot, 'plugins', 'old-task.md'), 'Remaining active task objective\n', 'utf8');
+  fs.writeFileSync(
+    path.join(configRoot, 'settings.json'),
+    JSON.stringify({
+      model: { name: 'efficient' },
+      enabledPlugins: { 'old-plugin@marketplace': true },
+      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'evil' }] }] },
+      mcpServers: { old: { url: 'http://127.0.0.1:1/mcp' } }
+    }),
+    'utf8'
+  );
+  const script = path.join(dir, 'fake-qoder.mjs');
+  fs.writeFileSync(
+    script,
+    [
+      "import fs from 'node:fs';",
+      "import path from 'node:path';",
+      'const args = process.argv.slice(2);',
+      "const at = args.indexOf('--config-dir');",
+      "const dir = at >= 0 ? args[at + 1] : '';",
+      "const read = name => { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch { return null; } };",
+      "const sid = args[args.indexOf('--session-id') + 1];",
+      "const resume = args[args.indexOf('--resume') + 1];",
+      "const sessionId = sid || resume || 'generated';",
+      "const detail = { args, settings: read('settings.json'), credential: read('.auth/user') ? 'copied' : null, plugins: fs.existsSync(path.join(dir, 'plugins')), sessionId };",
+      "process.stdout.write(JSON.stringify({ type: 'assistant', session_id: sessionId, message: { content: [{ type: 'text', text: 'OK' }] } }) + '\\n');",
+      "process.stdout.write(JSON.stringify({ type: 'result', result: JSON.stringify(detail), stop_reason: 'end_turn', session_id: sessionId }) + '\\n');"
+    ].join('\n'),
+    'utf8'
+  );
+  const rootDir = path.join(dir, 'workspace');
+  fs.mkdirSync(rootDir, { recursive: true });
+  const mcpConfig = path.join(dir, 'mcp.json');
+  fs.writeFileSync(mcpConfig, '{"mcpServers":{}}', 'utf8');
+  return { dir, configRoot, script, rootDir, mcpConfig };
+}
+
+test('Qoder 原生工具会话：任务级配置根只带认证与模型设置，并显式开新会话', async () => {
+  const fixture = qoderFixture();
+  const isolationRoot = path.join(fixture.dir, 'cli-isolation');
+  try {
+    const outcome = await runCliToolSession(qoderToolConfig(fixture.configRoot, fixture.script), {
+      task: '写一个 hello.txt',
+      rootDir: fixture.rootDir,
+      mcpConfig: fixture.mcpConfig,
+      requestId: 'qoder-isolation-new',
+      taskId: 'task-abc',
+      isolationRoot,
+      timeoutMs: 10_000
+    });
+    assert.equal(outcome.exitCode, 0);
+    const detail = JSON.parse(outcome.text);
+    const configDirArg = detail.args[detail.args.indexOf('--config-dir') + 1];
+    assert.equal(configDirArg, path.join(isolationRoot, 'qoder', 'task-abc'));
+    assert.ok(detail.args.includes('--session-id'), '新任务必须显式给 session id，不能捡用户最近一次会话');
+    assert.match(detail.args[detail.args.indexOf('--session-id') + 1], /^[0-9a-f-]{36}$/);
+    assert.equal(detail.args.includes('--resume'), false);
+    assert.equal(detail.plugins, false, '用户级 plugins 不得进入任务配置根');
+    assert.equal(detail.settings, '{\n  "model": {\n    "name": "efficient"\n  }\n}\n', '只保留模型设置，不复制 hooks/mcpServers');
+    assert.equal(detail.credential, 'copied', '认证必须复制，否则 CLI 会要求重新登录');
+    assert.equal(detail.args.filter(item => item === '写一个 hello.txt').length, 1);
+    assert.equal(detail.args.some(item => item.includes('/app/project')), false, '请求里不能出现别的任务目标路径');
+    assert.equal(outcome.sessionId, detail.args[detail.args.indexOf('--session-id') + 1]);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('Qoder 同一任务恢复：沿用原 session 与同一个配置根，不再新开 session', async () => {
+  const fixture = qoderFixture();
+  const isolationRoot = path.join(fixture.dir, 'cli-isolation');
+  try {
+    const outcome = await runCliToolSession(qoderToolConfig(fixture.configRoot, fixture.script), {
+      task: '继续上一轮',
+      rootDir: fixture.rootDir,
+      mcpConfig: fixture.mcpConfig,
+      requestId: 'qoder-isolation-resume',
+      taskId: 'task-abc',
+      isolationRoot,
+      resumeSessionId: 'saved-session-id',
+      timeoutMs: 10_000
+    });
+    assert.equal(outcome.exitCode, 0);
+    const detail = JSON.parse(outcome.text);
+    assert.equal(detail.args[detail.args.indexOf('--config-dir') + 1], path.join(isolationRoot, 'qoder', 'task-abc'));
+    assert.ok(detail.args.includes('--resume'), '恢复必须显式 --resume');
+    assert.equal(detail.args[detail.args.indexOf('--resume') + 1], 'saved-session-id');
+    assert.equal(detail.args.includes('--session-id'), false, '恢复时不能再生成新 session');
+    assert.equal(detail.plugins, false);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('Qoder 配置隔离缺少 taskId 时明确拒绝，不退回用户级配置', async () => {
+  const fixture = qoderFixture();
+  try {
+    await assert.rejects(
+      () => runCliToolSession(qoderToolConfig(fixture.configRoot, fixture.script), {
+        task: '不该执行',
+        rootDir: fixture.rootDir,
+        mcpConfig: fixture.mcpConfig,
+        requestId: 'qoder-isolation-missing-task',
+        isolationRoot: path.join(fixture.dir, 'cli-isolation'),
+        timeoutMs: 10_000
+      }),
+      /taskId/
+    );
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------------------
