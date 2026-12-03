@@ -1,0 +1,15 @@
+{
+  "documents": 7,
+  "localLinksChecked": 126,
+  "missing": [],
+  "verify": {
+    "typecheck": "passed",
+    "protocolChecks": 89,
+    "regressions": 1128,
+    "failed": 0
+  },
+  "canvasHostTypecheck": "passed; repository source identical",
+  "draftOnly": true,
+  "productionEntrypointChanged": false,
+  "nativeExecutionLiveVerified": false
+}
