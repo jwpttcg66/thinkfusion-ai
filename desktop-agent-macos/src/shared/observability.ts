@@ -9,7 +9,7 @@ export type ObservabilityActorType = 'system' | 'model' | 'tool' | 'subagent' | 
 export type ObservabilityCategory =
   | 'lifecycle' | 'reasoning' | 'assistant' | 'planning' | 'approval' | 'tool'
   | 'subagent' | 'file' | 'terminal' | 'test' | 'review' | 'delivery' | 'diagnostic';
-export type ObservabilityPhase = 'preparing' | 'started' | 'streaming' | 'completed' | 'failed' | 'cancelled';
+export type ObservabilityPhase = 'preparing' | 'started' | 'streaming' | 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 export interface ObservabilityEvent {
   eventId: string;
@@ -36,6 +36,9 @@ export interface ObservabilityEvent {
 }
 
 function inferPhase(type: AgentEvent['type']): ObservabilityPhase {
+  if (type === 'cycle.stage.completed') return 'completed';
+  if (type === 'cycle.stage.skipped') return 'skipped';
+  if (type === 'round.answer' || type === 'plan.debated' || type === 'goal.fit' || type === 'cycle.decision.created') return 'completed';
   if (type === 'round.delta') return 'streaming';
   if (type === 'step.preparing' || type === 'plan.ready' || type === 'step.approval') return 'preparing';
   if (type === 'step.started' || type === 'task.updated' || type === 'round.started' || type === 'round.peer') return 'started';
@@ -50,12 +53,49 @@ function inferCategory(type: AgentEvent['type']): ObservabilityCategory {
   if (type === 'round.answer') return 'assistant';
   if (type === 'round.peer') return 'subagent';
   if (type === 'plan.ready' || type === 'plan.invalid' || type === 'plan.review.progress' || type === 'plan.review.bridge' || type === 'plan.debated') return 'planning';
-  if (type === 'execution.bridge' || type === 'step.preparing' || type === 'step.started' || type === 'step.completed' || type === 'step.failed' || type === 'step.approval' || type === 'step.approval-resolved') return 'tool';
+  if (type === 'step.preparing' || type === 'step.started' || type === 'step.completed' || type === 'step.failed' || type === 'step.approval' || type === 'step.approval-resolved') return 'tool';
   if (type === 'report.ready') return 'test';
   if (type === 'review.ready') return 'review';
   if (type === 'task.completed') return 'delivery';
   if (type === 'log') return 'diagnostic';
   return 'lifecycle';
+}
+
+function systemActor(event: AgentEvent): ObservabilityEvent['actor'] {
+  const type = event.type;
+  const [id, label] = type.startsWith('cycle.stage.') ? ['stage', '阶段状态']
+    : type === 'cycle.decision.created' ? ['decision', '循环决策']
+    : type === 'cycle.snapshot' || type === 'cycle.subtask.snapshot' ? ['checkpoint', '执行快照']
+    : type.startsWith('goal.') ? ['goal', '目标状态']
+    : type.startsWith('work.') ? ['work', '子任务状态']
+    : type === 'review.ready' ? ['review', event.backend === 'rules' ? '规则检查' : '模型审核']
+    : type === 'report.ready' ? ['verification', '执行验证']
+    : type.startsWith('plan.') ? ['plan', '计划状态']
+    : type === 'execution.bridge' ? ['execution', '执行衔接']
+    : type === 'log' ? ['log', '系统日志']
+    : type.startsWith('task.') ? ['task', '任务状态']
+    : ['system', '系统事件'];
+  return { type: 'system', id, label };
+}
+
+/** 展示事实与原始类型分开，旧事件也只能按其已记录的数据解释。 */
+export function activityDescription(event: ObservabilityEvent): string {
+  const payload = event.payload;
+  if (payload.type === 'plan.debated') {
+    const debate = payload.debate as { status?: string; skippedReason?: string } | undefined;
+    return debate?.status === 'skipped' ? `辩论已跳过：${debate.skippedReason ?? '未记录原因'}` : '方案辩论结果';
+  }
+  if (payload.type === 'review.ready') {
+    return payload.backend === 'rules' ? '规则检查完成（不代表模型审核已执行）' : '模型审核结果';
+  }
+  if (String(payload.type).startsWith('cycle.stage.')) {
+    const labels: Record<string, string> = { GOAL_REASONING: '目标分析', ANALYSIS: '工程分析', PLANNING: '规划', IMPLEMENTATION: '实施', REVIEW: '检查与审核', CONCLUSION: '交付结论', GOAL_FIT: '目标符合度', NEXT_DECISION: '后续决策' };
+    return `${labels[String(payload.stage)] ?? payload.stage}${payload.reason ? `：${payload.reason}` : ''}`;
+  }
+  if (String(payload.type).startsWith('task.model.call.')) {
+    return `模型调用 · ${String(payload.purpose ?? '未记录用途')}`;
+  }
+  return '';
 }
 
 export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
@@ -86,7 +126,7 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
           ? { type: 'subagent' as const, id: participantId, label: participantId, ...(provider ? { provider } : {}) }
           : provider
             ? { type: 'model' as const, id: provider, label: provider, provider }
-            : { type: 'system' as const, id: 'orchestrator', label: '任务编排' };
+            : systemActor(event);
   const peerPhase: ObservabilityPhase | null = event.type === 'round.peer'
     ? event.status === 'answered'
       ? 'completed'
@@ -117,7 +157,7 @@ export function fromAgentEvent(event: AgentEvent): ObservabilityEvent | null {
     occurredAt: event.at,
     actor,
     category,
-    phase: modelCallPhase ?? peerPhase ?? inferPhase(event.type),
+    phase: event.type === 'plan.debated' && event.debate.status === 'skipped' ? 'skipped' : modelCallPhase ?? peerPhase ?? inferPhase(event.type),
     payload: { ...event }
   };
 }

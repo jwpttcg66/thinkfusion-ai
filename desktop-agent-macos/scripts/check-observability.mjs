@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fromAgentEvent, fromConversationEvent, fromTraceEntry, maskSecrets, projectActivity } from '../out-test/shared/observability.js';
+import { activityDescription, fromAgentEvent, fromConversationEvent, fromTraceEntry, maskSecrets, projectActivity } from '../out-test/shared/observability.js';
 
 test('AgentEvent 投影：reasoning 与 tool 分类/阶段/身份正确', () => {
   const reasoning = fromAgentEvent({
@@ -86,4 +86,40 @@ test('检查器/导出前敏感字段脱敏', () => {
   assert.equal(masked.apiKey, '***');
   assert.equal(masked.nested.token, '***');
   assert.equal(masked.nested.safe, 1);
+});
+
+
+test('阶段开始完成跳过如实投影，系统来源不再统称任务编排', () => {
+  for (const [type, phase] of [['cycle.stage.started', 'started'], ['cycle.stage.completed', 'completed'], ['cycle.stage.skipped', 'skipped']]) {
+    const raw = { type, taskId: 't', at: 1, stage: 'ANALYSIS', reason: '没有单独执行', roundId: 'r', eventId: 'e', sequence: 2 };
+    const event = fromAgentEvent(raw);
+    assert.equal(event.phase, phase);
+    assert.equal(event.actor.label, '阶段状态');
+    assert.equal(event.roundId, 'r');
+    assert.deepEqual(event.payload, raw);
+    assert.match(activityDescription(event), /工程分析/);
+  }
+  for (const [type, label] of [['task.updated', '任务状态'], ['work.task.status', '子任务状态'], ['cycle.subtask.snapshot', '执行快照'], ['cycle.decision.created', '循环决策'], ['report.ready', '执行验证']]) {
+    assert.equal(fromAgentEvent({ type, taskId: 't', at: 1 }).actor.label, label);
+  }
+});
+
+test('关闭辩论与规则审核不能展示成执行了模型协作', () => {
+  const skipped = fromAgentEvent({ type: 'plan.debated', at: 1, taskId: 't', debate: { status: 'skipped', skippedReason: '单模型策略关闭', participants: [], topics: [] } });
+  assert.equal(skipped.phase, 'skipped');
+  assert.match(activityDescription(skipped), /辩论已跳过：单模型策略关闭/);
+  const rules = fromAgentEvent({ type: 'review.ready', at: 2, taskId: 't', backend: 'rules' });
+  assert.equal(rules.actor.label, '规则检查');
+  assert.equal(rules.phase, 'completed');
+  assert.match(activityDescription(rules), /不代表模型审核已执行/);
+  assert.equal(fromAgentEvent({ type: 'review.ready', at: 2, taskId: 't', backend: 'model' }).actor.label, '模型审核');
+});
+
+
+test('执行衔接不是工具调用，不生成永远进行中的空工具记录', () => {
+  const raw = { type: 'execution.bridge', taskId: 't', roundId: 'r', at: 1, action: 'execute' };
+  const event = fromAgentEvent(raw);
+  assert.equal(event.category, 'lifecycle');
+  assert.equal(event.actor.label, '执行衔接');
+  assert.deepEqual(event.payload, raw);
 });
