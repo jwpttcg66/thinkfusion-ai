@@ -1,0 +1,5 @@
+{
+  "command": "node value.test.mjs",
+  "exitCode": 0,
+  "stdout": "READY test passed\n"
+}

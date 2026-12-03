@@ -24,7 +24,7 @@ import {
 } from '../../shared/goal-driven-cycle';
 import { mergeTaskEvent } from '../../shared/task-events';
 import { mergeTaskLists } from '../../shared/task-list';
-import { fromAgentEvent, maskSecrets, projectActivity, type ObservabilityEvent } from '../../shared/observability';
+import { activityDescription, fromAgentEvent, maskSecrets, projectActivity, type ObservabilityEvent } from '../../shared/observability';
 import { auditActivity } from '../../shared/diagnostics';
 import { TaskSidebar } from './components/TaskSidebar';
 import { TaskInput } from './components/TaskInput';
@@ -2803,7 +2803,7 @@ export default function App() {
                           <span className="wb-event-category">{event.category}</span>
                           <span className="wb-event-phase">{event.phase}</span>
                           <span className="wb-event-actor">{event.actor.label}</span>
-                          <span className="wb-event-type">{String(event.payload.type ?? '')}</span>
+                          <span className="wb-event-type">{activityDescription(event)} <code>{String(event.payload.type ?? '')}</code></span>
                         </button>
                       ))}
                     </div>

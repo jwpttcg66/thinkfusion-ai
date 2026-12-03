@@ -657,6 +657,9 @@ export class AgentOrchestrator {
       inputType: 'user_prompt',
       requestText: `工作流 ${definition.id}：${definition.title}`
     });
+    this.emitCycleStage(task.taskId, 'GOAL_REASONING', 'skipped', '固定工作流不调用目标分析模型');
+    this.emitCycleStage(task.taskId, 'ANALYSIS', 'skipped', '固定工作流没有独立分析阶段');
+    this.emitCycleStage(task.taskId, 'PLANNING', 'started');
     const built = workflowToPlan({
       definition,
       knownCapabilities: known,
@@ -714,9 +717,6 @@ export class AgentOrchestrator {
       this.tasks.transition(task.taskId, 'plan_ready');
     }
     const goalContract = this.ensureGoalContract(task, built.plan);
-    this.emitCycleStage(task.taskId, 'GOAL_REASONING', 'completed');
-    this.emitCycleStage(task.taskId, 'ANALYSIS', 'completed');
-    this.emitCycleStage(task.taskId, 'PLANNING', 'started');
     this.emitCycleStage(task.taskId, 'PLANNING', 'completed');
 
     const gate = checkPlanCapabilities(stored.plan);
@@ -2644,7 +2644,10 @@ export class AgentOrchestrator {
           if (planningRun.signal.aborted || this.taskIsStopping(queued.status)) {
             throw planningRun.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
           }
-          if (!buildPlan) return this.askRound(taskId, roundId, prompt, planningRun);
+          if (!buildPlan) {
+            this.emitCycleStage(taskId, 'PLANNING', 'started');
+            return this.askRound(taskId, roundId, prompt, planningRun);
+          }
 
           const lead = this.plannerMembers.get(taskId)?.[0];
           const leadId = lead?.id ?? `lead:${this.adapterFor(taskId).siteLabel}`;
@@ -2677,11 +2680,13 @@ export class AgentOrchestrator {
             purpose: 'goal_analysis'
           });
           this.emitCycleStage(taskId, 'GOAL_REASONING', 'completed');
+          this.emitCycleStage(taskId, 'ANALYSIS', 'skipped', '本轮未单独运行工程分析；目标分析记录在 GOAL_REASONING');
 
           const optionalCollaboration = !singleModelTask(this.tasks.get(taskId));
           const evidence = optionalCollaboration && lead && collaborationCandidates.length > 0
             ? await this.consultPlanningPeer(taskId, roundId, prompt, response, lead, collaborationCandidates, planningRun)
             : undefined;
+          this.emitCycleStage(taskId, 'PLANNING', 'started');
           const planPrompt = buildPlan(response, evidence);
           this.tasks.updateRound(roundId, { requestText: planPrompt, requestId: randomUUID(), status: 'sending' });
           return this.askRound(
@@ -3413,9 +3418,6 @@ export class AgentOrchestrator {
     // 这一份计划是哪一份：辩论期间也要能回答，所以现在就记，不等审批。
     this.tasks.patch(taskId, { currentPlanId: stored.planId });
     const goalContract = this.ensureGoalContract(this.tasks.get(taskId), plan);
-    this.emitCycleStage(taskId, 'GOAL_REASONING', 'completed');
-    this.emitCycleStage(taskId, 'ANALYSIS', 'completed');
-    this.emitCycleStage(taskId, 'PLANNING', 'started');
     this.emitCycleStage(taskId, 'PLANNING', 'completed');
     // 计划卡片先给出去：方案评审辩论可能要跑几分钟，让审批的人对着空白等
     // 不是产品行为。此时状态是 plan_ready 而不是 awaiting_approval，审批会
@@ -4308,6 +4310,7 @@ export class AgentOrchestrator {
     status: 'started' | 'completed' | 'skipped',
     reason?: string
   ): void {
+    const roundId = this.tasks.get(taskId).currentRoundId;
     this.deps.emit({
       type: status === 'started'
         ? 'cycle.stage.started'
@@ -4318,6 +4321,7 @@ export class AgentOrchestrator {
       taskId,
       workId: taskId,
       cycleId: `cycle:${taskId}:1`,
+      ...(roundId ? { roundId } : {}),
       stage,
       ...(reason ? { reason } : {})
     });

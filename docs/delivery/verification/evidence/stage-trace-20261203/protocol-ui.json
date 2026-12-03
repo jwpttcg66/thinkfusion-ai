@@ -1,0 +1,10 @@
+{
+  "found": true,
+  "closed": true,
+  "visibleBody": "本地 Runtime 有文件与命令权限，这个任务可以直接落盘跑通。规划如下：先确认 JDK，再写单文件源码，用 javac -Xlint:all 出编译/诊断证据，用 java 出运行证据，并与 time.now 的本机时间做差值核对。计划共 7 步，覆盖编译、运行、落盘三项证据，测试项按规则如实标为不适用。",
+  "rawPreserved": true,
+  "rawVisible": false,
+  "stopButtons": 0,
+  "rawPaintedWhenClosed": false,
+  "rawPaintedWhenOpened": true
+}

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { activityDescription } from '../../../../shared/observability';
 import type { ObservabilityEvent } from '../../../../shared/observability';
 
 /**
@@ -12,23 +13,13 @@ import type { ObservabilityEvent } from '../../../../shared/observability';
  * 一次工具调用会被读成三次。
  */
 
-const TASK_PHASE_LABEL: Record<string, string> = {
-  understanding: '理解',
-  planning: '规划',
-  approval: '审批',
-  execution: '执行',
-  verification: '验证',
-  review: '评审',
-  delivery: '交付',
-  terminal: '结束'
-};
-
 const RUN_PHASE_LABEL: Record<string, string> = {
   preparing: '准备',
   started: '开始',
   streaming: '输出中',
   completed: '完成',
   failed: '失败',
+  skipped: '已跳过',
   cancelled: '取消'
 };
 
@@ -75,7 +66,7 @@ interface ToolChain {
 function chainTools(items: readonly ObservabilityEvent[]): ToolChain[] {
   const map = new Map<string, ToolChain>();
   for (const item of items) {
-    if (item.category !== 'tool') continue;
+    if (item.category !== 'tool' || !String(item.payload.type).startsWith('step.')) continue;
     const callId = item.callId ?? item.stepId ?? item.eventId;
     const chain: ToolChain = map.get(callId) ?? {
       callId,
@@ -108,11 +99,14 @@ export function TaskTrajectory(props: {
     );
   }, [props.activity, scope]);
   const chains = useMemo(() => chainTools(props.activity), [props.activity]);
+  const toolCalls = new Set(props.activity.filter(item => item.payload.type === 'step.started').map(item => item.callId ?? item.stepId ?? item.eventId)).size;
+  const modelCalls = new Set(props.activity.filter(item => item.payload.type === 'task.model.call.started').map(item => item.callId ?? item.eventId)).size;
 
   return (
     <section className="card task-trajectory">
       <div className="card-head">
         <h2>任务轨迹</h2>
+        <span className="muted">{modelCalls} 次模型调用 · {toolCalls} 次工具调用 · {props.activity.length} 条事件</span>
         <div className="member-layout">
           <button
             type="button"
@@ -133,7 +127,7 @@ export function TaskTrajectory(props: {
 
       {chains.length > 0 && (
         <div className="trace-chains">
-          <h3>工具调用（{chains.length}）</h3>
+          <h3>工具步骤（{chains.length}）</h3>
           <div className="trace-chain-list">
             {chains.map(chain => {
               const end = chain.completed ?? chain.failed;
@@ -178,7 +172,7 @@ export function TaskTrajectory(props: {
       )}
 
       <div className="trace-timeline">
-        <h3>阶段时间线（{items.length}）</h3>
+        <h3>事件时间线（{items.length}）</h3>
         {items.length === 0 ? (
           <p className="muted">还没有可展示的事件。</p>
         ) : (
@@ -187,11 +181,11 @@ export function TaskTrajectory(props: {
               <li key={item.eventId} className={`trace-item is-${item.phase}`}>
                 <span className="trace-time">{formatTime(item.occurredAt)}</span>
                 <span className="trace-phase-pill">
-                  {TASK_PHASE_LABEL[String(item.payload.phase ?? '')] ?? RUN_PHASE_LABEL[item.phase] ?? item.phase}
+                  {RUN_PHASE_LABEL[item.phase] ?? item.phase}
                 </span>
                 <span className="trace-category">{CATEGORY_LABEL[item.category] ?? item.category}</span>
                 <span className="trace-actor">{item.actor.label}</span>
-                <span className="trace-type">{item.payload.type as string}</span>
+                <span className="trace-type">{activityDescription(item)} <code>{item.payload.type as string}</code></span>
                 {props.onLocate && (
                   <button className="btn ghost" type="button" onClick={() => props.onLocate?.(item.eventId)}>
                     定位

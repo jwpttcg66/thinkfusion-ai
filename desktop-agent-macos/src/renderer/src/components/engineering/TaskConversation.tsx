@@ -9,6 +9,7 @@ import {
   buildTaskConversation,
   liveElapsedText,
   memberBodyView,
+  modelOutputParts,
   needsLiveTimer,
   noteEmphasisOf,
   protocolDerivation,
@@ -367,7 +368,8 @@ function MemberStreamNote(props: {
   const reasoningOpen = reasoningExpanded ?? (live || props.following === false);
   const purpose = entry.purpose ? TASK_MODEL_PURPOSE_LABEL[entry.purpose] : '模型输出';
   const elapsed = entry.durationMs ?? (live ? Math.max(0, props.now - entry.at) : null);
-  const body = entry.protocol ? null : entry.text;
+  const output = modelOutputParts(entry.text, entry.purpose);
+  const body = output.body;
   return (
     <article className={'session-model is-' + entry.status} data-call-id={entry.callId} data-round-id={entry.roundId ?? undefined}>
       <header className="session-event-heading">
@@ -385,9 +387,9 @@ function MemberStreamNote(props: {
           <pre>{entry.reasoning}</pre>
         </details>
       ) : <span className="session-reasoning-unavailable">思考过程未提供</span>}
-      {entry.protocol && <p className="session-plan-summary">结构化输出已返回，计划与执行记录按事件顺序显示在下方。</p>}
+      {output.protocol && <p className="session-plan-summary">{live ? '正在生成结构化计划，原文可在协议详情中查看。' : '结构化输出已返回；计划是否可执行，以后续校验与计划记录为准。'}</p>}
       {body ? <div className="session-model-body">{live ? <pre>{body}</pre> : <MarkdownBody text={body} />}</div> : !entry.reasoning && live ? <p className="muted">等待模型返回内容…</p> : null}
-      {entry.protocol && <details className="session-disclosure"><summary>完整模型输出 · {protocolLabel(entry.protocol)}</summary><pre>{entry.text}</pre></details>}
+      {output.protocol && <details className="session-disclosure session-protocol"><summary>计划协议详情{live ? ' · 生成中' : ''}</summary><pre>{entry.text}</pre></details>}
     </article>
   );
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { nearSessionBottom, activeSessionMessage } from '../out-test/shared/session-scroll.js';
 import { sessionElapsed, sessionStatus } from '../out-test/shared/session-progress.js';
-import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
+import { buildTaskConversation, modelOutputParts } from '../out-test/shared/task-conversation.js';
 import { buildParallelLanes, shouldShowParallelRail } from '../out-test/shared/parallel-lanes.js';
 
 const user = (id, at) => ({ role: 'user', conversationId: 'parallel-test', messageId: id, text: id, at });
@@ -91,4 +91,21 @@ test('主容器独占滚动，模型全文不再被前端硬截断，胶囊不�
   assert.match(app, /events=\{linkedTask \? events : \[\]\}/);
   const scrollOwner = read('renderer/src/hooks/useSessionScroll.ts');
   assert.doesNotMatch(scrollOwner, /if \(top < previousTop/);
+});
+
+
+test('计划协议与解释分开展示，流式未闭合 JSON 不铺进正文', () => {
+  const json = '{"protocol":"desktop-agent/v1","type":"plan","steps":[]}';
+  const mixed = ['前序说明', '```json', json, '```', '后续说明'].join('\n');
+  const parts = modelOutputParts(mixed, 'planning');
+  assert.match(parts.body, /前序说明/);
+  assert.match(parts.body, /后续说明/);
+  assert.doesNotMatch(parts.body, /desktop-agent/);
+  assert.match(parts.protocol, /desktop-agent/);
+  assert.equal(modelOutputParts('\u0060\u0060\u0060json\n{"pro', 'planning').body, '');
+  assert.equal(modelOutputParts('{"pro', 'planning').body, '');
+  const example = '\u0060\u0060\u0060json\n{"value":1}\n\u0060\u0060\u0060';
+  assert.equal(modelOutputParts(example, 'goal_analysis').body, example);
+  const normal = '普通解释\n\u0060\u0060\u0060java\nclass Demo {}\n\u0060\u0060\u0060';
+  assert.equal(modelOutputParts(normal).body, normal);
 });
