@@ -366,6 +366,13 @@ test('主导与旁听各记一次真实调用，已知与未知 Token 不混算'
     [...new Set(calls.map(event => event.participantId))].sort(),
     ['lead', 'peer']
   );
+  const all = store.listEvents(task.taskId);
+  const stageEvents = all.filter(event => event.type.startsWith('cycle.stage.'));
+  assert.equal(stageEvents.filter(event => event.stage === 'GOAL_REASONING' && event.type === 'cycle.stage.completed').length, 1);
+  assert.ok(stageEvents.some(event => event.stage === 'ANALYSIS' && event.type === 'cycle.stage.skipped' && event.reason));
+  const planningStart = all.findIndex(event => event.type === 'cycle.stage.started' && event.stage === 'PLANNING');
+  const planningCall = all.findIndex(event => event.type === 'task.model.call.started' && event.purpose === 'planning');
+  assert.ok(planningStart >= 0 && planningStart < planningCall, '规划开始必须先于实际规划调用');
   const view = tasks.budgetView(task.taskId);
   assert.equal(view.state.usage.modelCalls, 3);
   assert.equal(view.state.usage.tokens, null);
