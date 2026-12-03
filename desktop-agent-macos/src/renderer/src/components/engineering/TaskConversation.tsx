@@ -7,7 +7,6 @@ import { MarkdownBody } from '../MarkdownBody';
 import {
   agentRoleLabel,
   buildTaskConversation,
-  clusterSteps,
   liveElapsedText,
   memberBodyView,
   needsLiveTimer,
@@ -21,7 +20,6 @@ import {
   type ConversationProtocol,
   type ConversationTone,
   type DiffSummary,
-  type StepCluster
 } from '../../../../shared/task-conversation';
 /**
  * 对话流（工程空间主界面）。
@@ -63,14 +61,14 @@ function stepOutput(card: StepCard): { text: string; language: 'text' | 'json' }
       stdout.trim(),
       stderr.trim() ? `[stderr]\n${stderr.trim()}` : ''
     ].filter(Boolean).join('\n\n');
-    return { text: body.slice(0, 4000), language: 'text' };
+    return { text: body, language: 'text' };
   }
   if (typeof data.content === 'string') {
-    return { text: data.content.slice(0, 4000), language: 'text' };
+    return { text: data.content, language: 'text' };
   }
-  if (typeof data.patch === 'string') return { text: data.patch.slice(0, 4000), language: 'text' };
+  if (typeof data.patch === 'string') return { text: data.patch, language: 'text' };
   if (typeof data.before === 'string' && typeof data.after === 'string') {
-    return { text: `改之前\n${data.before.slice(0, 1500)}\n\n改之后\n${data.after.slice(0, 1500)}`, language: 'text' };
+    return { text: `改之前\n${data.before}\n\n改之后\n${data.after}`, language: 'text' };
   }
   let json = '';
   try {
@@ -78,7 +76,7 @@ function stepOutput(card: StepCard): { text: string; language: 'text' | 'json' }
   } catch {
     json = String(data);
   }
-  return { text: json.slice(0, 4000), language: 'json' };
+  return { text: json, language: 'json' };
 }
 
 function ToneClass(tone: ConversationTone): string {
@@ -361,89 +359,44 @@ function MemberStreamNote(props: {
   entry: Extract<ConversationEntry, { kind: 'member' }>;
   now: number;
   emphasis?: StreamEmphasis;
+  following?: boolean;
 }) {
   const { entry } = props;
-  const emphasis = props.emphasis ?? 'focus';
-  const purpose = entry.purpose ? TASK_MODEL_PURPOSE_LABEL[entry.purpose] : undefined;
   const live = entry.status === 'streaming';
-  const elapsed = entry.durationMs ?? (live && entry.at ? props.now - entry.at : null);
-  const view = memberBodyView({ ...entry, waitMs: elapsed });
-  const [expanded, setExpanded] = useState(false);
-  const bodyRef = useRef<HTMLPreElement | null>(null);
-  // 思考原文超过可视高度时，默认停在最新一行；结束后回到开头，方便从头读。
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    el.scrollTop = live ? el.scrollHeight : 0;
-  }, [live, entry.text, entry.reasoning, view.bodyText, expanded]);
-  const summary = entry.protocol ? protocolSummary(entry.text) : null;
-  const derivation = entry.protocol ? protocolDerivation(entry.text) : null;
+  const [reasoningExpanded, setReasoningExpanded] = useState<boolean | null>(null);
+  const reasoningOpen = reasoningExpanded ?? (live || props.following === false);
+  const purpose = entry.purpose ? TASK_MODEL_PURPOSE_LABEL[entry.purpose] : '模型输出';
+  const elapsed = entry.durationMs ?? (live ? Math.max(0, props.now - entry.at) : null);
+  const body = entry.protocol ? null : entry.text;
   return (
-    <div className={`chat-stream-member is-${entry.status} is-${emphasis}`}>
-      <div className="chat-stream-head">
-        {emphasis === 'focus' && <span className="chat-stream-badge">重点</span>}
-        <span className="chat-note-text">
-          {entry.label}
-          {purpose ? ` · ${purpose}` : ''}
-          {entry.roundNumber ? ` · 第 ${String(entry.roundNumber)} 轮` : ''}
-          {' · '}{timeText(entry.at)}
-          {elapsed !== null ? ` · ${elapsedText(elapsed)}` : ''}
-          {live ? ' · 输出中' : entry.status === 'completed' ? ' · 已完成' : ''}
-          {entry.protocol ? ` · ${protocolLabel(entry.protocol)}` : ''}
-        </span>
-        {live && <span className="spinner" />}
-      </div>
-      {entry.purpose === 'goal_analysis' && (
-        <p className="chat-protocol-note">
-          目标理解只读：这一步不执行工具；文件写入与命令执行由本地 Runtime 按批准的计划完成。
-        </p>
-      )}
-      {entry.error && <p className="chat-member-error">{entry.error}</p>}
-      {entry.protocol ? (
-        <>
-          <p className="chat-protocol-note">
-            协议输出走流式阅读；完整 JSON 在「输出」页。
-          </p>
-          {summary && <p className="chat-protocol-summary">{summary}</p>}
-          {derivation && (
-            <pre className={`chat-stream-body${expanded ? '' : ' is-clamped'}`} ref={bodyRef}>{derivation}</pre>
-          )}
-        </>
-      ) : (
-        <>
-          {view.showLiveThinking && (
-            <p className="chat-reasoning-live">思考中 · 已写 {entry.reasoning.length} 字符</p>
-          )}
-          {/* C4：普通成员回答也走 MarkdownBody。流式期间保留 pre（半成品降级、
-              不逐字符重排），结束后用同一份原文做完整排版。 */}
-          {live ? (
-            <pre className={`chat-stream-body${expanded ? '' : ' is-clamped'}`} ref={bodyRef}>
-              {view.bodyText || view.placeholder}
-            </pre>
-          ) : (
-            <div className="chat-member-md">
-              <MarkdownBody text={view.bodyText ?? view.placeholder ?? ''} />
-            </div>
-          )}
-        </>
-      )}
-      {(view.displayLength > 480 || expanded || (derivation && derivation.length > 480)) && (
-        <button className="chat-member-more" type="button" onClick={() => setExpanded(value => !value)}>
-          {expanded ? '收起全文' : '展开全文'}
-        </button>
-      )}
-      {view.showReasoningDetails && entry.reasoning && (
-        <details className="chat-reasoning">
-          <summary>思考过程（{entry.reasoning.length} 字符）</summary>
+    <article className={'session-model is-' + entry.status} data-call-id={entry.callId} data-round-id={entry.roundId ?? undefined}>
+      <header className="session-event-heading">
+        <span className={'session-state-dot' + (live ? ' is-live' : '')} aria-hidden />
+        <strong>{purpose}</strong><span>{entry.label}</span>
+        {entry.roundNumber ? <span>第 {entry.roundNumber} 轮</span> : null}
+        <time dateTime={new Date(entry.at).toISOString()}>{timeText(entry.at)}</time>
+        {elapsed !== null && <span>{elapsedText(elapsed)}</span>}
+        <span className="session-event-state">{live ? '输出中' : entry.status === 'completed' ? '已完成' : entry.status === 'failed' ? '失败' : '已取消'}</span>
+      </header>
+      {entry.error && <pre className="chat-step-error">{entry.error}</pre>}
+      {entry.reasoning ? (
+        <details className="session-disclosure session-thinking" open={reasoningOpen}>
+          <summary onClick={event => { event.preventDefault(); setReasoningExpanded(!reasoningOpen); }}>模型思考 · {entry.reasoning.length} 字符</summary>
           <pre>{entry.reasoning}</pre>
         </details>
-      )}
-    </div>
+      ) : <span className="session-reasoning-unavailable">思考过程未提供</span>}
+      {entry.protocol && <p className="session-plan-summary">结构化输出已返回，计划与执行记录按事件顺序显示在下方。</p>}
+      {body ? <div className="session-model-body">{live ? <pre>{body}</pre> : <MarkdownBody text={body} />}</div> : !entry.reasoning && live ? <p className="muted">等待模型返回内容…</p> : null}
+      {entry.protocol && <details className="session-disclosure"><summary>完整模型输出 · {protocolLabel(entry.protocol)}</summary><pre>{entry.text}</pre></details>}
+    </article>
   );
 }
 
 function StepMessage(props: { entry: Extract<ConversationEntry, { kind: 'step' }>; now: number }) {
   const { card } = props.entry;
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const [rawExpanded, setRawExpanded] = useState(false);
+  const open = expanded ?? (card.status === 'running' || card.status === 'failed' || card.status === 'waiting');
   const output = useMemo(() => stepOutput(card), [card]);
   const head = target(card.tool, card.args);
   // 运行中的那一步要能看见秒数在走：数据早就在 `step.startedAt` 里，只是没人算。
@@ -454,8 +407,8 @@ function StepMessage(props: { entry: Extract<ConversationEntry, { kind: 'step' }
     duration(card.durationMs)
   ].filter(Boolean).join(' · ');
   return (
-    <details className={`chat-step is-${card.status}`}>
-      <summary className="chat-step-head">
+    <details className={`chat-step is-${card.status}`} data-step-id={card.stepId} data-round-id={card.roundId ?? undefined} open={open}>
+      <summary className="chat-step-head" onClick={event => { event.preventDefault(); setExpanded(!open); }}>
         <span className="chat-step-dot" aria-hidden />
         <b>{toolLabel(card.tool)}</b>
         {head && <code className="chat-step-target">{head}</code>}
@@ -467,7 +420,7 @@ function StepMessage(props: { entry: Extract<ConversationEntry, { kind: 'step' }
         {card.args && (
           <details className="chat-step-sub">
             <summary>参数</summary>
-            <pre>{JSON.stringify(card.args, null, 2).slice(0, 3000)}</pre>
+            <pre>{JSON.stringify(card.args, null, 2)}</pre>
           </details>
         )}
         {output.text
@@ -478,6 +431,10 @@ function StepMessage(props: { entry: Extract<ConversationEntry, { kind: 'step' }
                   : card.status === 'failed' ? '这一步失败，没有返回输出。'
                     : '这一步没有可展示的输出。'}
             </p>}
+        <details className="chat-step-sub" onToggle={event => setRawExpanded(event.currentTarget.open)}>
+          <summary>完整结果与步骤关联</summary>
+          {rawExpanded && <pre>{JSON.stringify({ roundId: card.roundId, stepId: card.stepId, status: card.status, result: card.result, error: card.error }, null, 2)}</pre>}
+        </details>
       </div>
     </details>
   );
@@ -565,7 +522,6 @@ function DiffCapsule(props: { diff: DiffSummary }) {
       : '';
   return (
     <div className="chat-diff-capsule" title={diff.available === false ? '取 diff 失败，未填 0' : '改动量汇总'}>
-      {working && <span className="spinner" aria-hidden />}
       <span>{String(diff.files)} 个文件已修改</span>
       {body && <span className="chat-diff-capsule-num">{body}</span>}
     </div>
@@ -650,33 +606,10 @@ function DeliverableCards(props: { paths: readonly string[] }) {
   );
 }
 
-/** C2：一组连续工具步骤，压成一行；展开后仍逐条画原 steps，失败输出照旧可看。 */
-function StepClusterMessage(props: {
-  cluster: StepCluster;
-  entries: readonly ConversationEntryView[];
-  now: number;
-}) {
-  const { cluster } = props;
-  const members = cluster.memberKeys
-    .map(key => props.entries.find(entry => entry.key === key))
-    .filter((entry): entry is Extract<ConversationEntryView, { kind: 'step' }> => Boolean(entry && entry.kind === 'step'));
-  return (
-    <details className="chat-step-cluster">
-      <summary className="chat-step-cluster-head">
-        <span className="chat-step-dot" aria-hidden />
-        <b>执行工具 {String(cluster.total)} 次</b>
-        {cluster.failed > 0 && <span className="is-bad">，其中 {String(cluster.failed)} 次失败</span>}
-        <span className="chat-step-meta">{timeText(cluster.firstAt)}</span>
-      </summary>
-      <div className="chat-step-cluster-body">
-        {members.map(entry => <StepMessage key={entry.key} entry={entry} now={props.now} />)}
-      </div>
-    </details>
-  );
-}
 
 export function TaskConversation(props: {
   task: AgentTask;
+  following?: boolean;
   showPrompt?: boolean;
   events: readonly AgentEvent[];
   live: {
@@ -701,7 +634,6 @@ export function TaskConversation(props: {
   const hasLive = needsLiveTimer(entries);
   const [now, setNow] = useState(Date.now());
   // C2：连续工具步骤的聚合分组。分组只影响呈现，原始 entries 一个都不删。
-  const { clusters, clusterByEntry } = useMemo(() => clusterSteps(entries), [entries]);
   // 场上是否存在多模型辩论：只给「表态/质疑/回应」发言方出卡，不按整轮 roundId 开卡。
   const hasMultiModelDebate = useMemo(
     () => entries.some(entry => entry.kind === 'debate' && isMultiModelDebate(entry)),
@@ -715,7 +647,8 @@ export function TaskConversation(props: {
   }, [hasLive]);
 
   return (
-    <section className="chat-feed-layout" aria-label="任务对话">
+    <section className="chat-feed-layout session-timeline" aria-label="任务对话" data-task-id={props.task.taskId}>
+      <header className="session-timeline-heading"><span>执行过程</span><span>{props.events.length} 条原始事件 · {entries.filter(entry => entry.kind === 'step').length} 次工具调用</span></header>
       <section className="chat-feed" aria-label="任务对话">
       {entries.length === 0 ? (
         <div className="chat-stream-placeholder" aria-live="polite">
@@ -740,21 +673,10 @@ export function TaskConversation(props: {
             entry.key,
             useCard
               ? <MemberMessage key={entry.key} entry={entry} now={now} />
-              : <MemberStreamNote key={entry.key} entry={entry} now={now} emphasis="focus" />
+              : <MemberStreamNote key={entry.key} entry={entry} now={now} following={props.following} emphasis="focus" />
           );
         }
         if (entry.kind === 'step') {
-          const clusterKey = clusterByEntry.get(entry.key);
-          if (clusterKey) {
-            const cluster = clusters.find(item => item.key === clusterKey);
-            // 组的后续成员不单独画：只在第一个成员处出一张聚合卡，展开后逐条显示。
-            if (!cluster || cluster.memberKeys[0] !== entry.key) return null;
-            return wrapAnchor(entry.key, (
-              <div key={entry.key} className="chat-stream-block is-focus">
-                <StepClusterMessage cluster={cluster} entries={entries} now={now} />
-              </div>
-            ));
-          }
           return wrapAnchor(entry.key, (
             <div key={entry.key} className="chat-stream-block is-focus">
               <StepMessage entry={entry} now={now} />
@@ -791,7 +713,7 @@ export function TaskConversation(props: {
           return wrapAnchor(entry.key, (
             <div className={`chat-note is-aside ${ToneClass(entry.needsFix ? 'warn' : 'ok')}`}>
               <span className="chat-note-text">
-                第 {String(entry.index)} 次独立评审 · {entry.needsFix ? '需修复' : '通过'}
+                第 {String(entry.index)} 次核查 · {entry.needsFix ? '需修复' : '已返回'}
                 {' · '}{timeText(entry.at)}
               </span>
               {entry.verdict ? (
@@ -816,14 +738,14 @@ export function TaskConversation(props: {
           ].filter(Boolean).join('\n\n');
           return wrapAnchor(entry.key, (
             <div className={`chat-note is-focus ${ToneClass(entry.tone)}`}>
-              <span className="chat-stream-badge">重点</span>
               <span className="chat-note-text">
                 结论 · {timeText(entry.at)}
                 {deliverables.length > 0 ? ` · 目标物 ${String(deliverables.length)} 项` : ''}
               </span>
+              {entry.text && <div className="session-conclusion-body"><MarkdownBody text={entry.text} /></div>}
               {detail ? (
-                <details className="chat-note-detail" open>
-                  <summary>展开结论</summary>
+                <details className="chat-note-detail">
+                  <summary>执行依据与验收详情</summary>
                   <pre>{detail}</pre>
                 </details>
               ) : null}

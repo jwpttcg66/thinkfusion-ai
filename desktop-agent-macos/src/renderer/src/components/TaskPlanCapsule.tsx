@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AgentEvent } from '../../../shared/contracts';
 import type { ConversationMessage } from '../../../shared/conversation';
-import { PROGRESS_STAGES, deriveProgress } from '../../../shared/progress';
+import { deriveProgress } from '../../../shared/progress';
+import { sessionElapsed, sessionStatus } from '../../../shared/session-progress';
+import { activeSessionMessage } from '../../../shared/session-scroll';
 
 export interface UserMsgTick {
   messageId: string;
@@ -22,108 +24,40 @@ export function TaskPlanCapsule(props: {
   taskStatus?: string | null;
   events: readonly AgentEvent[];
   startedAt: number | null;
+  updatedAt?: number;
   messages?: readonly ConversationMessage[];
   /** 仅用于屏蔽「用户原话」当工作计划；短杠定位在正文侧轨。 */
   userTicks: readonly UserMsgTick[];
 }) {
   const [now, setNow] = useState(() => Date.now());
-  const view = deriveProgress({
-    conversationStatus: props.conversationStatus,
-    taskStatus: props.taskStatus ?? null,
-    events: props.events,
-    startedAt: props.startedAt
-  });
-
-  // 工程任务进行中（含等待审批）时，会话可能已是 answered（已转交计划），
-  // 不能据此把胶囊标成「已完成」——真机等待审批却显示已完成会误导。
-  const taskTerminal = ['completed', 'failed', 'cancelled'].includes(props.taskStatus ?? '');
-  const conversationTerminal =
-    ['failed', 'cancelled'].includes(props.conversationStatus) ||
-    (props.conversationStatus === 'answered' && !props.taskStatus);
-  const terminal = taskTerminal || conversationTerminal;
-
+  const status = sessionStatus(props.taskStatus, props.conversationStatus);
+  const terminal = ['completed', 'answered', 'failed', 'cancelled'].includes(props.taskStatus || props.conversationStatus);
+  const view = deriveProgress({ conversationStatus: props.conversationStatus, taskStatus: props.taskStatus ?? null, events: props.events, startedAt: props.startedAt });
   useEffect(() => {
-    if (terminal) return;
+    if (!status.ticking) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [terminal]);
-
-  const terminalLabel =
-    props.conversationStatus === 'failed' || props.taskStatus === 'failed'
-      ? '已失败'
-      : props.conversationStatus === 'cancelled' || props.taskStatus === 'cancelled'
-        ? '已取消'
-        : '已完成';
-
-  const liveCurrent = view.current ?? {
-    stage: 'synthesis' as const,
-    label: '处理中',
-    state: 'active' as const,
-    at: props.startedAt,
-    detail: '正在收尾，稍后给出结论'
-  };
-  // 终态不要沿用「正在收尾」占位：失败/完成时应指向正文结论。
-  const terminalDetail = (() => {
-    const detail = (view.current?.detail ?? '').trim();
-    if (detail && !/^正在收尾/.test(detail)) return detail;
-    if (terminalLabel === '已失败') return '原因见正文';
-    if (terminalLabel === '已取消') return '已停止';
-    return '结论见正文';
-  })();
-  const current = terminal
-    ? {
-        ...liveCurrent,
-        label: terminalLabel,
-        state: 'done' as const,
-        detail: terminalDetail
-      }
-    : liveCurrent;
-
-  const doneCount = view.stages.filter(stage => stage.state === 'done').length;
-  const stageIndex = terminal
-    ? Math.max(doneCount, PROGRESS_STAGES.length)
-    : Math.max(1, PROGRESS_STAGES.indexOf(current.stage) + 1);
-  const stageTotal = PROGRESS_STAGES.length;
-  const fraction = Math.min(1, stageIndex / stageTotal);
-  const waited = current.at ? Math.max(0, Math.round((now - current.at) / 1000)) : 0;
-
-  const banned = props.userTicks.map(item => item.preview);
-  const planText = resolveWorkPlanText({
-    goalText: props.goalText,
-    events: props.events,
-    messages: props.messages ?? [],
-    bannedUserTexts: banned,
-    terminal,
-    stageLabel: current.label,
-    stageDetail: current.detail
-  });
-
-  const stepLine = [current.label, current.detail].filter(Boolean).join(' · ');
-
+  }, [status.ticking, props.startedAt]);
+  const latestAt = props.events.reduce((latest, event) => Math.max(latest, event.at), props.startedAt ?? 0);
+  const end = status.ticking ? null : view.endedAt ?? props.updatedAt ?? (latestAt || null);
+  const elapsed = sessionElapsed(props.startedAt, end, now);
+  const planText = resolveWorkPlanText({ goalText: props.goalText, events: props.events, messages: props.messages ?? [], bannedUserTexts: props.userTicks.map(item => item.preview), terminal, stageLabel: status.label, stageDetail: view.current?.detail });
+  const observed = view.stages.filter(stage => stage.at !== null);
   return (
-    <div className={`task-plan-capsule${terminal ? ' is-terminal' : ''}`} aria-label="工作计划">
-      <div className="task-plan-card">
-        <div className="task-plan-goal">{planText}</div>
-        <div className="task-plan-step" aria-live="polite">
-          <span
-            className={`task-plan-ring${terminal ? ' is-done' : ''}`}
-            style={{ ['--task-plan-frac' as string]: String(fraction) }}
-            aria-hidden="true"
-          />
-          <span className="task-plan-step-text">
-            <b>{current.label}</b>
-            <span className="task-plan-step-detail">
-              {current.detail ?? ''}
-              {!terminal && waited > 0 ? ` · ${formatWaited(waited)}` : ''}
-            </span>
-          </span>
-          <span className="task-plan-nm" aria-label={`第 ${stageIndex} 步，共 ${stageTotal} 步`}>
-            {stageIndex}/{stageTotal}
-          </span>
-        </div>
-        <span className="sr-only">{stepLine}</span>
+    <details className={'task-plan-capsule session-status-strip' + (!status.ticking ? ' is-terminal' : '')} aria-label="工作计划">
+      <summary className="session-status-summary">
+        <span className={'session-state-dot' + (status.ticking ? ' is-live' : '')} aria-hidden />
+        <strong>{status.label}</strong>
+        <span className="session-status-title">{planText}</span>
+        {elapsed !== null && <time aria-label="任务历时">历时 {formatWaited(Math.round(elapsed / 1000))}</time>}
+        <span className="session-status-expand">详情</span>
+      </summary>
+      <div className="session-status-details">
+        <p>{planText}</p>
+        {observed.map(stage => <div key={stage.stage} className="session-status-stage"><span>{stage.label}</span><span>{stage.detail || (stage.state === 'active' ? '进行中' : stage.state === 'failed' ? '失败' : stage.state === 'done' ? '已结束' : '尚未发生')}</span></div>)}
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -173,7 +107,7 @@ function resolveWorkPlanText(input: {
   if (fromSynthesis) return fromSynthesis;
 
   if (input.terminal) {
-    if (input.stageLabel === '已失败') return '工作计划：本轮未完成';
+    if (input.stageLabel === '已失败' || input.stageLabel === '失败') return '工作计划：本轮未完成';
     if (input.stageLabel === '已取消') return '工作计划：本轮已取消';
     return '工作计划：本轮问答已收口';
   }
@@ -326,46 +260,33 @@ export function useUserMsgActiveId(
   messageIds: readonly string[],
   scrollRoot: HTMLElement | null
 ): string | null {
-  const [activeId, setActiveId] = useState<string | null>(messageIds[messageIds.length - 1] ?? null);
-  const key = useMemo(() => messageIds.join('|'), [messageIds]);
-
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const key = messageIds.join('|');
   useEffect(() => {
-    if (!scrollRoot || messageIds.length === 0) {
-      setActiveId(null);
-      return;
-    }
-    const nodes = messageIds
-      .map(id => scrollRoot.querySelector(`[data-user-msg="${escapeAttr(id)}"]`))
-      .filter((node): node is Element => node !== null);
-    if (nodes.length === 0) {
-      setActiveId(messageIds[messageIds.length - 1] ?? null);
-      return;
-    }
-    const visible = new Map<string, number>();
-    const observer = new IntersectionObserver(
-      entries => {
-        for (const entry of entries) {
-          const id = (entry.target as HTMLElement).dataset.userMsg;
-          if (!id) continue;
-          if (entry.isIntersecting) visible.set(id, entry.intersectionRatio);
-          else visible.delete(id);
-        }
-        if (visible.size === 0) return;
-        let best: string | null = null;
-        let bestRatio = -1;
-        for (const [id, ratio] of visible) {
-          if (ratio >= bestRatio) {
-            best = id;
-            bestRatio = ratio;
-          }
-        }
-        if (best) setActiveId(best);
-      },
-      { root: scrollRoot, threshold: [0.15, 0.4, 0.7] }
-    );
-    for (const node of nodes) observer.observe(node);
-    return () => observer.disconnect();
-  }, [scrollRoot, key, messageIds]);
-
+    if (!scrollRoot || !key) { setActiveId(null); return; }
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const top = scrollRoot.getBoundingClientRect().top;
+        const positions = Array.from(scrollRoot.querySelectorAll<HTMLElement>('[data-user-msg]'))
+          .filter(node => messageIds.includes(node.dataset.userMsg ?? ''))
+          .map(node => ({ id: node.dataset.userMsg!, top: node.getBoundingClientRect().top - top }));
+        setActiveId(activeSessionMessage(positions, 0));
+      });
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(scrollRoot);
+    if (scrollRoot.firstElementChild) resize.observe(scrollRoot.firstElementChild);
+    const mutation = new MutationObserver(measure);
+    mutation.observe(scrollRoot, { childList: true, subtree: true, characterData: true });
+    scrollRoot.addEventListener('scroll', measure, { passive: true });
+    measure();
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect(); mutation.disconnect();
+      scrollRoot.removeEventListener('scroll', measure);
+    };
+  }, [scrollRoot, key]);
   return activeId;
 }

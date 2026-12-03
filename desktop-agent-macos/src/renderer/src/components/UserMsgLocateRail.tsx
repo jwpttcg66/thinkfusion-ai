@@ -67,22 +67,28 @@ export function UserMsgLocateRail(props: {
       setMarks(next)
     }
 
-    measure()
-    const ro = new ResizeObserver(measure)
+    let frame = 0
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
+    schedule()
+    const ro = new ResizeObserver(schedule)
     ro.observe(scroll)
     const wrap = scroll.parentElement
     if (wrap) ro.observe(wrap)
     const inner = scroll.querySelector('.inner')
     if (inner) ro.observe(inner)
-    scroll.addEventListener('scroll', measure, { passive: true })
-    window.addEventListener('resize', measure)
-    const mo = new MutationObserver(measure)
+    scroll.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    const mo = new MutationObserver(schedule)
     mo.observe(scroll, { subtree: true, childList: true, characterData: true })
     return () => {
       ro.disconnect()
       mo.disconnect()
-      scroll.removeEventListener('scroll', measure)
-      window.removeEventListener('resize', measure)
+      cancelAnimationFrame(frame)
+      scroll.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
     }
   }, [props.scrollEl, props.ticks])
 

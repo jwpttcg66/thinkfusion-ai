@@ -119,6 +119,7 @@ export type ConversationEntry =
   | (ConversationEntryBase & {
       kind: 'member';
       memberId: string;
+      callId?: string;
       /** 同一轮的目标理解与计划生成是两次真实调用，不能互相覆盖。 */
       purpose?: ModelCallPurpose;
       label: string;
@@ -780,6 +781,7 @@ export function buildTaskConversation(
     roundId: acc.roundId,
     roundNumber: roundNumber(acc.roundId),
     memberId: acc.memberId,
+    ...(acc.modelCallId ? { callId: acc.modelCallId } : {}),
     purpose: acc.purpose,
     label: acc.label,
     status: acc.status,

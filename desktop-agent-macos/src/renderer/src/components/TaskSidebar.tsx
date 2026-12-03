@@ -197,6 +197,8 @@ export function TaskSidebar(props: {
     return (
       <div
         key={`${row.kind}:${row.id}`}
+        data-sidebar-id={row.id}
+        data-sidebar-kind={row.kind}
         className={`task-item${
           (row.kind === 'conversation' && props.activeConversationId === row.id) ||
           (row.kind === 'task' && props.activeId === row.id)
