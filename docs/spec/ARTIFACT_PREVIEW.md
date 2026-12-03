@@ -36,7 +36,7 @@ OpenCode 侧本仓库没有独立的改动文件契约；CLI 结果按通用 JSO
 - `main/index.ts`：`artifact:preview` / `artifact:reveal` / `artifact:open` 三个窄 IPC；
 - `preload/index.ts` / `shared/contracts.ts` / `renderer/src/mock-api.ts`：白名单 API 同步；
 - `renderer/src/components/ArtifactLink.tsx`：把三处只读路径变成可点击目标物链接；
-- `renderer/src/components/ArtifactPreview.tsx`：右侧预览面板（左侧最终产物清单可点击切换 + 右侧 Markdown 富文本/文本/图片/目录 + 真实 diff + open/reveal）；
+- `renderer/src/components/ArtifactPreview.tsx`：右侧预览面板（顶部条 + Markdown 富文本/文本/图片/目录 + 真实 diff + open/reveal），面板内不列目标物清单；入口是主会话与输出页里的目标物链接；
 - 三处出口都已接线：工程流结论卡、协作结果面板、输出页「最终交付」。
 
 ## 4. 明确不做
