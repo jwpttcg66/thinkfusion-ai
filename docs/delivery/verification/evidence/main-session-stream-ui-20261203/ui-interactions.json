@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-03",
+  "version": {
+    "head": "347f0eb9c389f2597d0732b7e97ff8c2c1667243",
+    "commitTimeMs": 1796265629000,
+    "builtMtimeMs": 1796266734937.8528,
+    "stale": false
+  },
+  "checks": [
+    {
+      "name": "真实历史任务活动流已加载",
+      "pass": true,
+      "detail": {
+        "taskId": "3b1dfed2-0de9-4202-88f5-587c81de5453",
+        "models": 3,
+        "tools": 4,
+        "deliverables": 1,
+        "overlays": 0
+      }
+    },
+    {
+      "name": "最终目标物仍可见",
+      "pass": true,
+      "detail": 1
+    },
+    {
+      "name": "跟随模式下布局增长仍贴底",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "name": "内容收缩再增长不被误判为用户上翻",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "name": "上翻后新增内容不抢阅读位置",
+      "pass": true,
+      "detail": {
+        "top": 160,
+        "button": true
+      }
+    },
+    {
+      "name": "离开最新区域出现返回入口",
+      "pass": true
+    },
+    {
+      "name": "切换详情页后恢复原阅读位置",
+      "pass": true,
+      "detail": {
+        "detachedTop": 160,
+        "restoredTop": 160
+      }
+    },
+    {
+      "name": "点击返回后重新贴底",
+      "pass": true,
+      "detail": {
+        "gap": 0,
+        "button": false
+      }
+    },
+    {
+      "name": "内容更新不抢输入焦点",
+      "pass": true
+    },
+    {
+      "name": "已完成任务计时冻结",
+      "pass": true,
+      "detail": {
+        "beforeClock": "历时 1:33",
+        "afterClock": "历时 1:33"
+      }
+    },
+    {
+      "name": "胶囊不再显示伪造固定阶段百分比",
+      "pass": true
+    },
+    {
+      "name": "模型输出保留轮次和真实调用关联",
+      "pass": true
+    },
+    {
+      "name": "工具原位展开且保留参数与原始结果",
+      "pass": true
+    }
+  ],
+  "scope": "默认数据目录真实窗口，历史真实任务；布局增长为明确标记的临时 DOM 测试，不冒充模型事件。",
+  "passed": true
+}

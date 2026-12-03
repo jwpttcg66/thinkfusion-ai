@@ -1643,10 +1643,9 @@ test('C1-C4 接线守住：渲染层真的消费了 subtype / 聚合 / 三元素
   assert.match(ui, /noteEmphasisOf\(entry\.kind === 'note' \? entry\.subtype : undefined\)/);
 
   // C2：聚类只改呈现，渲染层消费 clusterSteps 结果。
-  assert.match(ui, /clusterSteps\(entries\)/);
-  assert.match(ui, /<StepClusterMessage/);
-  // 失败输出仍逐条画：聚合组内部还调 StepMessage。
-  assert.match(ui, /<StepMessage key=\{entry\.key\} entry=\{entry\} now=\{props\.now\}/);
+  assert.doesNotMatch(ui, /clusterSteps\(entries\)/);
+  assert.match(ui, /<StepMessage entry=\{entry\} now=\{now\}/);
+  assert.match(ui, /data-step-id=\{card\.stepId\}/);
 
   // C3：三元素各自独立，变更块不是胶囊的展开态。
   assert.match(ui, /function DiffCapsule\(/);
@@ -1952,15 +1951,16 @@ test('主会话不再额外挂规划思考卡：计划说明只由计划流与�
   assert.match(conversation, /entry\.description\?\.trim\(\)/, '计划说明仍要留在计划流的展开详情里');
 });
 
-test('思考流式正文默认停在最新一行', async () => {
+test('思考正文随主会话流式增长，不再由子正文滚动抢走阅读位置', async () => {
   const { readFileSync } = await import('node:fs');
   const { dirname, join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const ui = readFileSync(join(root, 'src/renderer/src/components/engineering/TaskConversation.tsx'), 'utf8');
-  assert.match(ui, /const bodyRef = useRef<HTMLPreElement \| null>\(null\)/);
-  assert.match(ui, /el\.scrollTop = live \? el\.scrollHeight : 0/);
-  assert.match(ui, /ref=\{bodyRef\}/);
+  const stream = ui.slice(ui.indexOf('function MemberStreamNote('), ui.indexOf('function StepMessage('));
+  assert.match(stream, /session-thinking/);
+  assert.doesNotMatch(stream, /scrollTop|is-clamped|slice\(0,/);
+  assert.match(stream, /entry\.reasoning/);
 });
 
 test('折叠的流式正文必须能在框内滚动，不能只靠「展开全文」', async () => {

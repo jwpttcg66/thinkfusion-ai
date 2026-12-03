@@ -1,0 +1,22 @@
+{
+  "conversationId": "96c8019f-7a40-4aa9-85e1-927446db3ca8",
+  "status": "answered",
+  "channels": [
+    "cli:qoder"
+  ],
+  "taskId": null,
+  "source": "cli:qoder",
+  "observedLive": true,
+  "deltaEvents": 1,
+  "detachedDuringStream": false,
+  "stableReading": true,
+  "maxGapBeforeDetach": 3908,
+  "answers": [
+    {
+      "messageId": "cdb4e172-d4ef-4a6f-b9b6-50c5dc2655a6",
+      "channelId": "cli:qoder",
+      "characters": 2595
+    }
+  ],
+  "passed": true
+}
