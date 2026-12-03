@@ -23,7 +23,6 @@
     "src/main/permission-store.ts",
     "src/main/workspace-list-store.ts",
     "src/main/attachments.ts",
-    "src/main/artifact-preview.ts",
     "src/main/capabilities/**/*.ts",
     "src/main/capability-state.ts",
     "src/main/cli-agents.ts",

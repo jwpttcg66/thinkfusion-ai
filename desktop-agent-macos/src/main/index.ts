@@ -194,8 +194,6 @@ import {
   removeTaskWorktree,
   taskWorktreeDiff
 } from './task-worktree';
-import { ArtifactPreviewInputSchema } from '../shared/artifact-preview';
-import { changesFromEvents, previewArtifact, resolveArtifactPath } from './artifact-preview';
 import { collapsedSplit, computePageBounds, computeSplit, type PageBounds } from '../shared/layout';
 import {
   MIN_WINDOW_HEIGHT,
@@ -507,8 +505,6 @@ const terminalWindows = new Map<string, BrowserWindow>();
 const cliSessions = new Map<string, string>();
 /** 右侧面板占用网页区域时，内嵌网页停止绘制（否则原生视图会盖住 DOM）。 */
 let pageHiddenForTerminal = false;
-/** 目标物预览占用右侧面板时，把内嵌页面移出屏幕，避免原生视图盖住 DOM 预览。 */
-let pageHiddenForArtifactPreview = false;
 
 /** Height of the toolbar drawn above the page inside a detached window. */
 const DETACHED_BAR_HEIGHT = 40;
@@ -2280,7 +2276,7 @@ function layout() {
     // is not laid out against the current split. A folded pane is the same
     // situation, which is why it goes through this branch rather than through a
     // zero-width bounds.
-    const onScreen = id === activeSourceId && !draggingPage && !pageCollapsed && !pageHiddenForTerminal && !pageHiddenForArtifactPreview;
+    const onScreen = id === activeSourceId && !draggingPage && !pageCollapsed && !pageHiddenForTerminal;
     const bounds = onScreen ? shown : offstage;
     const last = applied.get(id);
     if (!last || last.x !== bounds.x || last.y !== bounds.y || last.width !== bounds.width || last.height !== bounds.height) {
@@ -4189,12 +4185,6 @@ function isMissingTerminal(error: unknown): boolean {
     layout();
   });
 
-  ipcMain.handle('artifact:set-pane', (event, open: unknown) => {
-    trustedUiSender(event);
-    pageHiddenForArtifactPreview = open === true;
-    layout();
-  });
-
   ipcMain.handle('terminal:write', async (event, raw: unknown) => {
     trustedTerminalSender(event);
     const input = TerminalWriteSchema.parse(raw);
@@ -4224,61 +4214,6 @@ function isMissingTerminal(error: unknown): boolean {
     for (const [cliId, session] of cliSessions) {
       if (session === id) cliSessions.delete(cliId);
     }
-  });
-
-  /**
-   * 目标物允许读取的范围：任务工作区、任务工作树、应用内的截图/快照目录。
-   *
-   * 渲染层只能交回路径，不能自己读任意文件；解析、越界判断和真实读取都在
-   * 主进程做，这样「点开预览」不会变成一条任意文件读取通道。
-   */
-  async function artifactRoots(taskId?: string, workspaceRoot?: string): Promise<string[]> {
-    const roots: string[] = [];
-    if (taskId) {
-      const task = tasks.get(taskId);
-      if (task?.workspaceRoot) roots.push(task.workspaceRoot);
-      try {
-        const worktree = await getTaskWorktree(taskId);
-        if (worktree?.exists) roots.push(worktree.dir);
-      } catch { /* 没有工作树不是错误 */ }
-    }
-    if (workspaceRoot) roots.push(workspaceRoot);
-    roots.push(path.join(app.getPath('userData'), 'captures'));
-    roots.push(path.join(app.getPath('userData'), 'snapshots'));
-    return [...new Set(roots.map(root => path.resolve(root)))];
-  }
-
-  async function artifactInput(raw: unknown) {
-    const input = ArtifactPreviewInputSchema.parse(raw);
-    const roots = await artifactRoots(input.taskId, input.workspaceRoot);
-    const changes = input.taskId ? changesFromEvents(store.listEvents(input.taskId)) : [];
-    return { input, roots, changes };
-  }
-
-  ipcMain.handle('artifact:preview', async (event, raw: unknown) => {
-    trustedUiSender(event);
-    const { input, roots, changes } = await artifactInput(raw);
-    return previewArtifact(input, { roots, changes });
-  });
-
-  ipcMain.handle('artifact:reveal', async (event, raw: unknown) => {
-    trustedUiSender(event);
-    const { input, roots } = await artifactInput(raw);
-    const resolved = resolveArtifactPath(input.path, roots);
-    if (!resolved) return { ok: false, error: '目标物不在本次任务允许的工作区范围内' };
-    if (!fs.existsSync(resolved)) return { ok: false, error: '目标物文件不存在' };
-    shell.showItemInFolder(resolved);
-    return { ok: true };
-  });
-
-  ipcMain.handle('artifact:open', async (event, raw: unknown) => {
-    trustedUiSender(event);
-    const { input, roots } = await artifactInput(raw);
-    const resolved = resolveArtifactPath(input.path, roots);
-    if (!resolved) return { ok: false, error: '目标物不在本次任务允许的工作区范围内' };
-    if (!fs.existsSync(resolved)) return { ok: false, error: '目标物文件不存在' };
-    const error = await shell.openPath(resolved);
-    return error === '' ? { ok: true } : { ok: false, error };
   });
 
   // 任务级 Worktree：只按 taskId 操作；路径与分支由主进程记账，界面传不进来。

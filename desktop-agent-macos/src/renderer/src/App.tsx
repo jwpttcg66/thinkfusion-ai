@@ -59,7 +59,6 @@ import { ProtocolArchive, TaskConversation } from './components/engineering/Task
 import { ParallelConversationRail } from './components/ParallelConversationRail';
 import { CollaborationResultPanel } from './components/CollaborationResultPanel';
 import { ArtifactLink } from './components/ArtifactLink';
-import { ArtifactPreview } from './components/ArtifactPreview';
 import { MemoryTraceCard } from './components/MemoryTraceCard';
 import { TaskTrajectory } from './components/engineering/TaskTrajectory';
 import { GoalContractCard } from './components/engineering/GoalContractCard';
@@ -171,19 +170,7 @@ function planThinking(text: string): string {
 export default function App() {
   const [platform, setPlatform] = useState('');
   const [permission, setPermission] = useState<PermissionPreset>('workspace-write');
-  /** 目标物预览：只保存路径与任务上下文，内容由主进程从磁盘读取。 */
-  const [artifactPreview, setArtifactPreview] = useState<{
-    path: string;
-    taskId?: string;
-    workspaceRoot?: string;
-  } | null>(null);
-  function openArtifactPreview(path: string, taskId?: string, workspaceRoot?: string): void {
-    setArtifactPreview({
-      path,
-      ...(taskId ? { taskId } : {}),
-      ...(workspaceRoot ? { workspaceRoot } : {})
-    });
-  }
+
   const [workspace, setWorkspace] = useState('');
   /** 当前会话沿用的空间字段；新会话统一按 engineering 入口提交。 */
   // 统一入口：新问题默认走工程工作空间的分析/实施链路；旧会话仍按它自己的
@@ -2669,11 +2656,6 @@ export default function App() {
                 result={conversationResult}
                 workbench={conversationWorkbench}
                 workspaceRoot={activeConversation.workspaceRoot ?? activeTask?.workspaceRoot}
-                onPreviewArtifact={path => openArtifactPreview(
-                  path,
-                  activeTask?.taskId,
-                  activeConversation.workspaceRoot ?? activeTask?.workspaceRoot
-                )}
                 onOpenEvidence={() => setConversationTab('trajectory')}
               />
             )}
@@ -2750,7 +2732,6 @@ export default function App() {
                   events={events}
                   live={derived.live}
                   showPrompt={!linkedTask}
-                  onPreviewArtifact={path => openArtifactPreview(path, activeTask.taskId, activeTask.workspaceRoot)}
                 />
                 {/* 思考过程默认收起，不压在流式正文前。 */}
                 {derived.modelTrace.some(item => item.reasoning.trim()) && (
@@ -3172,8 +3153,7 @@ export default function App() {
                         <ArtifactLink
                           path={path}
                           workspaceRoot={activeTask.workspaceRoot}
-                          onPreview={path => openArtifactPreview(path, activeTask.taskId, activeTask.workspaceRoot)}
-                        />
+                                                  />
                       </li>
                     ))}
                   </ul>
@@ -3197,8 +3177,7 @@ export default function App() {
                               <ArtifactLink
                                 path={change.path}
                                 workspaceRoot={activeTask.workspaceRoot}
-                                onPreview={path => openArtifactPreview(path, activeTask.taskId, activeTask.workspaceRoot)}
-                              />
+                                                              />
                               {change.created ? ' · 新建' : change.replaced ? ' · 覆盖' : ''}
                               {typeof change.bytes === 'number' ? ` · ${String(change.bytes)} 字节` : ''}
                             </li>
@@ -3227,8 +3206,7 @@ export default function App() {
                           <ArtifactLink
                             path={artifact.path}
                             workspaceRoot={activeTask.workspaceRoot}
-                            onPreview={path => openArtifactPreview(path, activeTask.taskId, activeTask.workspaceRoot)}
-                          />
+                                                      />
                           <span className="muted"> · {artifact.source}</span>
                         </li>
                       ))}
@@ -3800,15 +3778,6 @@ export default function App() {
           busy={savingPage !== null}
           onClose={closePageSave}
           onSave={input => void runPageSave(input)}
-        />
-      )}
-
-      {artifactPreview && (
-        <ArtifactPreview
-          path={artifactPreview.path}
-          taskId={artifactPreview.taskId}
-          workspaceRoot={artifactPreview.workspaceRoot}
-          onClose={() => setArtifactPreview(null)}
         />
       )}
 

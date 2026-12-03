@@ -29,10 +29,8 @@ export function CollaborationResultPanel(props: {
   onOpenEvidence?: () => void;
   /** 默认展开结论；过程层默认收起（true = 收起）。 */
   compactProcess?: boolean;
-  /** 工作区根目录；只用于把目标物显示成相对路径，预览仍在主进程校验。 */
+  /** 工作区根目录；只用于把目标物显示成相对路径。 */
   workspaceRoot?: string | null;
-  /** 点击目标物打开应用内预览；不传时路径保留为纯文本。 */
-  onPreviewArtifact?: (path: string) => void;
   /**
    * 写回评审问题处理决定。不传则只读展示（例如会话结果没有工程评审闭环）。
    */
@@ -581,13 +579,7 @@ export function CollaborationResultPanel(props: {
             <ul className="collab-result-facts">
               {deliverablePaths.slice(0, 40).map(path => (
                 <li key={path}>
-                  {props.onPreviewArtifact ? (
-                    <ArtifactLink
-                      path={path}
-                      workspaceRoot={props.workspaceRoot}
-                      onPreview={props.onPreviewArtifact}
-                    />
-                  ) : <code title={path}>{path}</code>}
+                  <ArtifactLink path={path} workspaceRoot={props.workspaceRoot} />
                 </li>
               ))}
             </ul>
@@ -595,13 +587,7 @@ export function CollaborationResultPanel(props: {
             <ul className="collab-result-facts">
               {result.deliverables.slice(0, 40).map(item => (
                 <li key={item.deliverableId}>
-                  {item.path && props.onPreviewArtifact ? (
-                    <ArtifactLink
-                      path={item.path}
-                      workspaceRoot={props.workspaceRoot}
-                      onPreview={props.onPreviewArtifact}
-                    />
-                  ) : <code title={item.path ?? item.label}>{item.path ?? item.label}</code>}
+                  <ArtifactLink path={item.path ?? item.label} workspaceRoot={props.workspaceRoot} />
                   <span className="muted"> · {item.kind === 'file' ? '改动文件' : '工程产物'}</span>
                 </li>
               ))}

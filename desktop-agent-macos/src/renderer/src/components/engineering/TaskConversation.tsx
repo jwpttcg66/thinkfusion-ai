@@ -629,7 +629,6 @@ function DiffChangeBlock(props: {
 function DeliverableCards(props: {
   paths: readonly string[];
   workspaceRoot?: string | null;
-  onPreview?: (path: string) => void;
 }) {
   return (
     <div className="chat-deliverable-block">
@@ -647,7 +646,6 @@ function DeliverableCards(props: {
                 <ArtifactLink
                   path={path}
                   workspaceRoot={props.workspaceRoot}
-                  onPreview={path => props.onPreview?.(path)}
                   className="chat-deliverable-link"
                 />
                 <span className="chat-deliverable-tag">{ext.slice(0, 6)}</span>
@@ -696,8 +694,6 @@ export function TaskConversation(props: {
     providerId: string | null;
     modelId: string | null;
   } | null;
-  /** 点击目标物打开应用内预览；不传时目标物仍显示路径，只是不可点。 */
-  onPreviewArtifact?: (path: string) => void;
 }) {
   const entries = useMemo(
     () => buildTaskConversation(props.events, {
@@ -842,7 +838,6 @@ export function TaskConversation(props: {
               <DeliverableCards
                 paths={deliverables}
                 workspaceRoot={props.task.workspaceRoot}
-                onPreview={props.onPreviewArtifact}
               />
             </div>
           ));
