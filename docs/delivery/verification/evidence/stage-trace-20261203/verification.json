@@ -1,0 +1,9 @@
+{
+  "command": "npm run verify",
+  "typecheck": "passed",
+  "protocolTests": 89,
+  "tests": 1112,
+  "failed": 0,
+  "targetedRegression": "目标分析重复完成先失败，修复后通过",
+  "newLiveTask": "completed; same selected cli:qoder; default data directory"
+}

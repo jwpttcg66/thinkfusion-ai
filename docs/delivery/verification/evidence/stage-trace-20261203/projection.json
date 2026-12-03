@@ -1,0 +1,688 @@
+[
+  {
+    "eventId": "8231e221-4a7a-4f04-90bf-7a0aed25d38c",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "089da3ef-8204-46c9-9064-4e0d89dfb114",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "b236681c-6016-4150-927a-367575aaae09",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "目标分析"
+  },
+  {
+    "eventId": "9dc4bb81-efc1-4127-a58a-81298be7ca5e",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "8ea72c1a-3e8b-4041-b59e-de87e682151a",
+    "type": "round.started",
+    "actor": "系统事件",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "d81b12dd-1b16-4afe-a937-fa9f4641b283",
+    "type": "round.peer",
+    "actor": "Qoder CLI",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "25dda7b2-cbaa-45f1-9576-9d2e4bd953fd",
+    "type": "task.model.call.started",
+    "actor": "cli:qoder",
+    "phase": "started",
+    "description": "模型调用 · goal_analysis"
+  },
+  {
+    "eventId": "80e81775-7508-445e-9b85-40f400402b4b",
+    "type": "log",
+    "actor": "系统日志",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "c71a2a95-03e9-47f1-97cc-487f4eb80295",
+    "type": "log",
+    "actor": "系统日志",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "861e4c0c-5d74-44e9-bf39-0a3cc098a48e",
+    "type": "round.delta",
+    "actor": "cli:qoder",
+    "phase": "streaming",
+    "description": ""
+  },
+  {
+    "eventId": "3ea1d624-6888-4b0f-93e1-415bc9093e44",
+    "type": "task.model.call.finished",
+    "actor": "cli:qoder",
+    "phase": "completed",
+    "description": "模型调用 · goal_analysis"
+  },
+  {
+    "eventId": "8b523b18-2fc6-4a05-9ff8-caa2a42d1b78",
+    "type": "round.answer",
+    "actor": "cli:qoder",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "7df5ce80-b0fc-4020-90a5-1b753b6f8a15",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "目标分析"
+  },
+  {
+    "eventId": "a6608be5-8456-40c3-bc0a-7585f567d09c",
+    "type": "cycle.stage.skipped",
+    "actor": "阶段状态",
+    "phase": "skipped",
+    "description": "工程分析：本轮未单独运行工程分析；目标分析记录在 GOAL_REASONING"
+  },
+  {
+    "eventId": "7e74e4cb-1e66-4527-ae7b-0eeeaae58fcb",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "规划"
+  },
+  {
+    "eventId": "5bc99cc6-2028-4a2d-925a-e7d7ced664aa",
+    "type": "round.peer",
+    "actor": "Qoder CLI",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "42c16139-32af-4189-b81d-aef0c17ef6c2",
+    "type": "task.model.call.started",
+    "actor": "cli:qoder",
+    "phase": "started",
+    "description": "模型调用 · planning"
+  },
+  {
+    "eventId": "5284acfe-4038-432d-a321-09c59fa402d6",
+    "type": "round.delta",
+    "actor": "cli:qoder",
+    "phase": "streaming",
+    "description": ""
+  },
+  {
+    "eventId": "49cca2b2-3900-4a0c-9723-521430eb0a49",
+    "type": "task.model.call.finished",
+    "actor": "cli:qoder",
+    "phase": "completed",
+    "description": "模型调用 · planning"
+  },
+  {
+    "eventId": "01f0adba-4da9-4ab5-ac0e-9b596441433d",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "72f7ddfc-662c-4ed7-b5d7-c39411387849",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "da534fd1-f154-46e4-b078-0caac72ff119",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "9d5e55d6-4333-463d-bfef-6a20eee940cf",
+    "type": "goal.contract.updated",
+    "actor": "目标状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "b3184b52-0b81-4621-b0ab-a05489d01ad8",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "规划"
+  },
+  {
+    "eventId": "2bf864e4-606e-4b41-822c-673f79cc5540",
+    "type": "plan.ready",
+    "actor": "计划状态",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "08776257-d606-4532-9bd8-2bf2fef097fb",
+    "type": "work.breakdown.created",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "2a38feab-81a2-4811-92e5-7dede3baf915",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "39cc92d9-f515-4911-a962-23a27e823ca9",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "ce52368d-a445-495b-ad34-19c24f5e2696",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "ef856d07-ad93-40d3-ae8f-5735d27ac1ec",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "393f6386-6ea4-4d9c-89f9-5c49af9e6793",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "fca660e4-339e-4eeb-9e94-10d7ea4ca9c9",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "5f7fa54e-3f4a-4cda-b5ee-e4f45baeb07c",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "e626fd84-ae58-45e2-a8b4-c18f73ebf8b4",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "2b4164db-228a-496a-9e43-deb6ec06008b",
+    "type": "work.task.upserted",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "dd93d661-680b-422a-b91b-f32c3686d4d7",
+    "type": "step.preparing",
+    "actor": "fs.list",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "670df5e6-6c88-44ee-a94e-bd00e4738e6b",
+    "type": "step.preparing",
+    "actor": "fs.readFile",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "b0e0ec3f-4d16-4485-932a-33d8fffdf44a",
+    "type": "step.preparing",
+    "actor": "fs.readFile",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "705f23a1-e781-4b36-8654-f91d44d8422e",
+    "type": "step.preparing",
+    "actor": "fs.writeFile",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "75675bdd-a183-4f19-8a32-404eab067097",
+    "type": "step.preparing",
+    "actor": "shell.run",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "cab1432a-7e0e-4c00-8e0e-efaf906d5f27",
+    "type": "step.preparing",
+    "actor": "shell.run",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "41bccda6-5028-4d2b-b4cd-8d047cfafefa",
+    "type": "step.preparing",
+    "actor": "fs.stat",
+    "phase": "preparing",
+    "description": ""
+  },
+  {
+    "eventId": "4323b8c3-145e-4b66-b02c-4ee9f3515012",
+    "type": "log",
+    "actor": "系统日志",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "af893fa7-3817-429e-aac5-86f64c4fedfc",
+    "type": "plan.debated",
+    "actor": "计划状态",
+    "phase": "skipped",
+    "description": "辩论已跳过：单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行"
+  },
+  {
+    "eventId": "a36a11ae-074c-4b49-acb3-51460e8767bc",
+    "type": "log",
+    "actor": "系统日志",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "cde9fb2c-0b23-40f0-a73a-0e495fdf36f4",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "dd47b7bb-9601-41ef-a253-d7df9e062ea4",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "实施"
+  },
+  {
+    "eventId": "57434595-0243-43c7-a536-4dd98bb5c5fb",
+    "type": "execution.bridge",
+    "actor": "执行衔接",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "6d28eee2-ee55-43d6-b17a-759d00a1b100",
+    "type": "task.started",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "c2a1cd13-3486-4ff0-afc8-def9fb6fedae",
+    "type": "step.started",
+    "actor": "fs.list",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "6bfad7d9-e4f0-4246-a590-7a520b0e3d4b",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "99958991-df89-46a6-b35f-683dfe0add43",
+    "type": "step.completed",
+    "actor": "fs.list",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "3b8ab496-a0da-4b16-883f-7dc8aa04adac",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "f4c45c5c-bf2b-4dfa-b989-852e1e1d7dc2",
+    "type": "step.started",
+    "actor": "fs.readFile",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "d5083816-e10b-499c-af20-8f9b35af6003",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "a7d647fc-2a95-41df-8622-eb14ed206526",
+    "type": "step.completed",
+    "actor": "fs.readFile",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "69a9e527-fe9a-4860-ac94-e857b891e687",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "7a6c6644-6587-4550-be8e-4e317e9ba66c",
+    "type": "step.started",
+    "actor": "fs.readFile",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "f2b97df6-0243-449a-b7a9-1388d42a2326",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "d50c487d-5d23-4c23-b6d8-9be55fbd7470",
+    "type": "step.completed",
+    "actor": "fs.readFile",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "a6a4ac0d-cc80-4149-a713-13e576be24ad",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "ade1fbd3-359c-469c-a65c-e48031874140",
+    "type": "step.started",
+    "actor": "fs.writeFile",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "5daee10d-051c-4b79-85cc-92acb25c7bf4",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "e0935107-5414-4657-9181-890802d2122f",
+    "type": "step.completed",
+    "actor": "fs.writeFile",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "0d47d330-e19c-4d8e-8f80-54fc7d165525",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "8df37d36-5701-4252-9a5f-dc99028d4f5b",
+    "type": "step.started",
+    "actor": "shell.run",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "755cb699-a971-4c2d-8d9e-dbe2f69519df",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "585f6ca8-45e3-4ad1-a626-38bf24e5e2fe",
+    "type": "step.completed",
+    "actor": "shell.run",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "becea7fd-d648-4251-b90a-c487d0a05204",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "7b040c2f-697d-4a80-b469-03df347933fe",
+    "type": "step.started",
+    "actor": "shell.run",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "c7642f24-9a65-48cb-b68c-25fcf7833d64",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "8a3ad3a0-c116-443e-9598-09589d5a6091",
+    "type": "step.completed",
+    "actor": "shell.run",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "24734e46-b2a6-47bc-ba41-f4115f5518d3",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "84f6a0eb-3e2f-4f09-a346-a3cc6d8f008e",
+    "type": "step.started",
+    "actor": "fs.stat",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "9e922435-258a-4f10-9c34-9548880022b7",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "43dde28b-9f9f-4a2e-a0be-8de1ea1f6484",
+    "type": "step.completed",
+    "actor": "fs.stat",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "bf62f845-eaff-4198-a71b-2214df8036ea",
+    "type": "work.task.status",
+    "actor": "子任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "7a1b9dfb-b6e3-4795-8582-e28f503b5808",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "实施"
+  },
+  {
+    "eventId": "9a005034-ab24-4880-b0b8-96b6fe5657ee",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "检查与审核"
+  },
+  {
+    "eventId": "c1313b6a-db31-4e20-86a8-269f365af159",
+    "type": "report.ready",
+    "actor": "执行验证",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "3627cc25-43d0-4d6e-90f9-a07994d7c01e",
+    "type": "review.ready",
+    "actor": "规则检查",
+    "phase": "completed",
+    "description": "规则检查完成（不代表模型审核已执行）"
+  },
+  {
+    "eventId": "122085db-7c6e-414d-8f64-24a73eda6d36",
+    "type": "log",
+    "actor": "系统日志",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "ece81347-7964-4411-aa32-6b90c3a26321",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "检查与审核"
+  },
+  {
+    "eventId": "c2d641fb-0517-4686-afc5-0de6f6192d11",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "交付结论"
+  },
+  {
+    "eventId": "7d53e993-cf04-4494-95e7-e2dfdf7e3d0f",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "75ece4bd-5736-49dc-b557-2a52fe1c5169",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "e4abb8c4-d5ea-48c2-a83c-808bda0484ac",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "d5477cdb-499d-44a8-bc50-7e71f93ce079",
+    "type": "goal.contract.updated",
+    "actor": "目标状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "e2015249-6b21-484f-8169-33709b98cf07",
+    "type": "cycle.decision.created",
+    "actor": "循环决策",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "227e012b-f105-4e4b-a578-3aa51229f6a3",
+    "type": "cycle.snapshot",
+    "actor": "执行快照",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "5592900f-e675-47fb-ae13-486a4bc7325a",
+    "type": "goal.fit",
+    "actor": "目标状态",
+    "phase": "completed",
+    "description": ""
+  },
+  {
+    "eventId": "bbf9493d-1dbd-45f7-8528-0208281fe44a",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "交付结论：已形成交付结论"
+  },
+  {
+    "eventId": "a7867c3a-9400-4bbd-b6a6-6ffd486b6ded",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "目标符合度"
+  },
+  {
+    "eventId": "38b9590d-fbff-41d6-9f86-356ed64fe51c",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "目标符合度"
+  },
+  {
+    "eventId": "6f57cc17-6dcf-478f-b99f-0e01640c38fd",
+    "type": "cycle.stage.started",
+    "actor": "阶段状态",
+    "phase": "started",
+    "description": "后续决策"
+  },
+  {
+    "eventId": "6ef07e6c-d65b-492f-a9be-95b5c9ffe379",
+    "type": "cycle.stage.completed",
+    "actor": "阶段状态",
+    "phase": "completed",
+    "description": "后续决策：任务收尾，无需下一轮"
+  },
+  {
+    "eventId": "a20b8348-ef0b-4f81-a1b4-e34748053a35",
+    "type": "task.updated",
+    "actor": "任务状态",
+    "phase": "started",
+    "description": ""
+  },
+  {
+    "eventId": "15fef1b3-0c44-440b-8ab3-6bf3dc70b61b",
+    "type": "task.completed",
+    "actor": "任务状态",
+    "phase": "completed",
+    "description": ""
+  }
+]
