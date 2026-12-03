@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { classifyCliError, type CliErrorClassification } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
@@ -6,6 +7,7 @@ import { redactSecrets } from '../../shared/redact';
 import type { ChannelStatus } from '../../shared/conversation';
 import type { CliAgentConfig, CliAgentView } from '../../shared/cli-agents';
 import type { SubAgent, SubAgentAnswer, SubAgentIdentity, SubAgentTask } from '../agents/types';
+import { configDirArgs, prepareCliSessionConfig } from './cli-session-isolation';
 
 /**
  * 把「CLI 软件源」包成 `SubAgent`：跟网页源、模型源并列的第三类回答源。
@@ -67,6 +69,8 @@ export interface CliAnswerDeps {
     rootDir: string;
     mcpConfig: string;
     requestId: string;
+    /** 任务 id；原生工具会话按它隔离 CLI 用户级配置。 */
+    taskId?: string;
     /** 已核对连续性的原生会话 id；没有就开新会话。 */
     resumeSessionId?: string;
     timeoutMs?: number;
@@ -248,6 +252,10 @@ export function runCliToolSession(
     rootDir: string;
     mcpConfig: string;
     requestId: string;
+    /** 任务 id；同一任务跨轮必须落到同一个隔离配置根。 */
+    taskId?: string;
+    /** 隔离根，通常由主进程指向 userData/cli-isolation。 */
+    isolationRoot?: string;
     resumeSessionId?: string;
     timeoutMs?: number;
   }
@@ -261,12 +269,35 @@ export function runCliToolSession(
   const args = template.map(arg => arg.split('{task}').join(input.task));
   if (!template.some(arg => arg.includes('{task}'))) args.push(input.task);
   args.push('--mcp-config', input.mcpConfig);
+  let isolatedConfigDir: string | null = null;
+  if (config.sessionIsolation) {
+    if (!input.isolationRoot) {
+      return Promise.reject(new Error(`${config.label} 配置了任务级会话隔离，但没有提供隔离目录`));
+    }
+    if (!input.taskId) {
+      return Promise.reject(new Error(`${config.label} 需要 taskId 才能隔离会话配置，拒绝使用用户级配置`));
+    }
+    try {
+      isolatedConfigDir = prepareCliSessionConfig(config, {
+        isolationRoot: input.isolationRoot,
+        taskId: input.taskId
+      });
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    args.push(...configDirArgs(config, isolatedConfigDir));
+  }
   if (input.resumeSessionId) {
     const resume = (config.resumeArgs ?? []).map(arg => arg.split('{sessionId}').join(input.resumeSessionId!));
     if (resume.length === 0) {
       return Promise.reject(new Error(`${config.label} 未配置原生会话恢复参数，不能假装从原会话继续`));
     }
     args.push(...resume);
+  } else if (config.newSessionArgs?.length) {
+    // 显式给新会话一个 id：即使用户级配置里还留着「最近一次会话」，也不会被
+    // `--continue` / CLI 自己的恢复逻辑捡起来。
+    const sessionId = randomUUID();
+    args.push(...config.newSessionArgs.map(arg => arg.split('{sessionId}').join(sessionId)));
   }
   const env = answerEnv(config);
   // MCP 代理自己的 env 已带 ELECTRON_RUN_AS_NODE；不要把它注入 CLI 本体，
@@ -529,6 +560,7 @@ export class CliAnswerAgent implements SubAgent {
         rootDir: session.rootDir,
         mcpConfig: session.mcpConfig ?? '',
         requestId,
+        ...(session.taskId ? { taskId: session.taskId } : {}),
         ...(session.sessionId ? { resumeSessionId: session.sessionId } : {}),
         timeoutMs: CLI_ANSWER_TIMEOUT_MS
       });

@@ -8,8 +8,16 @@
  * Run with: npm run test:repair-loop
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { commandOutcomes, evidenceFacts, repeatedCommands, shouldOpenRepairRound } from '../out-test/shared/repair-loop.js';
+import {
+  assessExecutionCompletion,
+  recoveredFailureSteps,
+  verifyExecution
+} from '../out-test/agent/verification.js';
 
 function report(overrides = {}) {
   return {
@@ -52,6 +60,20 @@ function report(overrides = {}) {
 
 const ISSUES = ['测试未覆盖校验失败分支'];
 
+let nextStepId = 0;
+function execStep(tool, status, args = {}, extra = {}) {
+  nextStepId += 1;
+  return {
+    stepId: `step-${String(nextStepId)}`,
+    tool,
+    status,
+    verified: status === 'completed',
+    durationMs: 1,
+    args,
+    ...extra
+  };
+}
+
 test('事实指纹只收副作用、真实命令结果与验证结论', () => {
   const facts = evidenceFacts(report());
   assert.deepEqual(facts, ['check:tests:failed']);
@@ -80,6 +102,115 @@ test('同一份报告 + 同一组评审问题：不再开一轮', () => {
   assert.equal(gate.newFacts, 0);
   assert.deepEqual(gate.newIssues, []);
   assert.match(gate.reason, /没有任何新证据/);
+});
+
+// ---------------------------------------------------------------------------
+// 报告完成度：失败步骤仍然保留，但只有「没恢复 / 没交付」的失败才阻塞收尾。
+//
+// 2026-12-03 两个真机任务：
+// - 写入 test.txt 成功、回读成功，但多读了一次别的任务路径失败，报告被判 partial；
+// - hello.html 已生成并验证，截图权限/app.open 一次失败后重试成功，报告仍被判 partial。
+// 两者都被继续开修复轮。这里把判定钉在「未恢复的写失败 + 无交付证据的失败」上。
+// ---------------------------------------------------------------------------
+
+function completionOf(results) {
+  return assessExecutionCompletion(results, verifyExecution(results));
+}
+
+test('失败读取 + 成功写入与回读：辅助失败不阻塞收尾', () => {
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: 'test.txt', content: 'hello' }, {
+      result: { path: 'test.txt' }
+    }),
+    execStep('fs.readFile', 'completed', { path: 'test.txt' }, {
+      result: { path: 'test.txt', content: 'hello' }
+    }),
+    execStep('fs.readFile', 'failed', { path: '/app/project/README.md' }, { error: 'ENOENT' })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.verified, true);
+  const completion = assessExecutionCompletion(results, verification);
+  assert.equal(completion.status, 'completed');
+  assert.equal(completion.nextAction, 'complete');
+  assert.equal(completion.blockingFailures.length, 0);
+  assert.equal(completion.auxiliaryFailures.length, 1);
+});
+
+test('截图/app.open 等辅助失败 + 已验证交付：不阻塞收尾', () => {
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: 'hello.html', content: '<h1>hello</h1>' }, {
+      result: { path: 'hello.html' }
+    }),
+    execStep('fs.readFile', 'completed', { path: 'hello.html' }, {
+      result: { path: 'hello.html', content: '<h1>hello</h1>' }
+    }),
+    execStep('computer.screenshot', 'failed', { target: 'screen' }, { error: '没有屏幕录制权限' }),
+    execStep('app.open', 'failed', { path: 'hello.html' }, { error: '应用未响应' })
+  ];
+  const completion = completionOf(results);
+  assert.equal(completion.status, 'completed');
+  assert.equal(completion.auxiliaryFailures.length, 2);
+  assert.equal(completion.blockingFailures.length, 0);
+});
+
+test('失败写入没有后续成功：仍然阻塞，不能假装修复完成', () => {
+  const results = [
+    execStep('fs.writeFile', 'failed', { path: 'test.txt', content: 'hello' }, { error: 'EACCES' })
+  ];
+  const completion = completionOf(results);
+  assert.equal(completion.status, 'partial');
+  assert.equal(completion.nextAction, 'retry');
+  assert.equal(completion.blockingFailures.length, 1);
+});
+
+test('只读任务失败读取且没有交付证据：仍然阻塞，交回用户', () => {
+  const results = [
+    execStep('fs.readFile', 'completed', { path: 'a.txt' }, { result: { path: 'a.txt', content: 'a' } }),
+    execStep('fs.readFile', 'failed', { path: 'missing.txt' }, { error: 'ENOENT' })
+  ];
+  const completion = completionOf(results);
+  assert.equal(completion.status, 'partial');
+  assert.equal(completion.blockingFailures.length, 1);
+});
+
+test('失败的 app.open 后同一调用成功：算已恢复，不阻塞', () => {
+  const results = [
+    execStep('app.open', 'failed', { path: 'hello.html' }, { error: '应用未响应' }),
+    execStep('app.open', 'completed', { path: 'hello.html' }, { result: { opened: true } })
+  ];
+  assert.equal(recoveredFailureSteps(results).size, 1);
+  const completion = completionOf(results);
+  assert.equal(completion.status, 'completed');
+  assert.equal(completion.recoveredFailures.length, 1);
+});
+
+test('失败写入后同一工具同一参数成功：验证与完成度都按已恢复处理', () => {
+  const results = [
+    execStep('fs.writeFile', 'failed', { path: 'test.txt', content: 'hello' }, { error: 'EACCES' }),
+    execStep('fs.writeFile', 'completed', { path: 'test.txt', content: 'hello' }, {
+      result: { path: 'test.txt' }
+    }),
+    execStep('fs.readFile', 'completed', { path: 'test.txt' }, {
+      result: { path: 'test.txt', content: 'hello' }
+    })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.verified, true);
+  assert.ok(verification.reasons.some(reason => /已由相同调用成功重试/.test(reason)));
+  const completion = assessExecutionCompletion(results, verification);
+  assert.equal(completion.status, 'completed');
+  assert.equal(completion.recoveredFailures.length, 1);
+});
+
+test('报告状态由同一套完成度判定生成，不再用「任意失败步骤」直接判 partial', () => {
+  const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const source = fs.readFileSync(path.join(repoRoot, 'src/main/orchestrator.ts'), 'utf8');
+  assert.match(source, /assessExecutionCompletion\(/, '编排器必须复用同一套完成度判定');
+  assert.doesNotMatch(
+    source,
+    /status: stepResults\.some\(item => item\.status === 'failed'\) \? 'partial' : 'completed'/,
+    '任意失败步骤直接判 partial 的旧口径会把已恢复/辅助失败拖成无限修复轮'
+  );
 });
 
 test('同一命令失败但 stepId/roundId 每轮都新生成：不算新证据，不再开一轮', () => {

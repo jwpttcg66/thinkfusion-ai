@@ -135,6 +135,37 @@ test('规则层发现事实问题时升级审核：规则结论必须参与判�
   assert.match(gate.reason, /规则审核发现/);
 });
 
+test('已恢复/辅助调用失败不再作为待修问题，避免完成的任务反复开修复轮', () => {
+  const p = plan([{ id: '1', tool: 'fs.writeFile', args: { path: 'hello.html' } }]);
+  const r = report(
+    [
+      step('fs.writeFile', { path: 'hello.html' }, { result: { path: 'hello.html' } }),
+      step('fs.readFile', { path: 'hello.html' }, { result: { path: 'hello.html', content: '<h1>hello</h1>' } }),
+      step('computer.screenshot', { target: 'screen' }, { status: 'failed', error: '没有屏幕录制权限' }),
+      step('app.open', { path: 'hello.html' }, { status: 'failed', error: '应用未响应' })
+    ],
+    {
+      verification: {
+        verified: true,
+        fullyVerified: true,
+        reasons: [],
+        changedFiles: 1,
+        changedPaths: ['hello.html'],
+        checks: {
+          compile: { status: 'skipped' },
+          run: { status: 'skipped' },
+          tests: { status: 'skipped' },
+          diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+          changedFiles: ['hello.html']
+        }
+      }
+    }
+  );
+  const base = ruleReview(r, p);
+  assert.deepEqual(base.issues, [], base.issues.join(' | '));
+  assert.match(base.summary, /2 条为辅助失败/);
+});
+
 test('高风险但验证通过：仍可触发独立模型审核（P0-A07）', async () => {
   const p = plan([{ id: '1', tool: 'fs.remove', args: { path: 'src/legacy.ts' } }]);
   const r = report([step('fs.remove', { path: 'src/legacy.ts' })], { verification: passedChecks });

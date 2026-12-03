@@ -96,6 +96,7 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
   };
   try {
     const text = await input.planner.runToolSession?.({
+      taskId: input.taskId,
       question: input.question,
       rootDir: input.rootDir,
       tools: nativeTools(input.grant.allowedTools),

@@ -56,6 +56,23 @@ Runtime 单次 `tool.run` → 真实结果回源。模型不再生成执行/审�
 [实施任务书](plans/active/TOOL-LOOP-HARD-REPLACEMENT.md)、
 [验收清单](verification/checklists/tool-loop-hard-replacement.md)。
 
+2026-12-03 Qoder 会话隔离与报告完成度（IMPLEMENTED / TESTED）：旧任务的目标
+`读取 /app/project/README.md 并总结内容` 来自 Qoder **用户级插件/会话状态**，不是
+ThinkFusion 发给它的请求。现在每个任务使用独立 CLI 配置根，只复制 `.auth` 与
+`settings.json.model`，不加载用户级 plugins / hooks / mcpServers；新任务显式给
+`--session-id`，恢复沿用同一个配置根与 `--resume`。同一轮修复了报告完成度：
+失败写入只有“未恢复”才阻塞；已验证交付时的截图权限、一次 `app.open`、无关读取失败
+保留在活动流与报告里，但不再把任务判成 `partial`，也不再进入规则评审的待修列表。
+同时修掉重跑时 `fs.writeFile` 内容相同仍被“必须先读”拒绝、以及完全权限档下网关
+先于文件系统拒绝覆盖的问题，避免同一任务每轮都制造一次假失败。
+自动回归：`test:cli-answer`（任务级配置根/显式 session/恢复）、
+`test:repair-loop`（辅助失败、已恢复失败与只读失败分级）、
+`test:exec-review`（辅助失败不成为待修项）、`test:tool-gateway`（幂等写入与完全权限覆盖）；
+完整 `verify` 1108/1108 通过。真机样本 `382049a5…`（多读旧任务路径）与
+`c88651fe…`（截图/app.open 辅助失败 + 重写已有文件）已作为缺陷证据保存；
+最新基线真机验收另行记录。详见
+[Qoder 会话隔离与报告完成度验收](verification/reports/qoder-session-isolation-20261203/README.md)。
+
 2026-12-03 流程观察统一入口（IMPLEMENTED / TESTED / VERIFIED）：工程任务顶部可按需展开侧面板，
 集中查看当前阶段、真实调用、等待原因、阶段记录、验收标准、逐轮验证/审核/决策与交付文件。
 不增加调度或存储状态，事件可原位查看并精确定位输出页；未发生阶段不补造完成，历史缺口明确提示。

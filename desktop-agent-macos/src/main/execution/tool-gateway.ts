@@ -163,6 +163,23 @@ export class ToolGateway {
       if (tool === 'fs.writeFile') delete next.overwrite;
       return next;
     }
+    // 完全权限档的本意就是允许改文件；文件系统工具会用 expectedHash 做
+    // 哈希核对 + 原子替换。这里再要求「先读」会把重跑同一任务卡死
+    // （2026-12-03 真机：hello.html 已生成，后续每轮重写都被网关拒绝）。
+    if (this.grant.permissionPreset === 'danger-full-access') {
+      return { ...args, expectedHash: current };
+    }
+    // 内容相同就是同一条写操作重发，直接按幂等放行；文件系统工具会返回
+    // `unchanged:true`，不产生一次假失败，也不把任务拖进修复轮。
+    if (tool === 'fs.writeFile' && typeof args.content === 'string') {
+      try {
+        if ((await fs.readFile(file, 'utf8')) === args.content) {
+          return { ...args, expectedHash: current };
+        }
+      } catch {
+        // 读不出来就继续走下面的「必须先读取」安全拒绝。
+      }
+    }
     const read = this.readHashes.get(file);
     if (!read) {
       throw new Error(`目标文件已存在，必须先读取它再修改：${String(args.path)}`);

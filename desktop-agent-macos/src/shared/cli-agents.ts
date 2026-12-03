@@ -25,6 +25,29 @@ export type { TerminalProcessState, TerminalConnectionState };
 
 export type CliHeadlessSupport = 'verified' | 'unverified' | 'unsupported';
 
+/**
+ * CLI 原生工具会话的配置隔离。
+ *
+ * 用户级配置目录里除了登录凭据，还可能挂着用户自己的 plugins / hooks /
+ * mcpServers。它们属于「用户此刻打开的 CLI」，不属于「ThinkFusion 这一个任务」；
+ * 直接复用会让旧任务的插件提醒、旧会话目标串进新任务（2026-12-03 真机：
+ * Qoder 读到了另一个任务的 `Remaining active task objective`）。
+ *
+ * 原生工具会话必须把配置根指到任务自己的目录：只复制认证与需要保留的
+ * 最小设置，不复制插件、钩子和其他 MCP 配置。适配器差异用这份配置表达，
+ * 不在 `CliAnswerAgent` 里按 CLI 品牌写分支。
+ */
+export interface CliSessionIsolation {
+  /** 用户级配置根；`~` 按当前 HOME 展开。 */
+  userConfigDir: string;
+  /** 把配置根指向任务目录的参数模板；`{configDir}` 是唯一占位符。 */
+  configDirArgs: string[];
+  /** 要从用户级配置根复制进来的认证路径（相对路径）。 */
+  authPaths: string[];
+  /** 用户 settings.json 里允许带进任务配置根的键；其余一律不复制。 */
+  keepSettingsKeys?: string[];
+}
+
 export interface CliAgentConfig {
   /** 稳定 id，计划步骤里的 `cli` 字段用它。 */
   id: string;
@@ -61,6 +84,16 @@ export interface CliAgentConfig {
    * 当作恢复原会话。
    */
   resumeArgs?: string[];
+  /**
+   * 开新原生会话时显式指定会话 id 的参数；`{sessionId}` 是唯一占位符。
+   * 没有这一项表示由 CLI 自己生成，ThinkFusion 只保存它回报的 id。
+   */
+  newSessionArgs?: string[];
+  /**
+   * 原生工具会话的配置隔离。没有这一项表示该 CLI 的会话状态可以由
+   * 用户级配置共享；有这一项就必须按任务建独立配置根。
+   */
+  sessionIsolation?: CliSessionIsolation;
   /**
    * 除基础变量外，额外透传的环境变量名。
    * 基础变量固定为 HOME / PATH / USER / LOGNAME / SHELL / TMPDIR / LANG / TZ / TERM。

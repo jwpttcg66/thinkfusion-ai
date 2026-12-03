@@ -24,6 +24,7 @@ import { planHasObservableEvidence, stepEvidenceKinds } from '../../shared/verif
 import { defaultPolicyForRisk } from '../../shared/dmoca';
 import { assessCollaborationRisk, checkPlanCapabilities } from './plan-review';
 import { WORKSPACE_WRITE_TOOLS as WRITE_TOOLS } from '../../shared/workspace-write-tools';
+import { assessExecutionCompletion } from '../../agent/verification';
 
 type CommandRef = Extract<EvidenceRef, { kind: 'command' }>;
 
@@ -386,7 +387,11 @@ export function ruleReview(
 ): { issues: string[]; summary: string; facts: ExecutionFacts } {
   const issues: string[] = [];
   const failed = report.results.filter(item => item.status === 'failed');
-  for (const step of failed) {
+  // 失败仍然逐条留在报告与活动流里，但「已由相同调用恢复」和「本轮已有
+  // 真实交付与验证证据时的辅助调用失败」不再当作待修问题——否则一个成功
+  // 写完文件、只多了一次截图权限失败的任务会被无限开修复轮（2026-12-03 真机）。
+  const completion = assessExecutionCompletion(report.results, report.verification);
+  for (const step of completion.blockingFailures) {
     issues.push(`${step.tool} 执行失败：${step.error ?? '未知原因'}`);
   }
 
@@ -461,7 +466,10 @@ export function ruleReview(
   const summary =
     `报告 ${report.status}；完成 ${completed} 步，失败 ${failed.length} 步；` +
     `能观察结果的检查 ${checks.length} 次；计划写入 ${plan.steps.filter(step => step.tool === 'fs.writeFile').length} 处；${magnitude}；` +
-    `证据 ${evidenceCount} 条。`;
+    `证据 ${evidenceCount} 条。` +
+    (completion.recoveredFailures.length > 0 || completion.auxiliaryFailures.length > 0
+      ? ` 失败步骤中 ${String(completion.recoveredFailures.length)} 条已恢复、${String(completion.auxiliaryFailures.length)} 条为辅助失败。`
+      : '');
   return { issues: [...new Set(issues)], summary, facts };
 }
 

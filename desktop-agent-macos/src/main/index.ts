@@ -6141,10 +6141,18 @@ app.whenReady().then(async () => {
           if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
           return runCliAnswer(config, { task, requestId, timeoutMs: timeoutMs ?? CLI_ANSWER_TIMEOUT_MS });
         },
-        runToolSession: async ({ cliId, task, rootDir, mcpConfig, requestId, timeoutMs }) => {
+        runToolSession: async ({ cliId, task, rootDir, mcpConfig, requestId, taskId, timeoutMs }) => {
           const config = cliAnswerConfig(cliId);
           if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
-          return runCliToolSession(config, { task, rootDir, mcpConfig, requestId, timeoutMs });
+          return runCliToolSession(config, {
+            task,
+            rootDir,
+            mcpConfig,
+            requestId,
+            isolationRoot: path.join(app.getPath('userData'), 'cli-isolation'),
+            ...(taskId ? { taskId } : {}),
+            timeoutMs
+          });
         },
         cancel: requestId => cancelCliAnswer(requestId)
       })
