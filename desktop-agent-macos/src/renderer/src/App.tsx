@@ -3808,6 +3808,12 @@ export default function App() {
           path={artifactPreview.path}
           taskId={artifactPreview.taskId}
           workspaceRoot={artifactPreview.workspaceRoot}
+          paths={[...new Set([
+            ...(finalConclusion?.deliverables ?? []),
+            ...derived.changes.map(change => change.path),
+            ...derived.artifacts.map(artifact => artifact.path)
+          ])]}
+          onSelect={path => openArtifactPreview(path, artifactPreview.taskId, artifactPreview.workspaceRoot)}
           onClose={() => setArtifactPreview(null)}
         />
       )}

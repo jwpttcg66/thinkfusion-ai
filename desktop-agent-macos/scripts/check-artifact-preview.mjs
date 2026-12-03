@@ -89,6 +89,8 @@ test('三个目标物出口都接了可点击链接，预览窗口接通 preload
     new URL('../src/renderer/src/components/ArtifactPreview.tsx', import.meta.url), 'utf8');
   assert.match(preview, /<aside className="artifact-preview-pane"/, '预览必须是右侧面板不是弹窗');
   assert.match(preview, /MarkdownBody/, 'Markdown 目标物要富文本渲染');
-  assert.equal(preview.includes('artifact-preview-tree'), false, '用户明确不要左侧预览树');
+  assert.match(preview, /artifact-preview-artifacts/, '左侧列最终产物');
+  assert.match(preview, /最终产物（/, '左侧标题必须是最终产物，不是工程目录树');
+  assert.equal(preview.includes('artifact-preview-tree'), false, '用户明确不要工程目录树');
   assert.match(conversation, /function DeliverableCards\(/);
 });

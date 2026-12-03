@@ -29,6 +29,9 @@ export function ArtifactPreview(props: {
   path: string;
   taskId?: string;
   workspaceRoot?: string;
+  /** 本次任务的最终产物清单；只列这些真实路径，不做工程目录树。 */
+  paths?: readonly string[];
+  onSelect?: (path: string) => void;
   onClose: () => void;
 }) {
   const [view, setView] = useState<ArtifactPreviewView | null>(null);
@@ -89,6 +92,7 @@ export function ArtifactPreview(props: {
   };
   const patch = view?.diff ? diffText(view.diff) : '';
   const isMarkdown = /\.md$/i.test(shown.name);
+  const artifacts = [...new Set(props.paths?.length ? props.paths : [props.path])];
 
   return (
     <aside className="artifact-preview-pane" aria-label="目标物预览">
@@ -98,7 +102,25 @@ export function ArtifactPreview(props: {
         <span className="artifact-preview-bar-path" title={shown.path}>{shown.displayPath}</span>
         <button type="button" className="artifact-preview-close" aria-label="关闭目标物预览" onClick={props.onClose}>✕</button>
       </div>
-      <section className="artifact-preview-content">
+      <div className="artifact-preview-main">
+        <nav className="artifact-preview-artifacts" aria-label="最终产物">
+          <div className="artifact-preview-artifacts-head">最终产物（{String(artifacts.length)}）</div>
+          <ul>
+            {artifacts.map(path => (
+              <li key={path}>
+                <button
+                  type="button"
+                  className={path === props.path ? 'active' : ''}
+                  title={path}
+                  onClick={() => props.onSelect?.(path)}
+                >
+                  {artifactDisplayPath(path, props.workspaceRoot)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <section className="artifact-preview-content">
         <header className="artifact-preview-head">
           <h3>{shown.name}</h3>
           <p className="artifact-preview-path" title={shown.path}>{shown.path}</p>
@@ -137,7 +159,8 @@ export function ArtifactPreview(props: {
           <button type="button" onClick={() => void act('open')}>用默认应用打开</button>
           {actionError ? <span className="error">{actionError}</span> : null}
         </footer>
-      </section>
+        </section>
+      </div>
     </aside>
   );
 }
