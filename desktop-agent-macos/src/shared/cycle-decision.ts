@@ -363,7 +363,10 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
         noProgressCause
       );
     }
-    return result(decision, `${reason}${gateNote}`, undefined, noProgressCause);
+    // 开下一轮不是「停在人这里」：目标契约的话只属于真正等人的出口
+    // （WAIT_USER / 预算暂停），否则用户明明已经写了任务，界面却还在说
+    // 「目标契约还未确认」，读起来像流程卡住了（2026-12-03 真机）。
+    return result(decision, reason, undefined, noProgressCause);
   };
 
   if (input.task.cancelled) return result('ABORT', '用户取消或终止');

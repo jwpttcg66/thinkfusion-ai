@@ -228,14 +228,91 @@ function lastCommand(results: readonly StepResult[], kind: EvidenceKind): Comman
 }
 
 /**
+ * `open <本轮写出的文件>`：用系统默认程序打开交付物。
+ *
+ * 静态网页 / PDF / 图片没有 `npm start` 可跑，`open` 成功就是把它真正交给了
+ * 运行环境；退出码 0 是系统接受打开请求的事实。只认「打开的文件就是本轮写出
+ * 或改动的路径」，避免拿打开一个无关文件冒充验证。
+ */
+function openTargetOf(command: string | undefined): string | null {
+  if (!command) return null;
+  // 模型常见的验收写法有两种：`open x.html && sleep 3`，以及
+  // `ls -l x.html && wc -c x.html && open x.html`。按命令段找真正以 open
+  // 开头的段；`echo "open x.html"` 这种字面量不会命中，因为它以 echo 开头。
+  const segments = command
+    .split(/\s*(?:&&|\|\||;)\s*/)
+    .map(segment => segment.trim())
+    .filter(Boolean);
+  for (const segment of segments) {
+    if (!/^open(?:\s|$)/.test(segment)) continue;
+    const tokens = segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const raw = tokens[tokens.length - 1];
+    if (!raw) continue;
+    const target = raw.replace(/^(['"])(.*)\1$/s, '$2');
+    if (!target || target.startsWith('-') || target.includes('://')) continue;
+    return target;
+  }
+  return null;
+}
+
+function sameArtifactPath(opened: string, changed: string): boolean {
+  if (opened === changed) return true;
+  // `open genius.html` 用相对路径时，按文件名与本轮写出的文件对上；
+  // 绝对路径必须完全一致，避免不同目录同名文件互相冒充。
+  if (opened.startsWith('/') || opened.startsWith('~')) return false;
+  const openedBase = opened.split('/').pop();
+  const changedBase = changed.split('/').pop();
+  return Boolean(openedBase && openedBase === changedBase);
+}
+
+function openedArtifactCheck(
+  results: readonly StepResult[],
+  changedPaths: readonly string[]
+): CommandCheck | null {
+  if (changedPaths.length === 0) return null;
+  for (let index = results.length - 1; index >= 0; index -= 1) {
+    const step = results[index];
+    // `app.open` 与 shell 的 `open` 是同一件事：把本轮写出的文件交给默认程序。
+    // 它带着退出码与 opened=true，不能因为工具名不同就当成没验证过。
+    if (step.tool === 'app.open') {
+      const openedPath = (step.args as { path?: unknown } | undefined)?.path;
+      if (step.status !== 'completed' || typeof openedPath !== 'string') continue;
+      if (!changedPaths.some(path => sameArtifactPath(openedPath, path))) continue;
+      const opened = step.result as { opened?: unknown; exitCode?: unknown } | null;
+      if (opened?.opened !== true && opened?.exitCode !== 0) continue;
+      return {
+        status: 'passed',
+        command: `app.open ${openedPath}`,
+        detail: `应用已打开本轮交付的文件：${openedPath}`
+      };
+    }
+    if (step.tool !== 'shell.run') continue;
+    const command = (step.args as { command?: unknown } | undefined)?.command;
+    if (typeof command !== 'string') continue;
+    const target = openTargetOf(command);
+    if (!target || !changedPaths.some(path => sameArtifactPath(target, path))) continue;
+    const outcome = commandResult(step);
+    if (outcome.status === 'skipped') continue;
+    return { ...outcome, detail: `系统已打开本轮交付的文件：${target}` };
+  }
+  return null;
+}
+
+/**
  * 真机运行这一项。
  *
  * 只有「跑完了、有退出码、退出码 0」才叫跑通。`npm run dev` 这类后台启动的
  * 进程没有退出码，它证明的是服务起来了，不是这次改动能跑对——按跳过记。
+ * 静态交付物用 `open <本轮写出的文件>` 打开并返回 0，与运行程序是同一类证据，
+ * 否则「写网页 → 用浏览器打开 → 截图」这种正常验收永远被判未验证。
  */
-function runCheck(results: readonly StepResult[]): CommandCheck {
+function runCheck(results: readonly StepResult[], changedPaths: readonly string[]): CommandCheck {
   const outcome = lastCommand(results, 'run');
-  if (outcome.status === 'passed' && outcome.exitCode === undefined) {
+  const background = outcome.status === 'passed' && outcome.exitCode === undefined;
+  if (outcome.status !== 'skipped' && !background) return outcome;
+  const opened = openedArtifactCheck(results, changedPaths);
+  if (opened) return opened;
+  if (background) {
     return {
       status: 'skipped',
       ...(outcome.command === undefined ? {} : { command: outcome.command }),
@@ -311,28 +388,32 @@ export function verifyExecution(
     )
   ].sort();
 
-  const checks: VerificationChecks = {
-    compile: lastCommand(results, 'compile'),
-    run: runCheck(results),
-    tests: lastCommand(results, 'tests'),
-    diagnostics: diagnosticsCheck(results),
-    changedFiles: []
-  };
-
   const changedPaths = [...new Set([
     ...completedWrites
       .map(item => (item.args as { path?: unknown } | undefined)?.path)
       .filter((value): value is string => typeof value === 'string'),
     ...externalChanged
   ])].sort();
+
+  const checks: VerificationChecks = {
+    compile: lastCommand(results, 'compile'),
+    run: runCheck(results, changedPaths),
+    tests: lastCommand(results, 'tests'),
+    diagnostics: diagnosticsCheck(results),
+    changedFiles: []
+  };
   checks.changedFiles = changedPaths;
 
   const wroteAnything = completedWrites.length > 0 || externalChanged.length > 0;
   const changesCode = changedPaths.some(path => /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rs)$/i.test(path));
 
-  // 非代码改动（txt/md/json 这类）没有编译/测试可跑。写完再用 fs.readFile
-  // 回读同一路径，就是「改动效果看得见」的证据；否则改一行文本也会被判
-  // 未验证、反复开修复轮（2026-11-27 真机：改一个 note.txt 跑了 5 轮）。
+  // 非代码改动（txt/md/html/json 这类）没有编译/测试可跑。写完再回读同一路径，
+  // 就是「改动效果看得见」的证据；否则改一行文本也会被判未验证、反复开修复轮
+  // （2026-11-27 真机：改一个 note.txt 跑了 5 轮）。
+  // `fs.stat` 对小文本文件同样返回 sha256：它已经读过文件内容才能算出指纹，
+  // 与 `fs.readFile` 的指纹是同一种证据。2026-12-03 真机里模型正是用
+  // `fs.stat` 拿到 sha256/lines，却仍被判「没有任何成功验证」，于是同一缺口
+  // 连开三轮；这里按实际读了什么判定，而不是按工具名字判定。
   // 代码改动不适用：回读源码不等于它能编译或运行。
   const writeIndexByPath = new Map<string, number>();
   results.forEach((item, index) => {
@@ -341,7 +422,8 @@ export function verifyExecution(
     if (typeof written === 'string') writeIndexByPath.set(written, index);
   });
   const readbackPassed = !changesCode && results.some((item, index) => {
-    if (item.tool !== 'fs.readFile' || item.status !== 'completed') return false;
+    if (item.status !== 'completed') return false;
+    if (item.tool !== 'fs.readFile' && item.tool !== 'fs.stat') return false;
     const read = item.result as { path?: unknown; content?: unknown; sha256?: unknown } | null;
     const readPath = typeof read?.path === 'string' ? read.path : undefined;
     const writeIndex = readPath ? writeIndexByPath.get(readPath) : undefined;

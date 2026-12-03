@@ -71,7 +71,7 @@ const LOCAL_TOOL_INFO: Record<ToolName, readonly [title: string, description: st
   'fs.remove': ['删除到废纸篓', '默认移进废纸篓；永久删除只在完全权限下'],
   'fs.move': ['移动文件', '目标已存在时拒绝覆盖'],
   'fs.copy': ['复制文件', '目标已存在时拒绝覆盖'],
-  'fs.readImage': ['读图片', 'PNG/JPEG/GIF/WebP 的尺寸、指纹与 base64'],
+  'fs.readImage': ['读图片', 'PNG/JPEG/GIF/WebP 的尺寸、指纹与 base64；超过 1.5MB 自动生成缩放预览，原图不改'],
   'test.run': ['跑测试', '执行固定的构建/测试命令，拿真实退出码'],
   'shell.run': ['执行命令', '/bin/sh -c，按权限分层放行，可后台运行'],
   'job.list': ['后台作业列表', '列出仍在跑或已结束的后台命令'],

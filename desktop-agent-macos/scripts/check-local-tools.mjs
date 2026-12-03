@@ -18,7 +18,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { tmpdir, homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import zlib from 'node:zlib';
 
 import { PlanSchema, READ_ONLY_TOOLS } from '../out/shared/contracts.js';
 import { allowedToolsForPreset } from '../out/shared/protocol.js';
@@ -442,6 +443,50 @@ test('读图返回尺寸、指纹与 base64', async () => {
   assert.match(image.sha256, /^[a-f0-9]{64}$/);
   assert.ok(image.base64.length > 20);
   await assert.rejects(() => fsExtraTools.readImage(g, { path: 'README.md' }), /不支持的图片格式/);
+});
+
+/** 生成一张随机噪点 PNG：噪点几乎不可压缩，尺寸足够超过 1.5MB 上限。 */
+function noisePng(width, height) {
+  const rowBytes = width * 4 + 1;
+  const raw = Buffer.alloc(rowBytes * height);
+  const noise = randomBytes(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    raw[y * rowBytes] = 0;
+    noise.copy(raw, y * rowBytes + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body) >>> 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+test('超大图片自动生成缩放预览，不再因 1572864 bytes 上限失败', async () => {
+  const file = join(root, 'wallpaper.png');
+  writeFileSync(file, noisePng(1024, 1024));
+  const g = grant('read-only', ['fs.readImage']);
+  const image = await fsExtraTools.readImage(g, { path: 'wallpaper.png' });
+  assert.equal(image.resized, true);
+  assert.equal(image.mime, 'image/jpeg');
+  assert.ok(image.bytes > 1_572_864, '原图确实超过旧上限');
+  assert.ok(image.base64Bytes <= 1_572_864, '返回的预览图必须在上限以内');
+  assert.match(image.sha256, /^[a-f0-9]{64}$/);
+  assert.ok(image.width <= 1600 && image.height <= 1600, '预览按长边等比缩放');
+  assert.match(image.note, /原图未改动/);
 });
 
 // ---------------------------------------------------------------------------

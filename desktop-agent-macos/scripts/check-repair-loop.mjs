@@ -136,6 +136,127 @@ test('失败读取 + 成功写入与回读：辅助失败不阻塞收尾', () =>
   assert.equal(completion.auxiliaryFailures.length, 1);
 });
 
+test('非代码文件写入后用 fs.stat 拿到 sha256：算回读验证，不再反复开修复轮', () => {
+  // 真机 2026-12-03：模型写了 genius.html，随后用 fs.stat 拿到 sha256 与行数，
+  // 但验证只认 fs.readFile，于是同一项「没有任何成功验证」连开三轮。
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: 'genius.html', content: '<h1>天才</h1>' }, {
+      result: { path: 'genius.html', bytes: 16 }
+    }),
+    execStep('fs.stat', 'completed', { path: 'genius.html' }, {
+      result: { path: 'genius.html', bytes: 16, sha256: 'a'.repeat(64), lines: 1 }
+    })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.verified, true);
+  assert.equal(verification.reasons.some(reason => /不能算已验证/.test(reason)), false);
+  const completion = assessExecutionCompletion(results, verification);
+  assert.equal(completion.status, 'completed');
+  assert.equal(completion.blockingFailures.length, 0);
+});
+
+test('大文件 fs.stat 没有 sha256：不能冒充回读验证', () => {
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: 'big.bin', content: 'x' }, {
+      result: { path: 'big.bin', bytes: 999_999_999 }
+    }),
+    execStep('fs.stat', 'completed', { path: 'big.bin' }, {
+      result: { path: 'big.bin', bytes: 999_999_999 }
+    })
+  ];
+  assert.equal(verifyExecution(results).verified, false);
+});
+
+test('写完静态网页再用 open 打开本轮文件：算运行验证，不能反复开修复轮', () => {
+  // 真机 2026-12-03：第 1 轮已经写出 genius.html、open 打开并在浏览器里截图，
+  // 但 open 不在运行证据里，于是被判未验证、又开了一轮。
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: '/tmp/genius.html', content: '<h1>天才</h1>' }, {
+      result: { path: '/tmp/genius.html', bytes: 16 }
+    }),
+    execStep('shell.run', 'completed', { command: 'open /tmp/genius.html' }, {
+      result: { command: 'open /tmp/genius.html', exitCode: 0, stdout: '', stderr: '' }
+    })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.checks.run.status, 'passed');
+  assert.equal(verification.verified, true);
+});
+
+test('open 一个无关文件或网址：不能冒充本轮运行验证', () => {
+  const unrelated = [
+    execStep('fs.writeFile', 'completed', { path: '/tmp/genius.html', content: '<h1>x</h1>' }, {
+      result: { path: '/tmp/genius.html' }
+    }),
+    execStep('shell.run', 'completed', { command: 'open /tmp/other.html' }, {
+      result: { command: 'open /tmp/other.html', exitCode: 0, stdout: '', stderr: '' }
+    })
+  ];
+  assert.equal(verifyExecution(unrelated).verified, false);
+
+  const url = [
+    execStep('fs.writeFile', 'completed', { path: '/tmp/genius.html', content: '<h1>x</h1>' }, {
+      result: { path: '/tmp/genius.html' }
+    }),
+    execStep('shell.run', 'completed', { command: 'open https://example.com' }, {
+      result: { command: 'open https://example.com', exitCode: 0, stdout: '', stderr: '' }
+    })
+  ];
+  assert.equal(verifyExecution(url).verified, false);
+});
+
+test('写完文件后用 app.open 打开本轮交付物：同样算运行验证', () => {
+  // 真机 2026-12-03 第二次：模型没有走 shell 的 open，而是用 app.open 打开
+  // genius.html（exitCode=0、opened=true），仍被判未验证并进入第 2 轮。
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: '/tmp/genius.html', content: '<h1>天才</h1>' }, {
+      result: { path: '/tmp/genius.html', bytes: 16 }
+    }),
+    execStep('app.open', 'completed', { path: '/tmp/genius.html' }, {
+      result: { opened: true, target: 'path', path: '/tmp/genius.html', exitCode: 0 }
+    })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.checks.run.status, 'passed');
+  assert.equal(verification.verified, true);
+});
+
+test('open 后接 sleep/echo 的复合命令：主动作仍是打开交付物，算运行验证', () => {
+  // 真机 2026-12-03 第二次修复轮：`open "genius.html" && sleep 3 && echo opened`
+  // 被旧口径当成「不是 open」而漏判。
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: '/tmp/genius.html', content: '<h1>天才</h1>' }, {
+      result: { path: '/tmp/genius.html', bytes: 16 }
+    }),
+    execStep('shell.run', 'completed', {
+      command: 'open "/tmp/genius.html" && sleep 3 && echo opened'
+    }, {
+      result: { command: 'open "/tmp/genius.html" && sleep 3 && echo opened', exitCode: 0, stdout: 'opened\n', stderr: '' }
+    })
+  ];
+  assert.equal(verifyExecution(results).verified, true);
+});
+
+test('open 出现在复合命令末尾（ls && wc && open）：仍算打开交付物', () => {
+  // 真机 2026-12-03 第三次：`ls -l genius.html && wc -c genius.html && open genius.html`。
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: '/tmp/genius.html', content: '<h1>天才</h1>' }, {
+      result: { path: '/tmp/genius.html', bytes: 16 }
+    }),
+    execStep('shell.run', 'completed', {
+      command: 'ls -l /tmp/genius.html && wc -c /tmp/genius.html && open /tmp/genius.html'
+    }, {
+      result: {
+        command: 'ls -l /tmp/genius.html && wc -c /tmp/genius.html && open /tmp/genius.html',
+        exitCode: 0,
+        stdout: '16 /tmp/genius.html\n',
+        stderr: ''
+      }
+    })
+  ];
+  assert.equal(verifyExecution(results).verified, true);
+});
+
 test('截图/app.open 等辅助失败 + 已验证交付：不阻塞收尾', () => {
   const results = [
     execStep('fs.writeFile', 'completed', { path: 'hello.html', content: '<h1>hello</h1>' }, {
@@ -370,6 +491,45 @@ test('问题只是空白不同，不算新问题', () => {
     current: { facts: evidenceFacts(report()), issues: ['  测试未覆盖  校验失败分支  '] }
   });
   assert.equal(gate.open, false);
+});
+
+test('同一验证缺口重复：评审无新问题、验证结论不变，重写文件也不再开轮', () => {
+  // 真机 2026-12-03：每轮重写同一个 HTML，内容哈希不同 → 事实指纹变了 →
+  // 闸门误判为「有进展」；但评审问题与验证结论一字未变，于是第 4 轮又开了。
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['write:fs.writeFile:completed:aaaa', 'changed:/tmp/genius.html'],
+      issues: ['app.open 执行失败：app 与 path 必须给出且只给出一个', gap],
+      verification: 'PARTIAL'
+    },
+    current: {
+      facts: ['write:fs.writeFile:completed:bbbb', 'changed:/tmp/genius.html'],
+      issues: [gap],
+      verification: 'PARTIAL'
+    }
+  });
+  assert.equal(gate.open, false);
+  assert.equal(gate.newFacts, 1, '重写确实产生了新哈希，但新哈希不等于修复进展');
+  assert.match(gate.reason, /验证结论仍与上一轮相同/);
+  assert.match(gate.reason, /自动修复到此为止/);
+});
+
+test('验证结论真的变了：即使没有新评审问题也放行（验证从部分到通过）', () => {
+  const issue = '执行改了计划里没有的文件：/tmp/extra.html';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['write:fs.writeFile:completed:aaaa'],
+      issues: [issue],
+      verification: 'PARTIAL'
+    },
+    current: {
+      facts: ['write:fs.writeFile:completed:bbbb', 'check:run:passed'],
+      issues: [issue],
+      verification: 'PASSED'
+    }
+  });
+  assert.equal(gate.open, true);
 });
 
 // --- M3-2：空转分类要能点名「哪几条命令被重复交了」 ----------------------------------
