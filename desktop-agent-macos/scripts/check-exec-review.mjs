@@ -533,7 +533,7 @@ test('源码结构锁：处置回流必须在喂给统一决策之前发生', as
   const source = fs.readFileSync(new URL('../src/main/orchestrator.ts', import.meta.url), 'utf8');
   const hydrate = source.indexOf('applyReviewDispositions(');
   const emit = source.indexOf("type: 'review.ready'");
-  const decision = source.indexOf('blockingIssues:');
+  const decision = source.indexOf('await this.continueAfterReport(taskId, report, review)', emit);
   assert.ok(hydrate > 0 && emit > hydrate, '评审事件必须带回流后的 issueDetails');
-  assert.ok(decision > hydrate, '统一决策读到的必须是回流后的问题列表');
+  assert.ok(decision > emit, '统一决策必须在评审事件与处置回流之后发生');
 });

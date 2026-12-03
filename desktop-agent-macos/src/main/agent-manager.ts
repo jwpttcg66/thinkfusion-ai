@@ -1,8 +1,7 @@
 import { app, utilityProcess, type UtilityProcess } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
-import type { AgentEvent, AgentPlan, ExecutionReport, TaskGrant } from '../shared/contracts';
-import { ExecutionReportSchema } from '../shared/schemas';
+import type { AgentEvent, TaskGrant } from '../shared/contracts';
 import { searchInBrowser } from './browser-search';
 import { mainCapabilities, type BrowserSearchOutcome } from './capabilities';
 import { disabledCapabilities } from './capability-state';
@@ -10,15 +9,24 @@ import type { CliAgentConfig, TerminalDataEvent } from '../shared/cli-agents';
 import { reconcileTerminalAuditFiles } from './terminal-audit-reconcile';
 import { cliAgentSnapshot } from './cli-agents';
 
-interface PendingRun {
-  resolve: (report: ExecutionReport) => void;
+interface PendingTool {
+  taskId: string;
+  resolve: (result: {
+    ok: boolean;
+    status?: string;
+    result?: unknown;
+    verified?: boolean;
+    error?: string;
+    errorCode?: string;
+    durationMs?: number;
+  }) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
 }
 
 let child: UtilityProcess | null = null;
 let sendToUi: ((event: AgentEvent) => void) | null = null;
-const pendingRuns = new Map<string, PendingRun>();
+const pendingTools = new Map<string, PendingTool>();
 
 /** 取消请求的回执等待者：Runtime 确认收到后才允许界面写「已停止」。 */
 interface CancelWaiter {
@@ -76,6 +84,17 @@ function clearTaskApprovals(taskId: string) {
 
 export function setAgentEventSink(sink: (event: AgentEvent) => void) {
   sendToUi = sink;
+}
+
+/**
+ * 新一轮/恢复开始时清掉上一轮的取消标记。
+ *
+ * 暂停走的是 `task.cancel`，Runtime 会把 taskId 记成「已取消」；如果不在恢复
+ * 前清掉，同一任务恢复后的第一次工具调用会被直接拒绝。
+ */
+export function resetTaskCancellation(taskId: string): void {
+  if (!child) return;
+  child.postMessage({ type: 'task.reset', taskId });
 }
 
 /**
@@ -203,16 +222,21 @@ export function startAgentProcess() {
       return;
     }
 
-    if (typed.type === 'task.report') {
-      const parsed = ExecutionReportSchema.safeParse(typed.report);
-      const pending = pendingRuns.get(String(typed.taskId));
-      // 报告到了，这一轮就不会再有步骤要点头；记住的「别再问」也要清掉。
-      clearTaskApprovals(String(typed.taskId));
+    if (typed.type === 'tool.result') {
+      const requestId = String(typed.requestId ?? '');
+      const pending = pendingTools.get(requestId);
       if (!pending) return;
-      pendingRuns.delete(String(typed.taskId));
+      pendingTools.delete(requestId);
       clearTimeout(pending.timer);
-      if (parsed.success) pending.resolve(parsed.data as ExecutionReport);
-      else pending.reject(new Error(`Runtime 返回的执行报告无效：${parsed.error.message}`));
+      pending.resolve({
+        ok: typed.ok === true,
+        ...(typeof typed.status === 'string' ? { status: typed.status } : {}),
+        ...(typed.result !== undefined ? { result: typed.result } : {}),
+        ...(typed.verified === true ? { verified: true } : {}),
+        ...(typeof typed.error === 'string' ? { error: typed.error } : {}),
+        ...(typeof typed.errorCode === 'string' ? { errorCode: typed.errorCode } : {}),
+        ...(typeof typed.durationMs === 'number' ? { durationMs: typed.durationMs } : {})
+      });
       return;
     }
 
@@ -344,76 +368,71 @@ export function startAgentProcess() {
 
   child.on('exit', code => {
     child = null;
-    for (const [taskId, pending] of pendingRuns) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error(`Agent Runtime 异常退出（code ${code ?? 'unknown'}），任务 ${taskId} 状态未知，需人工对账`));
-      pendingRuns.delete(taskId);
-      clearTaskApprovals(taskId);
-    }
+    for (const taskId of pendingSteps.keys()) clearTaskApprovals(taskId.split(':')[0]);
     // 终端请求也在等一个再也不会来的回包；一并按失败收尾。
     for (const [requestId, waiter] of terminalWaiters) {
       clearTimeout(waiter.timer);
       waiter.reject(new Error('Agent Runtime 已退出，终端不可用'));
       terminalWaiters.delete(requestId);
     }
-    // 没有 pendingRun 的等待（理论上不该有）也一并清掉，避免下一次执行复用脏状态。
+    for (const [requestId, pending] of pendingTools) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error(`Agent Runtime 异常退出（code ${code ?? 'unknown'}），工具调用 ${requestId} 结果未知`));
+      pendingTools.delete(requestId);
+    }
     pendingSteps.clear();
     remembered.clear();
   });
 }
 
 /**
- * Hand a validated plan to the runtime and wait for its structured report.
- * The runtime re-validates both plan and grant; this function never trusts its
- * own inputs, it only transports them.
- *
- * `roundId` and `planId` travel with the request because the runtime has to
- * echo them back: the report is rejected unless it can be attributed to the
- * exact plan that was approved, and a report with empty ids cannot be.
+ * 执行一次已授权工具：只把单个工具、业务参数、授权和身份交给 Runtime。
  */
-export function runPlan(
-  plan: AgentPlan,
-  grant: TaskGrant,
-  dbPath: string,
-  timeoutMs: number,
-  ids: { roundId: string; planId: string; conversationId?: string },
-  /** 检查点续跑：本轮不重做的步骤（主进程已核对过上轮报告）。 */
-  options?: { reusedSteps?: Array<{ stepId: string; checkpointId?: string; executedAt: number }> }
-): Promise<ExecutionReport> {
+export function runTool(input: {
+  taskId: string;
+  runId: string;
+  roundId: string;
+  callId: string;
+  tool: string;
+  args: Record<string, unknown>;
+  grant: TaskGrant;
+  dbPath: string;
+  timeoutMs?: number;
+  conversationId?: string;
+}): Promise<{
+  ok: boolean;
+  status?: string;
+  result?: unknown;
+  verified?: boolean;
+  error?: string;
+  errorCode?: string;
+  durationMs?: number;
+}> {
   if (!child) startAgentProcess();
   if (!child) return Promise.reject(new Error('Agent Runtime 启动失败'));
-
-  const taskId = grant.taskId;
-  if (pendingRuns.has(taskId)) return Promise.reject(new Error('同一任务已有执行中的计划'));
-
-  return new Promise<ExecutionReport>((resolve, reject) => {
+  const requestId = `tool-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      if (!pendingRuns.has(taskId)) return;
-      // 超时不能只「停止等待」：Runtime 里的进程还在跑，外部 CLI 可能正在改
-      // 文件。先让 Runtime 真的取消，再拒绝这一轮。
-      child?.postMessage({ type: 'task.cancel', taskId });
-      pendingRuns.delete(taskId);
-      clearTaskApprovals(taskId);
-      reject(new Error('Runtime 执行超时：已取消本轮并终止外部进程'));
-    }, timeoutMs);
-
-    pendingRuns.set(taskId, { resolve, reject, timer });
+      if (!pendingTools.has(requestId)) return;
+      pendingTools.delete(requestId);
+      reject(new Error('单次工具执行超时：已请求取消本轮'));
+      child?.postMessage({ type: 'task.cancel', taskId: input.taskId });
+    }, Math.max(1000, input.timeoutMs ?? 600_000));
+    pendingTools.set(requestId, { taskId: input.taskId, resolve, reject, timer });
     child?.postMessage({
-      type: 'task.run',
-      taskId,
-      roundId: ids.roundId,
-      planId: ids.planId,
-      plan,
-      grant,
-      dbPath,
-      ...(ids.conversationId ? { conversationId: ids.conversationId } : {}),
-      // 开关只对这次执行生效；运行中的计划不会被中途改掉。
+      type: 'tool.run',
+      taskId: input.taskId,
+      runId: input.runId,
+      roundId: input.roundId,
+      callId: input.callId,
+      tool: input.tool,
+      args: input.args,
+      grant: input.grant,
+      dbPath: input.dbPath,
+      requestId,
+      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       disabledCapabilities: disabledCapabilities(),
-      // CLI 配置同样只对这次执行生效；Runtime 读不到 userData。
-      cliAgents: cliAgentsProvider(),
-      ...(options?.reusedSteps && options.reusedSteps.length > 0
-        ? { reusedSteps: options.reusedSteps }
-        : {})
+      cliAgents: cliAgentsProvider()
     });
   });
 }
@@ -429,7 +448,10 @@ export async function cancelPlan(
   waitMs = 5000
 ): Promise<{ sent: boolean; confirmed: boolean }> {
   const runner = child;
-  if (!runner || !pendingRuns.has(taskId)) return { sent: false, confirmed: false };
+  const hasPendingTool = [...pendingTools.values()].some(item => item.taskId === taskId);
+  if (!runner || !hasPendingTool) {
+    return { sent: false, confirmed: false };
+  }
   const confirmed = await new Promise<boolean>(resolve => {
     const waiter: CancelWaiter = {
       resolve,

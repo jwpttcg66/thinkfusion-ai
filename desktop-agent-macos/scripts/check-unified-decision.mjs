@@ -183,9 +183,13 @@ test('守卫：needsFix 取的是处置后的值，事件里仍留评审原文�
 });
 
 test('守卫：取消在评审结论之前收口，用户意图不被修复轮覆盖', () => {
-  const cancelAt = orch.indexOf("if (report.status === 'cancelled')");
-  const decidedAt = orch.indexOf('await this.continueAfterReport(task.taskId, report, review)');
-  assert.ok(cancelAt > 0 && decidedAt > cancelAt, '取消必须先于统一决策落点，否则评审结论能把已取消的任务再开一轮');
+  const cancelAt = orch.indexOf('if (afterReview === \'paused\' || this.taskIsStopping(afterReview))');
+  const decidedAt = orch.indexOf('await this.continueAfterReport(taskId, report, review)');
+  assert.ok(cancelAt > 0 && decidedAt > cancelAt, '暂停/取消必须先于统一决策落点，否则评审结论能把已取消的任务再开一轮');
+  assert.ok(
+    orch.indexOf('if (TERMINAL.includes(this.tasks.get(taskId).status)) return;') < decidedAt,
+    '终态任务在评审前就要收口'
+  );
 });
 
 test('守卫：修复轮的自动采纳只并未处置项，并说明跳过了几条', () => {

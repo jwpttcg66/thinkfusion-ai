@@ -20,8 +20,15 @@ test('普通正文中的旧协议不触发工具或解析回退',async()=>{
  const text='正文：{"protocol":"desktop-agent/v1","type":"plan","steps":[{"tool":"shell.run"}]}';
  const answer=await runNativeProviderSession(basicSession(),async()=>({text,calls:[]}));assert.equal(answer,text);
 });
-test('未登记工具不能派发给 execute 回调',async()=>{
- await assert.rejects(runNativeProviderSession(basicSession(),async()=>({text:'',calls:[{id:'x',name:'unknown',args:{}}]})),/未登记/);
+test('未登记工具统一交给网关拒绝，不绕过执行入口',async()=>{
+ let turns=0,executed=0;
+ const answer=await runNativeProviderSession(basicSession({execute:async()=>{executed+=1;return {error:'未登记的原生工具：unknown',errorCode:'TOOL_NOT_REGISTERED'};}}),async(history)=>{
+  turns+=1;
+  if(turns===1)return {text:'',calls:[{id:'x',name:'unknown',args:{}}]};
+  assert.match(history.at(-1).content,/未登记/);
+  return {text:'改用已登记工具',calls:[]};
+ });
+ assert.equal(answer,'改用已登记工具');assert.equal(executed,1);assert.equal(turns,2);
 });
 test('取消后不再调用源，源失败只结算一次不要求修协议',async()=>{
  const controller=new AbortController();controller.abort();
@@ -29,4 +36,22 @@ test('取消后不再调用源，源失败只结算一次不要求修协议',asy
  let finished=0;
  await assert.rejects(runNativeProviderSession(basicSession({modelFinished(id,usage,error){finished++;assert.match(error,/源失败/);}}),async()=>{throw Error('源失败');}),/源失败/);
  assert.equal(finished,1);
+});
+test('非法 JSON 参数把真实原因交给网关，不重新要求模型写协议',async()=>{
+ let turns=0;
+ let observed='';
+ const answer=await runNativeProviderSession(basicSession({
+  execute:async(_name,_args,_id,argumentError)=>{
+   observed=argumentError??'';
+   return {error:`工具参数不是合法 JSON：${observed}`,errorCode:'TOOL_ARGS_INVALID'};
+  }
+ }),async(history)=>{
+  turns+=1;
+  if(turns===1)return {text:'',calls:[{id:'x',name:'fs_writeFile',args:{},argumentError:'Unexpected end of JSON input'}]};
+  assert.match(history.at(-1).content,/不是合法 JSON/);
+  return {text:'参数错误已收到',calls:[]};
+ });
+ assert.equal(answer,'参数错误已收到');
+ assert.match(observed,/Unexpected end/);
+ assert.equal(turns,2);
 });

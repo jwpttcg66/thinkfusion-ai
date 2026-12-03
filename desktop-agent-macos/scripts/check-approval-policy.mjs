@@ -54,9 +54,10 @@ test('需要人批准的档位，缺 L2 仍只是提醒一起看，不改变门�
   assert.equal(planApprovalGate('danger-full-access', false).decompositionNote, '');
 });
 
-test('编排器不得再拿 NEEDS_ANALYSIS 推翻完全权限', () => {
+test('原生主链不再用整份计划审批门禁推翻用户权限', () => {
   const source = readFileSync(new URL('../src/main/orchestrator.ts', import.meta.url), 'utf8');
-  assert.match(source, /planApprovalGate\(task\.permissionPreset, decomposition\.needsAnalysis\)/);
+  assert.doesNotMatch(source, /planApprovalGate\(task\.permissionPreset, decomposition\.needsAnalysis\)/, '整份计划审批门禁仍在决定权限');
+  assert.match(source, /stepApproval: this\.deps\.stepApproval\?\.\(\) \?\? approvalPolicyFor\(input\.permissionPreset\)\.stepApproval/, '原生轮次必须把逐次审批粒度写进 TaskGrant');
   assert.doesNotMatch(source, /autoApprovePlan\s*&&\s*!decomposition\.needsAnalysis/);
   assert.doesNotMatch(source, /改为等待人工确认/);
 });

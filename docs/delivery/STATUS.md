@@ -36,12 +36,21 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 
 ## 当前能力
 
-2026-12-03 单次工具循环硬替换：**DESIGN / PLANNED，尚未 IMPLEMENTED**。
-用户裁决禁止模型编写整份执行/审核控制协议，旧生成/解析/修复/批量执行链必须删除，无生产 fallback。
-当前按最新要求先完成架构书、强制标准、TL-00～TL-12 任务书、验收清单和 ADR-0019。
-用户后续要求将原生 schema/循环/Provider 接口草稿也合入，供另开分支接续；草稿标 DRAFT，未接生产主入口、Runtime 或 CLI。
-草稿类型/纯回归通过不代表真实工具能力已验证；旧执行链尚未替换，不能标记新标准已完全符合。
-见 [草稿接续说明](../architecture/TOOL-LOOP-DRAFT-HANDOFF.md)。
+2026-12-03 单次工具循环硬替换：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机）**。
+旧 `task.run`、整份计划执行、正文协议解析/修复、批量步骤派发和旧报告解析入口已从生产源码、
+构建产物与 IPC 删除，无运行 fallback；执行只走原生工具调用 → `ToolGateway` →
+Runtime 单次 `tool.run` → 真实结果回源。模型不再生成执行/审核控制协议，只输出正文与登记工具调用。
+每个源保留自己的适配器与会话，CLI 私有 MCP 桥只暴露已授权工具；工具结果从网关统一进入报告。
+真机固定 `cli:qoder` 1.1.105，单模型、完全权限全新验证：
+实施任务 `d71bdc79-2402-42c9-8944-13dbbc5aae1d` 真实改 `src/value.js`，编译/运行/测试/诊断
+四项退出码 0，交付路径可见；只读任务 `6839d199-91d2-4662-9e51-908a09b7775e` 将工作区内绝对路径
+归一化为 `README.md` 后成功，零写盘；修复任务 `a3c15319-ab33-421b-a9ee-e86739ddc5b4`
+同错无新证据时只开 1 轮修复即停，共 2 轮，不再无限重复。
+同时修复 `; echo "EXIT=$?"` 掩盖真实退出码、后台命令无退出码被误判通过、tool_loop 事件缺
+`participantId`、会话忙时下一轮丢失等缺陷。全量 `verify` 1095/1095，`runtime-30`、
+工程恢复 31 文件、工具网关/修复轮/原生执行定向回归均通过。
+本任务只验证 Qoder CLI 原生工具链；Claude 与其他源的原生工具循环未在本轮真机验证，07 未做。
+见 [原生工具链验收](verification/reports/tool-loop-hard-replacement-20261203/README.md)。
 详见 [最终架构书](../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md)、
 [强制标准](../spec/MODEL-TOOL-INTERACTION-STANDARD.md)、
 [实施任务书](plans/active/TOOL-LOOP-HARD-REPLACEMENT.md)、

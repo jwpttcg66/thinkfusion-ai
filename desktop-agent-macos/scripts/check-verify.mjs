@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifyExecution, hasGenuineDelivery } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
-import { planEvidenceKinds } from '../out-test/shared/verification-evidence.js';
+import { planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
 
 const report = (verification) => ({ verification });
 const checks = (over = {}) => ({
@@ -38,6 +38,48 @@ test('改了文件 + 成功的测试：算已验证', () => {
   assert.equal(outcome.checks.tests.status, 'passed');
   assert.equal(outcome.checks.tests.exitCode, 0);
   assert.equal(outcome.checks.compile.status, 'skipped');
+});
+
+test('命令末尾 echo 回显真实退出码时，不能用外壳的 0 判通过', () => {
+  const failed = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: '1 test failed\nEXIT=1\n' }, { command: 'npm test 2>&1; echo "EXIT=$?"' })
+  ]);
+  assert.equal(failed.checks.tests.status, 'failed');
+  assert.equal(failed.checks.tests.exitCode, 1);
+  assert.match(failed.checks.tests.detail ?? '', /真实退出码 1/);
+
+  const passed = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok\nEXIT=0\n' }, { command: 'npm test 2>&1; echo "EXIT=$?"' })
+  ]);
+  assert.equal(passed.checks.tests.status, 'passed');
+  assert.equal(passed.checks.tests.exitCode, 0);
+});
+
+test('检测到回显退出码但读不到值时，不按通过处理', () => {
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'no marker here\n' }, { command: 'npm test; echo "EXIT=$?"' })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.match(outcome.checks.tests.detail ?? '', /没有读到真实值/);
+});
+
+test('用户原话决定必需检查类别：只要求测试时不再追要编译/运行/诊断', () => {
+  assert.deepEqual(requestedEvidenceKinds('改完 value.js 后执行 npm test 验证通过'), ['tests']);
+  assert.deepEqual(
+    requestedEvidenceKinds('编译并运行程序，再跑单元测试').sort(),
+    ['compile', 'run', 'tests']
+  );
+  assert.deepEqual(requestedEvidenceKinds('只改文本，不用测试'), []);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'value.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'value test passed' }, { command: 'npm test' })
+  ], { plannedKinds: requestedEvidenceKinds('改完执行 npm test') });
+  assert.equal(outcome.verified, true);
+  assert.equal(outcome.fullyVerified, true, '用户只要求测试时，测试通过就是完整验证');
+  assert.deepEqual(outcome.reasons.filter(reason => reason.includes('未齐全')), []);
 });
 
 test('编译与测试分开记：typecheck 归 compile，npm test 归 tests', () => {

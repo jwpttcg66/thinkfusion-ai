@@ -248,8 +248,19 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if(!message)throw new Error('源没有返回原生消息');
     const usage=this.usageOf(data.usage?.prompt_tokens,data.usage?.completion_tokens,model,this.cacheOf(data.usage));
     this.record(usage,model);
-    const calls=(message.tool_calls ?? []).map(call=>({id:call.id,name:call.function.name,args:JSON.parse(call.function.arguments)}));
-    return {text:message.content ?? '',reasoning:message.reasoning_content,calls,usage,modelId:model,rawAssistant:{role:'assistant',content:message.content ?? '',...(message.reasoning_content?{reasoning_content:message.reasoning_content}:{}),...(calls.length?{tool_calls:calls.map(call=>({id:call.id,type:'function' as const,function:{name:call.name,arguments:JSON.stringify(call.args)}}))}:{})}};
+    const calls=(message.tool_calls ?? []).map(call=>{
+      try {
+        return {id:call.id,name:call.function.name,args:JSON.parse(call.function.arguments) as unknown};
+      } catch (error) {
+        return {
+          id:call.id,
+          name:call.function.name,
+          args:{},
+          argumentError:error instanceof Error?error.message:String(error)
+        };
+      }
+    });
+    return {text:message.content ?? '',reasoning:message.reasoning_content,calls,usage,modelId:model,rawAssistant:{role:'assistant',content:message.content ?? '',...(message.reasoning_content?{reasoning_content:message.reasoning_content}:{}),...(calls.length?{tool_calls:(message.tool_calls ?? []).map(call=>({id:call.id,type:'function' as const,function:{name:call.function.name,arguments:call.function.arguments}}))}:{})}};
   }
 
   async *stream(request: ModelRequest, signal?: AbortSignal): AsyncGenerator<string> {

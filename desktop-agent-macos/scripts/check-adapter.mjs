@@ -26,7 +26,7 @@ const { PageBrowserAdapter } = await import(
 const { DEEPSEEK_HOSTS, DEEPSEEK_SELECTORS, isAllowedDeepSeekUrl } = await import(
   path.join(root, 'out/adapter/main/adapters/providers/deepseek.js')
 );
-const { buildInitialPrompt, parseAnswer, stripEcho, containsEcho } = await import(path.join(root, 'out/adapter/shared/protocol.js'));
+const { stripEcho, containsEcho } = await import(path.join(root, 'out/adapter/shared/protocol.js'));
 const { looksLikePlaceholder } = await import(path.join(root, 'out/adapter/shared/text.js'));
 
 // ---------------------------------------------------------------------------
@@ -455,29 +455,6 @@ test('the echoed prompt is stripped out of the captured answer', async () => {
 // ---------------------------------------------------------------------------
 // The hazard the echo check exists for
 // ---------------------------------------------------------------------------
-
-test('a prompt echoed back is not mistaken for a live protocol message', () => {
-  const taskId = 'task-1';
-  const roundId = 'round-1';
-  const prompt = buildInitialPrompt({
-    prompt: '整理项目结构',
-    taskId,
-    roundId,
-    permissionPreset: 'workspace-write',
-    workspaceRoot: '/tmp/ws',
-    allowedTools: ['fs.list', 'fs.readFile', 'fs.mkdir', 'fs.writeFile'],
-    maxSteps: 30
-  });
-
-  // The prompt itself contains a clarification sample and a completion sample,
-  // both with the real ids. Fed back unmodified they are two distinct protocol
-  // messages, so the answer is rejected as self-contradictory — the loop dies
-  // with "回答中包含 2 个互相冲突的协议消息" on a prompt the page merely echoed.
-  assert.equal(parseAnswer(prompt, { taskId, roundId }).kind, 'conflict');
-
-  // With the echo removed, the same text yields nothing to act on.
-  assert.equal(parseAnswer(prompt, { taskId, roundId }, { ignoreEcho: prompt }).kind, 'none');
-});
 
 test('stripEcho cuts the echoed region and keeps the answer intact', () => {
   const prompt = [

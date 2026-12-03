@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { produceExecutionEvidence, ExecutionEvidenceError } from '../out-test/main/evidence-pack/execution-producer.js';
-import { buildClaimVerificationPlan, verifyClaim } from '../out-test/main/evidence-pack/claim-verification.js';
+import { buildClaimVerificationRun, verifyClaim } from '../out-test/main/evidence-pack/claim-verification.js';
 import { planRuntimeClaimVerifications, executeClaimVerificationTasks } from '../out-test/main/evidence-pack/claim-verification-planner.js';
 import { EvidencePackStore } from '../out-test/main/evidence-pack/store.js';
 import { mapPackToDebateEvidence } from '../out-test/main/evidence-pack/mapping.js';
@@ -163,8 +163,8 @@ test('重复生产同一条执行：幂等复用同一 Pack', () => {
   }
 });
 
-test('Claim 验证计划：只允许 test.run 固定命令，受 TaskGrant 约束', () => {
-  const built = buildClaimVerificationPlan({
+test('Claim 验证任务：只允许 test.run 固定命令，受 TaskGrant 约束', () => {
+  const built = buildClaimVerificationRun({
     debateId: 'debate-exec',
     roundIndex: 1,
     claimId: 'c1',
@@ -173,15 +173,14 @@ test('Claim 验证计划：只允许 test.run 固定命令，受 TaskGrant 约�
     rootDir: '/tmp/repo',
     repoCommit: commit
   }, 1000);
-  assert.equal(built.plan.steps[0].tool, 'test.run');
-  assert.deepEqual(built.plan.steps[0].args, { command: 'npm test' });
+  assert.deepEqual(built.args, { command: 'npm test' });
   assert.equal(built.grant.allowedTools.length, 1);
   assert.equal(built.grant.allowedTools[0], 'test.run');
   assert.equal(built.grant.permissionPreset, 'workspace-write');
   assert.equal(built.grant.approvalPolicy, 'ask');
   assert.equal(built.grant.maxSteps, 1);
   assert.throws(
-    () => buildClaimVerificationPlan({
+    () => buildClaimVerificationRun({
       debateId: 'd', roundIndex: 0, claimId: 'c1', assertionId: 'a1',
       testCommand: 'rm -rf /', rootDir: '/tmp/repo', repoCommit: commit
     }),
@@ -189,7 +188,7 @@ test('Claim 验证计划：只允许 test.run 固定命令，受 TaskGrant 约�
   );
 });
 
-test('verifyClaim：真实报告 → attestation；runPlan 失败不生产证据', async () => {
+test('verifyClaim：真实工具结果 → attestation；runTool 失败不生产证据', async () => {
   const h = setup();
   try {
     let called = null;
@@ -203,14 +202,16 @@ test('verifyClaim：真实报告 → attestation；runPlan 失败不生产证据
       repoCommit: commit
     }, {
       store: h.store,
-      runPlan: async (plan, grant, roundId, planId) => {
-        called = { plan, grant, roundId, planId };
-        return report({ status: 'passed', exitCode: 0, command: 'npm test', detail: 'ok' });
+      runTool: async input => {
+        called = input;
+        return { ok: true, result: { exitCode: 0, stdout: 'ok' }, verified: true, durationMs: 5 };
       },
       now: () => 2000
     });
     assert.ok(called);
-    assert.equal(called.plan.taskId, called.grant.taskId);
+    assert.equal(called.taskId, called.grant.taskId);
+    assert.equal(called.tool, 'test.run');
+    assert.deepEqual(called.args, { command: 'npm test' });
     assert.equal(result.attestation.claimId, 'c1');
     assert.equal(result.attestation.assertion, 'passed');
     assert.ok(h.store.get(result.packId));
@@ -221,7 +222,7 @@ test('verifyClaim：真实报告 → attestation；runPlan 失败不生产证据
         testCommand: 'npm test', rootDir: h.root, repoCommit: commit
       }, {
         store: h.store,
-        runPlan: async () => { throw new Error('审批被拒绝'); }
+        runTool: async () => { throw new Error('审批被拒绝'); }
       }),
       /审批被拒绝/
     );
@@ -314,7 +315,7 @@ test('验证规划：模型来源被拒绝，执行失败不阻止其他 Claim',
     assert.equal(tasks.length, 1);
     const executed = await executeClaimVerificationTasks(tasks, {
       store: h.store,
-      runPlan: async () => report({ status: 'passed', exitCode: 0, command: 'npm test', detail: 'ok' }),
+      runTool: async () => ({ ok: true, result: { exitCode: 0, stdout: 'ok' }, verified: true, durationMs: 5 }),
       now: () => 3000
     });
     assert.equal(executed.length, 1);

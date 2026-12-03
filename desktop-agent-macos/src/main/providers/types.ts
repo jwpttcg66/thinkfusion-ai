@@ -57,7 +57,7 @@ export interface ProviderCapabilities {
 }
 
 /** Agentic Search 的工具调用能力；与旧的 boolean toolCalling 分开，避免同名冲突。 */
-export type ProviderToolCallingMode = 'native' | 'json_protocol' | 'web_only';
+export type ProviderToolCallingMode = 'native' | 'web_only';
 export type ProviderCapabilityStatus = 'verified' | 'unsupported' | 'unknown';
 
 export interface ProviderToolCapabilities {

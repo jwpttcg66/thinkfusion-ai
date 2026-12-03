@@ -73,7 +73,11 @@ test('任务记录了模型成员但重建失败时，不得退回网页 adapter
   assert.throws(() => orch.adapterFor(task.taskId), /Planner 不可用|无法重建/);
 });
 test('等待态暂停后继续：回到原状态，不重开一轮', async () => {
-  const task = tasks.create({ prompt: '等待补充的任务', permissionPreset: 'workspace-write' });
+  const task = tasks.create({
+    prompt: '等待补充的任务',
+    permissionPreset: 'workspace-write',
+    executionEngine: 'single-tool-loop/v1'
+  });
   tasks.transition(task.taskId, 'planning');
   tasks.transition(task.taskId, 'awaiting_clarification');
   const roundsBefore = tasks.listRounds(task.taskId).length;
@@ -89,7 +93,12 @@ test('等待态暂停后继续：回到原状态，不重开一轮', async () =>
 });
 
 test('检查点 stale：继续失败，任务保持 interrupted', async () => {
-  const task = tasks.create({ prompt: '中断任务', permissionPreset: 'workspace-write' });
+  const task = tasks.create({
+    prompt: '中断任务',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
   tasks.transition(task.taskId, 'planning');
   tasks.transition(task.taskId, 'interrupted');
   const orch = orchestrator({
@@ -105,41 +114,13 @@ test('检查点 stale：继续失败，任务保持 interrupted', async () => {
   ));
 });
 
-test('恢复时目标版本过期：不进 planning，停在 blocked 且记 actedOnReplan', async () => {
-  const task = tasks.create({ prompt: 'P0-2 重规划门禁', permissionPreset: 'workspace-write' });
-  tasks.transition(task.taskId, 'planning');
-  tasks.transition(task.taskId, 'interrupted');
-  // 契约事件把当前目标抬到 v2，任务记录仍是 v1；P0-1 之前两侧同源判不出来。
-  store.appendEvent({
-    type: 'goal.contract.updated', at: Date.now(), taskId: task.taskId,
-    contract: { goalVersion: 2, goalId: task.goalId, criteria: [] }
-  });
-  const roundsBefore = tasks.listRounds(task.taskId).length;
-  const orch = orchestrator();
-
-  await orch.resume(task.taskId);
-
-  assert.equal(tasks.get(task.taskId).status, 'blocked');
-  assert.equal(tasks.listRounds(task.taskId).length, roundsBefore);
-  const consistency = events.filter(event =>
-    event.type === 'version.consistency' && event.taskId === task.taskId
-  ).at(-1);
-  assert.equal(consistency?.actedOnReplan, true);
-  assert.ok(consistency?.requiresReplan);
-  // M3-1：恢复门禁也走同一个判定出口。这条路径的结论本来就是「外部阻塞」
-  // （任务确实转成了 blocked），以前事件写 WAIT_USER、状态转 blocked，两处各说各话。
-  const resumeDecision = events.find(event => event.type === 'cycle.decision.created'
-    && event.taskId === task.taskId);
-  assert.equal(resumeDecision?.decisionType, 'BLOCKED');
-  assert.equal(resumeDecision?.nextAction, 'stop_and_wait');
-  assert.equal(resumeDecision?.requiresUser, true);
-  assert.match(resumeDecision?.reason ?? '', /旧目标计划未执行/);
-  assert.deepEqual(resumeDecision?.evidenceRefs, ['version.consistency']);
-  assert.match(tasks.get(task.taskId).error ?? '', /旧目标计划未执行/);
-});
-
 test('并发恢复保护：同一任务第二次继续被拒绝', async () => {
-  const task = tasks.create({ prompt: '并发恢复', permissionPreset: 'workspace-write' });
+  const task = tasks.create({
+    prompt: '并发恢复',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
   tasks.transition(task.taskId, 'planning');
   tasks.transition(task.taskId, 'interrupted');
 
@@ -161,72 +142,9 @@ test('并发恢复保护：同一任务第二次继续被拒绝', async () => {
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-test('Engineering Provider 规划：ContextManager 的 system/context 传给适配器', async () => {
-  const task = tasks.create({ prompt: '工程规划上下文', permissionPreset: 'workspace-write' });
-  const captured = [];
-  const adapter = {
-    siteLabel: 'cloud',
-    concurrent: true,
-    contextMeta: { providerId: 'cloud', modelId: 'm' },
-    getStatus: async () => ({ pageReady: true }),
-    sendMessage: async () => ({ submitted: true, snapshotBefore: {}, method: 'provider', signals: [], waitedMs: 0 }),
-    waitForAnswer: async () => 'ok',
-    newConversation: async () => ({ ok: true, method: 'provider' }),
-    cancelWait: () => {},
-    withContext: context => {
-      captured.push(context);
-      return adapter;
-    }
-  };
-  const orch = orchestrator({
-    adapter: () => adapter,
-    contextManager: {
-      prepare: async input => ({
-        context: {
-          contextId: 'ctx-test', owner: input.owner, runId: input.runId,
-          includedEventIds: [], retainedEventIds: [], evidenceRefs: [],
-          estimatedTokens: 1, contextWindow: null, compactionStatus: 'not-needed'
-        },
-        question: input.question,
-        contextLines: ['[摘要] 前序执行'],
-        systemLines: ['[Memory] 约束 A']
-      }),
-      finalize: async () => {},
-      recover: async () => null
-    }
-  });
-  const prompt = '用户原话 + 计划契约';
-  const wrapped = await orch.adapterWithContext(task.taskId, prompt);
-  assert.equal(wrapped, adapter);
-  assert.deepEqual(captured[0], {
-    system: ['[Memory] 约束 A'],
-    context: ['[摘要] 前序执行']
-  });
-});
-
-test('Web 适配器没有 withContext：不注入任何上下文', async () => {
-  const task = tasks.create({ prompt: '网页规划', permissionPreset: 'read-only' });
-  const adapter = {
-    siteLabel: 'web',
-    getStatus: async () => ({ pageReady: true }),
-    sendMessage: async () => ({ submitted: true, snapshotBefore: {}, method: 'page', signals: [], waitedMs: 0 }),
-    waitForAnswer: async () => 'ok',
-    newConversation: async () => ({ ok: true, method: 'page' }),
-    cancelWait: () => {}
-  };
-  let prepared = 0;
-  const orch = orchestrator({
-    adapter: () => adapter,
-    contextManager: {
-      prepare: async () => { prepared += 1; throw new Error('不应调用'); },
-      finalize: async () => {},
-      recover: async () => null
-    }
-  });
-  const wrapped = await orch.adapterWithContext(task.taskId, '原话');
-  assert.equal(wrapped, adapter);
-  assert.equal(prepared, 0);
-});
+// 旧 `adapterWithContext` 的两条用例随「整份计划 + ContextManager 注入提示」
+// 一起退役。原生会话把历史与真实工具结果直接交给 runToolSession；同源、历史、
+// session 连续性的替代覆盖见 check-native-task-production.mjs。
 
 // --- M2-2 检查点续跑 -------------------------------------------------------
 
@@ -297,137 +215,8 @@ function recoveredRecovery(ledger, journal) {
   };
 }
 
-/** Runtime 替身：记录下发内容，返回「复用步 skipped + 待执行步 completed」的报告。 */
-function runPlanSpy(build) {
-  const calls = [];
-  const fn = async (plan, grant, dbPath, timeoutMs, meta, options) => {
-    calls.push({ plan, grant, meta, options });
-    return build(plan, meta, options);
-  };
-  return { calls, fn };
-}
-
-function continuedReport(plan, meta, options) {
-  const reused = options?.reusedSteps ?? [];
-  return {
-    protocol: 'desktop-agent/v1', type: 'execution_report', taskId: plan.taskId,
-    roundId: meta.roundId, planId: meta.planId, status: 'completed', nextAction: 'complete',
-    errors: [], createdAt: Date.now(),
-    results: [
-      ...reused.map(item => ({
-        stepId: item.stepId, tool: 'fs.writeFile', status: 'skipped', verified: false, durationMs: 0,
-        args: { path: 'note.txt' },
-        reusedFrom: { checkpointId: item.checkpointId ?? '', executedAt: item.executedAt }
-      })),
-      {
-        stepId: 'step-2', tool: 'test.run', status: 'completed', verified: true, durationMs: 5,
-        args: { command: 'npm test' }, result: { command: 'npm test', exitCode: 0, stdout: 'ok' }
-      }
-    ]
-  };
-}
-
-function statusesOf(taskId) {
-  return events
-    .filter(event => event.type === 'task.updated' && event.task.taskId === taskId)
-    .map(event => event.task.status);
-}
-
-// 重规划这条路会异步开一轮规划（适配器是替身，很快失败）；等它落地再收测试，
-// 免得临时目录已删除、后台还在写库。
-async function settle() {
-  for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
-}
-
-test('续跑（fresh 检查点 + 无未知缺口）：直达执行、不建新一轮、复用清单下发 Runtime', async () => {
-  fs.writeFileSync(path.join(workspace, 'note.txt'), 'hello', 'utf8');
-  const scenario = interruptedWithPlan('续跑直达执行', [writeStep(), testStep()]);
-  const executedAt = journalCompletedStep({
-    taskId: scenario.taskId, roundId: scenario.roundId, stepId: 'step-1',
-    tool: 'fs.writeFile', args: { path: 'note.txt', content: 'hello' },
-    result: { path: 'note.txt', bytes: 5 }
-  });
-  const ledger = await realLedger(scenario.taskId);
-  assert.equal(ledger.missing, 0);
-  const spy = runPlanSpy((plan, meta, options) => continuedReport(plan, meta, options));
-  const orch = orchestrator({ contextRecovery: async () => recoveredRecovery(ledger), runPlan: spy.fn });
-  const roundsBefore = tasks.listRounds(scenario.taskId).length;
-  const statusCountBefore = statusesOf(scenario.taskId).length;
-
-  await orch.resume(scenario.taskId);
-
-  assert.equal(spy.calls.length, 1, '续跑必须把计划交给 Runtime');
-  assert.deepEqual(spy.calls[0].options?.reusedSteps, [
-    { stepId: 'step-1', checkpointId: 'cp-1', executedAt }
-  ]);
-  // planId / roundId 沿用被中断那份计划：报告归属不能挂到新轮次上。
-  assert.equal(spy.calls[0].meta.planId, scenario.stored.planId);
-  assert.equal(spy.calls[0].meta.roundId, scenario.roundId);
-
-  assert.equal(tasks.listRounds(scenario.taskId).length, roundsBefore, '续跑不该建新一轮');
-  // 建轮前的 planning 是测试夹具自己走的；这里只看「点继续之后」有没有再进规划。
-  assert.equal(statusesOf(scenario.taskId).slice(statusCountBefore).includes('planning'), false);
-
-  const continued = events.filter(event =>
-    event.type === 'context.event' && event.taskId === scenario.taskId &&
-    event.event === 'context.resume.continued'
-  ).at(-1);
-  assert.ok(continued, '续跑必须留下可核对的事件');
-  assert.equal(continued.context.resume.mode, 'continue');
-  assert.deepEqual(continued.context.resume.reusedStepIds, ['step-1']);
-  assert.deepEqual(continued.context.resume.pendingStepIds, ['step-2']);
-  assert.equal(continued.context.pointerSource, 'task-fields');
-  assert.equal(continued.context.checkpointId, 'cp-1');
-
-  // 界面桥只画本轮真要跑的步骤，已复用的不该再显示成待办。
-  const bridge = events.filter(event =>
-    event.type === 'execution.bridge' && event.taskId === scenario.taskId
-  ).at(-1);
-  assert.deepEqual(bridge.steps.map(step => step.tool), ['test.run']);
-
-  const final = store.allReportsFor(scenario.taskId).at(-1);
-  const reused = final.results.find(item => item.stepId === 'step-1');
-  assert.equal(reused.status, 'completed', '复用步骤要还原成上轮真实结果');
-  assert.deepEqual(reused.result, { path: 'note.txt', bytes: 5 });
-  assert.equal(reused.reusedFrom?.checkpointId, 'cp-1');
-  assert.ok(
-    (final.verification?.changedPaths ?? []).includes('note.txt'),
-    '不还原就等于本轮没写文件，交付清单会凭空少一项'
-  );
-  assert.equal(final.verification?.verified, true);
-});
-
-test('续跑负例：在途 shell.run 无路径可核对 → 仍走重规划，不开 Runtime', async () => {
-  const scenario = interruptedWithPlan('账本缺口挡住续跑', [writeStep(), shellStep()]);
-  journalCompletedStep({
-    taskId: scenario.taskId, roundId: scenario.roundId, stepId: 'step-1',
-    tool: 'fs.writeFile', args: { path: 'note.txt', content: 'hello' },
-    result: { path: 'note.txt', bytes: 5 }
-  });
-  journalStartedStep({
-    taskId: scenario.taskId, roundId: scenario.roundId, stepId: 'step-3',
-    tool: 'shell.run', args: { command: 'echo hi' }
-  });
-  const ledger = await realLedger(scenario.taskId);
-  assert.ok(ledger.needsReconciliation >= 1);
-  const spy = runPlanSpy((plan, meta, options) => continuedReport(plan, meta, options));
-  const orch = orchestrator({ contextRecovery: async () => recoveredRecovery(ledger), runPlan: spy.fn });
-  const roundsBefore = tasks.listRounds(scenario.taskId).length;
-
-  await orch.resume(scenario.taskId);
-
-  assert.equal(spy.calls.length, 0, '有未知缺口就不能直接续跑');
-  assert.equal(tasks.listRounds(scenario.taskId).length, roundsBefore + 1);
-  const replanned = events.filter(event =>
-    event.type === 'context.event' && event.taskId === scenario.taskId &&
-    event.event === 'context.resume.replanned'
-  ).at(-1);
-  assert.ok(replanned, '重规划这条路同样要留事件');
-  assert.equal(replanned.context.resume.mode, 'replan');
-  assert.match(replanned.context.reason, /结局未核对/);
-  assert.ok(replanned.context.resume.reasons.length >= 1);
-  await settle();
-});
+// 旧 AgentPlan 的“直达续跑/重规划”用例已退役。新引擎恢复只沿用同一来源的
+// 原生调用与结果历史；覆盖见 check-native-task-production.mjs。
 
 test('F03 结果已落库：Runtime journal COMPLETED 没有主事件/报告，续跑仍复用', () => {
   const scenario = interruptedWithPlan('F03 journal 结果', [writeStep(), testStep()]);
@@ -603,33 +392,6 @@ test('复用步骤照旧算副作用：reusedFrom 的 skipped 路径消失要报
   const ledger = await realLedger(scenario.taskId);
   assert.equal(ledger.entries.length, 1, '带 reusedFrom 的 skipped 是上一轮真写过的路径，必须留在账本里');
   assert.equal(ledger.missing, 1);
-});
-
-test('回退开关关闭：恒定走重规划（M2-2 灰度口径）', async () => {
-  fs.writeFileSync(path.join(workspace, 'note.txt'), 'hello', 'utf8');
-  const scenario = interruptedWithPlan('关掉续跑开关', [writeStep(), testStep()]);
-  journalCompletedStep({
-    taskId: scenario.taskId, roundId: scenario.roundId, stepId: 'step-1',
-    tool: 'fs.writeFile', args: { path: 'note.txt', content: 'hello' },
-    result: { path: 'note.txt', bytes: 5 }
-  });
-  const ledger = await realLedger(scenario.taskId);
-  const spy = runPlanSpy((plan, meta, options) => continuedReport(plan, meta, options));
-  const orch = orchestrator({
-    contextRecovery: async () => recoveredRecovery(ledger),
-    runPlan: spy.fn,
-    resumeContinue: () => false
-  });
-
-  await orch.resume(scenario.taskId);
-
-  assert.equal(spy.calls.length, 0);
-  const replanned = events.filter(event =>
-    event.type === 'context.event' && event.taskId === scenario.taskId &&
-    event.event === 'context.resume.replanned'
-  ).at(-1);
-  assert.match(replanned.context.reason, /续跑开关已关闭/);
-  await settle();
 });
 
 test('判定函数：理由逐条列全，缺指针/未批准/hash 不符同时出现', () => {

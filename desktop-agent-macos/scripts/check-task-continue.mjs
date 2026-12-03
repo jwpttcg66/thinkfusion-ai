@@ -25,7 +25,6 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { autoContinueOf, continueExitText, decideRecheckClose, isContinueRoundAllowed, meansOfRound } from '../out-test/shared/task-continue.js';
-import { buildReportPrompt } from '../out-test/shared/protocol.js';
 import { ContinueTaskRoundSchema, SetTaskAutoContinueSchema } from '../out-test/shared/schemas.js';
 import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 
@@ -147,42 +146,32 @@ test('指令边界：空白、超长、缺字段、多余键都拒', () => {
   assert.equal(ContinueTaskRoundSchema.safeParse({ taskId: 't', instruction: 'a', roundNumber: 3 }).success, false, '多余键必须拒（strict），不能悄悄吞掉调用方以为生效的字段');
 });
 
-// ---------------------------------------------------------------- 计划请求
+// ---------------------------------------------------------------- 续轮入口
 
-test('计划请求：用户原话逐字进、上一轮清单一起下发', () => {
-  const instruction = '别再用 go test 了，先只把 -race 这条跑穿，改不动就说是哪一步缺事实';
-  const prompt = buildReportPrompt({
-    taskId: 'task-1',
-    roundId: 'round-2',
-    report: report([step('shell.run', { command: 'go test ./...' }, { result: { exitCode: 1 } })]),
-    userDirective: { instruction, means: ['shell.run command=go test ./...'] }
-  });
-  assert.ok(prompt.includes(`「${instruction}」`), '原话必须逐字出现，不能改写成系统口径');
-  assert.match(prompt, /做法要与上一轮不同/);
-  assert.ok(prompt.includes('- shell.run command=go test ./...'), '上一轮手段清单要进请求：只说「换个做法」没法核对重复没重复');
-  assert.match(prompt, /clarification_required/, '拿不到新信息时要能诚实退出，而不是硬交一份同样的计划');
-  // 本轮范围由用户指令定，四类检查那句全局口径不能再压在上面。
-  assert.doesNotMatch(prompt, /编译、运行、测试、诊断四类检查/);
+test('续轮走原生工具会话：用户原话直接作为下一轮问题，不再生成计划 JSON', () => {
+  const main = read('src/main/orchestrator.ts');
+  assert.doesNotMatch(main, /buildReportPrompt/, '旧报告轮提示模板仍被引用');
+  const start = main.indexOf('async continueWithUserInstruction(');
+  assert.ok(start > 0, '找不到 continueWithUserInstruction');
+  const body = main.slice(start, main.indexOf('\n  async ', start + 10));
+  assert.match(body, /question: instruction/, '用户指令必须逐字成为下一轮问题');
+  assert.match(body, /launchNativeRound\(\{/, '续轮必须走可排队的原生工具循环');
+  assert.doesNotMatch(body, /type: 'plan'/, '续轮不再要求模型产出一份计划协议');
 });
 
-test('计划请求：不带指令时与改造前同口径', () => {
-  const prompt = buildReportPrompt({
-    taskId: 'task-1',
-    roundId: 'round-2',
-    report: report([step('shell.run', { command: 'go test ./...' })])
-  });
-  assert.match(prompt, /编译、运行、测试、诊断四类检查/);
-  assert.doesNotMatch(prompt, /用户对上一轮的结论不满意/);
-});
-
-test('计划请求：上一轮没有可点名调用时也说明原因，不留空段', () => {
-  const prompt = buildReportPrompt({
-    taskId: 'task-1',
-    roundId: 'round-2',
-    report: report([]),
-    userDirective: { instruction: '换个做法', means: [] }
-  });
-  assert.match(prompt, /上一轮没有可点名的工具调用记录/);
+test('旧引擎任务在改状态前就被拒绝，不会先迁移再报错', () => {
+  const main = read('src/main/orchestrator.ts');
+  for (const name of ['continueWithUserInstruction', 'resumeWithInstruction']) {
+    const start = main.indexOf(`async ${name}(`);
+    assert.ok(start > 0, `找不到 ${name}`);
+    const body = main.slice(start, main.indexOf('\n  async ', start + 10));
+    const guard = body.indexOf("task.executionEngine !== 'single-tool-loop/v1'");
+    const transition = body.indexOf('this.tasks.transition(');
+    const createRound = body.indexOf('this.tasks.createRound(');
+    assert.ok(guard > 0, `${name} 缺少旧引擎拒绝`);
+    assert.ok(guard < transition, `${name} 先改状态再检查旧引擎`);
+    assert.ok(guard < createRound, `${name} 先建轮次再检查旧引擎`);
+  }
 });
 
 // ---------------------------------------------------------------- 活动流投影
@@ -261,7 +250,7 @@ test('主进程：这条入口不重跑判定，但要过预算门禁', () => {
   assert.doesNotMatch(body, /continueAfterReport/, '绕开判定：复用那条会重新走一遍 stop_and_wait 分支');
   assert.ok(body.includes('this.tasks.budgetView(taskId)'), '必须过 M3-3 的预算单一读点，不能开一条绕过预算的后门');
   assert.ok(body.includes("inputType: 'user_continue'"), '轮次要单独记一类：人工介入的轮数必须数得出来');
-  assert.ok(body.includes("userDirective: { instruction, means }"), '指令与上一轮清单必须真的进计划请求');
+  assert.ok(body.includes('instruction,') && body.includes('means,'), '指令与上一轮清单要进事件，事后能核对');
   assert.ok(body.includes("type: 'task.round.user_continue'"), '要发事件，否则事后无法核对用户那条指令去没进去');
   assert.ok(body.includes("this.tasks.transition(taskId, 'awaiting_next_round')"), '待确认交付要经这两条边接回 planning');
   assert.ok(body.includes("this.tasks.transition(taskId, 'planning')"), '没有这条边开不出轮（状态表里没有 report_pending → planning）');
@@ -299,6 +288,10 @@ test('主进程：无人值守关掉时停在轮次开始前，且停在开轮�
   assert.ok(branch.includes("this.tasks.transition(taskId, 'awaiting_next_round')"), '要停在 awaiting_next_round');
   // 开关只管「自动开下一轮」，不能顺手把预算/超限的停法也绕过去。
   assert.doesNotMatch(branch.slice(0, gateIdx), /this\.tasks\.transition\(taskId, 'planning'\)/, 'planning 迁移不能排在开关之前');
+  assert.ok(branch.includes('this.launchNativeRound({'), '下一轮必须走排队包装');
+  assert.ok(!branch.includes('void this.runNativeRound'), '当前轮还没释放 busy，直接开会被自己判成「已有执行中的工具循环」');
+  assert.match(main, /queuedNativeRounds/, '缺少下一轮排队表');
+  assert.match(main, /this\.busy\.has\(input\.taskId\)/, '启动前没有检查并排队在途轮次');
 });
 
 test('写路径与界面：开关持久化、发事件、有落点', () => {

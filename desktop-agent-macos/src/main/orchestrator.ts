@@ -10,9 +10,6 @@ import type {
   ApprovePlanInput,
   ExecutionReport,
   PermissionPreset,
-  ModelCallPurpose,
-  ModelCallSourceType,
-  ModelCallStatus,
   PlanDebate,
   PlanPreview,
   OrphanCleanup,
@@ -21,7 +18,7 @@ import type {
   TaskCleanup,
   TaskGrant
 } from '../shared/contracts';
-import type { ContextHistoryItem, ContextManager, SideEffectLedger } from '../shared/context';
+import type { SideEffectLedger } from '../shared/context';
 import { scopeHistory } from './context/entry-policy';
 import { recoveryPromptData, type TaskRecoveryResult } from './context/recovery/task-recovery';
 import {
@@ -34,8 +31,8 @@ import {
 import type { PauseCheckpointOutcome } from './context/checkpoint/pause';
 import { collectReportedAndInFlightSideEffects, reconcileSideEffects } from './context/recovery/side-effects';
 import { readAgentJournal, selectJournalStepsForTask } from './context/recovery/agent-journal';
-import { allowedToolsForPreset, buildClarificationAnswerPrompt, buildInitialPrompt, buildPlanRepairPrompt, buildReportPrompt, parseAnswer } from '../shared/protocol';
-import { READ_ONLY_TOOLS, TOOL_NAMES } from '../shared/contracts';
+import { allowedToolsForPreset } from '../shared/protocol';
+import { PROTOCOL, READ_ONLY_TOOLS, TOOL_NAMES, type StepResult } from '../shared/contracts';
 import type { WorkflowDefinition } from '../shared/workflow';
 import { validateWorkflow, workflowToPlan } from '../shared/workflow';
 import { findWorkflow, selectWorkflow } from '../shared/workflow-registry';
@@ -53,7 +50,7 @@ import { collectDiffStats, withDiffStats } from './engineering/diff-stats';
 import { applyReviewDispositions, reviewDecisionInput, type ReviewVerdict } from './engineering/review';
 import { verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { verificationIsComplete } from '../shared/task-view';
-import { planEvidenceKinds } from '../shared/verification-evidence';
+import { planEvidenceKinds, requestedEvidenceKinds } from '../shared/verification-evidence';
 import {
   planGoalRevision,
   projectGoalDrivenWorkbench,
@@ -124,10 +121,16 @@ import {
 import { desktopActionStillOpen } from '../shared/computer-use-view';
 import { AgentStore } from './store';
 import { TaskManager, TERMINAL } from './task-manager';
-import { ContextLimitError, type PlanningAdapter, type PlanningCallMeta } from './adapters/browser/page-driver';
-import { modelCallFinished, modelCallStarted, safeEmit } from './model-call-accounting';
-import { runPlan, decideStepApproval, answerStepQuestion, cancelPlan } from './agent-manager';
+import type { PlanningAdapter } from './adapters/browser/page-driver';
+import { safeEmit } from './model-call-accounting';
+import { decideStepApproval, answerStepQuestion, cancelPlan, resetTaskCancellation } from './agent-manager';
+import type { runTool as runToolDefault } from './agent-manager';
 import { ensureTaskWorktree } from './task-worktree';
+import { runNativeTask, type NativeTaskRunResult } from './execution/native-task-runner';
+import { ToolGateway } from './execution/tool-gateway';
+import { buildEvidenceLedger } from '../shared/engineering-evidence';
+import type { ToolCallResult } from '../shared/tool-call';
+import type { NativeMessage } from '../shared/tool-session';
 
 const GRANT_TTL_MS = 30 * 60 * 1000;
 
@@ -145,12 +148,26 @@ export interface PlannerMember {
   adapter: PlanningAdapter;
 }
 
-interface PlanningRun {
-  controller: AbortController;
-  signal: AbortSignal;
-  stopped: Promise<never>;
-  error?: Error;
-  stop: (status: ModelCallStatus, error: string) => void;
+function nativeStepResult(result: ToolCallResult): StepResult {
+  const status = result.status === 'completed'
+    ? 'completed'
+    : result.status === 'cancelled'
+      ? 'skipped'
+      : 'failed';
+  return {
+    stepId: result.call.callId,
+    tool: result.call.tool,
+    status,
+    verified: result.verified,
+    durationMs: result.durationMs,
+    args: result.call.args,
+    ...(result.result !== undefined ? { result: result.result } : {}),
+    ...(result.error
+      ? { error: result.error }
+      : result.status === 'cancelled'
+        ? { error: '工具调用已取消' }
+        : {})
+  };
 }
 
 export interface OrchestratorDeps {
@@ -168,6 +185,8 @@ export interface OrchestratorDeps {
   memberAdapter?: (memberId: string) => PlanningAdapter | null;
   emit: (event: AgentEvent) => void;
   dbPath: () => string;
+  /** 测试注入：生产默认走 agent-manager 的单次工具 IPC。 */
+  runTool?: typeof runToolDefault;
   /**
    * 执行报告落库后的旁路。用于把逐步结果接进会话轨迹；不传时行为不变。
    */
@@ -248,11 +267,6 @@ export interface OrchestratorDeps {
    * 不会假装恢复过。返回 stale 时任务停在 interrupted，要求人工处理。
    */
   contextRecovery?: (task: AgentTask, reports: readonly ExecutionReport[]) => Promise<TaskRecoveryResult>;
-  /**
-   * LT-P4-02：Engineering 的 Provider 规划通道。Web/CLI 适配器没有
-   * `withContext`，仍按原话直发；这里不做任何注入。
-   */
-  contextManager?: ContextManager | null;
   /** P0-4：暂停/取消时提交可恢复检查点；生产由主进程的 checkpoint 事务注入。 */
   pauseCheckpoint?: (input: {
     task: AgentTask;
@@ -266,11 +280,6 @@ export interface OrchestratorDeps {
   planningIdleMs?: number;
   /** 恢复流程产生的副作用核对；已含在 result 里，这里只给测试/旁路观察。 */
   onRecovery?: (task: AgentTask, result: TaskRecoveryResult) => void;
-  /**
-   * 把已批准计划交给 Runtime。默认用 agent-manager 的实现；
-   * 续跑分支要能在单测里跑通「跳过哪些步骤、报告怎么合并」，不注入就只能真起子进程。
-   */
-  runPlan?: typeof runPlan;
   /**
    * 检查点续跑开关（M2-2 的回退路径）。默认开：关掉它就是回到「继续一律重规划」
    * 的旧行为，改一个返回值即可，不需要回滚续跑分支本身。
@@ -365,13 +374,20 @@ function bridgeSteps(
     });
 }
 
+interface NativeRoundInput {
+  taskId: string;
+  roundId: string;
+  question: string;
+  permissionPreset: PermissionPreset;
+  planner: PlanningAdapter;
+}
+
 export class AgentOrchestrator {
   /** taskIds with an active wait or execution, to prevent double-driving. */
   private busy = new Set<string>();
   /** 正在恢复的任务；同一任务只允许一个恢复流程（LT-P5-05）。 */
   private resuming = new Set<string>();
   /** 每个任务最后一次收到规划增量的时间；用于「无输出」看门狗。 */
-  private readonly planningActivity = new Map<string, number>();
 
   /**
    * Serialises use of the one page there is.
@@ -382,7 +398,6 @@ export class AgentOrchestrator {
    * belonged to a different task that happened to be waiting on the same page.
    * A page has one writer, so rounds queue up instead.
    */
-  private pageQueue: Promise<void> = Promise.resolve();
 
   private readonly planningAdapters = new Map<string, PlanningAdapter>();
   /**
@@ -393,12 +408,14 @@ export class AgentOrchestrator {
   /** 在途的旁听请求（`taskId:requestId`），取消时按它掐断。 */
   private readonly peerRequests = new Map<string, PlanningAdapter>();
   /** 已发出 started、尚未 finished 的规划调用；外层停止原因优先于迟到回答。 */
-  private readonly planningRequests = new Set<string>();
-  private readonly planningStops = new Map<string, { status: ModelCallStatus; error: string }>();
-  private readonly planningRuns = new Map<string, PlanningRun>();
   /** 方案评审/执行审核共用的任务停止信号；恢复时按需重建。 */
   private readonly taskAbortControllers = new Map<string, AbortController>();
   private readonly debateAgents = new Map<string, readonly string[]>();
+  /**
+   * 决策在当前轮里要求继续时，当前轮还没释放 busy。
+   * 先排队，等 runNativeRound 的 finally 释放后再开，避免自我判成「已有循环」。
+   */
+  private readonly queuedNativeRounds = new Map<string, NativeRoundInput>();
 
   constructor(private readonly deps: OrchestratorDeps) {}
 
@@ -457,23 +474,7 @@ export class AgentOrchestrator {
   }
 
   /** Provider 不占网页队列；网页适配器仍然串行。 */
-  private withPlanningSlot<T>(taskId: string, work: () => Promise<T>): Promise<T> {
-    return this.adapterFor(taskId).concurrent ? work() : this.withPage(work);
-  }
 
-  private async withPage<T>(work: () => Promise<T>): Promise<T> {
-    const previous = this.pageQueue;
-    let release = () => {};
-    this.pageQueue = new Promise<void>(resolve => {
-      release = resolve;
-    });
-    await previous;
-    try {
-      return await work();
-    } finally {
-      release();
-    }
-  }
 
   // -------------------------------------------------------------------------
   // Entry points
@@ -532,6 +533,12 @@ export class AgentOrchestrator {
     if (!status.loggedIn) throw new Error(`${site} 未登录：${status.detail ?? '请先在内嵌页面登录'}`);
     if (!status.pageReady) throw new Error(`${site} 页面不可用：${status.detail ?? '未找到输入框'}`);
     if (status.generating) throw new Error(`${site} 正在生成上一条回答，请等待完成后再提交`);
+    if (!planner.runToolSession) {
+      throw new Error(
+        `${site} 只提供回答，不能执行工程工具；当前架构不允许回退到模型编写执行协议。` +
+        '请改用已支持原生工具调用的模型或 CLI。'
+      );
+    }
 
     const boundGoalId = input.goalId?.trim() ?? '';
     const boundGoal = boundGoalId
@@ -554,6 +561,7 @@ export class AgentOrchestrator {
           ? { debateAgentIds: [...input.debateAgentIds] }
           : {}),
       ...(input.executionPolicy ? { executionPolicy: input.executionPolicy } : {}),
+      executionEngine: 'single-tool-loop/v1',
       ...(boundGoalId ? { goalId: boundGoalId } : {}),
       ...(boundGoal && boundGoal.version !== null ? { goalVersion: boundGoal.version } : {}),
       ...(boundGoal && boundGoal.criteria.length > 0 ? { goalCriteria: boundGoal.criteria } : {})
@@ -571,31 +579,338 @@ export class AgentOrchestrator {
       this.debateAgents.set(task.taskId, input.debateAgentIds);
     }
 
-    // V4：第一跳只发用户原话，让主导模型先理解目标并回复；拿到真实回复后才
-    // 组装 desktop-agent/v1 计划契约。计划 prompt 不再是用户消息本身。
     const round = this.tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: input.prompt });
-    const buildPlan = (leadResponse: string, collaborationEvidence?: string) => buildInitialPrompt({
-      prompt: input.prompt,
-      leadResponse,
+    this.launchNativeRound({
       taskId: task.taskId,
       roundId: round.roundId,
+      question: input.prompt,
       permissionPreset: input.permissionPreset,
-      workspaceRoot: input.workspaceRoot ?? '(未指定工作区)',
-      allowedTools: allowedToolsForPreset(input.permissionPreset),
-      expertise: input.expertise,
-      collaborationPlan: [input.collaborationPlan, collaborationEvidence].filter(Boolean).join('\n'),
-      ...(task.sourceFacts && task.sourceFacts.length > 0 ? { priorFacts: task.sourceFacts } : {}),
-      maxSteps: task.maxSteps
+      planner
     });
-
-    void this.driveRound(
-      task.taskId,
-      round.roundId,
-      input.prompt,
-      buildPlan,
-      singleModel ? [] : input.collaborationCandidates
-    ).catch(error => this.fail(task.taskId, error));
     return this.tasks.get(task.taskId);
+  }
+
+  /**
+   * 生产执行入口：模型原生工具调用 → 单次网关 → Runtime → 真实结果回源。
+   *
+   * 这里不生成计划、不解析正文协议，也不把模型终态当成任务完成；执行事实
+   * 只来自 ToolGateway 与 Runtime Journal，最后由应用报告与验收逻辑收尾。
+   */
+  private async runNativeRound(input: {
+    taskId: string;
+    roundId: string;
+    question: string;
+    permissionPreset: PermissionPreset;
+    planner: PlanningAdapter;
+  }): Promise<void> {
+    if (this.busy.has(input.taskId)) throw new Error('同一任务已有执行中的工具循环');
+    this.busy.add(input.taskId);
+    const task = this.tasks.get(input.taskId);
+    const runId = task.runId ?? input.taskId;
+    const signal = this.taskSignal(input.taskId);
+    try {
+      // 暂停/取消会在 Runtime 里留下取消标记；恢复后的新回合必须先清掉，
+      // 否则第一次工具调用会被当成上一轮取消的残余直接拒绝。
+      resetTaskCancellation(input.taskId);
+      const rootDir = await this.resolveWorkspace(task);
+      const allowedTools = allowedToolsForPreset(input.permissionPreset);
+      const participantId = task.executionPolicy?.selectedSourceId ?? task.debateAgentIds?.[0];
+      const grant: TaskGrant = {
+        taskId: input.taskId,
+        permissionPreset: input.permissionPreset,
+        approvalPolicy: 'ask',
+        rootDir,
+        allowedTools: [...allowedTools] as TaskGrant['allowedTools'],
+        expiresAt: Date.now() + GRANT_TTL_MS,
+        maxSteps: Math.min(30, Math.max(1, task.maxSteps)),
+        grantVersion: 1,
+        stepApproval: this.deps.stepApproval?.() ?? approvalPolicyFor(input.permissionPreset).stepApproval
+      };
+      this.tasks.patch(input.taskId, { runId, executionEngine: 'single-tool-loop/v1' });
+      if (this.tasks.get(input.taskId).status === 'planning') {
+        this.tasks.transition(input.taskId, 'executing', { workspaceRoot: rootDir });
+      }
+      this.emitCycleStage(input.taskId, 'IMPLEMENTATION', 'started');
+      let outcome: NativeTaskRunResult;
+      try {
+        outcome = await runNativeTask({
+          taskId: input.taskId,
+          runId,
+          roundId: input.roundId,
+          ...(participantId ? { participantId } : {}),
+          question: input.question,
+          rootDir,
+          grant,
+          planner: input.planner,
+          dbPath: this.deps.dbPath(),
+          emit: event => this.deps.emit(event),
+          signal,
+          ...(this.deps.runTool ? { runTool: this.deps.runTool } : {}),
+          ...(task.nativeHistory?.length ? { history: task.nativeHistory } : {}),
+          ...(task.nativeSessionId ? { sessionId: task.nativeSessionId } : {}),
+          onCheckpoint: checkpoint => this.persistNativeCheckpoint(input.taskId, checkpoint)
+        });
+      } catch (error) {
+        if (this.taskIsStopping(this.tasks.get(input.taskId).status) || signal.aborted) {
+          this.deps.emit({
+            type: 'log',
+            at: Date.now(),
+            taskId: input.taskId,
+            level: 'warn',
+            message: `原生工具循环已停止：${error instanceof Error ? error.message : String(error)}`
+          });
+          return;
+        }
+        throw error;
+      }
+      this.tasks.updateRound(input.roundId, {
+        status: 'answer_ready',
+        answerText: outcome.text,
+        completedAt: Date.now()
+      });
+      this.persistNativeCheckpoint(input.taskId, outcome);
+      await this.finishNativeExecution(input.taskId, input.roundId, outcome.results);
+    } finally {
+      this.busy.delete(input.taskId);
+      this.releaseTaskSignal(input.taskId, signal);
+      const queued = this.queuedNativeRounds.get(input.taskId);
+      if (queued) {
+        this.queuedNativeRounds.delete(input.taskId);
+        this.launchNativeRound(queued);
+      }
+    }
+  }
+
+  /**
+   * 启动一轮原生循环；当前任务正忙时排队，而不是把决策判成错误。
+   */
+  private launchNativeRound(input: NativeRoundInput): void {
+    const current = this.tasks.get(input.taskId);
+    if (this.taskIsStopping(current.status)) {
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId: input.taskId,
+        level: 'info',
+        message: `任务已停止（${current.status}），排队中的下一轮不再启动。`
+      });
+      return;
+    }
+    if (this.busy.has(input.taskId)) {
+      this.queuedNativeRounds.set(input.taskId, input);
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId: input.taskId,
+        level: 'info',
+        message: '下一轮已排队：等当前工具循环收口后自动开始。'
+      });
+      return;
+    }
+    void this.runNativeRound(input).catch(error => this.fail(input.taskId, error));
+  }
+
+  private persistNativeCheckpoint(
+    taskId: string,
+    checkpoint: { history: NativeMessage[]; sessionId?: string }
+  ): void {
+    this.tasks.patch(taskId, {
+      nativeHistory: checkpoint.history,
+      ...(checkpoint.sessionId ? { nativeSessionId: checkpoint.sessionId } : {})
+    });
+  }
+
+  private async finishNativeExecution(
+    taskId: string,
+    roundId: string,
+    results: readonly ToolCallResult[]
+  ): Promise<void> {
+    const task = this.tasks.get(taskId);
+    const stepResults = results.map(nativeStepResult);
+    const verification = verifyExecution(stepResults, {
+      plannedKinds: requestedEvidenceKinds(task.userPrompt)
+    });
+    const report: ExecutionReport = {
+      protocol: PROTOCOL,
+      type: 'execution_report',
+      taskId,
+      roundId,
+      planId: `native-${roundId}`,
+      status: stepResults.some(item => item.status === 'failed') ? 'partial' : 'completed',
+      results: stepResults,
+      errors: stepResults
+        .filter(item => item.status === 'failed')
+        .map(item => ({
+          stepId: item.stepId,
+          code: 'TOOL_EXECUTION_FAILED',
+          message: item.error ?? `${item.tool} 执行失败`
+        })),
+      nextAction: stepResults.some(item => item.status === 'failed') ? 'retry' : 'complete',
+      createdAt: Date.now(),
+      evidence: buildEvidenceLedger(stepResults),
+      verification
+    };
+    if (report.verification && report.verification.changedFiles > 0) {
+      const stats = collectDiffStats({
+        workspaceRoot: task.workspaceRoot,
+        paths: report.verification.changedPaths ?? []
+      });
+      report.verification = withDiffStats(report.verification, stats);
+    }
+    this.deps.store.insertReport(report);
+    this.recordCliSessions(taskId, report);
+    this.emitCycleStage(taskId, 'IMPLEMENTATION', 'completed');
+    this.deps.emit({ type: 'report.ready', at: Date.now(), taskId, roundId, report });
+    try {
+      this.deps.onReport?.(task, report);
+    } catch {
+      // 轨迹是旁路；失败不能改写已经发生的执行。
+    }
+    // 取消/暂停可能发生在报告落库前后。真实结果照常保留，但已停止的任务
+    // 不能再被推进到 verifying / report_pending，否则终态会被下一轮覆盖。
+    if (this.taskIsStopping(this.tasks.get(taskId).status)) return;
+    if (this.tasks.get(taskId).status === 'executing') {
+      this.tasks.transition(taskId, 'verifying');
+    }
+    this.emitCycleStage(taskId, 'REVIEW', 'started');
+    let review: {
+      reviewer: string;
+      verdict: string;
+      issues: string[];
+      needsFix: boolean;
+      issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
+      modelReview?: { model: boolean; reason: string; factors: string[] };
+      modelReviewRequired?: boolean;
+      reviewSkippedReason?: string;
+    } | null = null;
+    if (this.deps.review) {
+      const reviewPlan = this.nativeReviewPlan(this.tasks.get(taskId), report);
+      if (!reviewPlan) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'info',
+          message: '执行后模型审核未调用：本轮没有真实工具执行可供规则审核，保留“未发生”。'
+        });
+      } else {
+        const reviewController = new AbortController();
+        const reviewWatcher = setInterval(() => {
+          const status = this.tasks.get(taskId).status;
+          if (['cancel_requested', 'cancelling', 'cancelled', 'pause_requested', 'pausing', 'paused', 'interrupted', 'failed', 'completed'].includes(status)) {
+            reviewController.abort();
+          }
+        }, 200);
+        try {
+          const verdict = await this.deps.review(report, reviewPlan, this.tasks.get(taskId), reviewController.signal);
+          const issueDetails = applyReviewDispositions(verdict.issueDetails, this.deps.store.listEvents(taskId));
+          const reviewDecision = reviewDecisionInput(issueDetails, verdict.needsFix);
+          review = {
+            reviewer: verdict.reviewer,
+            verdict: verdict.verdict,
+            issues: verdict.issues,
+            needsFix: reviewDecision.needsFix,
+            ...(issueDetails ? { issueDetails } : {}),
+            ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
+            ...(verdict.modelReviewRequired ? { modelReviewRequired: true } : {}),
+            ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
+          };
+          this.deps.emit({
+            type: 'review.ready',
+            at: verdict.at,
+            taskId,
+            roundId,
+            reviewer: verdict.reviewer,
+            backend: verdict.backend,
+            verdict: verdict.verdict,
+            issues: verdict.issues,
+            needsFix: verdict.needsFix,
+            ...(verdict.rawVerdict ? { rawVerdict: verdict.rawVerdict } : {}),
+            ...(issueDetails ? { issueDetails } : {}),
+            ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
+            ...(verdict.modelReviewRequired ? { modelReviewRequired: true } : {}),
+            ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
+          });
+        } catch (error) {
+          this.deps.emit({
+            type: 'log',
+            at: Date.now(),
+            taskId,
+            level: 'warn',
+            message: `独立评审没有完成：${error instanceof Error ? error.message : String(error)}`
+          });
+        } finally {
+          clearInterval(reviewWatcher);
+        }
+      }
+    }
+    this.emitCycleStage(taskId, 'REVIEW', review ? 'completed' : 'skipped', review ? undefined : '未启用独立评审');
+    const afterReview = this.tasks.get(taskId).status;
+    if (afterReview === 'paused' || this.taskIsStopping(afterReview)) {
+      // 评审期间用户暂停/取消：审核信号已经被 abort，收尾不能再把任务
+      // 推回 report_pending，否则「已取消」会被下一轮状态迁移顶掉。
+      return;
+    }
+    if (review?.modelReviewRequired) {
+      if (singleModelTask(this.tasks.get(taskId))) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: '执行后模型审核未执行：本轮是单模型策略；规则审核、验证与真实工具证据照常保留，不把跳过写成审核通过。'
+        });
+      } else {
+        const reason = '原风险策略要求独立模型审核，但本轮没有完成该调用；执行报告与规则审核已保留，任务停在待处理，不会自动完成。';
+        this.tasks.transition(taskId, 'blocked', { error: reason });
+        this.deps.emit({ type: 'log', at: Date.now(), taskId, level: 'warn', message: reason });
+        return;
+      }
+    }
+    this.emitCycleStage(taskId, 'CONCLUSION', 'started', review?.needsFix ? '评审要求修复' : undefined);
+    this.tasks.transition(taskId, 'report_pending');
+    if (report.verification && !verificationIsComplete(report.verification)) {
+      const reason = report.verification.reasons.join('；') || '本轮未通过验证';
+      const touchesCode = (report.verification.changedPaths ?? [])
+        .some(path => /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rs)$/i.test(path));
+      if (touchesCode) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: `未验证：${reason}。完全权限：自动进入下一轮修复，不把未验证报告标完成。`
+        });
+      }
+    }
+    await this.continueAfterReport(taskId, report, review);
+  }
+
+  /**
+   * 只用于执行后规则/模型审核的“应用事实计划”。
+   *
+   * 它不是模型写的计划，也不写回 store、不进入 Runtime；步骤全部来自已经
+   * 执行过的真实调用。没有调用时返回 null，让审核如实显示「未发生」。
+   */
+  private nativeReviewPlan(task: AgentTask, report: ExecutionReport): AgentPlan | null {
+    const steps = report.results.slice(0, 30).map(item => ({
+      id: item.stepId,
+      tool: item.tool,
+      args: (item.args ?? {}) as never,
+      ...(item.error ? { note: item.error } : {})
+    }));
+    if (steps.length === 0) return null;
+    return {
+      protocol: PROTOCOL,
+      type: 'plan',
+      taskId: task.taskId,
+      roundId: report.roundId,
+      title: task.title,
+      description: '按真实工具调用事件派生的执行记录，仅用于事后审核',
+      kind: 'implementation',
+      steps: steps as AgentPlan['steps'],
+      completion: { condition: task.userPrompt.slice(0, 1000) || '完成用户要求' }
+    };
   }
 
   /**
@@ -645,8 +960,8 @@ export class AgentOrchestrator {
       prompt: `工作流：${definition.title}`,
       permissionPreset: input.permissionPreset,
       ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
-      // 固定流程不生成模型计划，也就没有「方案评审」；不写 off 会被当成默认 auto 记一笔假辩论。
       planDebate: 'off',
+      executionEngine: 'single-tool-loop/v1',
       ...(input.debateAgentIds && input.debateAgentIds.length > 0
         ? { debateAgentIds: [...input.debateAgentIds] }
         : {})
@@ -699,65 +1014,7 @@ export class AgentOrchestrator {
       });
     }
 
-    const stored: StoredPlan = {
-      planId: randomUUID(),
-      taskId: task.taskId,
-      roundId: round.roundId,
-      plan: built.plan,
-      contentHash: hashPlan(built.plan),
-      approvalStatus: 'pending',
-      createdAt: Date.now()
-    };
-    this.deps.store.insertPlan(stored);
-    this.tasks.updateRound(round.roundId, { status: 'plan_ready' });
-    this.tasks.patch(task.taskId, { currentPlanId: stored.planId });
-    // 固定工作流没有模型规划轮，但状态机仍要走 plan_ready；否则后面
-    // planning → awaiting_approval 会被判成非法转换（真机 2026-11-27）。
-    if (this.tasks.get(task.taskId).status === 'planning') {
-      this.tasks.transition(task.taskId, 'plan_ready');
-    }
-    const goalContract = this.ensureGoalContract(task, built.plan);
-    this.emitCycleStage(task.taskId, 'PLANNING', 'completed');
-
-    const gate = checkPlanCapabilities(stored.plan);
-    const perStep = approvalPolicyFor(task.permissionPreset).stepApproval;
-    const planPreview = toPreview(stored, [
-      ...gate.missing,
-      ...(built.requiresApproval ? ['工作流包含必须人工批准的节点'] : [])
-    ]);
-    // 工作流也要有任务树与「准备中」步骤：否则进度面板对这条任务一片空白。
-    const seededWork = this.buildPlanWorkEvents({
-      taskId: task.taskId,
-      title: definition.title,
-      plan: planPreview,
-      ...(task.goalId ? { goalId: task.goalId } : {}),
-      ...(task.goalVersion ? { goalVersion: task.goalVersion } : {}),
-      goalContract
-    });
-    if (seededWork.blocked) {
-      planPreview.warnings = [...(planPreview.warnings ?? []), ...seededWork.reasons];
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId: task.taskId,
-        level: 'warn',
-        message: `GCE 分解门禁：${seededWork.reasons.join('；')}；工作流计划保留，但不会自动批准。`
-      });
-    }
-    for (const event of seededWork.events) {
-      this.deps.emit(event);
-    }
-    this.deps.emit({
-      type: 'plan.ready',
-      at: Date.now(),
-      taskId: task.taskId,
-      roundId: round.roundId,
-      plan: planPreview
-    });
-    // 顺序不能反：`plan.ready` 会清掉步骤身份索引（见 shared/event-identity）。
-    // 先报准备再发 plan.ready 的话，Runtime 回来的 step.started/completed 补不到
-    // roundId，副作用核对与检查点续跑就认不出这一步属于哪一轮，只能整计划重跑。
-    for (const step of stored.plan.steps) {
+    for (const step of built.plan.steps) {
       this.deps.emit({
         type: 'step.preparing',
         at: Date.now(),
@@ -769,83 +1026,90 @@ export class AgentOrchestrator {
         args: step.args as Record<string, unknown>
       });
     }
-    if (built.requiresApproval) {
-      this.tasks.transition(task.taskId, 'awaiting_approval', { currentPlanId: stored.planId });
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId: task.taskId, level: 'warn',
-        message: `工作流包含审批节点：即使权限为「完全权限」也必须人工确认（逐步骤审批档位 ${perStep}）。`
-      });
-      return this.tasks.get(task.taskId);
-    }
-    if (approvalPolicyFor(task.permissionPreset).autoApprovePlan && !seededWork.blocked) {
-      // 完全权限不经过 awaiting_approval：那是一个公开的“等人确认”状态，
-      // 即使随后自动批准，界面也会先闪出一次权限申请。这里从 plan_ready
-      // 直接进入执行，人工审批档仍在下面落到 awaiting_approval。
-      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
-      this.autoApprovePlan(task.taskId, round.roundId, stored.planId);
-      return this.tasks.get(task.taskId);
-    }
-    this.tasks.transition(task.taskId, 'awaiting_approval', { currentPlanId: stored.planId });
+    void this.runWorkflowNative(task.taskId, round.roundId, built.plan, Boolean(built.requiresApproval))
+      .catch(error => this.fail(task.taskId, error));
     return this.tasks.get(task.taskId);
   }
 
+  /**
+   * 固定工作流也只经单次工具网关执行。
+   *
+   * 步骤来自应用注册表，不是模型协议；每个调用仍由 ToolGateway 校验、由
+   * Runtime 单次执行并落 Journal。工作流里的审批节点只抬高对应调用的审批，
+   * 不允许把整份计划交给 Runtime 批跑。
+   */
+  private async runWorkflowNative(
+    taskId: string,
+    roundId: string,
+    plan: AgentPlan,
+    requiresApproval: boolean
+  ): Promise<void> {
+    if (this.busy.has(taskId)) throw new Error('同一任务已有执行中的工具循环');
+    this.busy.add(taskId);
+    const signal = this.taskSignal(taskId);
+    try {
+      const task = this.tasks.get(taskId);
+      const rootDir = await this.resolveWorkspace(task);
+      this.tasks.transition(taskId, 'executing', { workspaceRoot: rootDir });
+      this.emitCycleStage(taskId, 'IMPLEMENTATION', 'started');
+      if (requiresApproval) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: '工作流包含审批节点：每次实际工具调用仍按该调用参数单独确认。'
+        });
+      }
+      const grant: TaskGrant = {
+        taskId,
+        permissionPreset: task.permissionPreset,
+        approvalPolicy: 'ask',
+        rootDir,
+        allowedTools: [...allowedToolsForPreset(task.permissionPreset)] as TaskGrant['allowedTools'],
+        expiresAt: Date.now() + GRANT_TTL_MS,
+        maxSteps: 30,
+        grantVersion: 1,
+        stepApproval: requiresApproval
+          ? 'every'
+          : this.deps.stepApproval?.() ?? approvalPolicyFor(task.permissionPreset).stepApproval
+      };
+      const gateway = new ToolGateway(
+        grant,
+        { taskId, runId: taskId, roundId, sourceType: 'cli', sourceId: 'workflow' },
+        async call => (this.deps.runTool ?? (await import('./agent-manager')).runTool)({
+          taskId,
+          runId: taskId,
+          roundId,
+          callId: call.identity.callId,
+          tool: call.tool,
+          args: call.args,
+          grant,
+          dbPath: this.deps.dbPath()
+        })
+      );
+      const results: ToolCallResult[] = [];
+      for (const step of plan.steps) {
+        if (signal.aborted) throw new Error('任务已停止');
+        const result = await gateway.call({
+          nativeName: step.tool,
+          args: step.args,
+          sourceCallId: step.id
+        });
+        results.push(result);
+        if (result.status === 'rejected' || result.status === 'failed') {
+          break;
+        }
+      }
+      await this.finishNativeExecution(taskId, roundId, results);
+    } finally {
+      this.busy.delete(taskId);
+      this.releaseTaskSignal(taskId, signal);
+    }
+  }
+
   async approve(input: ApprovePlanInput): Promise<void> {
-    const task = this.tasks.get(input.taskId);
-    // 完全权限的自动路径从 plan_ready 直接启动；人工提交仍必须等任务
-    // 真正进入 awaiting_approval，避免把“正在评审”误当成“可以批准”。
-    const autoStart =
-      task.status === 'plan_ready'
-      && approvalPolicyFor(task.permissionPreset).autoApprovePlan;
-    if (task.status !== 'awaiting_approval' && !autoStart) {
-      throw new Error(`任务当前状态为 ${task.status}，不接受审批`);
-    }
-    if (task.currentRoundId !== input.roundId) throw new Error('审批的轮次不是当前轮次');
-    if (task.currentPlanId !== input.planId) throw new Error('审批的计划不是当前计划');
-
-    const stored = this.deps.store.getPlan(input.planId);
-    if (!stored) throw new Error('计划不存在');
-    if (stored.taskId !== input.taskId || stored.roundId !== input.roundId) throw new Error('计划归属与任务/轮次不匹配');
-    if (stored.approvalStatus !== 'pending') throw new Error(`计划状态为 ${stored.approvalStatus}，无法重复审批`);
-    if (hashPlan(stored.plan) !== stored.contentHash) throw new Error('计划内容已变化，请重新审阅');
-    if (approvalWindowExpired(stored, Date.now())) {
-      this.deps.store.updatePlan(stored.planId, { approvalStatus: 'expired' });
-      throw new Error(`计划已过期，请让 ${this.adapterFor(input.taskId).siteLabel} 重新生成`);
-    }
-
-    const rootDir = await this.resolveWorkspace(task);
-    const plan = stored.plan;
-
-    if (task.permissionPreset === 'read-only') {
-      // 以前这里写死「只允许 fs.list / fs.readFile」，把 fs.tree / fs.search
-      // 也当成写入拒绝了——只读权限下连看结构都做不到。判据必须和 Runtime
-      // 用同一份清单，否则界面允许的、执行时又拒绝，用户只会看到一条假报错。
-      const writes = plan.steps.filter(step => !(READ_ONLY_TOOLS as readonly string[]).includes(step.tool));
-      if (writes.length > 0) throw new Error('计划包含写入或系统操作，但当前权限为「仅可查看」');
-    }
-
-    const grant = await this.grantForApprovedPlan(task, stored, rootDir);
-
-    const budgetViolations = checkCodingBudget(plan);
-    if (budgetViolations.length > 0) {
-      throw new Error(`计划超出编码预算：${budgetViolations.join('；')}`);
-    }
-
-    this.deps.store.updatePlan(stored.planId, { approvalStatus: 'approved' });
-    this.tasks.transition(task.taskId, 'executing', { workspaceRoot: rootDir });
-    this.emitCycleStage(task.taskId, 'IMPLEMENTATION', 'started');
-
-    // 执行前先画出依据：将跑哪些步骤、针对什么目标；不能一批准就静默开工。
-    this.deps.emit({
-      type: 'execution.bridge',
-      at: Date.now(),
-      taskId: task.taskId,
-      roundId: stored.roundId,
-      planId: stored.planId,
-      message: `计划已批准，将按 ${String(plan.steps.length)} 步执行「${plan.title}」${plan.completion ? `（完成条件：${plan.completion}）` : ''}`,
-      steps: bridgeSteps(plan.steps)
-    });
-
-    await this.executeApprovedPlan({ task, stored, grant });
+    throw new Error('整份计划审批与执行已退役：新任务在每次原生工具调用时单独授权。');
   }
 
   /**
@@ -855,50 +1119,6 @@ export class AgentOrchestrator {
    * 的拒绝是预期结果，不能从 cancelled 再迁到 failed。分开写就会出现「批准执行时
    * 取消是静默结束、续跑时取消是报错」这种说不清的区别。
    */
-  private async executeApprovedPlan(input: {
-    task: AgentTask;
-    stored: StoredPlan;
-    grant: TaskGrant;
-    reusedSteps?: ReusedStepInput[];
-    /** 续跑判定用的完成证据；收尾时把「本轮没跑」的步骤还原成真实结果。 */
-    completed?: ReadonlyMap<string, CompletedStep>;
-  }): Promise<void> {
-    const { task, stored } = input;
-    let report: ExecutionReport;
-    this.busy.add(task.taskId);
-    try {
-      report = await this.dispatchPlan(input);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      // 用户取消后，Runtime 的拒绝是预期结果：不能再从 cancelled 迁到 failed，
-      // 否则取消操作会以「状态流转非法」的错误收场。
-      if (this.tasks.get(task.taskId).status === 'cancelled') {
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId: task.taskId,
-          level: 'warn',
-          message: `执行已按用户取消结束：${message}`
-        });
-        return;
-      }
-      // 这里原来只写终态 `failed`：批准执行与检查点续跑这条路径上的异常绕开了 `fail()`，
-      // 于是「模型连续 N 秒没有输出」「连不上 <baseUrl>」这类通道断在批准之后照样把任务判死——
-      // M3-4d 的口径只在 `driveRound` 那几条 catch 上生效，等于留了第二个门。
-      this.fail(task.taskId, error);
-      throw error;
-    } finally {
-      this.busy.delete(task.taskId);
-    }
-
-    // 复用步骤要还原成上次的真实结果（报告 completed 或事件 started+completed）。
-    // 不还原就等于把已经做过的构建/测试当没做，任务会白停在 VERIFYING。
-    await this.finishPlanExecution(
-      task,
-      stored,
-      mergeReusedResults(report, input.completed ?? null, stored.plan)
-    );
-  }
 
   /**
    * 按已批准的计划装配执行授权。
@@ -907,43 +1127,6 @@ export class AgentOrchestrator {
    * Agent 的独立工作树或审批粒度，Runtime 报「未授权工具」时界面看不出跟权限档
    * 有任何关系。
    */
-  private async grantForApprovedPlan(task: AgentTask, stored: StoredPlan, rootDir: string): Promise<TaskGrant> {
-    const plan = stored.plan;
-    const grant: TaskGrant = {
-      taskId: task.taskId,
-      permissionPreset: task.permissionPreset,
-      approvalPolicy: 'ask',
-      rootDir,
-      allowedTools: [...new Set(plan.steps.map(step => step.tool))],
-      expiresAt: Date.now() + GRANT_TTL_MS,
-      maxSteps: Math.min(plan.steps.length, task.maxSteps),
-      grantVersion: 1,
-      // 审批粒度随授权一起下发：Runtime 只认凭据里的值，界面改不了执行中的计划。
-      // 完全权限下是 `off`——那一档已经等于「都允许」，再逐步问是重复确认。
-      stepApproval: this.deps.stepApproval?.() ?? approvalPolicyFor(task.permissionPreset).stepApproval
-    };
-    if (task.cliSessions && Object.keys(task.cliSessions).length > 0) {
-      grant.cliSessions = { ...task.cliSessions };
-    }
-
-    // 外部 CLI 自带工具循环，不能让它直接改主工作区：审批时先建独立
-    // Worktree，把路径写进授权。取消/失败保留这棵树，合并是用户的下一个显式动作。
-    if (plan.steps.some(step => step.tool === 'agent.exec')) {
-      const worktree = await (this.deps.worktree ?? ensureTaskWorktree)({
-        rootDir,
-        taskId: task.taskId
-      });
-      grant.worktreeDir = worktree.dir;
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId: task.taskId,
-        level: 'info',
-        message: `外部 Agent 将在独立工作树中执行：${worktree.dir}（分支 ${worktree.branch}）。主工作区不会被直接修改；合并需要你确认。`
-      });
-    }
-    return grant;
-  }
 
   /**
    * 把计划交给 Runtime。
@@ -951,253 +1134,11 @@ export class AgentOrchestrator {
    * `reusedSteps` 只让 Runtime 少跑几步（并如实发 `step.reused`），计划内容、
    * planId、roundId 都不动——续跑改的是「这一步还要不要执行」，不是「批准了什么」。
    */
-  private dispatchPlan(input: {
-    task: AgentTask;
-    stored: StoredPlan;
-    grant: TaskGrant;
-    reusedSteps?: ReusedStepInput[];
-  }): Promise<ExecutionReport> {
-    const run = this.deps.runPlan ?? runPlan;
-    const reused = input.reusedSteps ?? [];
-    return run(
-      input.stored.plan,
-      input.grant,
-      this.deps.dbPath(),
-      this.planTimeout(input.task.timeoutMs, input.stored.plan),
-      {
-        roundId: input.stored.roundId,
-        planId: input.stored.planId,
-        ...(input.task.conversationId ? { conversationId: input.task.conversationId } : {})
-      },
-      reused.length > 0 ? { reusedSteps: reused } : undefined
-    );
-  }
 
   /** 一份已批准计划跑完之后的统一收尾：落报告、评审、验证判定、决定下一轮。 */
-  private async finishPlanExecution(
-    task: AgentTask,
-    stored: StoredPlan,
-    initialReport: ExecutionReport
-  ): Promise<void> {
-    const plan = stored.plan;
-    let report = initialReport;
-
-    // 改动量必须在报告成形的这一刻取：读完报告再回头跑 git diff，
-    // 工作区可能已经被下一轮改过，数字就不是这份报告的了。
-    if (report.verification && report.verification.changedFiles > 0) {
-      const stats = collectDiffStats({
-        workspaceRoot: task.workspaceRoot,
-        paths: report.verification.changedPaths ?? []
-      });
-      report = {
-        ...report,
-        verification: withDiffStats(report.verification, stats)
-      };
-    }
-
-    this.deps.store.insertReport(report);
-    this.recordCliSessions(task.taskId, report);
-    this.emitCycleStage(task.taskId, 'IMPLEMENTATION', 'completed');
-    this.emitCycleStage(task.taskId, 'REVIEW', 'started');
-    this.deps.emit({ type: 'report.ready', at: Date.now(), taskId: task.taskId, roundId: stored.roundId, report });
-    try {
-      this.deps.onReport?.(task, report);
-    } catch {
-      // 轨迹是旁路：记录失败不能让已经完成的执行看起来失败。
-    }
-
-    // 取消发生在执行过程中时，报告仍然要落库（轨迹与证据不能丢），但状态
-    // 已经由 cancel() 置为 cancelled，不能再走 verifying / report_pending。
-    if (TERMINAL.includes(this.tasks.get(task.taskId).status)) return;
-
-    // 用户点的是「暂停」不是「取消」，但 Runtime 对两种停止请求回的是同一份
-    // status='cancelled' 报告。让它继续往下走会把任务从 paused 带去
-    // verifying → report_pending → cancelled，而 resume 只认
-    // paused/interrupted/budget_exhausted/blocked——暂停检查点就此再也续不上
-    // （M2-2 真机：暂停后点「继续」提示状态不允许）。
-    if (['pause_requested', 'pausing', 'paused'].includes(this.tasks.get(task.taskId).status)) {
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
-        message: '任务处于暂停：本轮执行报告已落库（已完成步骤的证据不丢），状态保持暂停，点「继续」按暂停检查点核对后续跑。'
-      });
-      return;
-    }
-
-    // 独立评审只读执行事实，不改任务状态；失败也不该把已经完成的执行作废。
-    // 需要修复时只是给出结论：下一轮计划要不要人重新批准，由权限预设决定
-    // （完全权限下自动执行，其余档位仍需点击）。
-    let review: {
-      reviewer: string;
-      verdict: string;
-      issues: string[];
-      needsFix: boolean;
-      rawVerdict?: string;
-      issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
-      modelReview?: { model: boolean; reason: string; factors: string[] };
-      modelReviewRequired?: boolean;
-      reviewSkippedReason?: string;
-    } | null = null;
-    if (this.deps.review) {
-      const reviewController = new AbortController();
-      const reviewWatcher = setInterval(() => {
-        const status = this.tasks.get(task.taskId).status;
-        if (['cancel_requested', 'cancelling', 'cancelled', 'pause_requested', 'pausing', 'paused', 'interrupted', 'failed', 'completed'].includes(status)) {
-          reviewController.abort();
-        }
-      }, 200);
-      try {
-        const verdict = await this.deps.review(report, plan, task, reviewController.signal);
-        // 用户在往轮点过的「拒绝/暂缓」必须先叠回来再喂统一决策，否则同一条
-        // 问题每轮都是新 pending，修复轮关不掉（任务书 A05）。
-        const issueDetails = applyReviewDispositions(
-          verdict.issueDetails,
-          this.deps.store.listEvents(task.taskId)
-        );
-        // 处置叠回来之后还要重算「要不要修」：needsFix 原本直接抄评审原文的布尔值，
-        // 用户把每条问题都判成误报之后，它仍会独立把任务拖进下一轮修复（A05）。
-        const reviewDecision = reviewDecisionInput(issueDetails, verdict.needsFix);
-        review = {
-          reviewer: verdict.reviewer,
-          verdict: verdict.verdict,
-          issues: verdict.issues,
-          needsFix: reviewDecision.needsFix,
-          ...(verdict.rawVerdict ? { rawVerdict: verdict.rawVerdict } : {}),
-          ...(issueDetails ? { issueDetails } : {}),
-          ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
-          ...(verdict.modelReviewRequired ? { modelReviewRequired: true } : {}),
-          ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
-        };
-        this.deps.emit({
-          type: 'review.ready', at: verdict.at, taskId: task.taskId, roundId: stored.roundId,
-          reviewer: verdict.reviewer, backend: verdict.backend, verdict: verdict.verdict,
-          issues: verdict.issues, needsFix: verdict.needsFix,
-          ...(verdict.rawVerdict ? { rawVerdict: verdict.rawVerdict } : {}),
-          ...(issueDetails ? { issueDetails } : {}),
-          // 审核来源归属与「这次没问模型」的依据都要能回查（AGENTS.md §8、任务书 §7 验收）。
-          ...(verdict.modelReview ? { modelReview: verdict.modelReview } : {}),
-          ...(verdict.modelReviewRequired ? { modelReviewRequired: true } : {}),
-          ...(verdict.reviewSkippedReason ? { reviewSkippedReason: verdict.reviewSkippedReason } : {})
-        });
-        if (!verdict.modelReview?.model) {
-          this.deps.emit({
-            type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
-            message: `执行后模型审核未调用：${verdict.reviewSkippedReason ?? verdict.modelReview?.reason ?? '未记录依据'}`
-          });
-        }
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        this.deps.emit({ type: 'log', at: Date.now(), taskId: task.taskId, level: 'warn', message: `独立评审没有完成：${detail}` });
-      } finally {
-        clearInterval(reviewWatcher);
-      }
-    }
-    // 审核期间用户可能暂停/取消/中断；评审可以降级返回，但不能把任务从用户
-    // 选定的落点重新拖回 verifying/report_pending。
-    if (['cancel_requested', 'cancelling', 'cancelled', 'pause_requested', 'pausing', 'paused', 'interrupted', 'failed', 'completed'].includes(this.tasks.get(task.taskId).status)) {
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId: task.taskId, level: 'info',
-        message: `任务已${this.tasks.get(task.taskId).status}，独立评审不再改变任务落点。`
-      });
-      return;
-    }
-    this.emitCycleStage(
-      task.taskId,
-      'REVIEW',
-      review ? 'completed' : 'skipped',
-      review ? undefined : '未启用独立评审'
-    );
-    this.emitCycleStage(
-      task.taskId,
-      review?.needsFix ? 'IMPLEMENTATION' : 'CONCLUSION',
-      'started',
-      review?.needsFix ? '评审要求修复' : undefined
-    );
-
-    this.tasks.transition(task.taskId, 'verifying');
-    this.tasks.transition(task.taskId, 'report_pending');
-
-    if (report.status === 'cancelled') {
-      this.tasks.transition(task.taskId, 'cancelled', { error: '执行过程中被取消' });
-      this.deps.emit({ type: 'task.cancelled', at: Date.now(), taskId: task.taskId });
-      return;
-    }
-
-    if (report.status === 'failed' && report.nextAction === 'stop') {
-      // A failed plan is reported back so the planner can react, unless nothing
-      // ran at all — then there is nothing useful to say.
-      if (report.results.length === 0) {
-        const message = report.errors[0]?.message ?? '执行失败';
-        // 这里原来也一律写终态 `failed`：一个步骤都没跑成，最常见的原因恰恰是通道（CLI 起不来、
-        // provider 连不上、页面没接上），而 M3-4d 的口径是「通道断了停在可恢复那侧」。交给同一个
-        // 分类器：真·任务问题（工作区不合法、权限被拒）仍然落 `failed`，行为不变。
-        this.fail(task.taskId, new Error(message));
-        return;
-      }
-    }
-
-    if (review?.modelReviewRequired) {
-      // 单模型策略下高风险计划已在审批环节要求用户明确确认；执行后的模型
-      // 复核没有调用，是这条策略的已知边界，不能再把已经执行完的任务打回
-      // blocked。这里只如实记录「模型评审未执行」，规则审核、验证和交付
-      // 结果仍按真实报告进入统一决策，不能冒充独立审核通过。
-      if (singleModelTask(this.tasks.get(task.taskId))) {
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId: task.taskId,
-          level: 'warn',
-          message: '执行后模型评审未执行：本轮是单模型策略，且高风险计划已在审批时由你确认；本机规则审核、验证与执行报告照常保留，不把这次跳过写成审核通过。'
-        });
-      } else {
-        const reason = '原风险策略要求独立模型审核，但本轮没有完成该调用；执行报告与本机规则审核已保留，任务停在待处理，不会自动完成或冒充已审核。';
-        this.tasks.transition(task.taskId, 'blocked', { error: reason });
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId: task.taskId,
-          level: 'warn',
-          message: reason
-        });
-        return;
-      }
-    }
-
-    if (report.verification && !verificationIsComplete(report.verification)) {
-      const reason = report.verification.reasons.join('；') || '本轮未通过验证';
-      const codeFiles = (report.verification as { changedPaths?: string[] }).changedPaths ?? [];
-      const touchesCode = codeFiles.some(path => /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rs)$/i.test(path));
-      if (touchesCode) {
-        // 完全权限下不能停在 VERIFYING：用户已经把审批权交出来了，任务应当
-        // 自己进入下一轮修复，而不是让他点「接受未验证」。非完全权限仍停在
-        // 这里，保留「补验证 / 接受缺口」的选择。
-        const autoRepair = approvalPolicyFor(this.tasks.get(task.taskId).permissionPreset).autoApprovePlan;
-        this.tasks.patch(task.taskId, {
-          codingState: 'BLOCKED',
-          error: autoRepair
-            ? `未验证：${reason}。完全权限：自动进入下一轮修复。`
-            : `未验证：${reason}。补一次会跑构建/测试的命令（或对输出做断言），或 code.diagnostics 后再继续；也可以直接确认收尾。`
-        });
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId: task.taskId,
-          level: 'warn',
-          message: autoRepair
-            ? `未验证：${reason}。完全权限：自动进入下一轮修复，不把未验证报告标完成。`
-            : `编码工作流停在 VERIFYING：${reason}`
-        });
-      }
-    }
-
-    await this.continueAfterReport(task.taskId, report, review);
-  }
 
   async reject(input: { taskId: string; planId: string; reason?: string }): Promise<void> {
-    const task = this.tasks.get(input.taskId);
-    if (task.status !== 'awaiting_approval') throw new Error(`任务当前状态为 ${task.status}，无法拒绝计划`);
-    this.deps.store.updatePlan(input.planId, { approvalStatus: 'rejected' });
-    this.tasks.transition(input.taskId, 'cancelled', { error: input.reason ?? '用户拒绝执行计划' });
-    this.deps.emit({ type: 'task.cancelled', at: Date.now(), taskId: input.taskId });
+    throw new Error('整份计划审批已退役：请拒绝具体的工具调用，或在任务卡取消任务。');
   }
 
   /**
@@ -1365,6 +1306,9 @@ export class AgentOrchestrator {
    */
   async continueWithUserInstruction(taskId: string, instruction: string) {
     const task = this.tasks.get(taskId);
+    if (task.executionEngine !== 'single-tool-loop/v1') {
+      throw new Error('旧执行引擎留下的任务只能查看历史；请新建任务重新授权后再开下一轮。');
+    }
     if (!isContinueRoundAllowed(task.status)) {
       throw new Error(
         `任务当前状态为 ${task.status}，只有「已完成待确认」或「停在下一轮开始前」的任务能要求再来一轮` +
@@ -1384,16 +1328,11 @@ export class AgentOrchestrator {
     // 状态表里没有自环：已经停在 awaiting_next_round（无人值守关着）时不能再走一次同名迁移。
     if (fromStatus !== 'awaiting_next_round') this.tasks.transition(taskId, 'awaiting_next_round');
     this.tasks.transition(taskId, 'planning');
-    const round = this.tasks.createRound({ taskId, inputType: 'user_continue', requestText: '' });
-    const prompt = buildReportPrompt({
+    const round = this.tasks.createRound({
       taskId,
-      roundId: round.roundId,
-      report,
-      userDirective: { instruction, means },
-      permissionPreset: this.tasks.get(taskId).permissionPreset,
-      allowedTools: allowedToolsForPreset(this.tasks.get(taskId).permissionPreset)
+      inputType: 'user_continue',
+      requestText: instruction
     });
-    this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
     this.deps.emit({
       type: 'task.round.user_continue',
       at: Date.now(),
@@ -1404,14 +1343,13 @@ export class AgentOrchestrator {
       means,
       gate: { ok: view.gate.ok, reason: view.gate.reason }
     });
-    this.deps.emit({
-      type: 'log',
-      at: Date.now(),
+    this.launchNativeRound({
       taskId,
-      level: 'info',
-      message: `按你的指令开第 ${String(round.roundNumber)} 轮（上一轮停在你选的「待确认」）：已把原话与上一轮 ${String(means.length)} 条手段清单并进计划请求`
+      roundId: round.roundId,
+      question: instruction,
+      permissionPreset: task.permissionPreset,
+      planner: this.adapterFor(taskId)
     });
-    void this.driveRound(taskId, round.roundId, prompt).catch(error => this.fail(taskId, error));
     return {
       roundId: round.roundId,
       roundNumber: round.roundNumber,
@@ -1430,22 +1368,7 @@ export class AgentOrchestrator {
    * 先点继续、再找计划卡点确认。只接受停住状态，运行中的任务不能被它抢跑。
    */
   async resumeAndApprove(taskId: string): Promise<{ status: AgentTask['status'] }> {
-    const task = this.tasks.get(taskId);
-    if (!['blocked', 'interrupted', 'budget_exhausted'].includes(task.status)) {
-      throw new Error(`任务当前状态为 ${task.status}，没有可确认的计划`);
-    }
-    await this.resume(taskId);
-    const resumed = this.tasks.get(taskId);
-    if (resumed.status !== 'awaiting_approval' || !resumed.currentPlanId || !resumed.currentRoundId) {
-      throw new Error('当前没有可确认的现成计划；请在下方写出你的处理方案，按你的原话重新规划。');
-    }
-    await this.approve({
-      taskId,
-      roundId: resumed.currentRoundId,
-      planId: resumed.currentPlanId,
-      approved: true
-    });
-    return { status: this.tasks.get(taskId).status };
+    throw new Error('整份计划确认已退役：请用“继续”恢复原生工具会话，或新建任务重新授权。');
   }
 
   /**
@@ -1460,6 +1383,9 @@ export class AgentOrchestrator {
     instruction: string
   ): Promise<{ roundId: string; roundNumber: number; fromStatus: AgentTask['status']; status: AgentTask['status'] }> {
     const task = this.tasks.get(taskId);
+    if (task.executionEngine !== 'single-tool-loop/v1') {
+      throw new Error('旧执行引擎留下的任务只能查看历史；请新建任务重新授权后再按新方案继续。');
+    }
     if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，不能按新方案重新规划`);
     }
@@ -1484,30 +1410,21 @@ export class AgentOrchestrator {
       });
     }
     this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
-    const round = this.tasks.createRound({ taskId, inputType: 'user_prompt', requestText: '' });
-    const prompt = buildInitialPrompt({
-      prompt: [
-        task.userPrompt,
-        '',
-        '用户在看到任务停下后补充的下一步方案（按这段原话重新规划；不要重复已经完成的写操作）：',
-        directive
-      ].join('\n'),
-      taskId,
-      roundId: round.roundId,
-      permissionPreset: task.permissionPreset,
-      workspaceRoot: task.workspaceRoot ?? '(未指定工作区)',
-      allowedTools: allowedToolsForPreset(task.permissionPreset),
-      maxSteps: task.maxSteps
-    });
-    this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
+    const round = this.tasks.createRound({ taskId, inputType: 'user_prompt', requestText: directive });
     this.deps.emit({
       type: 'log',
       at: Date.now(),
       taskId,
       level: 'info',
-      message: `已按你的处理方案开第 ${String(round.roundNumber)} 轮：先重新规划，计划生成后仍需你确认才会执行。`
+      message: '已按你的处理方案恢复原生工具循环；不重放已经完成的工具调用。'
     });
-    void this.driveRound(taskId, round.roundId, prompt).catch(error => this.fail(taskId, error));
+    this.launchNativeRound({
+      taskId,
+      roundId: round.roundId,
+      question: directive,
+      permissionPreset: task.permissionPreset,
+      planner: this.adapterFor(taskId)
+    });
     return {
       roundId: round.roundId,
       roundNumber: round.roundNumber,
@@ -1540,7 +1457,11 @@ export class AgentOrchestrator {
     const storedPlan = report.planId ? this.deps.store.getPlan(report.planId) : null;
     const verification = verifyExecution(
       report.results,
-      storedPlan ? { plannedKinds: planEvidenceKinds(storedPlan.plan.steps) } : {}
+      {
+        plannedKinds: storedPlan
+          ? planEvidenceKinds(storedPlan.plan.steps)
+          : requestedEvidenceKinds(task.userPrompt)
+      }
     );
     const updated: ExecutionReport = { ...report, verification };
     this.deps.store.updateReport(updated);
@@ -1679,7 +1600,6 @@ export class AgentOrchestrator {
     });
 
     if (inFlight) {
-      this.stopPlanningRun(taskId, 'cancelled', '任务已暂停');
       const round = task.currentRoundId ? this.tasks.getRound(task.currentRoundId) : null;
       if (round) this.adapterFor(taskId).cancelWait(round.requestId);
       this.cancelPeers(taskId);
@@ -1707,17 +1627,7 @@ export class AgentOrchestrator {
         ? '任务已暂停：停止请求与检查点均已落库；继续时按这份检查点核对副作用，能续跑就直接续，核对不过才重规划。'
         : '任务已暂停：检查点已落库；继续会回到暂停前的等待状态。'
     });
-  }
-
-  /**
-   * 用户继续：
-   * - 暂停在等待态：回到暂停前的等待状态；
-   * - 暂停在规划/执行/校验：重新开一轮，先核对现有结果；
-   * - interrupted/budget/blocked：检查点有效时恢复摘要与副作用清单，再开新一轮。
-   *
-   * 恢复失败（stale）不猜：任务留在 interrupted，要求人工处理。
-   */
-  async resume(taskId: string): Promise<void> {
+  }  async resume(taskId: string): Promise<void> {
     if (this.busy.has(taskId) || this.resuming.has(taskId)) {
       throw new Error('任务正在执行或恢复中，不能重复继续');
     }
@@ -1725,57 +1635,57 @@ export class AgentOrchestrator {
     if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，不能继续`);
     }
-    // 旧版本把「单模型高风险计划」直接落到 blocked，计划本身其实还没批准。
-    // 继续时优先把它恢复到同一份计划的审批态：不重跑规划、不换源，也不
-    // 让用户先取消再重建任务。计划过期或哈希不符时才退回正常恢复/重规划。
-    if (task.status === 'blocked' && singleModelTask(task) && this.recordedRequiredReviewGap(taskId)) {
-      const plan = task.currentPlanId ? this.deps.store.getPlan(task.currentPlanId) : null;
-      const reusable = plan
-        && plan.taskId === taskId
-        && plan.roundId === task.currentRoundId
-        && plan.approvalStatus === 'pending'
-        && plan.contentHash === hashPlan(plan.plan)
-        && !approvalWindowExpired(plan, Date.now());
-      if (plan && reusable) {
-        this.tasks.transition(taskId, 'awaiting_approval', {
-          currentPlanId: plan.planId,
-          error: undefined
-        });
-        this.deps.store.updatePlan(plan.planId, { approvalOpenedAt: Date.now() });
+    if (task.executionEngine !== 'single-tool-loop/v1') {
+      throw new Error(
+        '这是旧执行引擎留下的任务，只能查看历史，不能恢复或重放旧计划。' +
+        '请新建任务重新授权执行。'
+      );
+    }
+    await this.resumeNative(task);
+  }
+
+
+
+  /**
+   * 原生工具引擎的恢复入口。
+   *
+   * 与旧计划续跑不同，这里没有“剩余步骤”可重放：模型历史里已经有每次
+   * 调用和真实结果，恢复只把它们交给同一来源继续；检查点失效、Runtime
+   * 账本未知或源无法重建时明确停住，绝不退回网页或重新生成旧计划。
+   */
+  private async resumeNative(task: AgentTask): Promise<void> {
+    const taskId = task.taskId;
+    this.resuming.add(taskId);
+    try {
+      const waitingStates = ['awaiting_clarification', 'awaiting_approval', 'plan_ready', 'report_pending', 'awaiting_next_round'];
+      if (task.status === 'paused' && task.resumeStatus && waitingStates.includes(task.resumeStatus)) {
+        this.tasks.transition(taskId, task.resumeStatus, { resumeStatus: undefined, error: undefined });
         this.deps.emit({
           type: 'log',
           at: Date.now(),
           taskId,
-          level: 'warn',
-          message: '单模型已关闭独立模型评审；这份高风险计划仍在等你确认。确认后才会执行，原先的计划和步骤不重新生成。'
+          level: 'info',
+          message: `任务已继续，回到 ${task.resumeStatus} 状态。`
         });
         return;
       }
-    }
-    if (task.status === 'blocked' && this.hasRequiredReviewGap(taskId)) {
-      this.assertNoRequiredReviewGap(taskId, '继续');
-    }
-
-    const waitingStates = ['awaiting_clarification', 'awaiting_approval', 'plan_ready', 'report_pending', 'awaiting_next_round'];
-    if (task.status === 'paused' && task.resumeStatus && waitingStates.includes(task.resumeStatus)) {
-      this.tasks.transition(taskId, task.resumeStatus, { resumeStatus: undefined, error: undefined });
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId, level: 'info',
-        message: `任务已继续，回到 ${task.resumeStatus} 状态。`
-      });
-      return;
-    }
-
-    this.resuming.add(taskId);
-    try {
+      if (!task.workspaceRoot) {
+        throw new Error('任务没有记录工作区，无法恢复授权；请新建任务重新选择工作区。');
+      }
+      const gate = this.tasks.budgetView(taskId).gate;
+      if (!gate.ok) {
+        this.pauseOnBudget(taskId, gate.reason);
+        return;
+      }
       const reports = this.deps.store.allReportsFor(taskId);
       const recovery = this.deps.contextRecovery
         ? await this.deps.contextRecovery(task, reports)
         : null;
-
       if (recovery?.status === 'stale') {
         this.deps.emit({
-          type: 'context.event', at: Date.now(), taskId,
+          type: 'context.event',
+          at: Date.now(),
+          taskId,
           event: 'context.compaction.stale',
           context: {
             contextId: recovery.contextId ?? task.contextId ?? '',
@@ -1787,45 +1697,45 @@ export class AgentOrchestrator {
         throw new Error(`检查点不可用，任务保持原状态：${recovery.reason ?? '未知原因'}`);
       }
       if (recovery?.status === 'blocked') {
-        // Runtime 步骤流水读坏/未知副作用这类结论不能被「重新规划」静默绕过：
-        // 先把任务留在原状态，让用户看到真实原因。
         this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'error',
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'error',
           message: `恢复被挡：${recovery.reason ?? '副作用或 Runtime 步骤流水未知'}`
         });
         throw new Error(`恢复被挡，任务保持原状态：${recovery.reason ?? '未知原因'}`);
       }
       if (recovery?.status === 'recovered') {
-        const ledger = recovery.ledger;
         this.deps.emit({
-          type: 'context.event', at: Date.now(), taskId,
+          type: 'context.event',
+          at: Date.now(),
+          taskId,
           event: 'context.recovered',
           context: {
             contextId: recovery.contextId ?? task.contextId ?? '',
             ...(recovery.checkpointId ? { checkpointId: recovery.checkpointId } : {}),
-            // M2-1：把「这次恢复到底读的是落库指针还是事件流重建」记进事件。
-            // 不记的话两条路径产出同一个 recovered，出问题只看得到结果看不到来源。
             ...(recovery.pointerSource ? { pointerSource: recovery.pointerSource } : {}),
             reason: recovery.pointerSource === 'events-replay'
               ? '任务指针字段缺失，已按事件流最后一条检查点事件重建指针并校验通过'
               : '从 Journal 活动指针恢复',
-            ...(ledger
+            ...(recovery.ledger
               ? {
                   sideEffects: {
-                    applied: ledger.applied,
-                    missing: ledger.missing,
-                    needsReconciliation: ledger.needsReconciliation
+                    applied: recovery.ledger.applied,
+                    missing: recovery.ledger.missing,
+                    needsReconciliation: recovery.ledger.needsReconciliation
                   }
                 }
               : {})
           }
         });
       }
-      // 检查点能读、上下文过期：可以恢复，但必须先把「重新采集」这件事
-      // 落到事件里，后续规划才知道不能沿用旧结论。
       if (recovery?.status === 'needs_context_refresh') {
         this.deps.emit({
-          type: 'context.event', at: Date.now(), taskId,
+          type: 'context.event',
+          at: Date.now(),
+          taskId,
           event: 'context.refresh.required',
           context: {
             contextId: recovery.contextId ?? task.contextId ?? '',
@@ -1834,25 +1744,23 @@ export class AgentOrchestrator {
             reason: recovery.eco?.reason ?? recovery.reason ?? '工程上下文已过期'
           }
         });
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
-          message: `恢复时工程上下文不兼容：${recovery.eco?.reason ?? recovery.reason ?? '未知原因'}；本次继续先重新读取工程，正式角色在补齐上下文前不派发。`
-        });
-      }
-      if (recovery?.ledger && recovery.ledger.missing > 0) {
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
-          message: `恢复核对发现 ${String(recovery.ledger.missing)} 个改动文件已不存在；继续时会重新规划并补做，不把缺失当已完成。`
-        });
       }
       this.deps.onRecovery?.(task, recovery ?? { status: 'none' });
-
+      const current = this.tasks.get(taskId);
+      if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(current.status)) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'info',
+          message: `恢复完成前任务已变为 ${current.status}，不再继续。`
+        });
+        return;
+      }
       // P1-05：恢复前把「目标 → 任务树 → 上下文 → 贡献 → 决策」逐层比一遍。
-      // 不是算给人看：requiresReplan 会真的改写继续提示词，旧结论不会被静默复用。
+      // requiresReplan 不能只写日志：旧目标下的步骤与结论不能静默复用。
       const resumeEvents = this.deps.store.listEvents(taskId);
       const resumeTasks = [...rebuildWorkTasksFromEvents(taskId, resumeEvents).values()];
-      // P0-1：取源交给共享纯函数。「任务记录」与「事件流当前事实」必须分开，
-      // 否则两个字段同源，checkVersionChain 判得再准也永远碰不到过期分支。
       const { chain: versionChainInput, sources: versionSources } = buildResumeVersionChainInput({
         task,
         events: resumeEvents,
@@ -1860,8 +1768,6 @@ export class AgentOrchestrator {
         ecoRef: recovery?.ecoRef ?? null
       });
       const versionChain = checkVersionChain(versionChainInput);
-
-      // GCE：旧 GoalContract 可能比当前任务目标旧；过期契约不能再被当成当前目标。
       const goalRecovery = reconcileGoalContractOnResume({
         goalId: task.goalId ?? `goal:${taskId}`,
         goalVersion: task.goalVersion ?? 1,
@@ -1869,16 +1775,12 @@ export class AgentOrchestrator {
         ...(task.goalContract ? { contract: task.goalContract } : {}),
         tasks: resumeTasks
       });
-
-      // P0-2：needs_replan 不能只写进提示词。第一次判出过期时作废未完成任务树、
-      // 发 WAIT_USER 并停在 blocked；用户再次继续才按新目标重新规划。
-      // 同版本已经执行过门禁的事件表示用户已确认，不重复挡住。
-      const needsReplan = versionChain.requiresReplan || goalRecovery.status === 'needs_replan';
       const lastGoalEventAt = [...resumeEvents].reverse()
         .find(event => event.type === 'goal.contract.updated')?.at ?? 0;
       const gateConsumed = [...resumeEvents].reverse().some(event =>
         event.type === 'version.consistency' && event.actedOnReplan === true && event.at >= lastGoalEventAt
       );
+      const needsReplan = versionChain.requiresReplan || goalRecovery.status === 'needs_replan';
       const gateBlocks = needsReplan && !gateConsumed;
       this.deps.emit({
         type: 'version.consistency',
@@ -1894,16 +1796,6 @@ export class AgentOrchestrator {
         sources: versionSources,
         actedOnReplan: gateBlocks
       });
-      if (!versionChain.consistent) {
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId,
-          level: 'warn',
-          message: `版本核对：${versionChain.issues.map(item => `[${item.layer}] ${item.reason}`).join('；')}；可继承 ${versionChain.inheritable.join('、') || '无'}`
-        });
-      }
-
       if (goalRecovery.status === 'needs_replan') {
         this.deps.emit({
           type: 'goal.contract.stale',
@@ -1914,202 +1806,63 @@ export class AgentOrchestrator {
           reasons: goalRecovery.reasons
         });
         this.tasks.patch(taskId, { goalContract: undefined });
+      }
+      if (gateBlocks) {
+        const reason = `旧目标计划未执行：${
+          versionChain.issues.map(item => `[${item.layer}] ${item.reason}`).join('；')
+          || goalRecovery.reasons.join('；')
+          || '目标契约已过期'
+        }；等待确认后按新目标重规划`;
+        this.tasks.transition(taskId, 'blocked', { error: reason, resumeStatus: undefined });
         this.deps.emit({
           type: 'log',
           at: Date.now(),
           taskId,
           level: 'warn',
-          message: `GCE 目标契约已过期：${goalRecovery.reasons.join('；')}；继续时按当前目标重新建立，不复用旧 Criterion。`
-        });
-      }
-
-      // 用户在恢复/核对期间取消或暂停：不能继续开新一轮。
-      // 名单是「允许继续开轮的落点」（M3-4d 的三种可恢复停法 + 预算超限），不是「用户已选的停法」：
-      // `blocked` 在这里继续，是因为恢复核对也可能把任务停在受阻（旧目标计划未执行那一支）；
-      // 而 `cancelled`/`completed`/`failed` 落进来时这里静默返回，调用方的回执按落库状态说真话。
-      const current = this.tasks.get(taskId);
-      if (!['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(current.status)) {
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'info',
-          message: `恢复完成前任务已变为 ${current.status}，不再继续。`
-        });
-        return;
-      }
-
-      if (gateBlocks) {
-        const impacted = resumeTasks
-          .filter(item => !['completed', 'cancelled', 'skipped'].includes(item.status))
-          .map(item => item.workTaskId);
-        if (impacted.length > 0) {
-          this.deps.emit({
-            type: 'work.breakdown.replanned', at: Date.now(), taskId, workId: taskId, impactedIds: impacted
-          });
-        }
-        const reason = `旧目标计划未执行：${versionChain.issues.map(item => `[${item.layer}] ${item.reason}`).join('；') || goalRecovery.reasons.join('；') || '目标契约已过期'}；等待确认后按新目标重规划`;
-        // 恢复门禁也走同一个出口：这条路径的结论是「外部阻塞」，标签与行为（转 blocked）同源。
-        this.decideAndEmit(
-          taskId,
-          this.tasks.get(taskId).currentRoundId ?? 'resume',
-          {
-            ...(this.tasks.get(taskId).goalContract
-              ? { goalStatus: this.tasks.get(taskId).goalContract!.status }
-              : {}),
-            goalFit: null,
-            delivery: { execution: 'PENDING', verification: 'UNVERIFIED', goal: 'UNKNOWN' },
-            review: { needsFix: false, blockingIssues: 0, unresolved: 0 },
-            task: { blockedReason: reason },
-            progress: EMPTY_CYCLE_PROGRESS,
-            diagnosis: 'goal',
-            gates: {}
-          },
-          ['version.consistency']
-        );
-        this.tasks.transition(taskId, 'blocked', { error: reason, resumeStatus: undefined });
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
           message: `${reason}；旧步骤不进入 planning，也不作为当前有效决策复用。`
         });
         return;
       }
-
-      // M2-2：检查点 fresh、副作用账本无缺口、门禁放行、且任务挂着已批准计划时，
-      // 直接把那份计划剩下的步骤跑完，不再问一轮 Planner。放在轮数预算之前是有意的：
-      // 续跑不建新一轮，不该被「轮数用尽」判死——用户点的是继续一份已经批准的计划。
-      const resumePlan = task.currentPlanId ? this.deps.store.getPlan(task.currentPlanId) : null;
-      const verdict = decideContinuation({
-        taskId,
-        recovery,
-        enabled: this.deps.resumeContinue?.() ?? true,
-        plan: resumePlan,
-        planHashMatches: !!resumePlan && hashPlan(resumePlan.plan) === resumePlan.contentHash,
-        reports,
-        events: resumeEvents,
-        gateBlocks,
-        requiresReplan: versionChain.requiresReplan
-      });
-      if (verdict.mode === 'continue') {
-        await this.continueFromCheckpoint(task, verdict);
-        return;
-      }
-      // 恢复要开新一轮，先过同一道门禁。超限的落点是 `budget_exhausted`（可追加预算续跑），
-      // 不是 `failed`——原来判死之后状态表里没有回得来的边，用户加完预算也接不回去。
-      const resumeGate = this.tasks.budgetView(taskId).gate;
-      if (!resumeGate.ok) {
-        this.pauseOnBudget(taskId, resumeGate.reason);
-        return;
-      }
-      // 重新规划这条路要留下事件：续跑与轮数耗尽都不该发它，所以放在两道判定之后。
-      this.deps.emit({
-        type: 'context.event', at: Date.now(), taskId,
-        event: 'context.resume.replanned',
-        context: {
-          contextId: recovery?.contextId ?? task.contextId ?? '',
-          ...(recovery?.checkpointId ? { checkpointId: recovery.checkpointId } : {}),
-          ...(recovery?.pointerSource ? { pointerSource: recovery.pointerSource } : {}),
-          reason: verdict.reasons[0] ?? '按新一轮重新规划',
-          resume: { mode: 'replan', reasons: verdict.reasons }
-        }
-      });
-      this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
-      const round = this.tasks.createRound({ taskId, inputType: 'user_prompt', requestText: '' });
-      const recovered = recovery ? recoveryPromptData(recovery) : '';
       const versionNote = versionConsistencyPrompt(versionChain);
-      const prompt = buildInitialPrompt({
-        prompt: [
-          `${task.userPrompt}
-
-继续上次任务：先检查现有工作区、执行报告与证据，确认哪些步骤已经完成；不要重复已完成的写操作。`,
-          ...(recovered ? ['', recovered] : []),
-          ...(versionNote ? ['', versionNote] : [])
-        ].join('\n'),
+      if (versionNote) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: versionNote
+        });
+      }
+      // 先重建来源，再改任务状态：源不可用不能把任务留在“正在规划”。
+      const planner = this.adapterFor(taskId);
+      if (!planner.runToolSession) {
+        throw new Error(`${planner.siteLabel} 不支持原生工具调用，不能恢复这次实施`);
+      }
+      this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
+      const round = this.tasks.createRound({
+        taskId,
+        inputType: 'user_prompt',
+        requestText: task.userPrompt
+      });
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId,
+        level: 'info',
+        message: task.nativeHistory?.length
+          ? `恢复原生工具会话：沿用同一来源与 ${String(task.nativeHistory.length)} 条已落库调用/结果，不重放已完成的工具调用。`
+          : '恢复原生工具会话：没有已落库的工具结果，按同一来源重新开始这一轮。'
+      });
+      this.launchNativeRound({
         taskId,
         roundId: round.roundId,
+        question: task.userPrompt,
         permissionPreset: task.permissionPreset,
-        workspaceRoot: task.workspaceRoot ?? '(未指定工作区)',
-        allowedTools: allowedToolsForPreset(task.permissionPreset),
-        maxSteps: task.maxSteps
+        planner
       });
-      this.tasks.updateRound(round.roundId, { requestText: prompt });
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId, level: 'info',
-        message: recovery?.status === 'recovered'
-          ? '任务已继续：使用最近检查点摘要与副作用核对结果，先检查现状，不自动重跑旧步骤。'
-          : recovery?.status === 'needs_context_refresh'
-            ? '任务已继续：检查点有效但工程上下文已过期，先重新读取工程再规划，不沿用旧结论。'
-            : '任务已继续：开始新一轮，先检查现有结果，不自动重跑旧步骤。'
-      });
-      void this.driveRound(taskId, round.roundId, prompt).catch(error => this.fail(taskId, error));
     } finally {
       this.resuming.delete(taskId);
     }
-  }
-
-  /**
-   * 检查点续跑：把已批准计划里没跑完的步骤跑掉，不开新一轮、不再问 Planner。
-   *
-   * 三条口径必须和审批执行完全一致，否则「续跑」这条路会出现独立的一套行为：
-   * - 授权由 `grantForApprovedPlan` 装配（含外部 Agent 的独立工作树）；
-   * - planId / roundId 沿用被中断那一份计划，报告归属不能挂到新的轮次上；
-   * - 收尾走 `executeApprovedPlan`，失败收敛、报告落库、评审与验证判定同一条路。
-   */
-  private async continueFromCheckpoint(task: AgentTask, verdict: ContinuationPlan): Promise<void> {
-    const taskId = task.taskId;
-    const stored = verdict.plan;
-    const rootDir = await this.resolveWorkspace(task);
-    const grant = await this.grantForApprovedPlan(task, stored, rootDir);
-    this.tasks.transition(taskId, 'executing', {
-      workspaceRoot: rootDir,
-      resumeStatus: undefined,
-      error: undefined
-    });
-    this.emitCycleStage(taskId, 'IMPLEMENTATION', 'started');
-
-    this.deps.emit({
-      type: 'context.event', at: Date.now(), taskId,
-      event: 'context.resume.continued',
-      context: {
-        contextId: verdict.contextId ?? task.contextId ?? '',
-        ...(verdict.checkpointId ? { checkpointId: verdict.checkpointId } : {}),
-        ...(verdict.pointerSource ? { pointerSource: verdict.pointerSource } : {}),
-        reason: `检查点有效、副作用账本无未知缺口，直接续跑已批准计划 ${stored.planId}`,
-        resume: {
-          mode: 'continue',
-          planId: stored.planId,
-          roundId: stored.roundId,
-          reusedStepIds: verdict.reusedStepIds,
-          pendingStepIds: verdict.pendingStepIds,
-          journal: {
-            completedStepIds: verdict.journalCompletedStepIds,
-            retrySafeStepIds: verdict.journalRetrySafeStepIds,
-            intentStepIds: verdict.journalIntentStepIds
-          },
-          reasons: verdict.reasons
-        }
-      }
-    });
-    this.deps.emit({
-      type: 'execution.bridge',
-      at: Date.now(),
-      taskId,
-      roundId: stored.roundId,
-      planId: stored.planId,
-      message: `从检查点续跑：跳过 ${String(verdict.reusedStepIds.length)} 步已完成，执行剩余 ${String(verdict.pendingStepIds.length)} 步「${stored.plan.title}」`,
-      steps: bridgeSteps(stored.plan.steps, new Set(verdict.pendingStepIds))
-    });
-    this.deps.emit({
-      type: 'log', at: Date.now(), taskId, level: 'info',
-      message: verdict.reusedStepIds.length > 0
-        ? `任务已继续：不重新规划，沿用已批准计划 ${stored.planId}，复用上轮完成的 ${verdict.reusedStepIds.join('、')}，本轮执行 ${verdict.pendingStepIds.join('、')}。`
-        : `任务已继续：不重新规划，沿用已批准计划 ${stored.planId}，本轮执行全部 ${String(verdict.pendingStepIds.length)} 步。`
-    });
-
-    await this.executeApprovedPlan({
-      task,
-      stored,
-      grant,
-      reusedSteps: verdict.reusedSteps,
-      completed: verdict.completed
-    });
   }
 
   /**
@@ -2307,7 +2060,6 @@ export class AgentOrchestrator {
       message: '已收到取消请求：正在等待在途模型与工具停止。'
     });
 
-    this.stopPlanningRun(taskId, 'cancelled', '任务已取消');
     const round = task.currentRoundId ? this.tasks.getRound(task.currentRoundId) : null;
     if (round) this.adapterFor(taskId).cancelWait(round.requestId);
     this.cancelPeers(taskId);
@@ -2325,48 +2077,16 @@ export class AgentOrchestrator {
     await this.commitPauseCheckpoint(taskId, 'cancel');
     this.tasks.transition(taskId, 'cancelled', { error: '用户取消任务' });
     this.deps.emit({ type: 'task.cancelled', at: Date.now(), taskId });
-  }
-
-  /**
-   * 一份计划的执行预算。
-   *
-   * CLI 任务的单步上限是 30 分钟，而普通任务的 180 秒是给本地工具准备的。
-   * 这里只对含 agent.exec 的计划放宽，且不会超过授权本身的 30 分钟：
-   * 真正的硬边界仍是 grant.expiresAt（`agent.exec` 自己会按剩余时间截断）。
-   */
-  private planTimeout(base: number, plan: AgentPlan): number {
-    if (!plan.steps.some(step => step.tool === 'agent.exec')) return base;
-    return Math.max(base, 31 * 60 * 1000);
-  }
-
-  async answerClarification(input: { taskId: string; answer: string }): Promise<void> {
+  }  async answerClarification(input: { taskId: string; answer: string }): Promise<void> {
     const task = this.tasks.get(input.taskId);
     if (TERMINAL.includes(task.status)) throw new Error('任务已结束');
-    if (this.busy.has(input.taskId)) throw new Error('任务正在执行，无法回答澄清问题');
-    // Only a pending question can be answered. Without this guard a second
-    // click on 提交回答 started a second round against the same question, and
-    // the two rounds then raced for the page.
-    if (task.status !== 'awaiting_clarification') {
-      throw new Error(`任务当前状态为 ${task.status}，没有待回答的澄清问题`);
-    }
-
-    const rounds = this.tasks.listRounds(input.taskId);
-    const last = rounds[rounds.length - 1];
-    const questions = last?.pendingQuestions ?? [];
-
-    this.tasks.transition(input.taskId, 'planning');
-    const round = this.tasks.createRound({ taskId: input.taskId, inputType: 'clarification_answer', requestText: '' });
-    const prompt = buildClarificationAnswerPrompt({
-      taskId: input.taskId,
-      roundId: round.roundId,
-      questions: questions.length ? questions : ['（上一轮提出的澄清问题）'],
-      answer: input.answer,
-      permissionPreset: this.tasks.get(input.taskId).permissionPreset,
-      allowedTools: allowedToolsForPreset(this.tasks.get(input.taskId).permissionPreset)
-    });
-    this.tasks.updateRound(round.roundId, { requestText: prompt });
-    void this.driveRound(input.taskId, round.roundId, prompt).catch(error => this.fail(input.taskId, error));
+    throw new Error(
+      '旧协议的澄清回答入口已退役：原生工具循环不会要求模型输出澄清 JSON。' +
+      '请直接在任务输入框继续对话，或新建任务重新授权。'
+    );
   }
+
+
 
   /**
    * 删除任务，并回收只属于它的附属实体。
@@ -2385,7 +2105,7 @@ export class AgentOrchestrator {
     const task = this.deps.store.getTask(taskId);
     // 删除是用户的最终意图：运行中的任务先取消、停外部进程，再删除记录。
     // 不能因为“还没结束”把行留在列表里，那会让用户无法清掉卡住的任务。
-    // `created` 例外：这条状态下一步都没派发过（driveRound 第一件事就是转 planning），
+    // `created` 例外：这条状态下一步都没派发过（开执行轮第一件事就是转 planning），
     // 没有在途请求可停，而转移表刻意不给它 cancel_requested 这条边——照着走一遍
     // 只会让「删掉一条没启动的记录」抛成非法状态转换，用户从此删不掉它。
     if (task && !TERMINAL.includes(task.status) && task.status !== 'created') {
@@ -2470,9 +2190,6 @@ export class AgentOrchestrator {
   // Round driving
   // -------------------------------------------------------------------------
 
-  private touchPlanning(taskId: string) {
-    this.planningActivity.set(taskId, Date.now());
-  }
 
   private taskIsStopping(status: AgentTask['status']): boolean {
     return stopIntent(status) !== null || ['interrupted', 'failed', 'cancelled', 'completed'].includes(status);
@@ -2504,259 +2221,13 @@ export class AgentOrchestrator {
     this.taskAbortControllers.delete(taskId);
   }
 
-  private createPlanningRun(taskId: string): PlanningRun {
-    const controller = new AbortController();
-    let rejectStop: (error: Error) => void = () => {};
-    const stopped = new Promise<never>((_resolve, reject) => { rejectStop = reject; });
-    const run: PlanningRun = {
-      controller,
-      signal: controller.signal,
-      stopped,
-      stop: (status, message) => {
-        if (controller.signal.aborted) return;
-        const error = new Error(message) as Error & { code?: string };
-        error.code = status === 'timeout' ? 'timeout' : status === 'cancelled' ? 'cancelled' : 'failed';
-        run.error = error;
-        this.markPlanningCalls(taskId, status, message);
-        controller.abort();
-        rejectStop(error);
-      }
-    };
-    this.planningRuns.set(taskId, run);
-    return run;
-  }
 
-  private stopPlanningRun(taskId: string, status: ModelCallStatus, error: string): void {
-    this.planningRuns.get(taskId)?.stop(status, error);
-  }
 
-  private markPlanningCalls(taskId: string, status: ModelCallStatus, error: string): void {
-    for (const key of this.planningRequests) {
-      if (key.startsWith(`${taskId}:`) && !this.planningStops.has(key)) {
-        this.planningStops.set(key, { status, error });
-      }
-    }
-  }
 
-  private planningPurpose(roundId: string): ModelCallPurpose {
-    return this.tasks.getRound(roundId)?.inputType === 'plan_repair' ? 'plan_repair' : 'planning';
-  }
 
-  private planningCallIdentity(
-    taskId: string,
-    roundId: string,
-    requestId: string,
-    adapter: PlanningAdapter,
-    participantId?: string,
-    purpose: ModelCallPurpose = this.planningPurpose(roundId)
-  ) {
-    return {
-      taskId,
-      roundId,
-      callId: requestId,
-      requestId,
-      purpose,
-      sourceType: adapter.sourceType ?? 'web' as ModelCallSourceType,
-      ...(participantId ? { participantId } : {}),
-      ...(adapter.contextMeta?.providerId ? { providerId: adapter.contextMeta.providerId } : {}),
-      ...(adapter.contextMeta?.modelId && adapter.contextMeta.modelId !== 'unknown' ? { modelId: adapter.contextMeta.modelId } : {})
-    };
-  }
 
-  private planningCallStatus(taskId: string, error?: unknown): ModelCallStatus {
-    if (error === undefined) return 'completed';
-    let taskStatus = '';
-    try { taskStatus = this.tasks.get(taskId).status; } catch { /* 任务可能已删除 */ }
-    if (['cancelled', 'cancel_requested', 'cancelling', 'paused', 'pause_requested', 'pausing'].includes(taskStatus)) {
-      return 'cancelled';
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-    if (code === 'cancelled' || /取消|aborted|aborterror/i.test(detail)) return 'cancelled';
-    if (code === 'timeout' || /超时|没有输出|timeout|timed out/i.test(detail)) return 'timeout';
-    return 'failed';
-  }
 
-  private finishPlanningCall(input: {
-    taskId: string;
-    roundId: string;
-    requestId: string;
-    adapter: PlanningAdapter;
-    participantId?: string;
-    purpose?: ModelCallPurpose;
-    text: string;
-    error?: unknown;
-  }): void {
-    const key = `${input.taskId}:${input.requestId}`;
-    const stopped = this.planningStops.get(key);
-    this.planningStops.delete(key);
-    this.planningRequests.delete(key);
-    try {
-      let meta: PlanningCallMeta | undefined;
-      try { meta = input.adapter.callMeta?.(input.requestId); } catch { /* 记账不能打断任务 */ }
-      const identity = this.planningCallIdentity(input.taskId, input.roundId, input.requestId, input.adapter, input.participantId, input.purpose);
-      const detail = stopped?.error ?? (input.error instanceof Error ? input.error.message : input.error === undefined ? undefined : String(input.error));
-      safeEmit(event => this.deps.emit(event), modelCallFinished({
-        ...identity,
-        ...(meta?.providerId ? { providerId: meta.providerId } : {}),
-        ...(meta?.modelId ? { modelId: meta.modelId } : {}),
-        status: stopped?.status ?? this.planningCallStatus(input.taskId, input.error),
-        usage: meta?.usage ?? null,
-        ...(meta?.finishReason ? { finishReason: meta.finishReason } : {}),
-        ...(meta?.truncated !== undefined ? { truncated: meta.truncated } : {}),
-        ...(!stopped && input.error === undefined ? { outputChars: input.text.length } : {}),
-        ...(meta?.reasoning !== undefined ? { reasoningChars: meta.reasoning.length } : {}),
-        ...(detail ? { error: detail } : {})
-      }));
-    } catch { /* 身份/事件构造失败也不能改变模型调用结果 */ }
-  }
 
-  private async driveRound(
-    taskId: string,
-    roundId: string,
-    prompt: string,
-    buildPlan?: (leadResponse: string, collaborationEvidence?: string) => string,
-    collaborationCandidates: readonly PlannerMember[] = []
-  ): Promise<void> {
-    const task = this.tasks.get(taskId);
-    if (task.status === 'cancelled' || task.status === 'failed') return;
-    this.busy.add(taskId);
-    const planningRun = this.createPlanningRun(taskId);
-
-    try {
-      const round = this.tasks.getRound(roundId);
-      if (!round) throw new Error('轮次不存在');
-
-      // 超时从排队前开始计时：队列被旧请求占住时也必须能失败收敛。
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let answer: string;
-      let goalResponse: { text: string; callId: string } | undefined;
-      // 规划看门狗只看「多久没有新输出」：模型一直在流正文/推理时，
-      // 每一块都重置计时；只有连续静默才中止。声明自管超时的适配器
-      // （Provider 流式空闲 / CLI 非流式总时限）不再叠加外层静默看门狗。
-      const idleMs = this.adapterFor(taskId).streamIdleTimeout
-        ? 0
-        : this.deps.planningIdleMs ?? PLANNING_TIMEOUT_MS;
-      this.touchPlanning(taskId);
-      try {
-        const work = this.withPlanningSlot(taskId, async () => {
-          const queued = this.tasks.get(taskId);
-          if (planningRun.signal.aborted || this.taskIsStopping(queued.status)) {
-            throw planningRun.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
-          }
-          if (!buildPlan) {
-            this.emitCycleStage(taskId, 'PLANNING', 'started');
-            return this.askRound(taskId, roundId, prompt, planningRun);
-          }
-
-          const lead = this.plannerMembers.get(taskId)?.[0];
-          const leadId = lead?.id ?? `lead:${this.adapterFor(taskId).siteLabel}`;
-          const leadLabel = lead?.label ?? this.adapterFor(taskId).siteLabel;
-          this.deps.emit({
-            type: 'round.peer', at: Date.now(), taskId, roundId,
-            memberId: leadId, label: leadLabel, status: 'started', participantId: leadId,
-            purpose: 'goal_analysis'
-          });
-          const rawRequestId = randomUUID();
-          this.tasks.updateRound(roundId, { requestId: rawRequestId, status: 'sending' });
-          const response = await this.askPage(taskId, roundId, prompt, planningRun, leadId, {
-            purpose: 'goal_analysis', useContext: false
-          });
-          if (!response.trim()) {
-            const error = '主导模型没有回复用户目标，未生成计划';
-            this.deps.emit({
-              type: 'round.peer', at: Date.now(), taskId, roundId,
-              memberId: leadId, label: leadLabel, status: 'failed', error,
-              participantId: leadId, purpose: 'goal_analysis'
-            });
-            throw new Error(error);
-          }
-          const responseCallId = this.tasks.getRound(roundId)?.requestId ?? rawRequestId;
-          goalResponse = { text: response, callId: responseCallId };
-          this.tasks.updateRound(roundId, { status: 'answer_ready', answerText: response, completedAt: Date.now() });
-          this.deps.emit({
-            type: 'round.answer', at: Date.now(), taskId, roundId,
-            text: response, modelCallId: responseCallId, participantId: leadId,
-            purpose: 'goal_analysis'
-          });
-          this.emitCycleStage(taskId, 'GOAL_REASONING', 'completed');
-          this.emitCycleStage(taskId, 'ANALYSIS', 'skipped', '本轮未单独运行工程分析；目标分析记录在 GOAL_REASONING');
-
-          const optionalCollaboration = !singleModelTask(this.tasks.get(taskId));
-          const evidence = optionalCollaboration && lead && collaborationCandidates.length > 0
-            ? await this.consultPlanningPeer(taskId, roundId, prompt, response, lead, collaborationCandidates, planningRun)
-            : undefined;
-          this.emitCycleStage(taskId, 'PLANNING', 'started');
-          const planPrompt = buildPlan(response, evidence);
-          this.tasks.updateRound(roundId, { requestText: planPrompt, requestId: randomUUID(), status: 'sending' });
-          return this.askRound(
-            taskId,
-            roundId,
-            planPrompt,
-            planningRun,
-            'planning',
-            createHash('sha256').update(response).digest('hex')
-          );
-        });
-        if (idleMs <= 0) {
-          answer = await Promise.race([work, planningRun.stopped]);
-        } else {
-          answer = await Promise.race([
-            work,
-            planningRun.stopped,
-            new Promise<string>((_, reject) => {
-              const check = () => {
-                const last = this.planningActivity.get(taskId) ?? Date.now();
-                const idle = Date.now() - last;
-                if (idle >= idleMs) {
-                  const detail = `模型连续 ${String(Math.round(idleMs / 1000))} 秒没有输出，已停止。请重试或换模型。`;
-                  this.stopPlanningRun(taskId, 'timeout', detail);
-                  try {
-                    this.adapterFor(taskId).cancelWait(this.tasks.getRound(roundId)?.requestId ?? '');
-                    this.cancelPeers(taskId);
-                  } catch { /* 取消失败不能阻止 timeout 拒绝与记账清理 */ }
-                  const error = new Error(detail) as Error & { code?: string };
-                  error.code = 'timeout';
-                  reject(error);
-                  return;
-                }
-                timer = setTimeout(check, Math.max(20, idleMs - idle));
-              };
-              timer = setTimeout(check, idleMs);
-            })
-          ]);
-        }
-      } finally {
-        if (timer) clearTimeout(timer);
-        this.planningActivity.delete(taskId);
-      }
-      const afterAnswer = this.tasks.get(taskId);
-      if (this.taskIsStopping(afterAnswer.status)) {
-        // 暂停/中断后到达的回答不再进入计划流程：新一轮会重新规划。
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'info',
-          message: `任务已${afterAnswer.status === 'paused' ? '暂停' : afterAnswer.status === 'interrupted' ? '中断' : '结束'}，本次回答不再生成计划。`
-        });
-        return;
-      }
-      if (!goalResponse) {
-        this.tasks.updateRound(roundId, { status: 'answer_ready', answerText: answer, completedAt: Date.now() });
-        // 同一轮的答案要能对回是哪一次模型调用：streamId/modelCallId 都是这个 requestId。
-        const answerCallId = this.tasks.getRound(roundId)?.requestId;
-        // 主导成员也带上 participantId：工作台按成员分列时，主卡片不能没有名字。
-        const leadMember = this.plannerMembers.get(taskId)?.[0];
-        this.deps.emit({ type: 'round.answer', at: Date.now(), taskId, roundId, text: answer, purpose: this.planningPurpose(roundId), ...(answerCallId ? { modelCallId: answerCallId } : {}), ...(leadMember ? { participantId: leadMember.id } : {}) });
-      } else {
-        // 用户看到的是第一跳真实回复；第二跳不发 round.answer，计划卡以 plan.ready 为准。
-        this.tasks.updateRound(roundId, { status: 'answer_ready', completedAt: Date.now() });
-      }
-
-      await this.handleAnswer(taskId, roundId, answer);
-    } finally {
-      this.busy.delete(taskId);
-      if (this.planningRuns.get(taskId) === planningRun) this.planningRuns.delete(taskId);
-    }
-  }
 
   /**
    * 把一问发出去并等回答；会话装不下时换一条会话重问一次。
@@ -2785,277 +2256,14 @@ export class AgentOrchestrator {
    * 内容由后续的计划校验与评审负责。这里多判一次，是为了在「主导答坏了、
    * 旁听答对了」时不必再花一轮修复。
    */
-  private answerUsable(taskId: string, roundId: string, text: string): boolean {
-    const echo = this.tasks.getRound(roundId)?.requestText;
-    const result = parseAnswer(text, { taskId, roundId }, { ignoreEcho: echo });
-    return result.kind !== 'none'
-      && result.kind !== 'truncated'
-      && result.kind !== 'invalid'
-      && result.kind !== 'conflict';
-  }
 
-  private async consultPlanningPeer(
-    taskId: string,
-    roundId: string,
-    question: string,
-    leadResponse: string,
-    lead: PlannerMember,
-    candidates: readonly PlannerMember[],
-    run: PlanningRun
-  ): Promise<string | undefined> {
-    if (singleModelTask(this.tasks.get(taskId))) return undefined;
-    const request = JSON.stringify({
-      operation: 'select_planning_consultant',
-      input: { question, leadResponse, candidates: candidates.map(({ id, label }) => ({ id, label })) },
-      policy: 'Select at most one candidate when independent evidence is necessary. Use null for a task the lead can handle alone.',
-      output: { candidateId: 'listed candidate id or null', question: 'specific evidence to obtain', reason: 'why consultation is needed' }
-    });
-    const selection = await this.askPeer(taskId, roundId, request, lead, run, 'planning_selection');
-    if (run.signal.aborted) throw run.error ?? new Error('WAIT_CANCELLED');
-    const log = (message: string) => this.deps.emit({
-      type: 'log', at: Date.now(), taskId, level: 'info', message
-    });
-    let decision: { candidateId?: unknown; question?: unknown; reason?: unknown } | null = null;
-    if (selection.ok) {
-      try {
-        const parsed: unknown = JSON.parse(selection.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
-        if (parsed && typeof parsed === 'object') decision = parsed;
-      } catch { /* A malformed decision does not authorize any peer call. */ }
-    }
-    const candidate = candidates.find(member => member.id === decision?.candidateId);
-    if (!candidate || typeof decision?.question !== 'string' || !decision.question.trim()
-      || typeof decision.reason !== 'string' || !decision.reason.trim()) {
-      const reason = typeof decision?.reason === 'string' ? decision.reason.trim() : '';
-      const skipped = candidates.map(member => member.label).join('、');
-      log(decision?.candidateId === null
-        ? `主导选择独立规划${reason ? `（${reason}）` : ''}，未调用 ${skipped}`
-        : `未收到有效的协作选择，由主导继续规划，未调用 ${skipped}`);
-      return undefined;
-    }
-    const skipped = candidates.filter(member => member !== candidate).map(member => member.label).join('、');
-    log(`主导请求 ${candidate.label} 提供规划证据：${decision.reason}${skipped ? `。其他候选未被请求：${skipped}` : ''}`);
-    const result = await this.askPeer(taskId, roundId, decision.question, candidate, run, 'planning_consultation');
-    if (run.signal.aborted) throw run.error ?? new Error('WAIT_CANCELLED');
-    if (!result.ok) return undefined;
-    return JSON.stringify({ source: candidate.id, question: decision.question, evidence: result.text });
-  }
 
-  private async askRound(
-    taskId: string,
-    roundId: string,
-    prompt: string,
-    run: PlanningRun,
-    purpose: ModelCallPurpose = this.planningPurpose(roundId),
-    leadResponseHash?: string
-  ): Promise<string> {
-    const allMembers = this.plannerMembers.get(taskId) ?? [];
-    const members = singleModelTask(this.tasks.get(taskId)) ? allMembers.slice(0, 1) : allMembers;
-    const [lead, ...peers] = members;
-    if (!lead) return this.askPage(taskId, roundId, prompt, run, undefined, { purpose, leadResponseHash });
-    // 主导先报「开始」：无论有没有旁听，工作台都要有它这张卡片。
-    this.deps.emit({
-      type: 'round.peer',
-      at: Date.now(),
-      taskId,
-      roundId,
-      memberId: lead.id,
-      label: lead.label,
-      status: 'started',
-      participantId: lead.id,
-      purpose
-    });
-    if (peers.length === 0) return this.askPage(taskId, roundId, prompt, run, lead.id, { purpose, leadResponseHash });
-    return this.askWithPeers(taskId, roundId, prompt, lead, peers, run, purpose, leadResponseHash);
-  }
 
-  private async askWithPeers(
-    taskId: string,
-    roundId: string,
-    prompt: string,
-    lead: PlannerMember,
-    peers: readonly PlannerMember[],
-    run: PlanningRun,
-    purpose: ModelCallPurpose,
-    leadResponseHash?: string
-  ): Promise<string> {
-    if (singleModelTask(this.tasks.get(taskId))) {
-      return this.askPage(taskId, roundId, prompt, run, lead.id, { purpose, leadResponseHash });
-    }
-    // 主导的「开始」已经在 askRound 里报过；这里只发旁听。
-    // 旁听者与主导并行发；它们的回答不影响主线，失败也只落到自己卡片上。
-    const peerRuns = peers.map(peer => this.askPeer(taskId, roundId, prompt, peer, run, purpose));
-    const leadOutcome = this.askPage(taskId, roundId, prompt, run, lead.id, { purpose, leadResponseHash }).then(
-      text => ({ ok: true as const, text }),
-      (error: unknown) => ({ ok: false as const, error })
-    );
-
-    const leadResult = await leadOutcome;
-    // 旁听已经开始输出了，就不能在主计划可用时悄悄把评审开在它们前面：
-    // 界面上会出现「模型还在输出，方案评审已进行」；评审成员还会和这些
-    // 未结束的流抢 Provider 并发。先把旁听全部收尾（成功/失败/超时），
-    // 再决定计划并进入评审。单个旁听最多等 PLANNING_TIMEOUT_MS；驱动层
-    // 在有旁听时把整轮预算放宽同样的时间。
-    const peerResults = await Promise.all(peerRuns);
-    if (leadResult.ok) {
-      if (this.answerUsable(taskId, roundId, leadResult.text)) return leadResult.text;
-      // 主导答了，但答的东西不能当计划用（常见：模型返回缺字段的 JSON）。
-      // 旁听者里只要有一份可用的，就用它——这正是「多模型并行」该有的价值，
-      // 而不是把一份坏答案送去修复轮再花一次调用。换人要写明，不静默。
-      for (const [index, result] of peerResults.entries()) {
-        if (!result.ok || !this.answerUsable(taskId, roundId, result.text)) continue;
-        const label = peers[index]?.label ?? '旁听成员';
-        this.deps.emit({
-          type: 'round.peer',
-          at: Date.now(),
-          taskId,
-          roundId,
-          memberId: lead.id,
-          label: lead.label,
-          status: 'failed',
-          error: `${lead.label} 的回答不能作为计划（缺少协议字段），本轮改用 ${label} 的回答`,
-          participantId: lead.id,
-          purpose
-        });
-        return result.text;
-      }
-      return leadResult.text;
-    }
-
-    // 主导失败：按完成顺序找第一个真的答出东西的旁听者，并把这件事说清楚。
-    // 不静默换人——用户要能看出「计划来自 B，不是 A」。
-    const leadError = leadResult.error instanceof Error ? leadResult.error.message : String(leadResult.error);
-    let fallback: string | null = null;
-    let fallbackLabel = '';
-    for (const [index, result] of peerResults.entries()) {
-      if (result.ok && result.text.trim() && fallback === null) {
-        fallback = result.text;
-        fallbackLabel = peers[index]?.label ?? '其他成员';
-        break;
-      }
-    }
-    this.deps.emit({
-      type: 'round.peer',
-      at: Date.now(),
-      taskId,
-      roundId,
-      memberId: lead.id,
-      label: lead.label,
-      status: 'failed',
-      error: fallback === null
-        ? leadError
-        : `${lead.label} 没给出可用计划（${leadError}），本轮改用 ${fallbackLabel} 的回答`,
-      participantId: lead.id,
-      purpose
-    });
-    if (fallback !== null) return fallback;
-    throw leadResult.error;
-  }
 
   /**
    * 一个旁听成员的提问。失败只落在它自己的卡片上：限流、超时、没登录都不该
    * 让主导那条线停摆（V2.1 §10.1-4）。
    */
-  private async askPeer(
-    taskId: string,
-    roundId: string,
-    prompt: string,
-    peer: PlannerMember,
-    run: PlanningRun,
-    purpose: ModelCallPurpose
-  ): Promise<{ ok: boolean; text: string; error?: string }> {
-    if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
-    const requestId = randomUUID();
-    const startedAt = Date.now();
-    this.peerRequests.set(`${taskId}:${requestId}`, peer.adapter);
-    this.planningRequests.add(`${taskId}:${requestId}`);
-    try {
-      this.deps.emit({
-        type: 'round.peer',
-        at: startedAt,
-        taskId,
-        roundId,
-        memberId: peer.id,
-        label: peer.label,
-        status: 'started',
-        participantId: peer.id,
-        purpose
-      });
-      safeEmit(event => this.deps.emit(event), modelCallStarted(this.planningCallIdentity(taskId, roundId, requestId, peer.adapter, peer.id, purpose)));
-      let text = '';
-      let callError: unknown;
-      try {
-        const operation = (async () => {
-          const { snapshotBefore } = await peer.adapter.sendMessage(prompt, requestId, chunk => {
-            if (run.signal.aborted) return;
-            this.touchPlanning(taskId);
-            this.deps.emit({
-              type: 'round.delta',
-              at: Date.now(),
-              taskId,
-              roundId,
-              streamId: requestId,
-              modelCallId: requestId,
-              participantId: peer.id,
-              purpose,
-              ...(chunk.text ? { text: chunk.text } : {}),
-              ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}),
-              ...(chunk.reset ? { reset: true } : {}),
-              ...(chunk.mode ? { mode: chunk.mode } : {}),
-              ...(chunk.providerId ? { providerId: chunk.providerId } : {}),
-              ...(chunk.modelId ? { modelId: chunk.modelId } : {})
-            });
-          });
-          return await peer.adapter.waitForAnswer(
-            requestId,
-            snapshotBefore,
-            peer.adapter.streamIdleTimeout ? 0 : Math.min(this.tasks.get(taskId).timeoutMs, PLANNING_TIMEOUT_MS),
-            prompt
-          );
-        })();
-        text = await Promise.race([operation, run.stopped]);
-      } catch (error) {
-        callError = error;
-        throw error;
-      } finally {
-        this.finishPlanningCall({ taskId, roundId, requestId, adapter: peer.adapter, participantId: peer.id, purpose, text, ...(callError !== undefined ? { error: callError } : {}) });
-      }
-      this.deps.emit({
-        type: 'round.peer',
-        at: Date.now(),
-        taskId,
-        roundId,
-        memberId: peer.id,
-        label: peer.label,
-        status: 'answered',
-        text,
-        durationMs: Date.now() - startedAt,
-        participantId: peer.id,
-        purpose
-      });
-      return { ok: true, text };
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      const cancelled = this.taskIsStopping(this.tasks.get(taskId).status);
-      this.deps.emit({
-        type: 'round.peer',
-        at: Date.now(),
-        taskId,
-        roundId,
-        memberId: peer.id,
-        label: peer.label,
-        status: cancelled ? 'cancelled' : 'failed',
-        error: detail,
-        durationMs: Date.now() - startedAt,
-        participantId: peer.id,
-        purpose
-      });
-      return { ok: false, text: '', error: detail };
-    } finally {
-      this.peerRequests.delete(`${taskId}:${requestId}`);
-      this.planningRequests.delete(`${taskId}:${requestId}`);
-      this.planningStops.delete(`${taskId}:${requestId}`);
-    }
-  }
 
   /** 取消时连旁听成员一起掐断；它们的 adapter 各自有自己的 AbortController。 */
   private cancelPeers(taskId: string): void {
@@ -3064,1177 +2272,8 @@ export class AgentOrchestrator {
     }
   }
 
-  /**
-   * Engineering 历史：前序计划回答 + 已执行步骤。只给 Provider 规划器，
-   * Web/CLI 不经过这里（它们的适配器没有 withContext）。
-   */
-  private taskContextHistory(taskId: string): ContextHistoryItem[] {
-    const task = this.tasks.get(taskId);
-    const history: ContextHistoryItem[] = [{
-      eventId: `task:${taskId}`,
-      kind: 'message',
-      role: 'user',
-      text: task.userPrompt,
-      at: task.createdAt
-    }];
-    for (const round of this.tasks.listRounds(taskId)) {
-      if (!round.answerText || round.status !== 'answer_ready') continue;
-      history.push({
-        eventId: `round:${round.roundId}`,
-        kind: 'message',
-        role: 'assistant',
-        text: round.answerText,
-        at: round.completedAt ?? round.createdAt,
-        roundId: round.roundId
-      });
-    }
-    for (const report of this.deps.store.allReportsFor(taskId)) {
-      for (const [index, result] of report.results.entries()) {
-        const args = result.args as { path?: unknown } | undefined;
-        const file = typeof args?.path === 'string' ? ` ${args.path}` : '';
-        const argsText = result.args === undefined ? '' : ` args=${safeContextText(result.args)}`;
-        const resultText = result.result === undefined ? '' : ` result=${safeContextText(result.result)}`;
-        const paired = result.status === 'completed' || result.status === 'failed';
-        history.push({
-          eventId: `step:${report.roundId}:${result.stepId}`,
-          kind: 'tool',
-          text: `${result.tool} ${result.status}${file}${result.error ? ` error=${result.error}` : ''}${argsText}${resultText}`,
-          at: report.createdAt + index,
-          roundId: report.roundId,
-          stepId: result.stepId,
-          // 只有已出结果的调用才配对；运行中的调用不能被压进摘要。
-          ...(paired ? { toolCallId: `${report.roundId}:${result.stepId}` } : {}),
-          sourceRef: `step:${report.roundId}:${result.stepId}`
-        });
-      }
-    }
-    return scopeHistory('engineering', history);
-  }
 
-  /**
-   * 压缩后仍要留下的稳定锚点：目标、权限、计划版本、未完成项与失败证据。
-   * 这些是数据，不是给模型加的角色/流程话术。
-   */
-  private taskContextAnchors(taskId: string): string[] {
-    const task = this.tasks.get(taskId);
-    const lines = [
-      `[目标] ${task.userPrompt}`,
-      `[权限] preset=${task.permissionPreset} workspace=${task.workspaceRoot ?? '未记录'}`
-    ];
-    const plan = task.currentPlanId ? this.deps.store.getPlan(task.currentPlanId) : null;
-    if (plan) {
-      lines.push(
-        `[计划] planId=${plan.planId} roundId=${plan.roundId} steps=${String(plan.plan.steps.length)}`
-      );
-    }
-    const report = this.deps.store.reportFor(taskId, task.currentPlanId ?? undefined);
-    if (report) {
-      const byStep = new Map(report.results.map(result => [result.stepId, result]));
-      const unfinished = (plan?.plan.steps ?? [])
-        .filter(step => byStep.get(step.id)?.status !== 'completed')
-        .map(step => `${step.id}:${step.description}`);
-      if (unfinished.length > 0) {
-        lines.push(`[未完成] ${unfinished.join('；')}`);
-      }
-      const failed = report.results
-        .filter(result => result.status === 'failed')
-        .map(result => `${result.stepId}:${result.error ?? result.tool}`);
-      if (failed.length > 0) {
-        lines.push(`[失败证据] ${failed.join('；')}`);
-      }
-      const changed = report.verification?.changedPaths ?? [];
-      if (changed.length > 0) {
-        lines.push(`[已改文件] ${changed.join('；')}`);
-      }
-    }
-    return lines;
-  }
-
-  /** 只在适配器支持时准备上下文；失败降级为原适配器，不阻塞规划。 */
-  private async adapterWithContext(taskId: string, prompt: string): Promise<PlanningAdapter> {
-    const adapter = this.adapterFor(taskId);
-    const manager = this.deps.contextManager;
-    if (!manager || !adapter.withContext) return adapter;
-    const task = this.tasks.get(taskId);
-    const runId = task.runId ?? taskId;
-    const meta = adapter.contextMeta ?? { providerId: 'unknown', modelId: 'unknown' };
-    try {
-      const prepared = await manager.prepare({
-        owner: { ownerType: 'agent-task', ownerId: taskId, taskId, runId },
-        taskId,
-        runId,
-        question: prompt,
-        context: this.taskContextAnchors(taskId),
-        system: [],
-        history: this.taskContextHistory(taskId),
-        evidenceRefs: [],
-        providerId: meta.providerId,
-        modelId: meta.modelId
-      });
-      if (prepared.context?.overflow) {
-        throw Object.assign(
-          new Error(prepared.context.compactionFailure ?? '上下文超容量，已停止发送'),
-          { code: 'CONTEXT_OVERFLOW' }
-        );
-      }
-      return adapter.withContext({
-        system: prepared.systemLines,
-        context: prepared.contextLines
-      });
-    } catch (error) {
-      if ((error as { code?: string }).code === 'CONTEXT_OVERFLOW') {
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId,
-          level: 'error',
-          message: error instanceof Error ? error.message : String(error)
-        });
-        throw error;
-      }
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: 'warn',
-        message: `规划上下文准备失败，按原请求继续：${error instanceof Error ? error.message : String(error)}`
-      });
-      return adapter;
-    }
-  }
-
-  private async askPage(
-    taskId: string,
-    roundId: string,
-    prompt: string,
-    run: PlanningRun,
-    participantId?: string,
-    options?: { purpose?: ModelCallPurpose; useContext?: boolean; leadResponseHash?: string }
-  ): Promise<string> {
-    const purpose = options?.purpose ?? this.planningPurpose(roundId);
-    const attempt = async (requestId: string) => {
-      if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
-      const adapter = options?.useContext === false
-        ? this.adapterFor(taskId)
-        : await this.adapterWithContext(taskId, prompt);
-      if (run.signal.aborted) throw run.error ?? Object.assign(new Error('WAIT_CANCELLED'), { code: 'cancelled' });
-      this.planningRequests.add(`${taskId}:${requestId}`);
-      let text = '';
-      let callError: unknown;
-      try {
-        safeEmit(event => this.deps.emit(event), modelCallStarted({
-          ...this.planningCallIdentity(taskId, roundId, requestId, adapter, participantId, purpose),
-          inputChars: prompt.length,
-          inputHash: createHash('sha256').update(prompt).digest('hex'),
-          ...(options?.leadResponseHash ? { leadResponseHash: options.leadResponseHash } : {})
-        }));
-        const operation = (async () => {
-          const { snapshotBefore } = await adapter.sendMessage(prompt, requestId, chunk => {
-            if (run.signal.aborted) return;
-            this.touchPlanning(taskId);
-            this.deps.emit({ type: 'round.delta', at: Date.now(), taskId, roundId, streamId: requestId, modelCallId: requestId, purpose, ...(participantId ? { participantId } : {}), ...(chunk.text ? { text: chunk.text } : {}), ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}), ...(chunk.reset ? { reset: true } : {}), ...(chunk.mode ? { mode: chunk.mode } : {}), ...(chunk.providerId ? { providerId: chunk.providerId } : {}), ...(chunk.modelId ? { modelId: chunk.modelId } : {}) });
-          });
-          this.tasks.updateRound(roundId, { status: 'awaiting_answer' });
-          let lastPartialAt = 0;
-          let lastPartialText = '';
-          return await adapter.waitForAnswer(
-            requestId,
-            snapshotBefore,
-            adapter.streamIdleTimeout ? 0 : this.tasks.get(taskId).timeoutMs,
-            prompt,
-            () => { if (!run.signal.aborted) this.touchPlanning(taskId); },
-            partial => {
-              if (run.signal.aborted || partial === lastPartialText) return;
-              // 网页适配器只在 waitForAnswer 里能读到正在渲染的完整回答；必须把它
-              // 接回规划看门狗，否则健康的长回答会被误判成连续静默。
-              this.touchPlanning(taskId);
-              const now = Date.now();
-              if (now - lastPartialAt < 150) return;
-              lastPartialAt = now;
-              lastPartialText = partial;
-              this.deps.emit({
-                type: 'round.delta', at: now, taskId, roundId,
-                streamId: requestId, modelCallId: requestId,
-                purpose,
-                ...(participantId ? { participantId } : {}),
-                text: partial, mode: 'snapshot'
-              });
-            }
-          );
-        })();
-        text = await Promise.race([operation, run.stopped]);
-        return text;
-      } catch (error) {
-        callError = error;
-        throw error;
-      } finally {
-        this.finishPlanningCall({ taskId, roundId, requestId, adapter, ...(participantId ? { participantId } : {}), purpose, text, ...(callError !== undefined ? { error: callError } : {}) });
-        this.planningRequests.delete(`${taskId}:${requestId}`);
-        this.planningStops.delete(`${taskId}:${requestId}`);
-      }
-    };
-
-    const current = this.tasks.getRound(roundId)?.requestId;
-    const first = typeof current === 'string' && current ? current : randomUUID();
-    try {
-      return await attempt(first);
-    } catch (error) {
-      if (!(error instanceof ContextLimitError)) throw error;
-
-      const reset = await Promise.race([
-        this.adapterFor(taskId).newConversation(),
-        run.stopped
-      ]);
-      if (!reset.ok) {
-        throw new Error(
-          `${this.adapterFor(taskId).siteLabel} 这条会话的上下文已满，自动开新会话也没成功（${reset.detail ?? '原因未知'}）。` +
-            '在右侧页面点一次「新对话」，再重新提交。'
-        );
-      }
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: 'warn',
-        message: `${this.adapterFor(taskId).siteLabel} 这条会话的上下文已满，已自动开新会话后重问`
-      });
-      // 换一条新 requestId：上一问即使没发出去，也可能已经在页面侧留下了
-      // 一个等待句柄，复用同一个 id 会让「这一问的回答」和上一问撞在一起。
-      const retried = randomUUID();
-      this.tasks.updateRound(roundId, { requestId: retried });
-      return attempt(retried);
-    }
-  }
-
-  private async handleAnswer(taskId: string, roundId: string, answer: string) {
-    // The captured transcript can contain our own prompt, and the prompt
-    // carries example protocol blocks with the real ids. Strip it before
-    // parsing, or a clarification sample becomes a live clarification request
-    // (and a completion sample would end the task).
-    const echo = this.tasks.getRound(roundId)?.requestText;
-    const result = parseAnswer(answer, { taskId, roundId }, { ignoreEcho: echo });
-
-    if (result.kind === 'truncated') {
-      this.tasks.updateRound(roundId, { status: 'plan_invalid' });
-      this.deps.emit({
-        type: 'plan.invalid',
-        at: Date.now(),
-        taskId,
-        roundId,
-        error: result.error,
-        cause: 'truncated'
-      });
-      if (this.repairPlan(taskId, result.error)) return;
-      throw new PlanUnusableError(result.error);
-    }
-
-    if (result.kind === 'none') {
-      this.tasks.updateRound(roundId, { status: 'plan_invalid' });
-      const error = '回答中没有找到 desktop-agent/v1 协议块';
-      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error, cause: 'protocol_missing' });
-      if (this.repairPlan(taskId, error)) return;
-      throw new PlanUnusableError('回答中没有找到可执行计划，已停止自动执行');
-    }
-
-    if (result.kind === 'invalid') {
-      this.tasks.updateRound(roundId, { status: 'plan_invalid' });
-      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error: result.error, cause: 'invalid' });
-      if (this.repairPlan(taskId, result.error)) return;
-      throw new PlanUnusableError(`计划校验失败：${result.error}`);
-    }
-
-    if (result.kind === 'conflict') {
-      this.tasks.updateRound(roundId, { status: 'plan_invalid' });
-      const error = `回答中包含 ${result.blocks} 个互相冲突的协议消息，已拒绝执行`;
-      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error, cause: 'conflict' });
-      // 不自动重出：同一份回答里两个冲突块，重问一次多半还是两个。停成「受阻」等人，
-      // 而不是终态失败——用户改一句说法就能接着走，不必把前几轮作废。
-      throw new PlanUnusableError(error);
-    }
-
-    if (result.kind === 'clarification') {
-      this.tasks.updateRound(roundId, { status: 'answer_ready', pendingQuestions: result.questions });
-      // The task is now waiting on a person, not working. Saying so is what
-      // keeps "需要澄清" and the status pill from contradicting each other.
-      this.tasks.transition(taskId, 'awaiting_clarification');
-      this.deps.emit({ type: 'clarification.required', at: Date.now(), taskId, roundId, questions: result.questions });
-      return;
-    }
-
-    if (result.kind === 'complete') {
-      const task = this.tasks.get(taskId);
-      const pending = this.tasks
-        .listRounds(taskId)
-        .some(round => round.status === 'report_sent' || round.status === 'awaiting_answer');
-      if (pending) {
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId,
-          level: 'warn',
-          message: `${this.adapterFor(taskId).siteLabel} 声明完成，但本地仍有未处理的轮次，拒绝标记完成`
-        });
-        throw new Error('本地状态与完成声明不一致，已停止并等待人工处理');
-      }
-      // 空轮假完成闸门：有执行报告历史、但从没真写过文件并通过验证的任务，
-      // 模型一句「任务完成」不能交付。没有报告历史（纯问答）照旧允许完成。
-      const reports = this.deps.store.allReportsFor(taskId);
-      if (reports.length > 0 && !hasGenuineDelivery(reports)) {
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
-          message: '模型声明完成，但尚未确认交付（计划中的检查未落到可核对的验证结论）；拒绝标记完成，改为继续修复'
-        });
-        if (this.repairPlan(taskId, '任务尚未确认交付：请按你设计的完成条件给出可核对的检查步骤并执行')) return;
-        this.tasks.transition(taskId, 'failed', { error: '任务尚未确认交付：计划中的检查未完成或不成立' });
-        this.deps.emit({ type: 'task.failed', at: Date.now(), taskId, error: '任务尚未确认交付' });
-        return;
-      }
-      this.tasks.transition(taskId, 'completed', { summary: result.summary });
-      this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary: result.summary });
-      return;
-    }
-
-    // result.kind === 'plan'
-    const task = this.tasks.get(taskId);
-    const plan = result.plan;
-
-    // TDL L2：多写入目标却没有 decomposition 时只保留可见警告，不触发重规划。
-    // 真机试过「让模型带着原因重出」：repair 轮里模型经常只回一段裸 JSON，
-    // 解析不到协议块，任务直接从「计划未分解」变成「任务失败」——代价比缺 L2 大。
-    // 这里不做硬校验；缺 L2 的事实由 plan.ready 的 warnings 暴露给审批的人。
-
-    if (task.status === 'planning') this.tasks.transition(taskId, 'plan_ready');
-    const stored: StoredPlan = {
-      planId: randomUUID(),
-      taskId,
-      roundId,
-      plan,
-      contentHash: hashPlan(plan),
-      approvalStatus: 'pending',
-      createdAt: Date.now()
-    };
-    this.deps.store.insertPlan(stored);
-    this.tasks.updateRound(roundId, { status: 'plan_ready' });
-    // 这一份计划是哪一份：辩论期间也要能回答，所以现在就记，不等审批。
-    this.tasks.patch(taskId, { currentPlanId: stored.planId });
-    const goalContract = this.ensureGoalContract(this.tasks.get(taskId), plan);
-    this.emitCycleStage(taskId, 'PLANNING', 'completed');
-    // 计划卡片先给出去：方案评审辩论可能要跑几分钟，让审批的人对着空白等
-    // 不是产品行为。此时状态是 plan_ready 而不是 awaiting_approval，审批会
-    // 被明确拒绝——「还在评审」和「可以批准了」不能长得一样。
-    const gate = checkPlanCapabilities(stored.plan);
-    // TDL L2：分解在审批前定稿。模型给了用模型的；没给且任务够复杂就按写入
-    // 目标归纳；归纳不出来标 NEEDS_ANALYSIS，作为计划警告与日志记录。
-    // 它是质量问题，不是权限问题：不能拿它推翻完全权限的自动批准。
-    const decomposition = ensurePlanDecomposition(stored.plan);
-    const planGate = planApprovalGate(task.permissionPreset, decomposition.needsAnalysis);
-    const planPreview = toPreview(stored, [
-      ...gate.missing,
-      ...decompositionWarnings(decomposition)
-    ]);
-    if (decomposition.items.length > 0) {
-      planPreview.decomposition = decomposition.items;
-    }
-    const seededWork = this.buildPlanWorkEvents({
-      taskId,
-      title: stored.plan.title || task.title || taskId,
-      plan: planPreview,
-      ...(task.goalId ? { goalId: task.goalId } : {}),
-      ...(task.goalVersion ? { goalVersion: task.goalVersion } : {}),
-      goalContract
-    });
-    if (seededWork.blocked) {
-      planPreview.warnings = [...(planPreview.warnings ?? []), ...seededWork.reasons];
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: 'warn',
-        message: `GCE 分解门禁：${seededWork.reasons.join('；')}；计划保留，但不会自动批准。`
-      });
-    }
-    if (planGate.decompositionNote) {
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId, level: 'warn',
-        message: `TDL：${decomposition.reason}；${planGate.decompositionNote}，任务树暂无独立验收的 L2。`
-      });
-    }
-    // M3-4d：模型在步骤上多写的 `dependsOn`/`expect`/`checksCategory` 现在不再让整份计划
-    // 判废（真机样本：8 个步骤全带，白烧过一轮自纠）。接住不等于生效——执行器按数组顺序跑，
-    // 这句话必须让审批的人看见，否则「依赖已声明」会被当成「依赖被强制」。
-    const ignoredText = describeIgnoredAnnotations(plan.steps);
-    if (ignoredText) {
-      planPreview.warnings = [...(planPreview.warnings ?? []), ignoredText];
-    }
-    // P0-D：数值越界夹回上限（`maxDepth: 10` → 6）、工具别名改成真名（`shell.exec` → shell.run）
-    // 都是系统改写了模型写的东西。这两处都必须让审批的人看见——否则计划卡上显示的是一个模型
-    // 没写过的值，而跑起来的是一条模型没打算过的能力。
-    if (result.planNotes?.length) {
-      planPreview.warnings = [...(planPreview.warnings ?? []), ...result.planNotes];
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId, level: 'info',
-        message: `计划已按工具契约机械修正：${result.planNotes.join('；')}`
-      });
-    }
-    this.deps.emit({
-      type: 'plan.ready', at: Date.now(), taskId, roundId,
-      plan: planPreview
-    });
-    // TDL：把计划步骤落成显式分解事件，进度面板只投影这些事件（也可从 plan/step 派生兜底）。
-    // 这份计划替换了上一份分解：先作废旧任务，再种新树，否则两棵树会并存、
-    // 进度分母被旧步骤拖住。只有已经存在的分解才需要这一步。
-    {
-      const existing = rebuildWorkTasksFromEvents(taskId, this.deps.store.listEvents(taskId));
-      const impacted = [...existing.values()]
-        .filter(item => item.status !== 'completed' && item.status !== 'cancelled' && item.status !== 'skipped')
-        .map(item => item.workTaskId);
-      if (impacted.length > 0) {
-        this.deps.emit({ type: 'work.breakdown.replanned', at: Date.now(), taskId, workId: taskId, impactedIds: impacted });
-      }
-    }
-    for (const event of seededWork.events) {
-      this.deps.emit(event);
-    }
-    // 计划选中了这些工具，但一个都还没执行；界面必须能区分“准备”与“开始”。
-    // 计划由主导成员产出，所以这些步骤的「发起者」就是它。带上 participantId，
-    // 工作台才能在轨迹里回答「这个工具是哪个模型发起的」。
-    const planOwner = this.plannerMembers.get(taskId)?.[0]?.id;
-    for (const step of stored.plan.steps) {
-      this.deps.emit({
-        type: 'step.preparing', at: Date.now(), taskId, roundId,
-        ...(planOwner ? { participantId: planOwner } : {}),
-        stepId: step.id, callId: step.id, tool: step.tool, args: step.args as Record<string, unknown>
-      });
-    }
-
-    const debate = await this.reviewPlanWithDebate(taskId, roundId, stored);
-    // 无条件留痕：跳过也是一条记录，界面上要看得见「这次没评审」以及为什么。
-    this.deps.emit({
-      type: 'plan.debated', at: debate.at, taskId, roundId, planId: stored.planId, debate
-    });
-    if (debate.requiredReviewMissing) {
-      // 单模型策略关闭的是「额外模型评审」这一调用，不是高风险操作的人工
-      // 确认。原风险策略要求独立审核时，计划不能自动批准；把它还原成
-      // awaiting_approval，让用户看到风险后自己确认，确认后才执行。
-      // 这样既不会静默绕过质量门禁，也不会把任务永久停在 blocked。
-      if (singleModelTask(this.tasks.get(taskId))) {
-        this.tasks.transition(taskId, 'awaiting_approval', {
-          currentPlanId: stored.planId,
-          error: undefined
-        });
-        this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId,
-          level: 'warn',
-          message: '单模型已关闭独立模型评审；计划含高风险操作，不能自动批准。请确认计划后执行，本机规则审核、计划校验、测试与执行验证仍照常运行。'
-        });
-        return;
-      }
-      const reason = '原风险策略要求独立模型审核，但本轮没有完成该调用；计划保留，任务停在待处理，不会自动批准或冒充完整验收。';
-      this.tasks.transition(taskId, 'blocked', {
-        currentPlanId: stored.planId,
-        error: reason
-      });
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: 'warn',
-        message: reason
-      });
-      return;
-    }
-
-    // 完全权限就不再要人点两次：计划审批与逐步骤审批问的都是「这台机器允许
-    // 做这些吗」，而这一档已经回答过了。方案评审、NEEDS_ANALYSIS 都是质量
-    // 问题，照常跑、照常记警告，但不能把它们变成第二次权限申请。
-    if (planGate.autoApprovePlan && !seededWork.blocked) {
-      // 审批窗仍从评审结束起算：自动批准失败时，计划上的手动入口不能是过期状态。
-      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
-      this.autoApprovePlan(taskId, roundId, stored.planId);
-    } else if (planGate.autoApprovePlan && seededWork.blocked) {
-      this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
-      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: 'warn',
-        message: '完全权限也没有自动批准：目标标准没有任务承接，先补齐任务分解或调整目标。'
-      });
-    } else {
-      this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: stored.planId });
-      // 审批窗从这一刻起算：评审可能跑十几分钟，若仍从落库时间起算，门一开
-      // 计划就已经「过期」，人还没来得及看（2026-11-29 真机）。
-      this.deps.store.updatePlan(stored.planId, { approvalOpenedAt: Date.now() });
-    }
-  }
-
-  /**
-   * 完全权限下的自动批准。
-   *
-   * 不 await：`approve()` 会一路跑到执行、验证、报告结束，把它挂在计划轮的
-   * 收尾上会让 `driveRound` 的 Promise 拖住整条链；失败了也不能让计划轮跟着
-   * 失败——计划本身是好的，只是自动批准没成（例如过期），此时留着可点的
-   * 审批按钮让人接手，比把任务判死有用。
-   */
-  /**
-   * 工程上下文探索（P1-01）。
-   *
-   * 每条请求都先落事件（可审计「模型要过什么」），再真实读取，再把带 provenance
-   * 的资源并进包里抬版本。读不到就写 warn，不把「发过请求」当成「读过工程」。
-   */
-  private exploreIntoPackage(input: {
-    taskId: string;
-    workspaceRoot?: string;
-    pkg: EngineeringContextPackage;
-    requests: readonly ContextRequest[];
-  }): EngineeringContextPackage {
-    if (!input.workspaceRoot || input.requests.length === 0) return input.pkg;
-    let pkg = input.pkg;
-    for (const request of input.requests) {
-      this.deps.emit({ type: 'eco.context.requested', at: Date.now(), taskId: input.taskId, request });
-      const kind = request.kind ?? 'FILE_READ';
-      const explored = exploreContextRequest({ workspaceRoot: input.workspaceRoot, request });
-      if (explored.resources.length > 0) {
-        pkg = fulfillContextRequest(pkg, request, explored.resources);
-      }
-      const skipped = explored.skipped.slice(0, 3).map(item => `${item.path}: ${item.reason}`).join('；');
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId: input.taskId,
-        level: explored.resources.length === 0 ? 'warn' : 'info',
-        message:
-          explored.resources.length === 0
-            ? `ECO ${kind} 未取得证据：${skipped || explored.detail}`
-            : `ECO ${kind}：${explored.detail}${explored.skipped.length > 0 ? `；跳过 ${String(explored.skipped.length)} 项（${skipped}）` : ''}`
-      });
-    }
-    return pkg;
-  }
-
-  /**
-   * 代码指纹：不是 git 仓库时只写「绑定过工作区」，不伪造提交号。
-   *
-   * 脏文件数量不够：同一个文件改了内容但 dirty 仍是 1 时，旧 ECO 包会被当成还有效。
-   * 这里给每个脏文件的路径 + 状态 + 内容算一个短摘要，脏文件多时也能在毫秒级完成；
-   * 干净工作树直接写 clean，不为没改动的文件付读盘成本。
-   */
-  private repoStateFor(workspaceRoot?: string): EngineeringContextPackage['repository'] {
-    if (!workspaceRoot) return undefined;
-    try {
-      const options = {
-        encoding: 'utf8' as const,
-        timeout: 5_000,
-        stdio: ['ignore', 'pipe', 'ignore'] as Array<'ignore' | 'pipe'>
-      };
-      const commit = execFileSync('git', ['-C', workspaceRoot, 'rev-parse', 'HEAD'], options).trim();
-      const status = execFileSync('git', ['-C', workspaceRoot, 'status', '--porcelain'], options);
-      const lines = status.split('\n').filter(line => line.trim().length > 0);
-      if (lines.length === 0) return { ...(commit ? { commit } : {}), workingTreeState: 'clean' };
-      const digest = createHash('sha256');
-      for (const line of lines) {
-        digest.update(line);
-        const rawPath = line.slice(3).split(' -> ').pop() ?? '';
-        if (!rawPath) continue;
-        try {
-          digest.update(fsSync.readFileSync(path.join(workspaceRoot, rawPath)));
-        } catch {
-          // 删除或重命名来源：状态码已经进摘要，读不到文件时如实标缺失。
-          digest.update('<missing>');
-        }
-      }
-      return {
-        ...(commit ? { commit } : {}),
-        workingTreeState: `dirty:${String(lines.length)}:${digest.digest('hex').slice(0, 16)}`
-      };
-    } catch {
-      return { workingTreeState: 'bound' };
-    }
-  }
-
-  private autoApprovePlan(taskId: string, roundId: string, planId: string): void {
-    setImmediate(() => {
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId, level: 'info',
-        message: '完全权限：计划已自动批准并开始执行，步骤不再逐次询问。'
-      });
-      void this.approve({ taskId, roundId, planId, approved: true }).catch(error => {
-        const detail = error instanceof Error ? error.message : String(error);
-        const current = this.tasks.get(taskId);
-        if (current.status === 'plan_ready') {
-          // 完全权限不再预先落到审批态；自动启动若失败，必须把计划重新暴露成
-          // 可手动确认的状态，不能把任务留在没有审批入口的 plan_ready。
-          try {
-            this.tasks.transition(taskId, 'awaiting_approval', { currentPlanId: planId });
-          } catch { /* 状态已变化时由下面的日志保留真实失败原因 */ }
-        }
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
-          message: `自动批准没有成功：${detail}。计划仍可手动确认后执行。`
-        });
-      });
-    });
-  }
-
-  /**
-   * 方案评审（V2.1 D-03，触发策略见 ADR 0012）。
-   *
-   * 一定返回一条可读记录，不返回 null：「按判定不需要评审」「按设置关闭」「没有接入评审能力」
-   * 「没有可用成员」「没有辩题」是五种不同的情况，审批的人要能在方案评审卡上看出
-   * 自己看到的计划到底有没有被评审过。
-   */
-  private async reviewPlanWithDebate(
-    taskId: string,
-    roundId: string,
-    stored: StoredPlan
-  ): Promise<PlanDebate> {
-    const task = this.tasks.get(taskId);
-    if (this.taskIsStopping(task.status)) {
-      return {
-        status: 'stopped', topics: [], participants: [], summary: '',
-        skippedReason: `任务已${task.status === 'paused' ? '暂停' : '停止'}，未开始方案评审`, at: Date.now()
-      };
-    }
-    if (singleModelTask(task)) {
-      const required = defaultPolicyForRisk(assessCollaborationRisk(stored.plan).level).modelReview === 'required';
-      const skippedReason = required
-        ? '单模型执行已关闭方案模型评审与辩论；原风险策略要求独立审核，计划不会自动批准，需你确认后执行，且不把本次跳过写成审核通过'
-        : '单模型执行已关闭方案模型评审与辩论；权限检查、计划结构校验、关键验收条件与执行结果验证照常执行';
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: required ? 'warn' : 'info',
-        message: skippedReason
-      });
-      return {
-        status: 'skipped',
-        topics: [],
-        participants: [],
-        summary: '',
-        skippedReason,
-        ...(required ? { requiredReviewMissing: true } : {}),
-        reason: '单模型执行策略优先于旧辩论开关',
-        at: Date.now()
-      };
-    }
-    const decision = shouldReviewPlan(task.planDebate, stored.plan);
-    // 不评审就整段跳过，ECO 也不跑：简单任务不再为一次形式化评审读取大量工程上下文
-    // （任务书 §5.4）。跳过返回 skipped 而不是 null——方案评审卡要答得出「为什么没评审」，
-    // 静默返回 null 等于界面上什么都没发生。
-    if (!decision.reviewRequired) {
-      return {
-        status: 'skipped', topics: [], participants: [], summary: '',
-        skippedReason: decision.skippedReason ?? decision.reasons[0] ?? '按判定未进入方案评审',
-        at: Date.now()
-      };
-    }
-    if (!this.deps.debatePlan) {
-      return {
-        status: 'skipped', topics: [], participants: [], summary: '',
-        skippedReason: '这次运行没有接入辩论能力，计划未经评审', at: Date.now()
-      };
-    }
-    // DMOCA：记录参与决策（人数/角色/辩论策略），不另建调度器。
-    const risk = decision.riskLevel;
-    // ECO：先准备工程上下文包，正式架构/审核角色受充分度约束（旁听≠已读工程）。
-    //
-    // 计划本身与工作区路径只算「知道在哪」，不算读过工程：它们分别记为
-    // provided_context，充分度只有在真正读到带 sha256 的文件后才可能通过。
-    // 不足时先发一条补充请求，再按计划里的路径真读文件，最后抬版本重建包——
-    // 这样「读了什么、读没读到」都留在事件里，而不是靠计划标题自证。
-    const baseResources: ContextResourceRef[] = [
-      {
-        resourceId: `plan:${stored.planId}`,
-        kind: 'decision',
-        pathOrLabel: `plan:${stored.planId}`,
-        verified: false,
-        factClass: 'provided_context'
-      },
-      ...(task.workspaceRoot
-        ? [{
-            resourceId: `ws:${task.workspaceRoot}`,
-            kind: 'other' as const,
-            pathOrLabel: task.workspaceRoot,
-            verified: false,
-            factClass: 'provided_context' as const
-          }]
-        : [])
-    ];
-    // 代码指纹：包上记下当时的提交与工作树状态，恢复/重评时才判得出「包已过期」（P1-05）。
-    const repoState = this.repoStateFor(task.workspaceRoot);
-    // 上一轮的包如果对不上现在的代码/目标，先明确作废再重建：悄悄换一份新包会让
-    // 界面以为还是同一份证据，旧包里的行号与调用关系却可能早已指向别处。
-    // 没过期就复用（任务书 §5.4）：`buildPackage(baseResources)` 只带两条
-    // provided_context，等于把上一轮已核验的 sha256 全部清零，于是同一个计划
-    // 每轮都为评审重读一遍同样的文件。版本不变本身就是「复用了哪一份包」的证据。
-    let reusablePackage: EngineeringContextPackage | null = null;
-    {
-      const previous = projectEcoFromEvents({ workId: taskId, events: this.deps.store.listEvents(taskId) }).package;
-      if (previous) {
-        const invalidation = contextInvalidation(previous, {
-          ...repoState,
-          goalVersion: task.goalVersion
-        });
-        if (invalidation.stale) {
-          const voided = invalidateContextPackage(previous, invalidation.reasons.join('；'));
-          this.deps.emit({
-            type: 'eco.context.invalidated',
-            at: Date.now(),
-            taskId,
-            contextPackageId: voided.contextPackageId,
-            contextVersion: voided.contextVersion,
-            reason: voided.invalidatedBy ?? invalidation.reasons.join('；')
-          });
-        } else {
-          reusablePackage = previous;
-        }
-      }
-    }
-    const buildPackage = (resources: ContextResourceRef[], version?: number) =>
-      buildEngineeringContextPackage({
-        workId: taskId,
-        stage: 'planning',
-        role: risk === 'L0' || risk === 'L1' ? 'planner' : 'architect',
-        architectureSummary: stored.plan?.title
-          ? `计划「${stored.plan.title}」相关工程上下文（编排阶段）`
-          : '计划评审阶段工程上下文',
-        resources,
-        constraints: ['Local/Remote 范围不得静默回退', '不得将推断升级为 VERIFIED_FACT'],
-        repository: repoState,
-        ...(version === undefined ? {} : { version })
-      });
-
-    let ecoPackage = reusablePackage ?? buildPackage(baseResources);
-    if (reusablePackage) {
-      this.deps.emit({
-        type: 'log',
-        at: Date.now(),
-        taskId,
-        level: 'info',
-        message: `ECO：复用上一轮上下文包 v${String(reusablePackage.contextVersion)}（未过期），本轮不重读已核验的文件`
-      });
-    }
-    if (ecoPackage.sufficiency !== 'sufficient') {
-      const requestedPaths = planEvidencePaths(stored.plan.steps);
-      // ① 模型主动请求（符号/调用关系/测试定位/目录/diff）。这是唯一「模型说要看什么」
-      //    的入口：没有它就还是系统按路径猜。每条都真读，读不到写进日志，不假装读过。
-      const planRequests: ContextRequest[] = (stored.plan.contextRequests ?? []).map((item, index) => ({
-        requestId: `eco-req:${taskId}:${String(Date.now())}:plan:${String(index + 1)}`,
-        workId: taskId,
-        reason: item.reason,
-        requiredFor: 'review',
-        priority: index === 0 ? 'high' : 'normal',
-        kind: item.kind,
-        ...(item.paths ? { requestedPaths: item.paths } : {}),
-        ...(item.directory ? { directory: item.directory } : {}),
-        ...(item.symbol ? { symbol: item.symbol } : {}),
-        ...(item.baseRef ? { baseRef: item.baseRef } : {})
-      }));
-      if (planRequests.length > 0) {
-        ecoPackage = this.exploreIntoPackage({
-          taskId,
-          workspaceRoot: task.workspaceRoot,
-          pkg: ecoPackage,
-          requests: planRequests
-        });
-      }
-      // ② 仍有缺口：按计划路径补一次「读文件」，再按工程事实补测试/目录/diff。
-      if (ecoPackage.sufficiency !== 'sufficient') {
-        const request = contextRequestForGaps(ecoPackage, {
-          requestedPaths,
-          requiredFor: 'review',
-          reason:
-            requestedPaths.length === 0
-              ? '上下文不足：计划没有引用任何工程文件，无法核验「读过工程」'
-              : `上下文不足：计划引用的 ${String(requestedPaths.length)} 个文件尚未真实读取`
-        });
-        if (request) {
-          const before = ecoPackage;
-          ecoPackage = task.workspaceRoot
-            ? this.exploreIntoPackage({
-                taskId,
-                workspaceRoot: task.workspaceRoot,
-                pkg: ecoPackage,
-                requests: [{ ...request, kind: 'FILE_READ' }]
-              })
-            : ecoPackage;
-          if (task.workspaceRoot && requestedPaths.length > 0 && ecoPackage.contextVersion === before.contextVersion) {
-            // 一个都没读到：充分度不会变，必须如实说清，不能让「发过请求」看起来像「读过工程」。
-            this.deps.emit({
-              type: 'log',
-              at: Date.now(),
-              taskId,
-              level: 'warn',
-              message: `ECO：计划引用的 ${String(requestedPaths.length)} 个文件一个都没能核验，这些文件不计入工程证据。`
-            });
-          }
-          const typed = contextRequestsForGaps(ecoPackage, {
-            paths: requestedPaths,
-            directory: requestedPaths.length > 0 ? commonDirectory(requestedPaths) : undefined,
-            discoverTests: requestedPaths.length > 0,
-            readDiff: repoState?.workingTreeState?.startsWith('dirty') === true,
-            requiredFor: 'review'
-          }).filter(item => item.kind !== 'FILE_READ' && item.kind !== 'SYMBOL_LOOKUP' && item.kind !== 'CALL_RELATION');
-          if (typed.length > 0 && task.workspaceRoot) {
-            ecoPackage = this.exploreIntoPackage({
-              taskId,
-              workspaceRoot: task.workspaceRoot,
-              pkg: ecoPackage,
-              requests: typed.slice(0, 2)
-            });
-          }
-        }
-      }
-    }
-    this.deps.emit({
-      type: 'eco.context.prepared',
-      at: Date.now(),
-      taskId,
-      package: ecoPackage
-    });
-    const reviewMemberIds = (task.debateAgentIds ?? []).filter(id => !id.startsWith('web:'));
-    const participation = applyEcoGateToDecision(
-      decideParticipation({
-        workId: taskId,
-        stage: 'planning',
-        risk,
-        candidates: reviewMemberIds.map(id => ({ id, available: true })),
-        selectedIds: reviewMemberIds,
-        userPinned: reviewMemberIds.length > 0
-      }),
-      ecoPackage.sufficiency,
-      { contextVersion: ecoPackage.contextVersion }
-    );
-    this.deps.emit({
-      type: 'model.participation.selected',
-      at: Date.now(),
-      taskId,
-      decisionId: participation.decisionId,
-      ...(participation.workTaskId ? { workTaskId: participation.workTaskId } : {}),
-      ...(participation.cycleId ? { cycleId: participation.cycleId } : {}),
-      stage: participation.stage,
-      risk: participation.risk,
-      debate: participation.debate,
-      modelReview: participation.modelReview,
-      maxExtraModels: participation.maxExtraModels,
-      ...(participation.ecoGate ? { ecoGate: participation.ecoGate } : {}),
-      participants: participation.participants.map(item => ({
-        participantId: item.participantId,
-        roles: item.roles,
-        ...(item.blockedRoles && item.blockedRoles.length > 0 ? { blockedRoles: item.blockedRoles } : {}),
-        reason: item.reason
-      })),
-      excluded: participation.excluded,
-      reasons: [
-        ...participation.reasons,
-        `ECO ctx v${String(ecoPackage.contextVersion)}`,
-        ...(participation.ecoGate?.formalRolesBlocked
-          ? [`formalRolesBlocked=${String(participation.ecoGate.formalRolesBlocked)}`]
-          : [])
-      ],
-      userPinned: participation.userPinned
-    });
-    // 到这里评审是确定要跑的：不评审的情况已经在读 ECO 之前返回，
-    // 简单任务因此不会为一次形式化评审付工程上下文读取的钱。
-
-    // 与知识问答一致：先让主导模型写五段，再按【辩题】决定是否辩论。
-    // 议题在 debatePlan 内从五段解析，这里不预造 topics。
-    const plannedRounds = planReviewRounds(
-      stored.plan,
-      Math.max(1, task.debateAgentIds?.filter(id => !id.startsWith('web:')).length ?? 1)
-    );
-    const startedAt = Date.now();
-    let progressTopics: string[] = [];
-    let progressGoals: string[] = [];
-    let progressTarget = '';
-    let progressGoal = '';
-    let progressLeadSummary = '';
-    const emitProgress = (state: 'started' | 'waiting' | 'done', message: string) => {
-      this.deps.emit({
-        type: 'plan.review.progress', at: Date.now(), taskId, roundId,
-        planId: stored.planId, state, topics: progressTopics.length,
-        ...(progressTopics.length > 0 ? { topicTexts: progressTopics } : {}),
-        ...(progressGoals.length > 0 ? { topicGoals: progressGoals } : {}),
-        ...(progressTarget ? { expressTarget: progressTarget } : {}),
-        ...(progressGoal ? { expressGoal: progressGoal } : {}),
-        ...(progressLeadSummary ? { leadSummary: progressLeadSummary } : {}),
-        ...(decision.reasons.length > 0 ? { reason: decision.reasons.join('；') } : {}),
-        maxRounds: plannedRounds.rounds,
-        roundsReason: plannedRounds.reason,
-        elapsedMs: Date.now() - startedAt, message
-      });
-    };
-    emitProgress('started', '方案评审开始：主导模型先写【结论/一致/分歧/存疑/辩题】');
-    const heartbeat = setInterval(() => {
-      const seconds = Math.round((Date.now() - startedAt) / 1000);
-      emitProgress(
-        'waiting',
-        progressLeadSummary
-          ? (progressTopics.length > 0
-            ? `五段结论已出（${String(progressTopics.length)} 个议题），成员表态中，已等待 ${String(seconds)} 秒`
-            : `五段结论已出，主导未指定辩题，已等待 ${String(seconds)} 秒`)
-          : `主导模型撰写五段结论中，已等待 ${String(seconds)} 秒`
-      );
-    }, 10_000);
-    try {
-      const live = this.tasks.get(taskId);
-      // DMOCA 决策驱动派发：只请决策里留下的人；用户钉住的不裁。
-      let dispatchedIds = dispatchedParticipantIds(participation, live.debateAgentIds);
-      if (participation.ecoGate?.formalRolesBlocked) {
-        // 正式角色被摘掉时，原来的 participant id 不能在 debatePlan 里被重新指派为
-        // 主导/辩手/裁决者。空名单会让评审失败关闭，而不是假装评审过。
-        dispatchedIds = [];
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
-          message: `ECO ${participation.ecoGate.sufficiency}：${participation.ecoGate.reason}；正式评审未派发，不把旁听当正式结论`
-        });
-      }
-      const reviewSignal = this.taskSignal(taskId);
-      const result = await this.deps.debatePlan({
-        taskId, roundId, planId: stored.planId, plan: stored.plan,
-        signal: reviewSignal,
-        userPrompt: live.userPrompt,
-        ecoEvidence: engineeringEvidenceOf(ecoPackage),
-        // 评审 ≠ 辩论：L1 升级出来的评审只看五段，不派辩手。辩题有没有、值不值得辩仍由模型定。
-        debateRequired: decision.debateRequired,
-        ...(dispatchedIds.length > 0 ? { debateAgentIds: dispatchedIds } : {}),
-        onLeadReady: brief => {
-          progressTopics = brief.topics;
-          progressGoals = brief.topicGoals;
-          progressTarget = brief.expressTarget;
-          progressGoal = brief.expressGoal;
-          progressLeadSummary = brief.leadSummary;
-          emitProgress(
-            'waiting',
-            brief.topics.length > 0
-              ? `五段结论已出，主导模型指定 ${String(brief.topics.length)} 个辩题`
-              : '五段结论已出，主导模型未指定辩题，跳过辩论'
-          );
-        }
-      }).finally(() => this.releaseTaskSignal(taskId, reviewSignal));
-      if (!result) {
-        const error = new Error('方案评审没有可用成员，计划未经评审；不自动批准。') as Error & { code?: string };
-        error.code = 'LEAD_SUMMARY_FAILED';
-        throw error;
-      }
-      progressTopics = result.topics;
-      progressGoals = result.topicGoals ?? [];
-      progressTarget = result.expressTarget ?? '';
-      progressGoal = result.expressGoal ?? '';
-      // DMOCA：把这次交锋落成不可变贡献快照，正式决策钉住每人最后一版终稿。
-      // 没有结构化交锋（老记录 / 只有摘要）时不造快照，避免假装可追溯。
-      const pinned = snapshotFromExchanges({
-        workId: taskId,
-        participants: result.participants,
-        exchanges: result.result?.exchanges ?? [],
-        conclusion: result.summary,
-        at: Date.now()
-      });
-      if (pinned.decision) {
-        const integrity = assertDecisionSnapshotIntegrity(pinned.decision, pinned.artifacts);
-        if (!integrity.ok) {
-          this.deps.emit({
-            type: 'log', at: Date.now(), taskId, level: 'warn',
-            message: `DMOCA 贡献快照不完整：${integrity.issues.slice(0, 3).join('；')}`
-          });
-        }
-        this.deps.emit({
-          type: 'model.decision.snapshot',
-          at: Date.now(),
-          taskId,
-          snapshot: pinned.decision
-        });
-      }
-      return {
-        status: result.status,
-        debateId: result.debateId,
-        topics: result.topics,
-        ...(result.topicGoals ? { topicGoals: result.topicGoals } : {}),
-        ...(result.expressTarget ? { expressTarget: result.expressTarget } : {}),
-        ...(result.expressGoal ? { expressGoal: result.expressGoal } : {}),
-        ...(result.leadSummary ? { leadSummary: result.leadSummary } : {}),
-        participants: result.participants,
-        summary: result.summary,
-        ...(result.result ? { result: result.result } : {}),
-        ...(typeof result.rounds === 'number' ? { rounds: result.rounds } : {}),
-        ...(typeof result.maxRounds === 'number' ? { maxRounds: result.maxRounds } : {}),
-        ...(result.roundsReason ? { roundsReason: result.roundsReason } : {}),
-        ...(result.skippedReason ? { skippedReason: result.skippedReason } : {}),
-        ...(pinned.snapshot ? { contributionSnapshot: pinned.snapshot } : {}),
-        ...(pinned.decision ? { decisionSnapshot: pinned.decision } : {}),
-        at: Date.now()
-      };
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      // 主导模型超时/报错不是「辩论没跑起来」，而是根本没拿到五段结论：
-      // 继续审批等于拿未评审的计划开工。直接抛出，让 driveRound 把任务停掉。
-      if ((error as { code?: string }).code === 'LEAD_SUMMARY_FAILED') {
-        this.deps.emit({
-          type: 'log', at: Date.now(), taskId, level: 'warn',
-          message: `方案评审停止：${detail}；按设置不降级到其它来源，任务不继续执行`
-        });
-        throw error;
-      }
-      this.deps.emit({
-        type: 'log', at: Date.now(), taskId, level: 'warn',
-        message: `方案评审辩论没有完成：${detail}；计划仍可审批，但要知道它没被辩过`
-      });
-      return {
-        status: 'skipped', topics: progressTopics, participants: [], summary: '',
-        skippedReason: `辩论失败：${detail}`, at: Date.now()
-      };
-    } finally {
-      clearInterval(heartbeat);
-      emitProgress('done', '方案评审等待结束');
-    }
-  }
-
-  /**
-   * 计划没通过校验时，让模型自己改一轮（连着最多两次）。
-   *
-   * 一个占位符不该让整个任务死掉：模型不知道自己错在哪，用户看到的是一串
-   * zod 路径。把失败原因原样交回去，它通常一次就能改对（真机验证过）。
-   * 两次还不行就停手——无限重试等于把页面当成免费算力。
-   *
-   * 计数口径（M3-4d）：只数**连着几次**，不数整条任务的历史总量。原来算的是后者，
-   * 于是第 2 轮撞过一次计划不合规之后，这条任务后面每一轮再撞上都直接不给自纠机会，
-   * 剩下的下场只有终态失败；而 2 这个上限本来说的是「同一次生成重试两次」。
-   * 修正轮仍占一轮预算（M3-3 只有一个记账点，这里不开例外），但统计页会把它单列出来，
-   * 不至于让人以为「烧掉的那轮做了事」。
-   */
-  private repairPlan(taskId: string, error: string): boolean {
-    const task = this.tasks.get(taskId);
-    if (TERMINAL.includes(task.status)) return false;
-    const rounds = this.tasks.listRounds(taskId);
-    let attempts = 0;
-    while (attempts < rounds.length && rounds[rounds.length - 1 - attempts].inputType === 'plan_repair') {
-      attempts += 1;
-    }
-    if (attempts >= 2) return false;
-    // 自纠也要开一轮，所以走同一道门禁；原来这里是第四处自己比轮数上限。
-    if (!this.tasks.budgetView(taskId).gate.ok) return false;
-
-    this.tasks.transition(taskId, 'planning');
-    const round = this.tasks.createRound({ taskId, inputType: 'plan_repair', requestText: '' });
-    const prompt = buildPlanRepairPrompt({
-      taskId,
-      roundId: round.roundId,
-      error,
-      userPrompt: task.userPrompt,
-      permissionPreset: task.permissionPreset,
-      allowedTools: allowedToolsForPreset(task.permissionPreset)
-    });
-    this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
-    this.deps.emit({
-      type: 'log', at: Date.now(), taskId, level: 'warn',
-      message: `计划没通过校验（${error.slice(0, 120)}），已让模型修正后重出（第 ${attempts + 1}/2 次）`
-    });
-    void this.driveRound(taskId, round.roundId, prompt).catch(next => this.fail(taskId, next));
-    return true;
-  }
-
-  /**
-   * 用户或系统写回单条评审问题的处理决定。
-   * 拒绝/暂缓必须带非空 reason；事件落盘后由投影重建，不改写历史 review.ready。
-   */
-  async setReviewDisposition(input: {
-    taskId: string;
-    issueId: string;
-    disposition: 'accepted' | 'rejected' | 'deferred' | 'pending';
-    reason: string;
-    roundId?: string;
-  }): Promise<void> {
-    this.tasks.get(input.taskId);
-    const reason = input.reason.trim();
-    if ((input.disposition === 'rejected' || input.disposition === 'deferred') && !reason) {
-      throw new Error(input.disposition === 'rejected' ? '拒绝评审问题必须写明原因' : '暂缓评审问题必须写明条件或原因');
-    }
-    const events = this.deps.store.listEvents(input.taskId);
-    const known = events.some(event => {
-      if (event.type !== 'review.ready') return false;
-      if (event.issueDetails?.some(detail => detail.issueId === input.issueId)) return true;
-      return event.issues.some((text, index) => {
-        const reviewIndex = events.filter(item => item.type === 'review.ready' && item.at <= event.at).length;
-        const slug = text.trim().slice(0, 48).replace(/\s+/g, ' ');
-        return `review:${String(reviewIndex)}:issue:${String(index)}:${slug}` === input.issueId;
-      });
-    });
-    if (!known) throw new Error(`找不到评审问题 ${input.issueId}`);
-    this.deps.emit({
-      type: 'review.disposition',
-      at: Date.now(),
-      taskId: input.taskId,
-      issueId: input.issueId,
-      disposition: input.disposition,
-      reason: reason || (input.disposition === 'accepted' ? '已采纳' : input.disposition === 'pending' ? '改回待决定' : reason),
-      ...(input.roundId ? { roundId: input.roundId } : {})
-    });
-  }
-
-  private emitAcceptedDispositions(input: {
-    taskId: string;
-    reviewRoundId: string;
-    repairRoundId: string;
-    review: {
-      issues: string[];
-      issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
-    };
-  }): void {
-    const { taskId, reviewRoundId, repairRoundId, review } = input;
-    const events = this.deps.store.listEvents(taskId);
-    // 进入修复轮即视为采纳这些问题：写 disposition 事件，投影才能从 pending 变成 accepted。
-    // 但用户已经表过态的条目不能在这里被改写——拒绝/暂缓是人的决定，自动盖成「已采纳」
-    // 等于把「用户意图优先」在最后一环上抹掉（任务书 §7）。
-    const adopt = (issueIds: string[], skipped: number): void => {
-      for (const issueId of issueIds) {
-        this.deps.emit({
-          type: 'review.disposition',
-          at: Date.now(),
-          taskId,
-          roundId: reviewRoundId,
-          issueId,
-          disposition: 'accepted',
-          reason: '已并入下一轮修复计划',
-          repairRoundId
-        });
-      }
-      if (skipped > 0) {
-        this.deps.emit({
-          type: 'log',
-          at: Date.now(),
-          taskId,
-          level: 'info',
-          message: `修复轮只并入未处置的评审问题：${String(skipped)} 条按用户已做的处置（拒绝/暂缓/已采纳）保持不变`
-        });
-      }
-    };
-    const details = review.issueDetails && review.issueDetails.length > 0
-      ? review.issueDetails
-      : null;
-    if (details) {
-      const open = details.filter(detail => detail.disposition === 'pending').map(detail => detail.issueId);
-      adopt(open, details.length - open.length);
-      return;
-    }
-    if (review.issues.length === 0) return;
-    const reviewIndex = events.filter(event => event.type === 'review.ready').length;
-    const decided = new Set(
-      events.flatMap(event =>
-        event.type === 'review.disposition' && typeof event.issueId === 'string' ? [event.issueId] : []
-      )
-    );
-    const legacy = review.issues.map((text, index) => {
-      const slug = text.trim().slice(0, 48).replace(/\s+/g, ' ');
-      return `review:${String(reviewIndex)}:issue:${String(index)}:${slug}`;
-    });
-    const open = legacy.filter(issueId => !decided.has(issueId));
-    adopt(open, legacy.length - open.length);
-  }
+  // -------------------------------------------------------------------------
 
   /**
    * 本轮之前那份执行报告（按存储顺序），第一轮返回 null。
@@ -4272,35 +2311,6 @@ export class AgentOrchestrator {
       },
       current: { facts: evidenceFacts(report), issues: review.issues }
     });
-  }
-
-  /**
-   * 种任务树并做 GCE 覆盖门禁。
-   *
-   * 单一 MUST 会覆盖所有 L2；多 Criterion 按关键词保守映射，匹配不上就保持
-   * 未覆盖。未覆盖时计划仍可查看，但不自动批准，避免“计划完整”是假的。
-   */
-  private buildPlanWorkEvents(input: {
-    taskId: string;
-    title: string;
-    plan: PlanPreview;
-    goalId?: string;
-    goalVersion?: number;
-    goalContract?: GoalContract;
-  }): { events: AgentEvent[]; blocked: boolean; reasons: string[] } {
-    const events = seedWorkEventsFromPlan({
-      workId: input.taskId,
-      title: input.title,
-      plan: input.plan,
-      at: Date.now(),
-      ...(input.goalId ? { goalId: input.goalId } : {}),
-      ...(input.goalVersion ? { goalVersion: input.goalVersion } : {}),
-      ...(input.goalContract ? { criteria: input.goalContract.criteria } : {})
-    });
-    if (!input.goalContract) return { events, blocked: false, reasons: [] };
-    const tasks = [...rebuildWorkTasksFromEvents(input.taskId, events).values()];
-    const assessment = assessGoalDecomposition(input.goalContract, tasks);
-    return { events, blocked: !assessment.ok, reasons: assessment.reasons };
   }
 
   /** 真实阶段事件：只在流程真正进入/完成某阶段时调用，不从旧事件反推。 */
@@ -4477,6 +2487,104 @@ export class AgentOrchestrator {
     return contract;
   }
 
+  /**
+   * 用户或系统写回单条评审问题的处理决定。
+   * 拒绝/暂缓必须带非空 reason；事件落盘后由投影重建，不改写历史 review.ready。
+   */
+  async setReviewDisposition(input: {
+    taskId: string;
+    issueId: string;
+    disposition: 'accepted' | 'rejected' | 'deferred' | 'pending';
+    reason: string;
+    roundId?: string;
+  }): Promise<void> {
+    this.tasks.get(input.taskId);
+    const reason = input.reason.trim();
+    if ((input.disposition === 'rejected' || input.disposition === 'deferred') && !reason) {
+      throw new Error(input.disposition === 'rejected' ? '拒绝评审问题必须写明原因' : '暂缓评审问题必须写明条件或原因');
+    }
+    const events = this.deps.store.listEvents(input.taskId);
+    const known = events.some(event => {
+      if (event.type !== 'review.ready') return false;
+      if (event.issueDetails?.some(detail => detail.issueId === input.issueId)) return true;
+      return event.issues.some((text, index) => {
+        const reviewIndex = events.filter(item => item.type === 'review.ready' && item.at <= event.at).length;
+        const slug = text.trim().slice(0, 48).replace(/\s+/g, ' ');
+        return `review:${String(reviewIndex)}:issue:${String(index)}:${slug}` === input.issueId;
+      });
+    });
+    if (!known) throw new Error(`找不到评审问题 ${input.issueId}`);
+    this.deps.emit({
+      type: 'review.disposition',
+      at: Date.now(),
+      taskId: input.taskId,
+      issueId: input.issueId,
+      disposition: input.disposition,
+      reason: reason || (input.disposition === 'accepted' ? '已采纳' : input.disposition === 'pending' ? '改回待决定' : reason),
+      ...(input.roundId ? { roundId: input.roundId } : {})
+    });
+  }
+
+  private emitAcceptedDispositions(input: {
+    taskId: string;
+    reviewRoundId: string;
+    repairRoundId: string;
+    review: {
+      issues: string[];
+      issueDetails?: import('../shared/contracts').ReviewIssueDetail[];
+    };
+  }): void {
+    const { taskId, reviewRoundId, repairRoundId, review } = input;
+    const events = this.deps.store.listEvents(taskId);
+    // 进入修复轮即视为采纳这些问题：写 disposition 事件，投影才能从 pending 变成 accepted。
+    // 但用户已经表过态的条目不能在这里被改写——拒绝/暂缓是人的决定，自动盖成「已采纳」
+    // 等于把「用户意图优先」在最后一环上抹掉（任务书 §7）。
+    const adopt = (issueIds: string[], skipped: number): void => {
+      for (const issueId of issueIds) {
+        this.deps.emit({
+          type: 'review.disposition',
+          at: Date.now(),
+          taskId,
+          roundId: reviewRoundId,
+          issueId,
+          disposition: 'accepted',
+          reason: '已并入下一轮修复计划',
+          repairRoundId
+        });
+      }
+      if (skipped > 0) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'info',
+          message: `修复轮只并入未处置的评审问题：${String(skipped)} 条按用户已做的处置（拒绝/暂缓/已采纳）保持不变`
+        });
+      }
+    };
+    const details = review.issueDetails && review.issueDetails.length > 0
+      ? review.issueDetails
+      : null;
+    if (details) {
+      const open = details.filter(detail => detail.disposition === 'pending').map(detail => detail.issueId);
+      adopt(open, details.length - open.length);
+      return;
+    }
+    if (review.issues.length === 0) return;
+    const reviewIndex = events.filter(event => event.type === 'review.ready').length;
+    const decided = new Set(
+      events.flatMap(event =>
+        event.type === 'review.disposition' && typeof event.issueId === 'string' ? [event.issueId] : []
+      )
+    );
+    const legacy = review.issues.map((text, index) => {
+      const slug = text.trim().slice(0, 48).replace(/\s+/g, ' ');
+      return `review:${String(reviewIndex)}:issue:${String(index)}:${slug}`;
+    });
+    const open = legacy.filter(issueId => !decided.has(issueId));
+    adopt(open, legacy.length - open.length);
+  }
+
   private async continueAfterReport(
     taskId: string,
     report: ExecutionReport,
@@ -4489,6 +2597,7 @@ export class AgentOrchestrator {
     } | null = null
   ): Promise<void> {
     const task = this.tasks.get(taskId);
+    if (this.taskIsStopping(task.status)) return;
 
     // 验证未通过时，即使报告自报 completed / nextAction=complete，也不能
     // 直接收尾。完全权限下会走到这里进入下一轮修复；这是「全部完成后才
@@ -4846,53 +2955,39 @@ export class AgentOrchestrator {
       });
     }
 
-    const round = this.tasks.createRound({ taskId, inputType: 'execution_report', requestText: '' });
-    // 子任务循环：把「哪些过了、哪些没过」写进下一轮，避免整条工程从头再跑一遍。
-    const subtaskScope = subtaskCycles.cycles.length > 0
-      ? {
-          label: subtaskIntegration.summary,
-          notes: [
-            `只做未通过的子任务：${subtaskCycles.cycles
-              .filter(item => item.verdict === 'failed' || item.verdict === 'blocked')
-              .map(item => item.title)
-              .join('、') || '（没有失败/受阻的子任务，按评审问题修复）'}`,
-            `已通过的 ${String(subtaskIntegration.accepted)} 个子任务不要重跑，也不要重复写入同样的内容`,
-            ...(subtaskConflicts.length > 0
-              ? [`跨子任务写冲突待处理：${subtaskConflicts.map(item => item.path).join('、')}`]
-              : [])
-          ]
-        }
-      : null;
-    const prompt = buildReportPrompt({
-      taskId,
-      roundId: round.roundId,
-      report,
-      review,
-      // 空转判定要随计划请求下发：只在事件里记「不要重复」，下一轮拿到的还是同一份报告，
-      // REPLAN 就只是个标签。清单点名到命令 + 退出码，模型换没换做法事后能核对。
-      noProgress: cycleDecision.noProgressCause
-        ? { reason: cycleDecision.reason, commands: repeats.slice(0, 8) }
-        : null,
-      ...(subtaskScope ? { subtaskScope } : {}),
-      permissionPreset: this.tasks.get(taskId).permissionPreset,
-      allowedTools: allowedToolsForPreset(this.tasks.get(taskId).permissionPreset)
-    });
-    this.tasks.updateRound(round.roundId, { requestText: prompt, status: 'sending' });
+    if (this.tasks.get(taskId).executionEngine !== 'single-tool-loop/v1') {
+      this.deps.emit({
+        type: 'log',
+        at: Date.now(),
+        taskId,
+        level: 'warn',
+        message: '这是旧执行引擎留下的任务，只保留历史查看；不会按旧计划自动开下一轮。需要继续请新建任务重新授权。'
+      });
+      return;
+    }
 
-    // 进入修复轮即视为采纳这些问题：写 disposition 事件，投影才能从 pending 变成 accepted。
+    const nativeRound = this.tasks.createRound({
+      taskId,
+      inputType: 'execution_report',
+      requestText: this.tasks.get(taskId).userPrompt
+    });
     if (review && (review.issueDetails?.length || review.issues.length > 0)) {
       this.emitAcceptedDispositions({
         taskId,
         reviewRoundId: report.roundId,
-        repairRoundId: round.roundId,
+        repairRoundId: nativeRound.roundId,
         review
       });
     }
-
-    void this.driveRound(taskId, round.roundId, prompt).catch(error => this.fail(taskId, error));
+    this.launchNativeRound({
+      taskId,
+      roundId: nativeRound.roundId,
+      question: this.tasks.get(taskId).userPrompt,
+      permissionPreset: this.tasks.get(taskId).permissionPreset,
+      planner: this.adapterFor(taskId)
+    });
   }
 
-  // -------------------------------------------------------------------------
 
   private async resolveWorkspace(task: AgentTask): Promise<string> {
     if (!task.workspaceRoot) throw new Error('任务没有工作区，无法授权执行');
@@ -4919,8 +3014,6 @@ export class AgentOrchestrator {
   private fail(taskId: string, error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     this.abortTaskSignal(taskId);
-    // 失败或超时后旁听者不能继续占着页面：它们的结果已经没有主线可回。
-    this.stopPlanningRun(taskId, this.planningCallStatus(taskId, error), message);
     try { this.cancelPeers(taskId); } catch { /* 取消失败不影响失败收敛 */ }
     const fault = classifyFault(error);
     try {

@@ -317,7 +317,7 @@ test('生产五段汇总接入任务调用账本，失败也留下一次调用',
   assert.match(lead, /describe:[\s\S]*usage:/);
 });
 
-test('五段提示词不写死网页源；主导模型失败要停任务而非跳过', async () => {
+test('五段提示词不写死网页源；原生主链不再把方案评审当执行前置', async () => {
   const { LEAD_SUMMARY_SYSTEM } = await import('../out-test/main/synthesis/lead-stage.js');
   const text = LEAD_SUMMARY_SYSTEM.join('\n');
   assert.match(text, /多份回答/);
@@ -328,14 +328,11 @@ test('五段提示词不写死网页源；主导模型失败要停任务而非�
   const { dirname, join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const index = readFileSync(join(root, 'src/main/index.ts'), 'utf8');
   const orchestrator = readFileSync(join(root, 'src/main/orchestrator.ts'), 'utf8');
-  // 方案评审只探云/本地模型，不探网页。
-  assert.match(index, /excludeWeb: true/);
-  // 主导五段失败/超时带标记抛出，编排器不把它降级成 skipped 继续审批。
-  assert.match(index, /code = 'LEAD_SUMMARY_FAILED'/);
-  assert.match(orchestrator, /LEAD_SUMMARY_FAILED/);
-  assert.match(orchestrator, /按设置不降级到其它来源，任务不继续执行/);
+  // TL-07 尚未接回计划模式：原生实施入口不调用方案评审/辩论，
+  // 不能留下「评审失败仍继续」或「跳过评审继续」的旧执行前置。
+  assert.doesNotMatch(orchestrator, /reviewPlanWithDebate/, '旧方案评审方法仍在编排器');
+  assert.doesNotMatch(orchestrator, /LEAD_SUMMARY_FAILED/, '旧五段失败分支仍在执行前置');
 });
 
 test('多步含 shell：不按结构套「步骤拆分/系统动作」模板', () => {

@@ -1,10 +1,11 @@
 /**
  * 30 步真实 Runtime 故障注入（LT-P6-04 真机部分）。
  *
- * 用 Electron 主进程启动真实 UtilityProcess Runtime：
- * - 计划 1：28 次真实写文件 + 1 次真实读文件 + 1 次读不存在文件；
- * - 计划 2：30 次真实写文件，全部成功；
- * - 再用真实执行报告跑一次副作用核对。
+ * 执行链已改为单工具 IPC：这里连续调用 runTool 30 次，再按真实结果构造
+ * ExecutionReport。目标不变：
+ * - 第一组：28 次真实写文件 + 1 次读回 + 1 次读不存在文件；
+ * - 第二组：30 次真实写文件，全部成功；
+ * - 用真实报告跑一次副作用核对。
  *
  * 运行：
  *   npm run build:test
@@ -19,21 +20,6 @@ const here = __dirname;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-runtime-30-'));
 const workspace = path.join(root, 'workspace');
 fs.mkdirSync(workspace, { recursive: true });
-
-function planOf(taskId, roundId, planId, steps) {
-  return {
-    protocol: 'desktop-agent/v1',
-    type: 'plan',
-    taskId,
-    roundId,
-    planId,
-    title: '30 步真实 Runtime 验收',
-    description: '按步骤创建文件并读回；最后一步故意失败，用于验证报告与副作用核对。',
-    kind: 'implementation',
-    steps,
-    completion: { condition: '报告能逐步骤归属，真实文件与失败步骤都能核对' }
-  };
-}
 
 function grantOf(taskId) {
   return {
@@ -53,53 +39,97 @@ for (let index = 1; index <= 28; index += 1) {
   failureSteps.push({
     id: `write-${index}`,
     tool: 'fs.writeFile',
-    args: { path: `step-${String(index).padStart(2, '0')}.txt`, content: `step ${index}` },
-    description: `创建第 ${index} 个文件`
+    args: { path: `step-${String(index).padStart(2, '0')}.txt`, content: `step ${index}` }
   });
 }
-failureSteps.push({
-  id: 'read-back',
-  tool: 'fs.readFile',
-  args: { path: 'step-28.txt' },
-  description: '读回最后一个成功写入的文件'
-});
-failureSteps.push({
-  id: 'missing-read',
-  tool: 'fs.readFile',
-  args: { path: 'does-not-exist.txt' },
-  description: '读取不存在的文件，注入失败'
-});
+failureSteps.push({ id: 'read-back', tool: 'fs.readFile', args: { path: 'step-28.txt' } });
+failureSteps.push({ id: 'missing-read', tool: 'fs.readFile', args: { path: 'does-not-exist.txt' } });
 
 const successSteps = Array.from({ length: 30 }, (_, index) => ({
   id: `ok-${index + 1}`,
   tool: 'fs.writeFile',
-  args: { path: `ok-${String(index + 1).padStart(2, '0')}.txt`, content: `ok ${index + 1}` },
-  description: `创建成功文件 ${index + 1}`
+  args: { path: `ok-${String(index + 1).padStart(2, '0')}.txt`, content: `ok ${index + 1}` }
 }));
+
+async function runSteps(runTool, taskId, roundId, planId, steps, dbPath) {
+  const results = [];
+  const errors = [];
+  const grant = grantOf(taskId);
+  for (const [index, step] of steps.entries()) {
+    const callId = `${taskId}-call-${index + 1}`;
+    let outcome;
+    try {
+      outcome = await runTool({
+        taskId,
+        runId: planId,
+        roundId,
+        callId,
+        tool: step.tool,
+        args: step.args,
+        grant,
+        dbPath,
+        timeoutMs: 60_000
+      });
+    } catch (error) {
+      outcome = { ok: false, error: error instanceof Error ? error.message : String(error), errorCode: 'TOOL_ERROR' };
+    }
+    const status = outcome.ok ? (outcome.status === 'cancelled' ? 'skipped' : 'completed') : 'failed';
+    results.push({
+      stepId: step.id,
+      tool: step.tool,
+      status,
+      verified: outcome.verified === true,
+      durationMs: outcome.durationMs ?? 0,
+      args: step.args,
+      ...(outcome.result !== undefined ? { result: outcome.result } : {}),
+      ...(outcome.error ? { error: outcome.error } : {})
+    });
+    if (!outcome.ok) {
+      errors.push({ stepId: step.id, code: outcome.errorCode ?? 'TOOL_ERROR', message: outcome.error ?? '工具执行失败' });
+      break;
+    }
+  }
+  const completed = results.filter(item => item.status === 'completed').length;
+  const failed = results.filter(item => item.status === 'failed').length;
+  return {
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId,
+    roundId,
+    planId,
+    status: failed > 0 ? (completed > 0 ? 'partial' : 'failed') : 'completed',
+    results,
+    errors,
+    nextAction: failed > 0 ? 'stop' : 'continue',
+    createdAt: Date.now()
+  };
+}
 
 app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
   try {
-    const { runPlan } = require(path.join(here, '../out-test/main/agent-manager.js'));
+    const { runTool } = require(path.join(here, '../out-test/main/agent-manager.js'));
     const { recoverTaskContext } = require(path.join(here, '../out-test/main/context/recovery/task-recovery.js'));
 
     const failureTaskId = 'runtime-30-failure';
-    const failure = await runPlan(
-      planOf(failureTaskId, 'round-failure', 'plan-failure', failureSteps),
-      grantOf(failureTaskId),
-      path.join(root, 'failure-journal.db'),
-      5 * 60 * 1000,
-      { roundId: 'round-failure', planId: 'plan-failure' }
+    const failure = await runSteps(
+      runTool,
+      failureTaskId,
+      'round-failure',
+      'plan-failure',
+      failureSteps,
+      path.join(root, 'failure-journal.db')
     );
 
     const successTaskId = 'runtime-30-success';
-    const success = await runPlan(
-      planOf(successTaskId, 'round-success', 'plan-success', successSteps),
-      grantOf(successTaskId),
-      path.join(root, 'success-journal.db'),
-      5 * 60 * 1000,
-      { roundId: 'round-success', planId: 'plan-success' }
+    const success = await runSteps(
+      runTool,
+      successTaskId,
+      'round-success',
+      'plan-success',
+      successSteps,
+      path.join(root, 'success-journal.db')
     );
 
     const written = fs.readdirSync(workspace).filter(name => name.endsWith('.txt')).length;

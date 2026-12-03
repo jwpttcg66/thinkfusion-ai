@@ -273,27 +273,18 @@ export class JudgeEngine {
       '如果确实证据不足或分歧无法裁决，明确说无法确定，并说明为什么。',
       '只输出一个 JSON 对象：{"questionType":"FACT"|"CONTEXTUAL"|"INSUFFICIENT","conclusion": string|null, "undetermined": boolean, "reason": string, "disagreement": string, "unresolved": string[]}'
     ];
-    const askOnce = async (extra: string[] = []): Promise<SubAgentAnswer> =>
+    const askOnce = async (): Promise<SubAgentAnswer> =>
       this.options.ask!(this.options.judgeAgentId!, {
         question: state.question,
         stage: 'initial',
         context: messages.map(message => message.text),
-        system: [...system, ...extra]
+        system
       });
 
     try {
-      let attempts = 1;
-      let answer = await askOnce();
-      let parsed = parseVerdictJson(answer.text);
-      // 模型偶尔会先写分析、再忘了 JSON。给它一次「只输出 JSON」的机会，
-      // 不是把 prose 当 JSON 硬解析；两次都失败才退回规则版。
-      if (!parsed) {
-        attempts += 1;
-        answer = await askOnce([
-          '上一次输出不是可解析的 JSON。不要写 Markdown 代码块，不要解释，只输出一个 JSON 对象。'
-        ]);
-        parsed = parseVerdictJson(answer.text);
-      }
+      const attempts = 1;
+      const answer = await askOnce();
+      const parsed = parseVerdictJson(answer.text);
       if (!parsed) {
         return {
           ...base,

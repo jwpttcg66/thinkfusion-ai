@@ -29,21 +29,10 @@ import path from 'node:path';
 
 const DIGEST = 'a'.repeat(64);
 
-test('ECO 指纹按文件内容变化，不在 dirty 数不变时复用旧证据', () => {
-  const source = fs.readFileSync(new URL('../src/main/orchestrator.ts', import.meta.url), 'utf8');
-  const region = source.slice(source.indexOf('private repoStateFor('), source.indexOf('private autoApprovePlan('));
-  assert.match(region, /readFileSync/, '工作树指纹必须读脏文件内容，不能只数路径');
-  assert.match(region, /createHash|digest/, '工作树指纹必须带内容摘要');
-  assert.doesNotMatch(region, /dirty:\$\{String\(dirty\)\}`/, '不能再只用 dirty 数量当状态');
-});
-
-test('正式角色被 ECO 摘除时不派发评审主导', () => {
-  const source = fs.readFileSync(new URL('../src/main/orchestrator.ts', import.meta.url), 'utf8');
-  const start = Math.max(source.indexOf('const dispatchedIds ='), source.indexOf('let dispatchedIds ='));
-  const region = source.slice(start, source.indexOf('onLeadReady:'));
-  assert.match(region, /formalRolesBlocked/, '派发前要检查正式角色是否被门禁摘除');
-  assert.match(region, /dispatchedIds\s*=\s*\[\]/, '被摘除时不得把原 participant id 派给辩论/主导');
-});
+// 两条旧源码锁随整份计划评审/派发链退役：
+// - `repoStateFor` 已删除，原生链的版本绑定改由 ToolGateway 读取真实文件版本；
+// - 方案评审主导派发已删除，没有「正式角色被 ECO 摘除」这条路径。
+// ECO 的纯函数与恢复校验仍由本文件其余用例覆盖。
 
 test('无核验资源时架构师不足；带摘要的文件证据才可充分', () => {
   const empty = assessContextSufficiency({ role: 'architect', resources: [] });

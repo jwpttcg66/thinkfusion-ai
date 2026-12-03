@@ -41,6 +41,17 @@ const DEFAULTS: readonly CliAgentConfig[] = [
     // 回答/规划源没有审批 UI，Qoder 的 Bash 工具在 headless 下会被自动拒绝；
     // 用 Qoder 自己的工具开关把它限制成纯文本，执行链 agent.exec 不受影响。
     answerArgs: ['--tools', ''],
+    // 实施链只允许应用私有 MCP 工具；内置工具、其他 MCP 与 shell 后门全部关掉。
+    toolSessionArgs: [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--tools',
+      '',
+      '--strict-mcp-config',
+      '--permission-mode',
+      'bypass_permissions'
+    ],
     interactiveArgs: [],
     glyph: 'Q',
     permissionArgs: ['--permission-mode', 'accept_edits'],

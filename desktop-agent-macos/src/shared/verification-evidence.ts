@@ -46,6 +46,46 @@ export function stripVersionProbes(command: string): string {
   );
 }
 
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function echoExitLabel(command: string): string | null {
+  const match = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))\s*$/);
+  if (!match) return null;
+  const text = match[2] ?? match[3] ?? '';
+  if (!text.includes('$?')) return null;
+  const label = text.slice(0, text.indexOf('$?'));
+  return label.trim() || null;
+}
+
+/**
+ * 命令末尾用 `echo "EXIT=$?"` 回显真实退出码时，外壳自己的退出码是 echo 的 0，
+ * 不能拿它当命令通过。这里从输出里读回被回显的值：
+ * - `undefined`：没有这种外壳，按原退出码；
+ * - `null`：检测到回显但读不到值，真实结果不可信；
+ * - 数字：以这个值为准（0 才算通过）。
+ */
+export function maskedExitCode(
+  command: string | undefined,
+  stdout: unknown,
+  stderr: unknown
+): number | null | undefined {
+  if (!command) return undefined;
+  const label = echoExitLabel(command);
+  if (!label) return undefined;
+  const text = `${textOf(stdout)}\n${textOf(stderr)}`;
+  const matches = [...text.matchAll(new RegExp(`${escapeRegExp(label)}\\s*(-?\\d+)`, 'g'))];
+  const last = matches[matches.length - 1];
+  if (!last) return null;
+  const value = Number(last[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
 /**
  * 去掉引号里的字面量，只用于判断「执行过什么工具」。
  *
@@ -118,6 +158,28 @@ export function planEvidenceKinds(
     for (const kind of stepEvidenceKinds(step)) kinds.add(kind);
   }
   return [...kinds];
+}
+
+const PROMPT_TEST =
+  /(测试|单元测试|回归测试|集成测试|\bnpm\s+(?:run\s+)?test\b|\bpnpm\s+test\b|\byarn\s+test\b|\bpytest\b|\bgo\s+test\b|\bnode\s+--test\b)/i;
+const PROMPT_TEST_NEGATED = /(不用|无需|不要|跳过|不跑|别跑)[^，。；\n]{0,8}测试/;
+const PROMPT_COMPILE = /(编译|\btypecheck\b|\bcompile\b|\bbuild\b|\btsc\b|\bjavac\b|\bmvn\s+(?:package|install)\b|\bgo\s+build\b)/i;
+const PROMPT_RUN = /(运行|跑起来|启动程序|\brun\s+(?:the\s+)?(?:program|app|it)\b)/i;
+const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\bgo\s+vet\b|\btsc\s+--noEmit\b)/i;
+
+/**
+ * 用户原话里明确要求的检查类别。
+ *
+ * 原生工具循环没有模型计划可读，不能因此默认要编译/运行/测试/诊断四项齐全；
+ * 但用户明确说「跑测试」时，测试仍是必须证据，模型只改文件不能算完成。
+ */
+export function requestedEvidenceKinds(text: string): EvidenceKind[] {
+  const kinds: EvidenceKind[] = [];
+  if (PROMPT_TEST.test(text) && !PROMPT_TEST_NEGATED.test(text)) kinds.push('tests');
+  if (PROMPT_COMPILE.test(text)) kinds.push('compile');
+  if (PROMPT_RUN.test(text)) kinds.push('run');
+  if (PROMPT_DIAGNOSTICS.test(text)) kinds.push('diagnostics');
+  return kinds;
 }
 
 /** 诊断与截屏本身就是检查动作：它们不跑命令，但能看见结果。 */

@@ -82,7 +82,7 @@ export function planRuntimeClaimVerifications(state: DebateState): PlannedClaimV
 
 export interface ExecuteClaimVerificationDeps {
   store: EvidencePackStore;
-  runPlan: VerifyClaimDeps['runPlan'];
+  runTool: VerifyClaimDeps['runTool'];
   now?: () => number;
 }
 
@@ -115,7 +115,7 @@ export async function executeClaimVerificationTasks(
         ...(task.snapshotFingerprint ? { snapshotFingerprint: task.snapshotFingerprint } : {})
       }, {
         store: deps.store,
-        runPlan: deps.runPlan,
+        runTool: deps.runTool,
         ...(deps.now ? { now: deps.now } : {})
       });
       out.push({ claimId: task.claimId, result });

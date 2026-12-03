@@ -70,7 +70,7 @@ export interface LocalContext {
   /** 只读主进程能力的桥；没接就明确报错。 */
   callMain?: (id: string, args: unknown) => Promise<unknown>;
   /**
-   * 本次执行可用的 CLI Agent 配置快照。由主进程随 task.run 下发：
+ * 本次执行可用的 CLI Agent 配置快照。由主进程随 tool.run 下发：
    * Runtime 不读 userData，也不接受模型在参数里指定可执行文件。
    */
   cliAgents?: readonly CliAgentConfig[];

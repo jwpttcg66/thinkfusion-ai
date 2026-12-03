@@ -14,6 +14,7 @@
 import type { ExecutionReport } from './contracts';
 import type { DeliveryState, GoalContractFit } from './goal-contract';
 import { verificationIsComplete } from './task-view';
+import { maskedExitCode } from './verification-evidence';
 
 export interface RepairLoopState {
   /** 报告里能核对的事实指纹（见 `evidenceFacts`）。 */
@@ -21,6 +22,27 @@ export interface RepairLoopState {
   /** 评审给出的待修问题。 */
   issues: readonly string[];
 }
+
+/** 会真正改变工作区的工具；只有它们才可能构成「修复有进展」。 */
+const WRITE_EFFECT_TOOLS = new Set([
+  'fs.mkdir',
+  'fs.writeFile',
+  'fs.appendFile',
+  'fs.edit',
+  'fs.applyPatch',
+  'fs.remove',
+  'fs.move',
+  'fs.copy',
+  'fs.revert',
+  'git.worktree',
+  'git.stash',
+  'git.branch',
+  'archive.create',
+  'archive.extract',
+  'text.base64',
+  'image.resize',
+  'clipboard.write'
+]);
 
 /**
  * 报告 → 交付三态。
@@ -84,46 +106,33 @@ function textOf(value: unknown): string {
 /**
  * 把一份执行报告压成可比对的事实列表。
  *
- * 每一项都是「这一轮真实发生过什么」，同一个字符串重复出现就是没变化。
- * 故意包含参数与输出哈希：改了文件但命令、输出、退出码都相同仍算没变化，
- * 因为那说明改动没有到达任何能观察结果的地方。
+ * 这里只收「修复有没有前进」的事实，不是执行流水：
+ * - 读文件、列目录、查看 git 状态不改变任何东西，路径换来换去也不是进展；
+ * - 同一条命令换写法（`npm test` / `npm test 2>&1` / 末尾加 `echo EXIT=$?`）
+ *   不能算新事实，否则模型只要换壳就能无限开修复轮；
+ * - 真正的进展只有：工作区副作用变了，或验证检查的结论/退出码/输出变了。
  */
 export function evidenceFacts(report: ExecutionReport): string[] {
   const facts: string[] = [];
   for (const item of report.results) {
-    const result = asRecord(item.result);
-    const exitCode = result?.exitCode;
-    facts.push(
-      [
-        'step',
-        item.stepId,
-        item.tool,
-        item.status,
-        exitCode === undefined || exitCode === null ? '' : String(exitCode),
-        textOf(item.error)
-      ].join(':')
-    );
-    facts.push(`args:${item.stepId}:${hashText(JSON.stringify(item.args ?? null))}`);
-    const stdout = textOf(result?.stdout);
-    const stderr = textOf(result?.stderr);
-    if (stdout || stderr) facts.push(`out:${item.stepId}:${hashText(`${stdout}\u0000${stderr}`)}`);
+    if (WRITE_EFFECT_TOOLS.has(item.tool)) {
+      facts.push(
+        [
+          'write',
+          item.tool,
+          item.status,
+          hashText(JSON.stringify(item.args ?? null))
+        ].join(':')
+      );
+    }
   }
 
-  for (const ref of report.evidence?.refs ?? []) {
-    const record = asRecord(ref) ?? {};
-    facts.push(
-      [
-        'evidence',
-        String(record.kind ?? ''),
-        textOf(record.command) || textOf(record.path) || textOf(record.url),
-        record.exitCode === undefined || record.exitCode === null ? '' : String(record.exitCode)
-      ].join(':')
-    );
+  for (const error of report.errors) {
+    facts.push(`error:${error.code}`);
   }
 
   const verification = report.verification;
   if (verification) {
-    facts.push(`verified:${verification.verified ? 'yes' : 'no'}`);
     const checks = verification.checks;
     if (checks) {
       const rows: Array<[string, unknown]> = [
@@ -134,21 +143,21 @@ export function evidenceFacts(report: ExecutionReport): string[] {
       for (const [label, raw] of rows) {
         const check = asRecord(raw);
         if (!check) continue;
-        facts.push(
-          `check:${label}:${textOf(check.status)}:${check.exitCode === undefined ? '' : String(check.exitCode)}:${hashText(
-            `${textOf(check.command)}\u0000${textOf(check.output)}`
-          )}`
-        );
+        // 只看结论翻转，不看命令写法/输出噪声：失败还是失败、跳过还是跳过，
+        // 都不算修复有进展；只有真正变成通过才开下一轮。
+        const status = textOf(check.status);
+        if (status === 'passed' || status === 'failed') facts.push(`check:${label}:${status}`);
       }
       const diagnostics = asRecord(checks.diagnostics);
       if (diagnostics) {
-        facts.push(`diagnostics:${textOf(diagnostics.status)}:${String(diagnostics.errors ?? '')}:${String(diagnostics.warnings ?? '')}`);
+        const status = textOf(diagnostics.status);
+        if (status === 'passed' || status === 'failed') facts.push(`diagnostics:${status}`);
       }
     }
     for (const path of (verification as { changedPaths?: string[] }).changedPaths ?? []) {
+      if (path.startsWith('.thinkfusion/') || path.includes('/.thinkfusion/')) continue;
       facts.push(`changed:${path}`);
     }
-    for (const reason of verification.reasons) facts.push(`reason:${reason}`);
   }
   return facts;
 }
@@ -157,6 +166,17 @@ function normalizeIssues(issues: readonly string[]): string[] {
   return issues
     .map(issue => issue.replace(/\s+/g, '').trim())
     .filter(Boolean);
+}
+
+/** 同一命令换壳（2>&1 / 末尾 echo 退出码）不改变它「做了哪件事」的判断。 */
+function normalizeCommand(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\s*(?:;|&&)\s*echo\s+(['"]?)(?:EXIT|exit|EXIT_CODE|exit_code)\s*=\s*\$\?\1\s*$/i, '')
+    .replace(/\s*(?:;|&&)\s*echo\s+(['"]?)---?exit=\$\?\1\s*$/i, '')
+    .replace(/\s+2>&1/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
@@ -168,10 +188,14 @@ function normalizeIssues(issues: readonly string[]): string[] {
 export function commandOutcomes(report: ExecutionReport): string[] {
   const outcomes = new Set<string>();
   for (const item of report.results) {
-    const command = textOf(asRecord(item.args)?.command);
+    const raw = textOf(asRecord(item.args)?.command);
+    const command = normalizeCommand(raw);
     if (!command) continue;
-    const exitCode = asRecord(item.result)?.exitCode;
-    outcomes.add(`${command}#${exitCode === undefined || exitCode === null ? '' : String(exitCode)}`);
+    const result = asRecord(item.result);
+    const rawExit = result?.exitCode;
+    const masked = maskedExitCode(raw, result?.stdout, result?.stderr);
+    const exitCode = masked === undefined ? rawExit : masked;
+    outcomes.add(`${command}#${masked === null ? 'masked-unknown' : exitCode === undefined || exitCode === null ? '' : String(exitCode)}`);
   }
   for (const ref of report.evidence?.refs ?? []) {
     const record = asRecord(ref);

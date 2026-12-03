@@ -60,7 +60,10 @@ function harness(overrides = {}) {
 function newTask(prompt) {
   const { tasks, orchestrator, events } = harness();
   const task = tasks.create({
-    prompt, permissionPreset: 'workspace-write', workspaceRoot: workspace
+    prompt,
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
   });
   tasks.transition(task.taskId, 'planning');
   return { tasks, orchestrator, events, taskId: task.taskId };

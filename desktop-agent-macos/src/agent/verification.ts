@@ -11,7 +11,7 @@
  */
 
 import type { StepResult, ExecutionReport } from '../shared/contracts';
-import { stepEvidenceKinds, type EvidenceKind } from '../shared/verification-evidence';
+import { maskedExitCode, stepEvidenceKinds, type EvidenceKind } from '../shared/verification-evidence';
 import { WORKSPACE_WRITE_TOOLS } from '../shared/workspace-write-tools';
 
 const WRITE_TOOLS = WORKSPACE_WRITE_TOOLS;
@@ -73,10 +73,12 @@ export interface VerifyOptions {
 
 function commandResult(step: StepResult): { status: CheckStatus; exitCode?: number; command?: string; detail?: string; output?: string } {
   const result = step.result as { exitCode?: unknown; stdout?: unknown; stderr?: unknown; timedOut?: unknown } | null;
-  const exitCode = typeof result?.exitCode === 'number' ? result.exitCode : undefined;
+  const rawExitCode = typeof result?.exitCode === 'number' ? result.exitCode : undefined;
   const command = typeof (step.args as { command?: unknown } | undefined)?.command === 'string'
     ? String((step.args as { command: string }).command)
     : undefined;
+  const masked = maskedExitCode(command, result?.stdout, result?.stderr);
+  const exitCode = masked === undefined ? rawExitCode : masked ?? undefined;
   // 控制台上第一行非空输出：`hello everybody` 这种就是「跑起来了、而且是对的」
   // 的唯一直接证据，界面与评审都直接用它，不再只说一句「通过」。
   const firstLine = typeof result?.stdout === 'string'
@@ -95,8 +97,22 @@ function commandResult(step: StepResult): { status: CheckStatus; exitCode?: numb
   if (step.status !== 'completed') {
     return { status: 'skipped', ...(command === undefined ? {} : { command }), detail: '没有执行' };
   }
+  if (masked === null) {
+    return {
+      status: 'failed',
+      ...(rawExitCode === undefined ? {} : { exitCode: rawExitCode }),
+      ...(command === undefined ? {} : { command }),
+      ...(output === undefined ? {} : { output }),
+      detail: '命令用 echo 回显退出码，但没有读到真实值：不能按外壳的退出码判通过'
+    };
+  }
   if (exitCode === undefined) {
-    return { status: 'passed', ...(command === undefined ? {} : { command }), detail: '命令已跑完，但没有退出码（后台作业）' };
+    return {
+      status: 'skipped',
+      ...(command === undefined ? {} : { command }),
+      ...(output === undefined ? {} : { output }),
+      detail: '命令已跑完，但没有退出码（后台作业）：不能算通过'
+    };
   }
   const timedOut = result?.timedOut === true;
   return {
@@ -104,7 +120,8 @@ function commandResult(step: StepResult): { status: CheckStatus; exitCode?: numb
     exitCode,
     ...(command === undefined ? {} : { command }),
     ...(output === undefined ? {} : { output }),
-    ...(timedOut ? { detail: '超时' } : {})
+    ...(timedOut ? { detail: '超时' } : {}),
+    ...(masked !== undefined && masked !== 0 ? { detail: `命令真实退出码 ${String(masked)}（外壳 echo 返回 0，不能当通过）` } : {})
   };
 }
 
@@ -201,8 +218,7 @@ export function verifyExecution(
   const externalChanged = [
     ...new Set(
       results
-        .filter(item =>
-          (item.tool === 'agent.exec' || item.tool === 'shell.run') && item.status === 'completed')
+        .filter(item => item.status === 'completed')
         .flatMap(item => {
           const result = item.result as { changedPaths?: unknown } | null;
           return Array.isArray(result?.changedPaths)

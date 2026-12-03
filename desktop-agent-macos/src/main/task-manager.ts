@@ -21,7 +21,7 @@ const ALLOWED: Record<TaskStatus, TaskStatus[]> = {
   // any local step ran; the orchestrator still checks for pending rounds first.
   // planning -> awaiting_clarification covers "the planner needs an answer";
   // nothing moves again until the user supplies one.
-  planning: ['plan_ready', 'awaiting_clarification', 'paused', 'interrupted', 'budget_exhausted', 'blocked', 'completed', 'failed', 'cancelled'],
+  planning: ['plan_ready', 'awaiting_clarification', 'executing', 'paused', 'interrupted', 'budget_exhausted', 'blocked', 'completed', 'failed', 'cancelled'],
   // Answering starts a new round, so it re-enters planning. There is no path
   // from here to anything else: a question that is not answered cannot be
   // executed, approved or skipped.
@@ -86,6 +86,8 @@ export class TaskManager {
     debateAgentIds?: string[];
     /** 创建任务时冻结的实际执行策略；旧任务不传。 */
     executionPolicy?: EffectiveExecutionPolicy;
+    /** 新执行引擎身份；不传表示旧任务或旧测试夹具。 */
+    executionEngine?: AgentTask['executionEngine'];
     /** 目标与版本；缺省按「一个任务一个目标 v1」建立，后续修订会递增。 */
     goalId?: string;
     goalVersion?: number;
@@ -114,6 +116,7 @@ export class TaskManager {
       planDebate: input.planDebate ?? 'auto',
       ...(input.debateAgentIds && input.debateAgentIds.length > 0 ? { debateAgentIds: input.debateAgentIds } : {}),
       ...(input.executionPolicy ? { executionPolicy: { ...input.executionPolicy } } : {}),
+      ...(input.executionEngine ? { executionEngine: input.executionEngine } : {}),
       createdAt: now,
       updatedAt: now,
       // 预算从建立那天就落盘：`maxRounds` 只作显示别名，判定读的是 `budget`（M3-3 单点）。

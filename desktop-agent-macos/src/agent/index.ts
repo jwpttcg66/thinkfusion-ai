@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { buildEvidenceLedger } from '../shared/engineering-evidence';
-import { planEvidenceKinds } from '../shared/verification-evidence';
-import { verifyExecution } from './verification';
 import {
   attachTerminal,
   closeAllTerminals,
@@ -18,19 +15,15 @@ import { assertGrant } from './policy';
 import { localCapabilities, type AskUserInput, type AskUserOutcome, type LocalStepOutcome } from './local-plugins';
 import { needsApproval, previewArgs, riskOf } from './step-approval';
 import { buildEffectiveExecution } from './effective-args';
-import { resolveExpectedHashReference } from './tools/expected-hash';
 import { redactSecrets, type EffectiveExecution } from '../shared/redact';
 import { redactComputerArgs } from './computer/types';
 import {
-  PlanSchema,
   TaskGrantSchema,
-  type AgentPlan,
-  type ExecutionReport,
   type StepApprovalMode,
-  type StepResult,
   type TaskGrant
 } from '../shared/contracts';
 import type { CliAgentConfig } from '../shared/cli-agents';
+import { canonicalToolName, checkToolArguments, type ToolCallStatus } from '../shared/tool-call';
 
 const port = process.parentPort;
 
@@ -248,6 +241,12 @@ port.on('message', (event: { data: unknown }) => {
     return;
   }
 
+  if (message.type === 'task.reset' && typeof message.taskId === 'string') {
+    cancelled.delete(message.taskId);
+    ackedCancels.delete(message.taskId);
+    return;
+  }
+
   if (message.type === 'terminal.request') {
     const request = message as { requestId?: string; op?: string; args?: Record<string, unknown> };
     const requestId = String(request.requestId ?? '');
@@ -359,19 +358,22 @@ port.on('message', (event: { data: unknown }) => {
     return;
   }
 
-  if (message.type === 'task.run') {
+  if (message.type === 'tool.run') {
     const request = message as {
       taskId: string;
-      plan: unknown;
+      runId: string;
+      roundId: string;
+      callId: string;
+      tool: string;
+      args: unknown;
       grant: unknown;
       dbPath: string;
+      requestId: string;
       disabledCapabilities?: unknown;
       cliAgents?: unknown;
     };
-    // 开关从主进程随每次执行下发（Runtime 自己读不到 userData）。缺字段
-    // 表示全部启用，老计划、老验收脚本因此不用改。
     localCapabilities.setDisabled(request.disabledCapabilities ?? []);
-    void runTask(request);
+    void runSingleTool(request);
   }
 });
 
@@ -385,322 +387,251 @@ function errorCode(error: unknown): string {
   return 'TOOL_ERROR';
 }
 
-async function runTask(message: {
+/**
+ * 执行一次已授权的工具调用。
+ *
+ * 这是新执行原子的 Runtime 半边：只接受一个工具、一份业务参数和一份授权，
+ * 不接收整份计划，也不从模型参数里读取 taskId/grant/终态。审批、Journal、
+ * 取消与真实结果仍走现有 localCapabilities。
+ */
+async function runSingleTool(message: {
   taskId: string;
-  plan: unknown;
+  runId: string;
+  roundId: string;
+  callId: string;
+  tool: string;
+  args: unknown;
   grant: unknown;
   dbPath: string;
+  requestId: string;
   cliAgents?: unknown;
 }) {
-  const { taskId, dbPath } = message;
-  const extra = message as { roundId?: string; planId?: string };
+  const { taskId, runId, roundId, callId, requestId } = message;
   let db: ReturnType<typeof openDb> | null = null;
-  // Hoisted so a failure report can still name the round and plan when they are
-  // known, instead of always reporting empty ids.
-  let roundId = extra.roundId ?? '';
-  let planId = extra.planId ?? '';
+  const reply = (payload: {
+    ok: boolean;
+    status?: ToolCallStatus;
+    result?: unknown;
+    verified?: boolean;
+    error?: string;
+    errorCode?: string;
+    durationMs?: number;
+  }) => port!.postMessage({
+    type: 'tool.result',
+    at: Date.now(),
+    taskId,
+    requestId,
+    callId,
+    ...payload
+  });
 
   try {
-    // --- validate -------------------------------------------------------
-    const plan = PlanSchema.parse(message.plan) as AgentPlan;
+    const canonical = canonicalToolName(message.tool);
+    if (!canonical) throw new Error(`未登记的工具：${message.tool}`);
+    const checked = checkToolArguments(canonical, message.args);
+    if (!checked.ok) throw new Error(checked.error);
     const grant = TaskGrantSchema.parse(message.grant) as TaskGrant;
-    const conversationId = (message as { conversationId?: unknown }).conversationId;
-    activeScope = {
-      taskId,
-      ...(typeof conversationId === 'string' && conversationId ? { conversationId } : {})
-    };
-
     if (grant.taskId !== taskId) throw new Error('授权凭据与任务不匹配');
     if (!grant.rootDir) throw new Error('授权缺少根目录');
     if (grant.approvalPolicy !== 'ask') throw new Error('授权审批策略无效');
-    if (plan.taskId !== taskId) throw new Error('计划与任务不匹配');
-    if (plan.steps.length > grant.maxSteps) throw new Error('步骤数超过授权上限');
-
-    const usedTools = [...new Set(plan.steps.map(step => step.tool))];
-    for (const tool of usedTools) {
-      if (!grant.allowedTools.includes(tool)) throw new Error(`未授权工具：${tool}`);
+    assertGrant(grant, canonical, 1);
+    if (cancelled.has(taskId)) {
+      reply({ ok: false, status: 'cancelled', error: '任务已取消，这一步没有执行', errorCode: 'CANCELLED', durationMs: 0, verified: false });
+      return;
     }
-    for (const step of plan.steps) assertGrant(grant, step.tool, plan.steps.length);
 
-    // A report has to be attributable to the plan that was approved, so both ids
-    // must exist before anything runs. The round can be taken from the plan it
-    // came from; the plan id cannot be invented, and a report without it is
-    // rejected by the caller — better to fail here than after doing the work.
-    if (extra.roundId && extra.roundId.length > 0) roundId = extra.roundId;
-    else roundId = plan.roundId;
-    if (!planId) throw new Error('执行请求缺少 planId，无法将结果归属到已批准的计划');
-    if (roundId !== plan.roundId) throw new Error('执行请求的 roundId 与计划不匹配');
-
-    // --- execute --------------------------------------------------------
-    db = openDb(dbPath);
-    const now = Date.now();
-    db.insertTask({ id: taskId, title: plan.title, status: 'RUNNING', created_at: now, updated_at: now });
-    db.insertGrant({ task_id: taskId, grant_json: JSON.stringify(grant), expires_at: grant.expiresAt });
-    port.postMessage({ type: 'task.started', at: Date.now(), taskId });
-
-    const results: StepResult[] = [];
-    const errors: ExecutionReport['errors'] = [];
-    let aborted = false;
+    const args = checked.args;
+    const recordedArgs = canonical.startsWith('computer.')
+      ? (redactComputerArgs(args as never) as Record<string, unknown>)
+      : args;
     const approvalMode: StepApprovalMode = grant.stepApproval ?? 'mutating';
-    const total = plan.steps.length;
-    // 同一份快照既用于审批卡展开参数，也用于真正执行；两边必须一致。
     const cliConfigs: CliAgentConfig[] = Array.isArray(message.cliAgents)
       ? (message.cliAgents as CliAgentConfig[]).filter(
           item => item && typeof item.id === 'string' && typeof item.command === 'string'
         )
       : [];
-    // 检查点续跑（M2-2）：主进程已经核对过「这一步上一轮真跑成功了」，这里只负责
-    // 不再跑第二遍。只接受命中当前计划步骤 id 的项——拿一份旧步骤清单来跳过，
-    // 等于把本轮该做的步骤静默吞掉。
-    const planStepIds = new Set(plan.steps.map(step => step.id));
-    const reused = new Map<string, { checkpointId?: string; executedAt: number }>();
-    const reusedInput = (message as { reusedSteps?: unknown }).reusedSteps;
-    if (Array.isArray(reusedInput)) {
-      for (const item of reusedInput as Array<{ stepId?: unknown; checkpointId?: unknown; executedAt?: unknown }>) {
-        const stepId = typeof item?.stepId === 'string' ? item.stepId : '';
-        if (!stepId || !planStepIds.has(stepId)) continue;
-        reused.set(stepId, {
-          ...(typeof item.checkpointId === 'string' && item.checkpointId ? { checkpointId: item.checkpointId } : {}),
-          executedAt: typeof item.executedAt === 'number' ? item.executedAt : 0
-        });
-      }
-    }
+    db = openDb(message.dbPath);
+    db.insertGrant({ task_id: taskId, grant_json: JSON.stringify(grant), expires_at: grant.expiresAt });
 
-    for (const [index, step] of plan.steps.entries()) {
-      const resolvedArgs = resolveExpectedHashReference(
-        step.args as Record<string, unknown>,
-        results
-      );
-      const recordedArgs = (step.tool.startsWith('computer.')
-        ? redactComputerArgs(resolvedArgs as typeof step.args)
-        : resolvedArgs) as typeof step.args;
-      if (cancelled.has(taskId)) {
-        aborted = true;
-        results.push({ stepId: step.id, tool: step.tool, status: 'skipped', verified: false, durationMs: 0, error: '任务已取消', args: recordedArgs });
-        continue;
-      }
-
-      const reuse = reused.get(step.id);
-      if (reuse) {
-        // 不写 RUNNING 步骤流水：这一步本轮确实没有执行；它的执行事实留在上一份报告里。
-        results.push({
-          stepId: step.id,
-          tool: step.tool,
-          status: 'skipped',
-          verified: false,
-          durationMs: 0,
+    if (needsApproval(canonical, approvalMode)) {
+      const risk = riskOf(canonical);
+      const decision = await waitForApproval({
+        taskId,
+        stepId: callId,
+        tool: canonical,
+        index: 1,
+        total: 1,
+        argsPreview: redactSecrets(previewArgs(recordedArgs as never)),
+        risk,
+        effective: buildEffectiveExecution({
+          tool: canonical,
           args: recordedArgs,
-          reusedFrom: { checkpointId: reuse.checkpointId ?? '', executedAt: reuse.executedAt }
+          grant,
+          cliAgents: cliConfigs,
+          risk
+        })
+      });
+      if (!decision.approved) {
+        const reason = decision.reason ?? '用户拒绝执行这一步';
+        const status: ToolCallStatus = cancelled.has(taskId) ? 'cancelled' : 'rejected';
+        const journalId = `${taskId}:${callId}:${randomUUID()}`;
+        db.insertStep({
+          id: journalId,
+          task_id: taskId,
+          step_id: callId,
+          round_id: roundId,
+          plan_id: runId,
+          call_id: callId,
+          tool: canonical,
+          args_json: JSON.stringify(recordedArgs),
+          status: 'FAILED',
+          verified: false,
+          permission_preset: grant.permissionPreset,
+          root_dir: grant.rootDir,
+          grant_version: grant.grantVersion,
+          approval_mode: approvalMode,
+          started_at: Date.now(),
+          error: reason,
+          finished_at: Date.now()
         });
         port.postMessage({
-          type: 'step.reused',
+          type: 'step.failed',
           at: Date.now(),
           taskId,
-          stepId: step.id,
-          tool: step.tool,
-          ...(roundId ? { roundId } : {}),
-          ...(reuse.checkpointId ? { checkpointId: reuse.checkpointId } : {}),
-          executedAt: reuse.executedAt
+          stepId: callId,
+          callId,
+          tool: canonical,
+          error: reason,
+          args: recordedArgs,
+          durationMs: 0,
+          rejected: true
         });
-        continue;
-      }
-
-      // 逐次审批：在「这一步真的动手」之前问，而不是在整份计划提交时问。
-      // 用户这时能看到前几步的真实结果与这一刀的参数，判断依据比批准整份计划多。
-      if (needsApproval(step.tool, approvalMode)) {
-        const risk = riskOf(step.tool);
-        const decision = await waitForApproval({
-          taskId,
-          stepId: step.id,
-          tool: step.tool,
-          index: index + 1,
-          total,
-          // 参数预览也可能含用户粘进来的 Key，先脱敏再给界面。
-          argsPreview: redactSecrets(previewArgs(recordedArgs)),
-          risk,
-          effective: buildEffectiveExecution({
-            tool: step.tool,
-            args: recordedArgs as unknown as Record<string, unknown>,
-            grant,
-            cliAgents: cliConfigs,
-            risk
-          })
-        });
-
-        if (!decision.approved) {
-          const reason = decision.reason ?? '用户拒绝执行这一步';
-          const journalId = `${taskId}:${step.id}:${randomUUID()}`;
-          db.insertStep({
-            id: journalId,
-            task_id: taskId,
-            step_id: step.id,
-            round_id: roundId,
-            plan_id: planId,
-            call_id: step.id,
-            tool: step.tool,
-            args_json: JSON.stringify(recordedArgs),
-            status: 'FAILED',
-            verified: false,
-            permission_preset: grant.permissionPreset,
-            root_dir: grant.rootDir,
-            grant_version: grant.grantVersion,
-            approval_mode: approvalMode,
-            started_at: Date.now(),
-            error: reason,
-            finished_at: Date.now()
-          });
-          // 用户主动取消时状态是 cancelled，不该再算成「执行失败」。
-          const isCancel = cancelled.has(taskId);
-          if (isCancel) aborted = true;
-          results.push({
-            stepId: step.id,
-            tool: step.tool,
-            status: isCancel ? 'skipped' : 'failed',
-            verified: false,
-            durationMs: 0,
-            error: reason
-          });
-          errors.push({ stepId: step.id, code: 'STEP_REJECTED', message: reason });
-          port.postMessage({
-            type: 'step.failed',
-            at: Date.now(),
-            taskId,
-            stepId: step.id,
-            tool: step.tool,
-            error: reason,
-            args: recordedArgs,
-            durationMs: 0
-          });
-          break;
-        }
-      }
-
-      const stepStarted = Date.now();
-      const journalId = `${taskId}:${step.id}:${randomUUID()}`;
-      // 派发意图必须先于工具和 step.started 落库：进程在这之后被杀，
-      // 主事件流什么都看不到，但恢复仍能知道「这一步打算做什么、用什么授权」。
-      db.insertStep({
-        id: journalId,
-        task_id: taskId,
-        step_id: step.id,
-        round_id: roundId,
-        plan_id: planId,
-        call_id: step.id,
-        tool: step.tool,
-        args_json: JSON.stringify(recordedArgs),
-        status: 'RUNNING',
-        permission_preset: grant.permissionPreset,
-        root_dir: grant.rootDir,
-        grant_version: grant.grantVersion,
-        approval_mode: approvalMode,
-        started_at: stepStarted
-      });
-      port.postMessage({ type: 'step.started', at: Date.now(), taskId, stepId: step.id, tool: step.tool, args: recordedArgs });
-      activeSteps.add(taskId);
-
-      try {
-        // 能力插件是唯一的分派入口：宿主不认识任何具体工具，未装载与已停用
-        // 都由注册表明确报错。退出码算不算失败、写文件要不要回读，由插件自己
-        // 在 LocalStepOutcome 里交代。
-        const outcome = await localCapabilities.execute<LocalStepOutcome>(step.tool, resolvedArgs, {
-          grant,
-          ask: (input: AskUserInput) => askUser(taskId, step.id, input),
-          callMain,
-          stepId: step.id,
-          isCancelled: () => cancelled.has(taskId),
-          // 配置由主进程下发；Runtime 只按 id 找，不接受模型指定可执行文件。
-          cliAgents: cliConfigs
-        });
-        const { result, verified, failure: stepFailure } = outcome;
-
-        const durationMs = Date.now() - stepStarted;
-        if (stepFailure) {
-          results.push({ stepId: step.id, tool: step.tool, status: 'failed', verified: true, result, error: stepFailure, durationMs, args: recordedArgs });
-          errors.push({ stepId: step.id, code: outcome.errorCode, message: stepFailure });
-          db.updateStep(journalId, { status: 'FAILED', verified: true, error: stepFailure, finished_at: Date.now() });
-          port.postMessage({ type: 'step.failed', at: Date.now(), taskId, stepId: step.id, tool: step.tool, error: stepFailure, args: recordedArgs, durationMs });
-          break;
-        }
-        results.push({ stepId: step.id, tool: step.tool, status: 'completed', verified, result, durationMs, args: recordedArgs });
-        db.updateStep(journalId, { status: 'COMPLETED', verified, result_json: JSON.stringify(result), finished_at: Date.now() });
-        port.postMessage({ type: 'step.completed', at: Date.now(), taskId, stepId: step.id, tool: step.tool, result, durationMs });
-      } catch (error) {
-        const messageText = error instanceof Error ? error.message : String(error);
-        const durationMs = Date.now() - stepStarted;
-        results.push({ stepId: step.id, tool: step.tool, status: 'failed', verified: false, error: messageText, durationMs, args: recordedArgs });
-        errors.push({ stepId: step.id, code: errorCode(error), message: messageText });
-        db.updateStep(journalId, { status: 'FAILED', verified: false, error: messageText, finished_at: Date.now() });
-        port.postMessage({ type: 'step.failed', at: Date.now(), taskId, stepId: step.id, tool: step.tool, error: messageText, args: recordedArgs, durationMs });
-        break; // Stop the plan; the planner decides whether to retry.
-      } finally {
-        activeSteps.delete(taskId);
-        // 步骤已经收尾：此刻才可以说「在途工具已终止」，主进程据此落最终状态。
-        if (cancelled.has(taskId)) ackCancel(taskId);
+        reply({ ok: false, status, error: reason, errorCode: 'STEP_REJECTED', durationMs: 0, verified: false });
+        return;
       }
     }
 
-    const executed = results.filter(item => item.status === 'completed');
-    const failed = results.filter(item => item.status === 'failed');
-
-    const status: ExecutionReport['status'] = aborted
-      ? 'cancelled'
-      : failed.length > 0
-        ? executed.length > 0
-          ? 'partial'
-          : 'failed'
-        : 'completed';
-
-    // 证据账本从真实步骤结果里抽，不重新描述一遍执行过程：文件读没读到、
-    // 命令退出码是什么，都以这里为准。抽不出可核对事实的步骤不记。
-    questionCounts.delete(taskId);
-    const argsById = new Map(plan.steps.map(step => [
-      step.id,
-      step.tool.startsWith('computer.') ? redactComputerArgs(step.args) : step.args
-    ]));
-    const ledger = buildEvidenceLedger(
-      results.map(item => ({
-        tool: item.tool,
-        args: argsById.get(item.stepId),
-        result: item.result,
-        status: item.status
-      }))
-    );
-
-    const verification = verifyExecution(results, { plannedKinds: planEvidenceKinds(plan.steps) });
-    const report: ExecutionReport = {
-      protocol: 'desktop-agent/v1',
-      type: 'execution_report',
-      taskId,
-      roundId: roundId,
-      planId,
-      status,
-      results,
-      errors,
-      nextAction: status === 'completed' ? 'continue' : 'stop',
-      createdAt: Date.now(),
-      verification,
-      ...(ledger.refs.length > 0 ? { evidence: ledger } : {})
-    };
-
-    db.updateTask(taskId, { status: status.toUpperCase(), updated_at: Date.now() });
-    port.postMessage({ type: 'task.report', taskId, report });
-    cancelled.delete(taskId);
-    ackedCancels.delete(taskId);
-  } catch (error) {
-    const messageText = error instanceof Error ? error.message : String(error);
-    const report: ExecutionReport = {
-      protocol: 'desktop-agent/v1',
-      type: 'execution_report',
+    const journalId = `${taskId}:${callId}:${randomUUID()}`;
+    const startedAt = Date.now();
+    db.insertStep({
+      id: journalId,
+      task_id: taskId,
+      step_id: callId,
+      round_id: roundId,
+      plan_id: runId,
+      call_id: callId,
+      tool: canonical,
+      args_json: JSON.stringify(recordedArgs),
+      status: 'RUNNING',
+      permission_preset: grant.permissionPreset,
+      root_dir: grant.rootDir,
+      grant_version: grant.grantVersion,
+      approval_mode: approvalMode,
+      started_at: startedAt
+    });
+    activeScope = { taskId, ...(activeScope.conversationId ? { conversationId: activeScope.conversationId } : {}) };
+    activeSteps.add(taskId);
+    port.postMessage({
+      type: 'step.started',
+      at: Date.now(),
       taskId,
       roundId,
-      planId,
-      status: 'failed',
-      results: [],
-      errors: [{ code: errorCode(error), message: messageText }],
-      nextAction: 'stop',
-      createdAt: Date.now()
-    };
-    port.postMessage({ type: 'task.report', taskId, report });
+      stepId: callId,
+      callId,
+      tool: canonical,
+      args: recordedArgs
+    });
+
+    try {
+      const outcome = await localCapabilities.execute<LocalStepOutcome>(canonical, recordedArgs as never, {
+        grant,
+        ask: (input: AskUserInput) => askUser(taskId, callId, input),
+        callMain,
+        stepId: callId,
+        isCancelled: () => cancelled.has(taskId),
+        cliAgents: cliConfigs
+      });
+      const durationMs = Date.now() - startedAt;
+      if (outcome.failure) {
+        db.updateStep(journalId, { status: 'FAILED', verified: true, error: outcome.failure, finished_at: Date.now() });
+        port.postMessage({
+          type: 'step.failed',
+          at: Date.now(),
+          taskId,
+          roundId,
+          stepId: callId,
+          callId,
+          tool: canonical,
+          error: outcome.failure,
+          args: recordedArgs,
+          durationMs
+        });
+        reply({
+          ok: false,
+          status: 'failed',
+          result: outcome.result,
+          error: outcome.failure,
+          errorCode: outcome.errorCode,
+          durationMs,
+          verified: true
+        });
+        return;
+      }
+      db.updateStep(journalId, {
+        status: 'COMPLETED',
+        verified: outcome.verified,
+        result_json: JSON.stringify(outcome.result),
+        finished_at: Date.now()
+      });
+      port.postMessage({
+        type: 'step.completed',
+        at: Date.now(),
+        taskId,
+        roundId,
+        stepId: callId,
+        callId,
+        tool: canonical,
+        result: outcome.result,
+        durationMs
+      });
+      reply({
+        ok: true,
+        status: 'completed',
+        result: outcome.result,
+        verified: outcome.verified,
+        durationMs
+      });
+    } catch (error) {
+      const messageText = error instanceof Error ? error.message : String(error);
+      const durationMs = Date.now() - startedAt;
+      db.updateStep(journalId, { status: 'FAILED', verified: false, error: messageText, finished_at: Date.now() });
+      port.postMessage({
+        type: 'step.failed',
+        at: Date.now(),
+        taskId,
+        roundId,
+        stepId: callId,
+        callId,
+        tool: canonical,
+        error: messageText,
+        args: recordedArgs,
+        durationMs
+      });
+      reply({
+        ok: false,
+        status: cancelled.has(taskId) ? 'cancelled' : 'failed',
+        error: messageText,
+        errorCode: cancelled.has(taskId) ? 'CANCELLED' : errorCode(error),
+        durationMs,
+        verified: false
+      });
+    } finally {
+      activeSteps.delete(taskId);
+      if (cancelled.has(taskId)) ackCancel(taskId);
+    }
+  } catch (error) {
+    const messageText = error instanceof Error ? error.message : String(error);
+    reply({ ok: false, status: 'failed', error: messageText, errorCode: errorCode(error), durationMs: 0, verified: false });
   } finally {
     db?.close();
   }

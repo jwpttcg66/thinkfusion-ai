@@ -133,14 +133,13 @@ test('工程判定前先建会话，并把模型思考推到 __routing__ 增量'
   assert.doesNotMatch(shadow, /new ParticipantManager\(input\.pool\)\.list\(\)/);
 });
 
-test('方案评审五段一出就要投影并分段画出，不能只留一句状态', () => {
+test('五段汇总一出就要投影并分段画出，不能只留一句状态', () => {
   const debate = readFileSync(join(ROOT, 'src/main/index.ts'), 'utf8');
   assert.match(debate, /onLeadReady/);
   assert.match(debate, /撰写五段结论/);
   assert.match(debate, /askStream/);
-  const orch = readFileSync(join(ROOT, 'src/main/orchestrator.ts'), 'utf8');
-  assert.match(orch, /progressLeadSummary/);
-  assert.match(orch, /onLeadReady/);
+  // 方案评审流水线已随旧计划执行链退役；这里守住的是五段文本进入活动流后
+  // 必须被投影并分段显示，而不是某个编排器私有变量仍存在。
   const ui = readFileSync(join(ROOT, 'src/renderer/src/components/engineering/TaskConversation.tsx'), 'utf8');
   // 五段现在作为主导成员正文进对话流（memberBodyView），分段渲染在 ConversationView；
   // 这里守住「五段必须被投影并显示」，不再要求它出现在这个组件里。

@@ -111,13 +111,14 @@ function evidenceKey(ref: EvidenceRef): string {
  * （运行前后 git status 的差集）。`evidenceFromStep` 保留成单条版本给旧调用方。
  */
 export function evidenceFromStepMany(step: EvidenceStep, at = Date.now()): EvidenceRef[] {
+  const refs: EvidenceRef[] = [];
   if (step.tool !== 'agent.exec') {
     const one = evidenceFromStep(step, at);
-    return one ? [one] : [];
+    if (one) refs.push(one);
+  } else {
+    const command = evidenceFromStep(step, at);
+    if (command) refs.push(command);
   }
-  const refs: EvidenceRef[] = [];
-  const command = evidenceFromStep(step, at);
-  if (command) refs.push(command);
   const result = record(step.result);
   const changed = result?.changedPaths;
   if (Array.isArray(changed)) {

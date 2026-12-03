@@ -57,6 +57,33 @@ export interface CliAnswerDeps {
   run(input: { cliId: string; task: string; requestId: string; timeoutMs?: number }): Promise<CliAnswerOutcome>;
   /** 终止一次正在跑的问答。 */
   cancel(requestId: string): boolean;
+  /**
+   * 原生工具循环：CLI 只通过应用私有 MCP 代理调用工具。
+   * 没有这一项表示该 CLI 尚未验证原生工具传输。
+   */
+  runToolSession?: (input: {
+    cliId: string;
+    task: string;
+    rootDir: string;
+    mcpConfig: string;
+    requestId: string;
+    /** 已核对连续性的原生会话 id；没有就开新会话。 */
+    resumeSessionId?: string;
+    timeoutMs?: number;
+  }) => Promise<CliToolSessionOutcome>;
+}
+
+export interface CliToolSessionOutcome {
+  text: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  cancelled: boolean;
+  durationMs: number;
+  stderrTail: string;
+  finishReason?: string;
+  sessionId?: string;
+  toolUses: number;
+  errorClassification: CliErrorClassification | null;
 }
 
 function trimTail(text: string): string {
@@ -207,6 +234,159 @@ export function cancelCliAnswer(requestId: string): boolean {
   return true;
 }
 
+/**
+ * 跑一次原生工具循环。
+ *
+ * CLI 只负责模型回合；工具通过私有 MCP 代理回到主进程网关。stdout 按
+ * stream-json 逐行解析，保留真实 tool_use 次数、session 与停止原因；
+ * 不把 CLI 的 tool_result 当作应用执行事实（应用事实来自网关事件）。
+ */
+export function runCliToolSession(
+  config: CliAgentConfig,
+  input: {
+    task: string;
+    rootDir: string;
+    mcpConfig: string;
+    requestId: string;
+    resumeSessionId?: string;
+    timeoutMs?: number;
+  }
+): Promise<CliToolSessionOutcome> {
+  const timeoutMs = Math.max(1000, Math.min(input.timeoutMs ?? CLI_ANSWER_TIMEOUT_MS, 1_800_000));
+  const started = Date.now();
+  const template = config.toolSessionArgs ?? [];
+  if (template.length === 0) {
+    return Promise.reject(new Error(`${config.label} 尚未验证原生工具传输，不能用于实施`));
+  }
+  const args = template.map(arg => arg.split('{task}').join(input.task));
+  if (!template.some(arg => arg.includes('{task}'))) args.push(input.task);
+  args.push('--mcp-config', input.mcpConfig);
+  if (input.resumeSessionId) {
+    const resume = (config.resumeArgs ?? []).map(arg => arg.split('{sessionId}').join(input.resumeSessionId!));
+    if (resume.length === 0) {
+      return Promise.reject(new Error(`${config.label} 未配置原生会话恢复参数，不能假装从原会话继续`));
+    }
+    args.push(...resume);
+  }
+  const env = answerEnv(config);
+  // MCP 代理自己的 env 已带 ELECTRON_RUN_AS_NODE；不要把它注入 CLI 本体，
+  // 否则以 Electron 运行时实现的 CLI 可能被改成 Node 模式。
+
+  let child: ChildProcess;
+  try {
+    child = spawn(config.command, args, {
+      cwd: input.rootDir,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true
+    });
+  } catch (error) {
+    return Promise.reject(error);
+  }
+
+  return new Promise<CliToolSessionOutcome>((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let cancelled = false;
+    let settled = false;
+    let finalText = '';
+    let assistantText = '';
+    let finishReason: string | undefined;
+    let sessionId: string | undefined;
+    let toolUses = 0;
+
+    const markCancelled = () => {
+      cancelled = true;
+      terminate(child, 'SIGTERM');
+      const force = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) terminate(child, 'SIGKILL');
+      }, KILL_GRACE_MS);
+      force.unref?.();
+    };
+    running.set(input.requestId, { child, markCancelled });
+
+    const consumeLine = (line: string) => {
+      if (!line.trim()) return;
+      let event: Record<string, any>;
+      try { event = JSON.parse(line) as Record<string, any>; } catch { return; }
+      if (typeof event.session_id === 'string') sessionId = event.session_id;
+      if (event.type === 'result') {
+        if (typeof event.result === 'string') finalText = event.result;
+        if (typeof event.stop_reason === 'string') finishReason = event.stop_reason;
+      }
+      if (event.type === 'assistant' && event.message && Array.isArray(event.message.content)) {
+        for (const item of event.message.content) {
+          if (item?.type === 'text' && typeof item.text === 'string') assistantText += item.text;
+          if (item?.type === 'tool_use') toolUses += 1;
+        }
+      }
+    };
+
+    const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      running.delete(input.requestId);
+      const text = redactSecrets((finalText || assistantText).trim());
+      const stderrTail = redactSecrets(trimTail(stderr).slice(-8000));
+      resolve({
+        text,
+        exitCode,
+        timedOut,
+        cancelled,
+        durationMs: Date.now() - started,
+        stderrTail,
+        ...(finishReason ? { finishReason } : {}),
+        ...(sessionId ? { sessionId } : {}),
+        toolUses,
+        errorClassification: classifyCliError({
+          exitCode,
+          signal,
+          timedOut,
+          cancelled,
+          parsed: null,
+          stderrTail
+        })
+      });
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      terminate(child, 'SIGTERM');
+      const force = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) terminate(child, 'SIGKILL');
+      }, KILL_GRACE_MS);
+      force.unref?.();
+    }, timeoutMs);
+
+    let buffered = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      buffered += chunk.toString('utf8');
+      let index = buffered.indexOf('\n');
+      while (index >= 0) {
+        consumeLine(buffered.slice(0, index));
+        buffered = buffered.slice(index + 1);
+        index = buffered.indexOf('\n');
+      }
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr = trimTail(stderr + chunk.toString('utf8'));
+    });
+    child.on('error', error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      running.delete(input.requestId);
+      reject(error);
+    });
+    child.on('exit', (code, signal) => {
+      if (buffered.trim()) consumeLine(buffered);
+      finish(code, signal);
+    });
+  });
+}
+
 function identityOf(cliId: string, label: string): SubAgentIdentity {
   return {
     id: `cli:${cliId}`,
@@ -330,6 +510,41 @@ export class CliAnswerAgent implements SubAgent {
       ...(outcome.finishReason ? { finishReason: outcome.finishReason } : {}),
       latencyMs: outcome.durationMs > 0 ? outcome.durationMs : Date.now() - started
     };
+  }
+
+  async runToolSession(session: import('../../shared/tool-session').ToolSession): Promise<string> {
+    if (!this.deps.runToolSession) {
+      throw new Error(`${this.label} 尚未验证原生工具传输，不能用于实施；不会回退旧执行协议`);
+    }
+    const requestId = `${this.id}-${++this.seq}-${Date.now()}`;
+    if (session.signal.aborted) throw new Error('任务已停止');
+    const onAbort = () => this.deps.cancel(requestId);
+    session.signal.addEventListener('abort', onAbort, { once: true });
+    this.pending.add(requestId);
+    session.modelStarted(requestId, this.id);
+    try {
+      const outcome = await this.deps.runToolSession({
+        cliId: this.cliId,
+        task: session.question,
+        rootDir: session.rootDir,
+        mcpConfig: session.mcpConfig ?? '',
+        requestId,
+        ...(session.sessionId ? { resumeSessionId: session.sessionId } : {}),
+        timeoutMs: CLI_ANSWER_TIMEOUT_MS
+      });
+      const failure = failureOf(outcome as unknown as CliAnswerOutcome);
+      if (failure) throw new Error(failure);
+      session.modelFinished(requestId, null);
+      session.output(outcome.text);
+      if (outcome.sessionId) session.saveSession(outcome.sessionId);
+      return outcome.text;
+    } catch (error) {
+      session.modelFinished(requestId, null, error instanceof Error ? error.message : String(error));
+      throw error;
+    } finally {
+      this.pending.delete(requestId);
+      session.signal.removeEventListener('abort', onAbort);
+    }
   }
 
   cancel(requestId: string): void {

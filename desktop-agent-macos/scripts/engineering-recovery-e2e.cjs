@@ -2,7 +2,7 @@
  * 工程任务检查点中断恢复（LT-P5-03 真机级集成）。
  *
  * 真实链路：
- *   Electron UtilityProcess Runtime 执行 30 步 → 真实报告与文件
+ *   Electron UtilityProcess Runtime 执行 30 次单工具调用 → 真实报告与文件
  *   → AgentStore 落库任务/报告
  *   → ContextManager 摘要并提交真实检查点/归档
  *   → 模拟应用退出（TaskManager.reconcileInterrupted）
@@ -22,25 +22,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-eng-recovery-'));
 const workspace = path.join(root, 'workspace');
 fs.mkdirSync(workspace, { recursive: true });
 
-function planOf(taskId, roundId, planId) {
-  return {
-    protocol: 'desktop-agent/v1',
-    type: 'plan',
-    taskId,
-    roundId,
-    planId,
-    title: '工程检查点恢复验收',
-    description: '真实创建 30 个文件，用于产生工程执行历史。',
-    kind: 'implementation',
-    steps: Array.from({ length: 30 }, (_, index) => ({
-      id: `write-${index + 1}`,
-      tool: 'fs.writeFile',
-      args: { path: `file-${String(index + 1).padStart(2, '0')}.txt`, content: `file ${index + 1}` },
-      description: `创建文件 ${index + 1}`
-    })),
-    completion: { condition: '30 个文件真实存在' }
-  };
-}
+const steps = Array.from({ length: 30 }, (_, index) => ({
+  id: `write-${index + 1}`,
+  tool: 'fs.writeFile',
+  args: { path: `file-${String(index + 1).padStart(2, '0')}.txt`, content: `file ${index + 1}` }
+}));
 
 function grantOf(taskId) {
   return {
@@ -48,10 +34,53 @@ function grantOf(taskId) {
     permissionPreset: 'workspace-write',
     approvalPolicy: 'ask',
     rootDir: workspace,
-    allowedTools: ['fs.writeFile'],
+    allowedTools: ['fs.writeFile', 'fs.readFile'],
     expiresAt: Date.now() + 10 * 60 * 1000,
     maxSteps: 30,
     stepApproval: 'off'
+  };
+}
+
+async function runSteps(runTool, taskId, roundId, planId, dbPath) {
+  const results = [];
+  const grant = grantOf(taskId);
+  for (const [index, step] of steps.entries()) {
+    const callId = `${taskId}-call-${index + 1}`;
+    const outcome = await runTool({
+      taskId,
+      runId: planId,
+      roundId,
+      callId,
+      tool: step.tool,
+      args: step.args,
+      grant,
+      dbPath,
+      timeoutMs: 60_000
+    });
+    results.push({
+      stepId: step.id,
+      tool: step.tool,
+      status: outcome.ok ? 'completed' : 'failed',
+      verified: outcome.verified === true,
+      durationMs: outcome.durationMs ?? 0,
+      args: step.args,
+      ...(outcome.result !== undefined ? { result: outcome.result } : {}),
+      ...(outcome.error ? { error: outcome.error } : {})
+    });
+    if (!outcome.ok) break;
+  }
+  const failed = results.filter(item => item.status === 'failed');
+  return {
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId,
+    roundId,
+    planId,
+    status: failed.length > 0 ? (results.length > failed.length ? 'partial' : 'failed') : 'completed',
+    results,
+    errors: failed.map(item => ({ stepId: item.stepId, code: 'TOOL_EXECUTION_FAILED', message: item.error ?? '工具执行失败' })),
+    nextAction: failed.length > 0 ? 'stop' : 'complete',
+    createdAt: Date.now()
   };
 }
 
@@ -59,7 +88,7 @@ app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
   try {
-    const { runPlan } = require(path.join(here, '../out-test/main/agent-manager.js'));
+    const { runTool } = require(path.join(here, '../out-test/main/agent-manager.js'));
     const { AgentStore } = require(path.join(here, '../out-test/main/store.js'));
     const { TaskManager } = require(path.join(here, '../out-test/main/task-manager.js'));
     const { DefaultContextManager } = require(path.join(here, '../out-test/main/context/manager.js'));
@@ -71,12 +100,12 @@ app.whenReady().then(async () => {
     const { AgentOrchestrator } = require(path.join(here, '../out-test/main/orchestrator.js'));
 
     const runtimeTaskId = 'eng-recovery-runtime';
-    const report = await runPlan(
-      planOf(runtimeTaskId, 'round-eng', 'plan-eng'),
-      grantOf(runtimeTaskId),
-      path.join(root, 'journal.db'),
-      5 * 60 * 1000,
-      { roundId: 'round-eng', planId: 'plan-eng' }
+    const report = await runSteps(
+      runTool,
+      runtimeTaskId,
+      'round-eng',
+      'plan-eng',
+      path.join(root, 'journal.db')
     );
     if (report.status !== 'completed') throw new Error(`Runtime 未完成：${report.status}`);
 
@@ -86,7 +115,8 @@ app.whenReady().then(async () => {
     const task = tasks.create({
       prompt: '创建 30 个文件并用于检查点恢复',
       permissionPreset: 'workspace-write',
-      workspaceRoot: workspace
+      workspaceRoot: workspace,
+      executionEngine: 'single-tool-loop/v1'
     });
     tasks.transition(task.taskId, 'planning');
     tasks.transition(task.taskId, 'plan_ready');
@@ -195,6 +225,7 @@ app.whenReady().then(async () => {
     const adapter = {
       siteLabel: 'acceptance-stub',
       concurrent: true,
+      sourceType: 'cloud',
       getStatus: async () => ({ pageReady: true }),
       sendMessage: async text => {
         sentPrompt = text;
@@ -208,7 +239,16 @@ app.whenReady().then(async () => {
       },
       waitForAnswer: () => new Promise(() => {}),
       newConversation: async () => ({ ok: true, method: 'stub' }),
-      cancelWait: () => {}
+      cancelWait: () => {},
+      runToolSession: async input => {
+        sentPrompt = input.question;
+        await input.execute('fs.writeFile', {
+          path: 'resume-marker.txt',
+          content: 'resumed after checkpoint'
+        });
+        await input.execute('fs.readFile', { path: 'resume-marker.txt' });
+        return '恢复后的原生轮次已完成（验收桩已写入并回读 resume-marker.txt）';
+      }
     };
     const orchestrator = new AgentOrchestrator({
       tasks,
@@ -216,6 +256,7 @@ app.whenReady().then(async () => {
       adapter: () => adapter,
       emit: event => { newEvents.push(event); events.push(event); },
       dbPath: () => path.join(root, 'journal.db'),
+      stepApproval: () => 'off',
       contextRecovery: async (current, reports) => recoverTaskContext(current, reports, {
         store: checkpointStore,
         archive
@@ -227,9 +268,16 @@ app.whenReady().then(async () => {
     for (let index = 0; index < 100 && !sentPrompt; index += 1) {
       await new Promise(resolve => setTimeout(resolve, 20));
     }
+    for (let index = 0; index < 500; index += 1) {
+      const status = tasks.get(task.taskId).status;
+      if (!['interrupted', 'planning', 'executing', 'verifying'].includes(status)) break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
     const resumed = tasks.get(task.taskId);
     const round = tasks.listRounds(task.taskId).at(-1);
-    await orchestrator.cancel(task.taskId);
+    if (!['completed', 'failed', 'cancelled', 'blocked'].includes(resumed.status)) {
+      await orchestrator.cancel(task.taskId);
+    }
 
     const recoveredEvent = newEvents.find(event =>
       event.type === 'context.event' && event.event === 'context.recovered'
@@ -238,6 +286,11 @@ app.whenReady().then(async () => {
       checkpointId: committed.checkpointId,
       interruptedStatus: interrupted.status,
       resumedStatus: resumed.status,
+      resumedError: resumed.error,
+      recentLogs: newEvents
+        .filter(event => event.type === 'log')
+        .slice(-5)
+        .map(event => event.message),
       recoveredStatus: recovery?.status,
       sideEffects: recovery?.ledger ? {
         applied: recovery.ledger.applied,
@@ -245,24 +298,26 @@ app.whenReady().then(async () => {
         needsReconciliation: recovery.ledger.needsReconciliation
       } : null,
       recoveredEvent: Boolean(recoveredEvent),
-      promptHasCheckpoint: sentPrompt.includes('上次上下文检查点'),
+      promptHasUserTask: sentPrompt.includes('创建 30 个文件'),
       promptHasSummary: sentPrompt.includes('创建 30 个文件'),
-      roundRequestHasCheckpoint: Boolean(round?.requestText?.includes('上次上下文检查点')),
+      roundRequestHasUserTask: Boolean(round?.requestText?.includes('创建 30 个文件')),
       checkpointFile: fs.existsSync(path.join(root, 'checkpoints')),
+      resumeMarker: fs.existsSync(path.join(workspace, 'resume-marker.txt')),
       files: fs.readdirSync(workspace).filter(name => name.endsWith('.txt')).length
     };
     console.log(`ENGINEERING_RECOVERY_RESULT=${JSON.stringify(result)}`);
     const pass = result.checkpointId
       && result.interruptedStatus === 'interrupted'
-      && result.resumedStatus === 'planning'
+      && ['completed', 'report_pending', 'awaiting_next_round', 'executing'].includes(result.resumedStatus)
       && result.recoveredStatus === 'recovered'
       && result.sideEffects?.applied >= 30
       && result.sideEffects?.missing === 0
       && result.recoveredEvent
-      && result.promptHasCheckpoint
+      && result.promptHasUserTask
       && result.promptHasSummary
-      && result.roundRequestHasCheckpoint
-      && result.files === 30;
+      && result.roundRequestHasUserTask
+      && result.resumeMarker
+      && result.files === 31;
     app.exit(pass ? 0 : 1);
   } catch (error) {
     console.error('ENGINEERING_RECOVERY_ERROR', error && error.stack ? error.stack : error);

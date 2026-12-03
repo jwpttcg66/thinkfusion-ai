@@ -2,6 +2,7 @@
 import type { ZodTypeAny } from 'zod';
 import { StepSchema } from './contracts';
 import type { NativeTool } from './tool-session';
+import { nativeToolName } from './tool-call';
 function schema(type: ZodTypeAny): Record<string, unknown> {
   const d = type._def as any;
   switch (d.typeName) {
@@ -26,5 +27,12 @@ function schema(type: ZodTypeAny): Record<string, unknown> {
 }
 /** 模型只看到业务参数；系统身份与并发校验 hash 不进入模型工具 schema。 */
 export function nativeTools(allowed: readonly string[]): NativeTool[] {
-  return StepSchema.options.filter(option=>allowed.includes(option.shape.tool.value)).map(option=>({name:option.shape.tool.value.replace(/\./g,'_'),tool:option.shape.tool.value,description:option.shape.tool.value,inputSchema:schema(option.shape.args)}));
+  return StepSchema.options
+    .filter(option => allowed.includes(option.shape.tool.value))
+    .map(option => ({
+      name: nativeToolName(option.shape.tool.value),
+      tool: option.shape.tool.value,
+      description: option.shape.tool.value,
+      inputSchema: schema(option.shape.args)
+    }));
 }

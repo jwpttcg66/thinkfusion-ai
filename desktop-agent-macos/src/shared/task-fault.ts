@@ -3,7 +3,7 @@ import type { AgentTask, PlanStep } from './contracts';
 /**
  * 「为什么停」分得清，才谈得上「还回不回得来」（V4 P1 M3-4d）。
  *
- * 原来错在哪：`driveRound` 的六条 `.catch(error => this.fail(taskId, error))` 把所有异常
+ * 原来错在哪：旧执行轮的六条 `.catch(error => this.fail(taskId, error))` 把所有异常
  * 一律写成终态 `failed`，其中「模型连续 N 秒没有输出」「请求超时」这类是**通道**的问题，
  * 不是任务做错了。而 `failed` 在状态表里没有出边：用户换了网络、换了模型之后除了重新提问
  * 什么都做不了，前面几轮的产物与检查点就此作废。真机留证：
@@ -75,7 +75,7 @@ export class PlanUnusableError extends Error {
 /**
  * 这条异常该把任务停在哪里。
  *
- * 判定顺序有意先通道后计划：同一次 `driveRound` 里两种故障不会同时到，但错误文本
+ * 判定顺序有意先通道后计划：同一次执行轮里两种故障不会同时到，但错误文本
  * 可能既有「请求超时」又带一段计划正文，先认通道不会把「等不到回答」误判成「模型写错」。
  */
 export function classifyFault(error: unknown): FaultVerdict {

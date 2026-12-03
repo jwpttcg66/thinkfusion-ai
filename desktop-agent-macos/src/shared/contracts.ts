@@ -1484,6 +1484,17 @@ export type RoundStatus =
 export interface AgentTask {
   taskId: string;
   /**
+   * 执行引擎身份。
+   *
+   * 新任务标记为单次原生工具循环；旧任务没有这个字段，恢复时必须拒绝，
+   * 不能把历史 AgentPlan 重新编译成执行步骤。
+   */
+  executionEngine?: 'single-tool-loop/v1';
+  /** 原生会话的完整消息历史；只由应用与源适配器追加，不从计划反推。 */
+  nativeHistory?: import('./tool-session').NativeMessage[];
+  /** CLI/Provider 自己声明的原生会话 id；只作关联，不跨任务共享。 */
+  nativeSessionId?: string;
+  /**
    * 一次连续执行过程的身份；暂停/恢复复用，明确重跑才变化。
    * 老任务没有这个字段，读取方按 taskId 兼容处理。
    */
@@ -1561,7 +1572,7 @@ export interface AgentTask {
    * 判定要开下一轮时是否自动开（V4 P1 M3-4c）。
    *
    * 缺省（`undefined`）＝自动开，与这条开关出现之前的行为逐字一致：`open_next_round`
-   * 那一支本来就直接 `driveRound`，中间没有等人点的环节。置 `false` 才停：轮次停在
+   * 那一支本来就直接开执行轮，中间没有等人点的环节。置 `false` 才停：轮次停在
    * `awaiting_next_round`，事件说明「为什么停 / 怎么回来」，人点了才开新一轮。
    * 用 `!== false` 判，不要把缺省读成关（那等于给每个老任务悄悄改了行为）。
    */
@@ -1947,6 +1958,7 @@ export type ModelCallPurpose =
   | 'planning_selection'
   | 'planning_consultation'
   | 'planning'
+  | 'tool_loop'
   | 'plan_repair'
   | 'plan_review_lead'
   | 'debate_analysis'
@@ -2368,7 +2380,7 @@ export type AgentEvent = AgentEventBase &
     /**
      * 异常把任务停在**可恢复**的那一侧（V4 P1 M3-4d）。
      *
-     * 原来错在哪：`driveRound` 的六条 `.catch(this.fail)` 把所有异常一律写成终态 `failed`，
+     * 原来错在哪：旧执行轮的六条 `.catch(this.fail)` 把所有异常一律写成终态 `failed`，
      * 「模型连续 120 秒没有输出」「请求超时」这类通道故障因此和「任务做错了」共用一个下场——
      * 而 `failed` 没有出边，用户换好网络也只能重新提问。真机留证见
      * `acceptance/v4-p1-m3-3-20261128`：用户正在取消（`cancelling`）时一条「请求超时」把任务判成了失败。

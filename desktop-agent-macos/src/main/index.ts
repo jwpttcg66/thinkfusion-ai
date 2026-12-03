@@ -182,6 +182,7 @@ import {
   cancelCliAnswer,
   CliAnswerAgent,
   runCliAnswer,
+  runCliToolSession,
   CLI_ANSWER_TIMEOUT_MS
 } from './execution/cli-answer-agent';
 import { SubAgentPlanningAdapter } from './execution/subagent-planning-adapter';
@@ -6125,10 +6126,10 @@ app.whenReady().then(async () => {
     }
   }
   // 开关要在任何能力被调用之前同步给两个宿主：主进程注册表现在就生效，
-  // Runtime 在每次 task.run 时随消息收到同一份列表。
+  // Runtime 在每次 tool.run 时随消息收到同一份列表。
   capabilityStore = new CapabilityStore(path.join(app.getPath('userData'), 'capabilities.json'));
   setDisabledCapabilities(capabilityStore.disabledIds());
-  // CLI 执行者的配置与开关：注册表读 userData，每次 task.run 下发快照。
+  // CLI 执行者的配置与开关：注册表读 userData，每次 tool.run 下发快照。
   configureCliAgents({ userDataDir: app.getPath('userData') });
   // 回答源在这一刻建好：注册表已经读完磁盘，之后状态与参数都实时问它。
   cliAnswerAgents = cliAgentIds().map(
@@ -6139,6 +6140,11 @@ app.whenReady().then(async () => {
           const config = cliAnswerConfig(cliId);
           if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
           return runCliAnswer(config, { task, requestId, timeoutMs: timeoutMs ?? CLI_ANSWER_TIMEOUT_MS });
+        },
+        runToolSession: async ({ cliId, task, rootDir, mcpConfig, requestId, timeoutMs }) => {
+          const config = cliAnswerConfig(cliId);
+          if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
+          return runCliToolSession(config, { task, rootDir, mcpConfig, requestId, timeoutMs });
         },
         cancel: requestId => cancelCliAnswer(requestId)
       })
@@ -7140,9 +7146,6 @@ app.whenReady().then(async () => {
       const { store: cps, archive } = checkpointStores();
       return reclaimOrphanContextArtifacts(cps, archive, liveTaskIds);
     },
-    // LT-P4-02：Engineering 的 Provider 规划器接收上下文；Web/CLI 没有
-    // withContext，仍按原话直发。
-    contextManager: contextManagerFor(),
     onRecovery: (task, result) => {
       if (result.ledger && result.ledger.needsReconciliation > 0) {
         emit({

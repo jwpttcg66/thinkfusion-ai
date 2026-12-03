@@ -3,21 +3,21 @@
  *
  * 不自动替用户跑测试：test.run 有副作用，必须经过现有 Agent Runtime 的
  * TaskGrant / 审批链。这里只负责：
- * 1. 把 Claim 的验证意图构造成受 schema 约束的计划；
- * 2. 用现有 runPlan 执行；
+ * 1. 把 Claim 的验证意图构造成一次受约束的单工具调用；
+ * 2. 用现有单次工具网关执行；
  * 3. 把真实 ExecutionReport 交给生产器生成 attestation。
  */
 import { randomUUID } from 'node:crypto';
 import {
-  PlanSchema,
   PROTOCOL,
   TaskGrantSchema,
   TEST_COMMANDS,
-  type AgentPlan,
   type ExecutionReport,
+  type StepResult,
   type TaskGrant,
   type TestCommand
 } from '../../shared/contracts';
+import { verifyExecution } from '../../agent/verification';
 import {
   produceExecutionEvidence,
   type ExecutionEvidenceRequest,
@@ -42,39 +42,26 @@ export interface ClaimVerificationInput {
   timeoutMs?: number;
 }
 
-export interface ClaimVerificationPlan {
-  plan: AgentPlan;
-  grant: TaskGrant;
+export interface ClaimVerificationRun {
+  taskId: string;
   roundId: string;
   planId: string;
+  callId: string;
+  args: { command: TestCommand };
+  grant: TaskGrant;
 }
 
-export function buildClaimVerificationPlan(
+export function buildClaimVerificationRun(
   input: ClaimVerificationInput,
   now = Date.now()
-): ClaimVerificationPlan {
+): ClaimVerificationRun {
   if (!TEST_COMMANDS.includes(input.testCommand)) {
     throw new Error(`test.run 不支持的命令：${input.testCommand}`);
   }
   const taskId = `claim-verify-${randomUUID()}`;
   const roundId = `claim-round-${randomUUID()}`;
   const planId = `claim-plan-${randomUUID()}`;
-  const plan = PlanSchema.parse({
-    protocol: PROTOCOL,
-    type: 'plan',
-    taskId,
-    roundId,
-    planId,
-    title: `验证 Claim ${input.claimId}`,
-    description: `执行 ${input.testCommand}，把真实退出码与断言结果写成工程证据。`,
-    steps: [{
-      id: 'verify',
-      tool: 'test.run',
-      description: input.testCommand,
-      args: { command: input.testCommand }
-    }],
-    completion: { condition: '测试命令真实执行并返回退出码' }
-  });
+  const callId = `claim-call-${randomUUID()}`;
   const grant = TaskGrantSchema.parse({
     taskId,
     permissionPreset: 'workspace-write',
@@ -85,30 +72,81 @@ export function buildClaimVerificationPlan(
     maxSteps: 1,
     stepApproval: 'mutating'
   });
-  return { plan, grant, roundId, planId };
+  return { taskId, roundId, planId, callId, args: { command: input.testCommand }, grant };
+}
+
+export interface ClaimToolResult {
+  ok: boolean;
+  status?: string;
+  result?: unknown;
+  verified?: boolean;
+  error?: string;
+  errorCode?: string;
+  durationMs?: number;
 }
 
 export interface VerifyClaimDeps {
-  runPlan: (
-    plan: AgentPlan,
-    grant: TaskGrant,
-    roundId: string,
-    planId: string
-  ) => Promise<ExecutionReport>;
+  runTool: (input: {
+    taskId: string;
+    runId: string;
+    roundId: string;
+    callId: string;
+    tool: 'test.run';
+    args: { command: TestCommand };
+    grant: TaskGrant;
+    timeoutMs?: number;
+  }) => Promise<ClaimToolResult>;
   store: EvidencePackStore;
   now?: () => number;
 }
 
 /**
- * 执行验证计划并生成证据。调用方必须先走现有审批/Runtime；本函数不绕开
- * TaskGrant，也不把「计划已批准」当成「测试已通过」。
+ * 执行一次验证工具调用并生成证据。调用方必须先走现有审批/Runtime；本函数
+ * 不绕开 TaskGrant，也不把「工具被允许」当成「测试已通过」。
  */
 export async function verifyClaim(
   input: ClaimVerificationInput,
   deps: VerifyClaimDeps
 ): Promise<ExecutionEvidenceResult> {
-  const built = buildClaimVerificationPlan(input, deps.now?.() ?? Date.now());
-  const report = await deps.runPlan(built.plan, built.grant, built.roundId, built.planId);
+  const built = buildClaimVerificationRun(input, deps.now?.() ?? Date.now());
+  const outcome = await deps.runTool({
+    taskId: built.taskId,
+    runId: built.planId,
+    roundId: built.roundId,
+    callId: built.callId,
+    tool: 'test.run',
+    args: built.args,
+    grant: built.grant,
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {})
+  });
+  const stepStatus: StepResult['status'] = outcome.ok
+    ? outcome.status === 'cancelled' ? 'skipped' : 'completed'
+    : 'failed';
+  const step: StepResult = {
+    stepId: built.callId,
+    tool: 'test.run',
+    status: stepStatus,
+    verified: outcome.verified === true,
+    durationMs: outcome.durationMs ?? 0,
+    args: built.args,
+    ...(outcome.result !== undefined ? { result: outcome.result } : {}),
+    ...(outcome.error ? { error: outcome.error } : {})
+  };
+  const report: ExecutionReport = {
+    protocol: PROTOCOL,
+    type: 'execution_report',
+    taskId: built.taskId,
+    roundId: built.roundId,
+    planId: built.planId,
+    status: outcome.ok
+      ? outcome.status === 'cancelled' ? 'cancelled' : 'completed'
+      : 'failed',
+    results: [step],
+    errors: outcome.ok ? [] : [{ stepId: built.callId, code: outcome.errorCode ?? 'TOOL_ERROR', message: outcome.error ?? '验证工具执行失败' }],
+    nextAction: outcome.ok ? 'continue' : 'stop',
+    createdAt: deps.now?.() ?? Date.now(),
+    verification: verifyExecution([step], { plannedKinds: ['tests'] })
+  };
   return produceExecutionEvidence({
     debateId: input.debateId,
     roundIndex: input.roundIndex,

@@ -29,7 +29,7 @@ export type SearchTerminationReason =
   | 'TIMEOUT'
   | 'CANCELLED';
 
-export type ToolCallingMode = 'native' | 'json_protocol' | 'web_only';
+export type ToolCallingMode = 'native' | 'web_only';
 export type ToolCallStatus =
   | 'requested'
   | 'validated'

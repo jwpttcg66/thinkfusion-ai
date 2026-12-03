@@ -164,20 +164,22 @@ test('取消后执行报告迟到：状态保持 cancelled，不重新进入验�
   await orchestrator().cancel(scenario.taskId);
   assert.equal(tasks.get(scenario.taskId).status, 'cancelled');
 
-  await orchestrator().finishPlanExecution(
-    tasks.get(scenario.taskId),
-    store.getPlan(scenario.planId),
-    {
-      protocol: 'desktop-agent/v1', type: 'execution_report', taskId: scenario.taskId,
-      roundId: scenario.roundId, planId: scenario.planId, status: 'completed',
-      nextAction: 'complete', errors: [], createdAt: Date.now(),
-      results: [{
-        stepId: 'step-1', tool: 'fs.writeFile', status: 'completed', verified: true,
-        durationMs: 5, args: { path: 'cancel-late.txt' },
-        result: { path: 'cancel-late.txt', bytes: 1 }
-      }]
-    }
-  );
+  await orchestrator().finishNativeExecution(scenario.taskId, scenario.roundId, [{
+    call: {
+      taskId: scenario.taskId,
+      runId: scenario.taskId,
+      roundId: scenario.roundId,
+      callId: 'step-1',
+      sourceType: 'cloud',
+      tool: 'fs.writeFile',
+      args: { path: 'cancel-late.txt', content: 'x' },
+      requestedAt: Date.now()
+    },
+    status: 'completed',
+    verified: true,
+    durationMs: 5,
+    result: { path: 'cancel-late.txt', bytes: 1 }
+  }]);
 
   assert.equal(tasks.get(scenario.taskId).status, 'cancelled', '迟到的完成报告不能覆盖取消');
   assert.equal(events.some(event =>
@@ -256,7 +258,12 @@ test('暂停：Runtime 已落派发意图但主事件未到，也要写进检查
 });
 
 test('恢复入口读暂停检查点：拿到的是落库摘要与副作用账本，不是旧结论', async () => {
-  const task = tasks.create({ prompt: '恢复读暂停检查点', permissionPreset: 'workspace-write', workspaceRoot: workspace });
+  const task = tasks.create({
+    prompt: '恢复读暂停检查点',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
   tasks.transition(task.taskId, 'planning');
   upsertWorkTask(task.taskId, 4);
   store.insertReport(reportFor(task.taskId, 's3', 'shell.run', { command: 'echo hi' }));
@@ -298,7 +305,12 @@ test('恢复入口读暂停检查点：拿到的是落库摘要与副作用账�
 });
 
 test('半套指针：任务字段没落全时按事件流重建，不把已落盘的检查点当不存在', async () => {
-  const task = tasks.create({ prompt: '指针字段丢失', permissionPreset: 'workspace-write', workspaceRoot: workspace });
+  const task = tasks.create({
+    prompt: '指针字段丢失',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
   tasks.transition(task.taskId, 'planning');
   upsertWorkTask(task.taskId, 5);
   await orchestrator().pause(task.taskId);
@@ -375,19 +387,6 @@ test('进程重启收敛：暂停中间态转 interrupted，取消中间态转 c
   assert.equal(tasks.get(cancelling.taskId).status, 'cancelled');
 });
 
-/**
- * M2-2 口径对接：暂停侧写进检查点的账本，必须就是恢复侧放行/拦下续跑的那份账本。
- *
- * 上面几例把 `contextRecovery` 换成替身，测的是「恢复读到检查点」；本例用真
- * `recoverTaskContext` + 真归档 + 真文件，把「暂停落账 → 恢复判定 → 续跑/重规划」
- * 整条链跑一遍。写读两侧口径不一致时（比如恢复侧漏了在途步骤），这里就会红。
- */
-/**
- * 造一个「执行中暂停」的任务：已批准计划 + 本轮跑过的步骤事件。
- *
- * `executed` 里带 `result` 的是真跑完的一步（started+completed），只带 `args` 的是
- * 起了但没落结局的在途一步——后者就是 SIGKILL 留下的形态。
- */
 function pausedMidPlan(name, steps, executed) {
   const task = tasks.create({ prompt: name, permissionPreset: 'workspace-write', workspaceRoot: workspace });
   tasks.transition(task.taskId, 'planning');
@@ -422,155 +421,9 @@ function pausedMidPlan(name, steps, executed) {
   return { taskId: task.taskId, roundId: round.roundId, planId: plan.planId, completedAt };
 }
 
-function resumeWithRealRecovery(runPlan) {
-  const spy = { calls: [] };
-  const orch = orchestrator({
-    contextRecovery: async (current, reports) => recoverTaskContext(current, reports, {
-      store: checkpointStore, archive, eventsForTask: id => store.listEvents(id)
-    }),
-    runPlan: async (plan, grant, dbPath, timeoutMs, meta, options) => {
-      spy.calls.push({ plan, meta, options });
-      return runPlan(plan, meta, options);
-    }
-  });
-  return { orch, spy };
-}
-
-test('真检查点续跑：暂停账本无未知缺口 → 复用已跑完的一步，不建新一轮', async () => {
-  fs.writeFileSync(path.join(workspace, 'resume-note.txt'), 'hello', 'utf8');
-  const scenario = pausedMidPlan(
-    '真检查点续跑',
-    [{ id: 'step-1', tool: 'fs.writeFile', args: { path: 'resume-note.txt', content: 'hello' }, description: '写文件' },
-      { id: 'step-2', tool: 'test.run', args: { command: 'npm test' }, description: '跑测试' }],
-    [
-      { stepId: 'step-1', tool: 'fs.writeFile', args: { path: 'resume-note.txt', content: 'hello' }, result: { path: 'resume-note.txt', bytes: 5 } }
-    ]
-  );
-
-  await orchestrator().pause(scenario.taskId);
-  const paused = tasks.get(scenario.taskId);
-  assert.equal(paused.resumeStatus, 'executing', '暂停自执行中，继续时才轮得到续跑判定');
-  const roundsBefore = tasks.listRounds(scenario.taskId).length;
-
-  const { orch, spy } = resumeWithRealRecovery((plan, meta, options) => ({
-    protocol: 'desktop-agent/v1', type: 'execution_report', taskId: plan.taskId,
-    roundId: meta.roundId, planId: meta.planId, status: 'completed', nextAction: 'complete',
-    errors: [], createdAt: Date.now(),
-    results: [
-      ...(options?.reusedSteps ?? []).map(item => ({
-        stepId: item.stepId, tool: 'fs.writeFile', status: 'skipped', verified: false, durationMs: 0,
-        args: { path: 'resume-note.txt' },
-        reusedFrom: { checkpointId: item.checkpointId ?? '', executedAt: item.executedAt }
-      })),
-      { stepId: 'step-2', tool: 'test.run', status: 'completed', verified: true, durationMs: 4, args: { command: 'npm test' }, result: { command: 'npm test', exitCode: 0 } }
-    ]
-  }));
-  await orch.resume(scenario.taskId);
-
-  assert.equal(spy.calls.length, 1);
-  assert.deepEqual(spy.calls[0].options?.reusedSteps, [
-    { stepId: 'step-1', checkpointId: paused.checkpointId, executedAt: scenario.completedAt }
-  ]);
-  assert.equal(tasks.listRounds(scenario.taskId).length, roundsBefore);
-  const final = store.allReportsFor(scenario.taskId).at(-1);
-  assert.equal(final.results.find(item => item.stepId === 'step-1').status, 'completed');
-  assert.ok((final.verification?.changedPaths ?? []).includes('resume-note.txt'));
-});
-
-test('真检查点拦下续跑：暂停时留了无路径的在途写 → 走重规划，不开 Runtime', async () => {
-  const scenario = pausedMidPlan(
-    '真检查点缺口',
-    [{ id: 'step-1', tool: 'fs.writeFile', args: { path: 'resume-note.txt', content: 'hello' }, description: '写文件' },
-      { id: 'step-2', tool: 'shell.run', args: { command: 'echo hi' }, description: '无路径可核对' }],
-    [
-      { stepId: 'step-1', tool: 'fs.writeFile', args: { path: 'resume-note.txt', content: 'hello' }, result: { path: 'resume-note.txt', bytes: 5 } },
-      { stepId: 'step-2', tool: 'shell.run', args: { command: 'echo hi' } }
-    ]
-  );
-
-  await orchestrator().pause(scenario.taskId);
-  const paused = tasks.get(scenario.taskId);
-  const roundsBefore = tasks.listRounds(scenario.taskId).length;
-  const { orch, spy } = resumeWithRealRecovery(() => { throw new Error('不该执行'); });
-
-  await orch.resume(scenario.taskId);
-
-  assert.equal(spy.calls.length, 0);
-  assert.equal(tasks.listRounds(scenario.taskId).length, roundsBefore + 1);
-  const replanned = events.filter(event =>
-    event.type === 'context.event' && event.taskId === scenario.taskId &&
-    event.event === 'context.resume.replanned'
-  ).at(-1);
-  assert.match(replanned.context.reason, /结局未核对/);
-  assert.equal(replanned.context.checkpointId, paused.checkpointId);
-  // 重规划这条路会异步开一轮规划（适配器替身会失败）：等它落地，别在目录删掉后还写库。
-  for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
-});
-
-test('暂停后取消报告才到：状态留在 paused，之后仍能从检查点续跑', async () => {
-  fs.writeFileSync(path.join(workspace, 'late-note.txt'), 'hello', 'utf8');
-  const scenario = pausedMidPlan(
-    '暂停后报告迟到',
-    [
-      { id: 'step-1', tool: 'fs.writeFile', args: { path: 'late-note.txt', content: 'hello' }, description: '写文件' },
-      { id: 'step-2', tool: 'fs.writeFile', args: { path: 'never-run.txt', content: 'x' }, description: '没轮到的写' }
-    ],
-    [{ stepId: 'step-1', tool: 'fs.writeFile', args: { path: 'late-note.txt', content: 'hello' }, result: { path: 'late-note.txt', bytes: 5 } }]
-  );
-  await orchestrator().pause(scenario.taskId);
-  const paused = tasks.get(scenario.taskId);
-  assert.equal(paused.status, 'paused');
-
-  // Runtime 的停止回执先到（pause 据此写完检查点），执行报告随后才落地。
-  // 这份报告的 status 是 cancelled——暂停与取消在 Runtime 侧是同一次停止。
-  const closing = orchestrator();
-  await closing.finishPlanExecution(paused, store.getPlan(scenario.planId), {
-    protocol: 'desktop-agent/v1', type: 'execution_report', taskId: scenario.taskId,
-    roundId: scenario.roundId, planId: scenario.planId, status: 'cancelled',
-    nextAction: 'stop', errors: [], createdAt: Date.now(),
-    results: [
-      { stepId: 'step-1', tool: 'fs.writeFile', status: 'completed', verified: true, durationMs: 5, args: { path: 'late-note.txt' }, result: { path: 'late-note.txt', bytes: 5 } },
-      { stepId: 'step-2', tool: 'fs.writeFile', status: 'skipped', verified: false, durationMs: 0, error: '任务已取消', args: { path: 'never-run.txt' } }
-    ]
-  });
-
-  assert.equal(tasks.get(scenario.taskId).status, 'paused', '暂停点不能被收尾流程带走：resume 只认 paused/interrupted/budget_exhausted/blocked');
-  assert.equal(events.some(event => event.type === 'task.cancelled' && event.taskId === scenario.taskId), false);
-  assert.equal(store.allReportsFor(scenario.taskId).length, 1, '报告要落库，已完成步骤的证据不能丢');
-  assert.ok(events.some(event => event.type === 'report.ready' && event.taskId === scenario.taskId));
-  assert.ok(events.some(event => event.type === 'log' && event.taskId === scenario.taskId && /暂停/.test(event.message ?? '')));
-
-  const { orch, spy } = resumeWithRealRecovery((plan, meta, options) => ({
-    protocol: 'desktop-agent/v1', type: 'execution_report', taskId: plan.taskId,
-    roundId: meta.roundId, planId: meta.planId, status: 'completed', nextAction: 'complete',
-    errors: [], createdAt: Date.now(),
-    results: [
-      ...(options?.reusedSteps ?? []).map(item => ({
-        stepId: item.stepId, tool: 'fs.writeFile', status: 'skipped', verified: false, durationMs: 0,
-        args: { path: 'late-note.txt' },
-        reusedFrom: { checkpointId: item.checkpointId ?? '', executedAt: item.executedAt }
-      })),
-      { stepId: 'step-2', tool: 'fs.writeFile', status: 'completed', verified: true, durationMs: 3, args: { path: 'never-run.txt' }, result: { path: 'never-run.txt', bytes: 1 } }
-    ]
-  }));
-  await orch.resume(scenario.taskId);
-
-  const reused = spy.calls[0]?.options?.reusedSteps ?? [];
-  assert.deepEqual(reused.map(item => item.stepId), ['step-1'], '迟到的取消报告不该把续跑门槛弄成过不去');
-  assert.equal(reused[0]?.checkpointId, paused.checkpointId);
-  // executedAt 取的是「这条完成证据来自哪里」的时间：报告落了就以报告为准。
-  assert.ok(Number.isFinite(reused[0]?.executedAt) && reused[0].executedAt > 0);
-  assert.equal(spy.calls.length, 1, '续跑必须把计划交给 Runtime');
-  // 只断言「恢复这一步」没有另起一轮：续跑沿用被中断那份计划所在的轮次。
-  // 报告落地后是否再开一轮由 continueAfterReport 判（没有通过测试就补一轮修复），
-  // 与暂停检查点无关，那条路由上面「真检查点续跑」的用例覆盖。
-  assert.equal(spy.calls[0].meta.roundId, scenario.roundId, '续跑应沿用被中断那轮的 roundId');
-  const continued = events.filter(event =>
-    event.type === 'context.event' && event.taskId === scenario.taskId &&
-    event.event === 'context.resume.continued'
-  ).at(-1);
-  assert.equal(continued?.context?.checkpointId, paused.checkpointId);
-});
+// 旧 AgentPlan 的“暂停后从剩余步骤续跑”用例已退役：新引擎没有可重放的
+// plan.steps，恢复只沿用同一来源的原生调用/结果历史。替代覆盖见
+// scripts/check-native-task-production.mjs 的暂停/恢复与“不重放已完成调用”用例。
 
 test('删除任务：按 owner 回收检查点文件与归档段，磁盘上不残留孤儿', async () => {
   const doomed = tasks.create({ prompt: '删除回收检查点', permissionPreset: 'workspace-write', workspaceRoot: workspace });

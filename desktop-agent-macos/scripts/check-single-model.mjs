@@ -384,422 +384,69 @@ test('低风险计划在单模型下仍返回规则结果，不伪造必需审�
   assert.equal(verdict.needsFix, false);
 });
 
-test('单模型方案评审在 ECO/辩论之前跳过；现有模式仍能调用评审能力', async () => {
-  const single = setup();
-  let singleCalls = 0;
-  const singleTask = single.tasks.create({
-    prompt: '单模型评审',
-    permissionPreset: 'workspace-write',
-    workspaceRoot: workspace,
-    planDebate: 'on',
-    executionPolicy: policy()
-  });
-  const singleDebate = await single.orchestrator.reviewPlanWithDebate(singleTask.taskId, 'r1', {
-    planId: 'p1',
-    taskId: singleTask.taskId,
-    roundId: 'r1',
-    plan: dangerPlan
-  });
-  assert.equal(singleDebate.status, 'skipped');
-  assert.equal(singleDebate.requiredReviewMissing, true);
-  assert.match(singleDebate.skippedReason ?? '', /单模型/);
-  assert.equal(singleCalls, 0);
-  assert.equal(single.events.some(event => event.type === 'eco.context.prepared'), false);
+// 旧 AgentPlan 的方案评审、并行旁听提问、自动批准与截断修复用例已退役：
+// 原生主链没有「先产出一份计划再评审/旁听」这一步。替代覆盖：
+// - 原生单模型只调用策略主源：本文件下一用例；
+// - 工具循环与事件：check-native-task-production.mjs；
+// - 执行后规则/模型审核：check-exec-review.mjs。
 
-  const existing = setup({
-    debatePlan: async input => {
-      singleCalls += 1;
-      return { status: 'completed', participants: ['m1'], topics: [], summary: '【结论】可以执行', at: Date.now() };
-    }
-  });
-  const oldTask = existing.tasks.create({
-    prompt: '现有协作评审',
-    permissionPreset: 'workspace-write',
-    workspaceRoot: workspace,
-    planDebate: 'on'
-  });
-  await existing.orchestrator.reviewPlanWithDebate(oldTask.taskId, 'r1', {
-    planId: 'p1',
-    taskId: oldTask.taskId,
-    roundId: 'r1',
-    plan: dangerPlan
-  });
-  assert.equal(singleCalls, 1, 'existing 模式不能被子模型门禁全局短路');
-});
-
-test('完全权限计划从 plan_ready 直达执行，不经过 awaiting_approval', async () => {
-  const lead = planningAdapter('cli:qoder');
-  const { tasks, events, orchestrator } = setup({
-    adapter: () => lead,
-    runPlan: async () => report([
-      step('fs.readFile', { path: 'README.md' }, { stepId: 's1' })
-    ], { verification: passedChecks })
-  });
-  const task = await orchestrator.submit({
-    prompt: '读取 README 并确认内容',
-    permissionPreset: 'danger-full-access',
-    workspaceRoot: workspace,
-    planDebate: 'off',
-    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
-    executionPolicy: policy()
-  });
-  await waitForTaskEvent(events, task.taskId, event =>
-    event.type === 'task.updated' && event.task.status === 'executing'
-  );
-
-  const statuses = events
-    .filter(event => event.type === 'task.updated' && event.task?.taskId === task.taskId)
-    .map(event => event.task.status);
-  assert.ok(statuses.includes('plan_ready'), '计划必须先落到 plan_ready');
-  assert.ok(statuses.includes('executing'), '完全权限必须自动开始执行');
-  assert.equal(statuses.includes('awaiting_approval'), false, '完全权限不能暴露审批等待态');
-  assert.ok(statuses.indexOf('executing') > statuses.indexOf('plan_ready'), '执行必须发生在计划之后');
-  const current = tasks.get(task.taskId);
-  if (!['completed', 'failed', 'cancelled'].includes(current.status)) {
-    await orchestrator.cancel(task.taskId);
-  }
-});
-
-test('规划回答被截断时标成截断并自动修正，不当成「没有协议块」', async () => {
-  let planningCalls = 0;
-  const lead = {
-    ...fakeAdapter('cli:qoder'),
-    waitForAnswer: async (requestId, snapshot, timeoutMs, sentText = '') => {
-      if (sentText.includes('上一份计划没有通过本地校验')) return planFromPrompt(sentText);
-      if (sentText.includes('desktop-agent/v1')) {
-        planningCalls += 1;
-        return TRUNCATED_QODER_PLAN;
-      }
-      return '目标理解：在工作区写入 Java Hello World。';
+test('单模型原生执行只调用策略主源，不派发旁听', async () => {
+  const lead = fakeAdapter('cli:qoder');
+  let peerCalls = 0;
+  let leadSessions = 0;
+  lead.runToolSession = async session => {
+    leadSessions += 1;
+    const result = await session.execute('fs_writeFile', {
+      path: 'single-source.txt',
+      content: 'only lead'
+    }, 'source-1');
+    assert.equal(result.path, 'single-source.txt');
+    return '已写入 single-source.txt';
+  };
+  const peer = {
+    ...fakeAdapter('cli:other'),
+    runToolSession: async () => {
+      peerCalls += 1;
+      return '旁听不该执行';
     }
   };
-  const { tasks, events, orchestrator } = setup({
-    adapter: () => lead,
-    memberAdapter: id => (id === 'cli:qoder' ? lead : null),
-    runPlan: async () => report([
-      step('fs.readFile', { path: 'README.md' }, { stepId: 's1' })
-    ], { verification: passedChecks })
-  });
-  const task = await orchestrator.submit({
-    prompt: '写一个test.txt里面写出 java程序hello world',
-    permissionPreset: 'danger-full-access',
-    workspaceRoot: workspace,
-    planDebate: 'off',
-    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
-    executionPolicy: policy()
-  });
-  await waitForTaskEvent(events, task.taskId, event => event.type === 'plan.ready');
-
-  const invalid = events.find(event => event.type === 'plan.invalid' && event.taskId === task.taskId);
-  assert.ok(invalid, '第一次规划必须留下不可执行的决定');
-  assert.equal(invalid.cause, 'truncated');
-  assert.match(invalid.error, /计划输出被截断/);
-  assert.doesNotMatch(invalid.error, /没有找到 desktop-agent\/v1 协议块/);
-  assert.equal(planningCalls, 1, '截断只应重出一次计划，不应循环');
-  assert.ok(events.some(event =>
-    event.type === 'log' && /计划没通过校验/.test(event.message) && /截断/.test(event.message)
-  ), '修正轮要把真实原因交给模型');
-
-  const timeline = buildTimeline(events.filter(event => event.taskId === task.taskId));
-  const milestone = timeline.find(item => item.kind === 'milestone' && /计划输出不完整/.test(item.text));
-  assert.ok(milestone, '时间线必须说明输出不完整');
-  assert.doesNotMatch(milestone.text, /计划被拒绝/);
-
-  const current = tasks.get(task.taskId);
-  if (!['completed', 'failed', 'cancelled'].includes(current.status)) {
-    await orchestrator.cancel(task.taskId);
-  }
-});
-
-test('单模型高风险计划不再直接 blocked：先人工确认，执行后审核缺口也不阻塞交付', async () => {
-  const lead = dangerPlanningAdapter('cli:qoder');
-  const { tasks, events, orchestrator } = setup({
-    adapter: () => lead,
-    runPlan: async () => report([
-      step('fs.remove', { path: 'LocalTimeDemo.class' }, { stepId: 's1' }),
-      step('test.run', { command: 'npm test' }, { stepId: 's2' })
-    ], {
-      verification: {
-        ...passedChecks,
-        // 本轮真的删掉了一个产物：不给 changedPaths 会被当成零改动基线，
-        // 测试通过只算 UNKNOWN，任务会按目标缺口再开一轮而不是收尾。
-        changedPaths: ['LocalTimeDemo.class']
-      }
-    }),
-    review: async () => ({
-      reviewer: '本机规则',
-      backend: 'rules',
-      verdict: '规则审核通过，未调用模型',
-      issues: [],
-      needsFix: false,
-      modelReview: { model: false, reason: '单模型关闭模型审核', factors: ['risk=L3'] },
-      modelReviewRequired: true,
-      reviewSkippedReason: '模型审核未执行：单模型关闭模型审核',
-      at: Date.now()
-    })
-  });
-  const task = await orchestrator.submit({
-    prompt: '删除编译产物并跑测试',
-    permissionPreset: 'danger-full-access',
-    workspaceRoot: workspace,
-    planDebate: 'off',
-    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
-    executionPolicy: policy()
-  });
-  assert.equal(
-    await waitForTaskStatus(tasks, task.taskId, ['awaiting_approval', 'blocked', 'failed']),
-    'awaiting_approval',
-    '高风险计划必须停在人工确认，而不是直接 blocked'
-  );
-  assert.ok(events.some(event =>
-    event.type === 'plan.debated' && event.debate.requiredReviewMissing === true
-  ));
-
-  const current = tasks.get(task.taskId);
-  await orchestrator.approve({
-    taskId: current.taskId,
-    roundId: current.currentRoundId,
-    planId: current.currentPlanId,
-    approved: true
-  });
-  const finalStatus = await waitForTaskStatus(
-    tasks,
-    task.taskId,
-    ['completed', 'failed', 'blocked'],
-    5000
-  );
-  assert.notEqual(finalStatus, 'blocked', '执行后模型审核缺失不能再次把任务打回 blocked');
-  assert.ok(events.some(event =>
-    event.type === 'review.ready' && event.modelReviewRequired === true
-  ), '缺口仍必须如实留在事件里');
-  assert.ok(events.some(event =>
-    event.type === 'log' && /高风险计划已在审批时由你确认/.test(event.message)
-  ), '必须写清模型评审未执行，且不冒充审核通过');
-});
-
-test('停住的任务可按用户写下的方案重新规划，原话进入计划请求', async () => {
-  const lead = planningAdapter('cli:qoder');
   const { tasks, orchestrator } = setup({
-    adapter: () => lead,
-    memberAdapter: id => (id === 'cli:qoder' ? lead : null)
-  });
-  const task = tasks.create({
-    prompt: '原任务：写一个 Java 时间程序',
-    permissionPreset: 'workspace-write',
-    workspaceRoot: workspace,
-    executionPolicy: policy()
-  });
-  tasks.transition(task.taskId, 'blocked');
-  const result = await orchestrator.resumeWithInstruction(task.taskId, '不要删除编译产物，保留 .class');
-  assert.equal(result.fromStatus, 'blocked');
-  assert.equal(tasks.get(task.taskId).status, 'planning');
-  const roundId = tasks.get(task.taskId).currentRoundId;
-  assert.ok(roundId);
-  assert.match(tasks.getRound(roundId).requestText, /不要删除编译产物，保留 \.class/);
-  await orchestrator.cancel(task.taskId);
-});
-
-test('长任务跨轮推进：A 已写入、B 失败后只修 B，最终交付保留 A 和 B', async () => {
-  let planCalls = 0;
-  const lead = {
-    ...fakeAdapter('cli:qoder'),
-    waitForAnswer: async (requestId, snapshot, timeoutMs, sentText = '') => {
-      if (!sentText.includes('desktop-agent/v1')) return '目标理解：先写 A，再修 B。';
-      planCalls += 1;
-      const taskId = /taskId：(\S+)/.exec(sentText)?.[1];
-      const roundId = /roundId：(\S+)/.exec(sentText)?.[1];
-      assert.ok(taskId && roundId, '计划 prompt 必须带 taskId/roundId');
-      const second = planCalls > 1;
-      return '```json\n' + JSON.stringify({
-        protocol: 'desktop-agent/v1',
-        type: 'plan',
-        taskId,
-        roundId,
-        title: second ? '只修复 B' : '先完成 A',
-        description: second ? '只重做失败的 B，不重写 A。' : '写入 A 并跑测试。',
-        kind: 'implementation',
-        steps: [
-          {
-            id: 's1',
-            tool: 'fs.writeFile',
-            args: { path: second ? 'b.txt' : 'a.txt', content: second ? 'B' : 'A' },
-            description: second ? '写入 B' : '写入 A'
-          },
-          { id: 's2', tool: 'test.run', args: { command: 'npm test' }, description: '跑测试' }
-        ],
-        completion: { condition: 'npm test 通过' }
-      }) + '\n```';
+    runTool: async input => {
+      const file = path.join(input.grant.rootDir, String(input.args.path));
+      fs.writeFileSync(file, String(input.args.content), 'utf8');
+      return {
+        ok: true,
+        status: 'completed',
+        verified: true,
+        result: {
+          path: input.args.path,
+          bytes: Buffer.byteLength(String(input.args.content))
+        }
+      };
     }
-  };
-  const executionPlans = [];
-  const { tasks, events, orchestrator } = setup({
-    adapter: () => lead,
-    memberAdapter: id => (id === 'cli:qoder' ? lead : null),
-    runPlan: async plan => {
-      executionPlans.push(plan.title);
-      const second = plan.title === '只修复 B';
-      return report([
-        step('fs.writeFile', { path: second ? 'b.txt' : 'a.txt', content: second ? 'B' : 'A' }, { stepId: 's1' }),
-        step('test.run', { command: 'npm test' }, {
-          stepId: 's2',
-          ...(second ? {} : { status: 'failed', verified: false, exitCode: 1 })
-        })
-      ], {
-        verification: second
-          ? {
-              ...passedChecks,
-              changedPaths: ['b.txt'],
-              checks: { ...passedChecks.checks, changedFiles: ['b.txt'] }
-            }
-          : {
-              verified: false,
-              reasons: ['npm test 失败'],
-              changedFiles: 1,
-              changedPaths: ['a.txt'],
-              checks: {
-                compile: { status: 'passed' },
-                run: { status: 'skipped' },
-                tests: { status: 'failed', exitCode: 1 },
-                diagnostics: { status: 'passed', errors: 0, warnings: 0 },
-                changedFiles: ['a.txt']
-              }
-            }
-      });
-    },
-    review: async input => ({
-      reviewer: '本机规则',
-      backend: 'rules',
-      verdict: input.report.verification?.checks?.tests?.status === 'passed' ? '规则审核通过' : '测试失败，需要修复',
-      issues: input.report.verification?.checks?.tests?.status === 'passed' ? [] : ['npm test 失败'],
-      needsFix: input.report.verification?.checks?.tests?.status !== 'passed',
-      modelReview: { model: false, reason: '单模型关闭模型审核', factors: ['risk=L1'] },
-      at: Date.now()
-    })
   });
   const task = await orchestrator.submit({
-    prompt: '先写 A，再修 B，最后 npm test 通过',
-    permissionPreset: 'danger-full-access',
-    workspaceRoot: workspace,
-    planDebate: 'off',
-    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
-    executionPolicy: policy()
-  });
-  const finalStatus = await waitForTaskStatus(tasks, task.taskId, ['completed', 'failed', 'blocked'], 10000);
-  assert.equal(
-    finalStatus,
-    'completed',
-    `修复轮通过后必须收尾，不能因第一轮失败永久停在目标缺口：${tasks.get(task.taskId).error ?? ''}`
-  );
-  assert.deepEqual(executionPlans, ['先完成 A', '只修复 B'], '失败修复只重做必要的一轮');
-  const reports = events.filter(event => event.type === 'report.ready').map(event => event.report);
-  assert.equal(reports.length, 2);
-  const changed = new Set(reports.flatMap(item => item.verification?.changedPaths ?? []));
-  assert.deepEqual([...changed].sort(), ['a.txt', 'b.txt'], '交付文件要覆盖全部轮次');
-  const secondReport = reports[1];
-  assert.equal(
-    secondReport.results.some(item => item.tool === 'fs.writeFile' && item.args?.path === 'a.txt'),
-    false,
-    '修复轮不能重写已经完成的 A'
-  );
-});
-
-test('非完全权限仍停在 awaiting_approval，等待人工确认', async () => {
-  const lead = planningAdapter('cli:qoder');
-  const { tasks, orchestrator } = setup({ adapter: () => lead });
-  const task = await orchestrator.submit({
-    prompt: '读取 README 并确认内容',
+    prompt: '只让主源执行',
     permissionPreset: 'workspace-write',
     workspaceRoot: workspace,
     planDebate: 'off',
-    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
-    executionPolicy: policy()
-  });
-  assert.equal(
-    await waitForTaskStatus(tasks, task.taskId, ['awaiting_approval', 'blocked', 'failed']),
-    'awaiting_approval'
-  );
-});
-
-test('完全权限自动启动失败时回到可见的人工审批态', async () => {
-  const { tasks, store, events, orchestrator } = setup({
-    worktree: async () => {
-      throw new Error('worktree boom');
-    }
-  });
-  const task = tasks.create({
-    prompt: '自动启动失败兜底',
-    permissionPreset: 'danger-full-access',
-    workspaceRoot: workspace
-  });
-  tasks.transition(task.taskId, 'planning');
-  const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
-  const storedPlan = {
-    planId: 'plan-auto-fail',
-    taskId: task.taskId,
-    roundId: round.roundId,
-    plan: {
-      protocol: 'desktop-agent/v1',
-      type: 'plan',
-      taskId: task.taskId,
-      roundId: round.roundId,
-      title: '自动启动失败',
-      description: '让 worktree 创建失败',
-      kind: 'implementation',
-      steps: [{ id: 's1', tool: 'agent.exec', args: { cli: 'qoder', task: '只读检查' } }],
-      completion: { condition: '检查完成' }
-    }
-  };
-  store.insertPlan({
-    ...storedPlan,
-    contentHash: hashPlan(storedPlan.plan),
-    approvalStatus: 'pending',
-    createdAt: Date.now()
-  });
-  tasks.updateRound(round.roundId, { status: 'plan_ready' });
-  tasks.patch(task.taskId, { currentPlanId: storedPlan.planId });
-  tasks.transition(task.taskId, 'plan_ready');
-
-  orchestrator.autoApprovePlan(task.taskId, round.roundId, storedPlan.planId);
-  assert.equal(
-    await waitForTaskStatus(tasks, task.taskId, ['awaiting_approval', 'failed']),
-    'awaiting_approval'
-  );
-  assert.ok(events.some(event =>
-    event.type === 'log' && /自动批准没有成功/.test(event.message) && /worktree boom/.test(event.message)
-  ));
-});
-
-test('单模型并行提问只调用主源；existing 模式仍会调用旁听成员', async () => {
-  async function run(single) {
-    const { tasks, orchestrator } = setup();
-    const lead = fakeAdapter('cli:qoder');
-    const peer = fakeAdapter('cli:other');
-    const task = tasks.create({
-      prompt: '并行旁听',
-      permissionPreset: 'workspace-write',
-      ...(single ? { executionPolicy: policy() } : {}),
-      debateAgentIds: ['cli:qoder', 'cli:other']
-    });
-    tasks.transition(task.taskId, 'planning');
-    const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: 'q' });
-    orchestrator.planningAdapters.set(task.taskId, lead);
-    orchestrator.plannerMembers.set(task.taskId, [
+    planners: [
       { id: 'cli:qoder', label: 'Qoder', adapter: lead },
       { id: 'cli:other', label: 'Other', adapter: peer }
-    ]);
-    const controller = new AbortController();
-    const runState = {
-      controller,
-      signal: controller.signal,
-      stopped: new Promise(() => {}),
-      stop: () => {}
-    };
-    await orchestrator.askRound(task.taskId, round.roundId, '同一个问题', runState);
-    return { lead: lead.calls.length, peer: peer.calls.length };
+    ],
+    executionPolicy: policy()
+  });
+  const deadline = Date.now() + 3000;
+  while (leadSessions === 0) {
+    if (Date.now() > deadline) throw new Error(`主源没有进入原生工具循环：${tasks.get(task.taskId).status}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
-
-  assert.deepEqual(await run(true), { lead: 1, peer: 0 });
-  assert.deepEqual(await run(false), { lead: 1, peer: 1 });
+  while (!['completed', 'failed', 'cancelled', 'report_pending', 'blocked'].includes(tasks.get(task.taskId).status)) {
+    if (Date.now() > deadline) throw new Error(`主源原生循环没有收敛：${tasks.get(task.taskId).status}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(leadSessions, 1);
+  assert.equal(peerCalls, 0, '单模型不能把同任务派发给第二个源');
 });
 
 test('恢复按策略主源重建；主源不可用时不退回网页或其他成员', () => {
@@ -844,94 +491,15 @@ test('策略任务没有实际规划成员时拒绝提交，不回退默认源',
   );
 });
 
-test('非单模型任务的计划级审核缺口仍不能 resume 自动放行', async () => {
-  const { tasks, store, orchestrator } = setup();
-  const task = tasks.create({
-    prompt: '计划审核缺口',
-    permissionPreset: 'workspace-write'
-  });
-  tasks.transition(task.taskId, 'blocked');
-  store.appendEvent({
-    type: 'plan.debated',
-    at: Date.now(),
-    taskId: task.taskId,
-    roundId: 'r1',
-    planId: 'p1',
-    debate: {
-      status: 'skipped',
-      topics: [],
-      participants: [],
-      summary: '',
-      requiredReviewMissing: true,
-      skippedReason: '单模型关闭方案评审',
-      at: Date.now()
-    }
-  });
-  await assert.rejects(orchestrator.resume(task.taskId), /独立模型审核|不能切回协作补审/);
-});
-
-test('单模型计划级审核缺口在 resume 时恢复为同一份计划的人工审批', async () => {
-  const { tasks, store, orchestrator } = setup();
-  const task = tasks.create({
-    prompt: '单模型高风险计划',
-    permissionPreset: 'workspace-write',
-    executionPolicy: policy()
-  });
-  tasks.transition(task.taskId, 'planning');
-  const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
-  const storedPlan = {
-    planId: 'plan-single-gap',
-    taskId: task.taskId,
-    roundId: round.roundId,
-    plan: {
-      protocol: 'desktop-agent/v1',
-      type: 'plan',
-      taskId: task.taskId,
-      roundId: round.roundId,
-      title: '清理编译产物',
-      description: '删除构建产物并验证源文件仍在',
-      kind: 'implementation',
-      steps: [{ id: 's1', tool: 'fs.remove', args: { path: 'LocalTimeDemo.class' } }],
-      completion: { condition: '源文件仍存在' }
-    }
-  };
-  store.insertPlan({
-    ...storedPlan,
-    contentHash: hashPlan(storedPlan.plan),
-    approvalStatus: 'pending',
-    createdAt: Date.now()
-  });
-  tasks.patch(task.taskId, { currentPlanId: storedPlan.planId });
-  tasks.updateRound(round.roundId, { status: 'plan_ready' });
-  tasks.transition(task.taskId, 'plan_ready');
-  tasks.transition(task.taskId, 'blocked');
-  store.appendEvent({
-    type: 'plan.debated',
-    at: Date.now(),
-    taskId: task.taskId,
-    roundId: round.roundId,
-    planId: storedPlan.planId,
-    debate: {
-      status: 'skipped',
-      topics: [],
-      participants: [],
-      summary: '',
-      requiredReviewMissing: true,
-      skippedReason: '单模型关闭方案评审',
-      at: Date.now()
-    }
-  });
-
-  await orchestrator.resume(task.taskId);
-  assert.equal(tasks.get(task.taskId).status, 'awaiting_approval');
-  assert.equal(store.getPlan(storedPlan.planId).approvalStatus, 'pending');
-});
+// 旧任务的计划级审核缺口恢复已退役：新引擎只恢复原生会话，旧计划一律
+// 只读。原生恢复的同源/历史断言见 check-native-task-production.mjs。
 
 test('非单模型任务的执行级审核缺口仍拦住接受未验证、继续修复、再来一轮和重判收尾', async () => {
   const { tasks, store, orchestrator } = setup();
   const task = tasks.create({
     prompt: '执行审核缺口',
-    permissionPreset: 'workspace-write'
+    permissionPreset: 'workspace-write',
+    executionEngine: 'single-tool-loop/v1'
   });
   for (const status of ['planning', 'plan_ready', 'awaiting_approval', 'executing', 'verifying', 'report_pending']) {
     tasks.transition(task.taskId, status);
@@ -961,7 +529,8 @@ test('单模型执行级审核缺口不再拦住接受未验证', async () => {
   const task = tasks.create({
     prompt: '单模型执行审核缺口',
     permissionPreset: 'workspace-write',
-    executionPolicy: policy()
+    executionPolicy: policy(),
+    executionEngine: 'single-tool-loop/v1'
   });
   for (const status of ['planning', 'plan_ready', 'awaiting_approval', 'executing', 'verifying', 'report_pending']) {
     tasks.transition(task.taskId, status);

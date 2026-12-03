@@ -1,0 +1,195 @@
+import type { AgentEvent, TaskGrant } from '../../shared/contracts';
+import { nativeTools } from '../../shared/native-tools';
+import type { NativeMessage } from '../../shared/tool-session';
+import type { PlanningAdapter } from '../adapters/browser/page-driver';
+import { modelCallFinished, modelCallStarted, safeEmit } from '../model-call-accounting';
+import { runTool as defaultRunTool } from '../agent-manager';
+import { startCliToolBridge } from './cli-tool-bridge';
+import { ToolGateway } from './tool-gateway';
+import type { ToolCallResult } from '../../shared/tool-call';
+
+export interface NativeTaskRunnerInput {
+  taskId: string;
+  runId: string;
+  roundId: string;
+  /** 实际规划成员 id（网页/本地/云端/CLI），用于模型调用账本与工具事件。 */
+  participantId?: string;
+  question: string;
+  rootDir: string;
+  grant: TaskGrant;
+  planner: PlanningAdapter;
+  dbPath: string;
+  emit: (event: AgentEvent) => void;
+  signal: AbortSignal;
+  maxToolCalls?: number;
+  history?: NativeMessage[];
+  sessionId?: string;
+  /** 每完成一次模型回合或拿到 CLI session 就落一份恢复锚点。 */
+  onCheckpoint?: (checkpoint: { history: NativeMessage[]; sessionId?: string }) => void;
+  /** 测试注入；生产默认走 agent-manager 的单次工具 IPC。 */
+  runTool?: typeof defaultRunTool;
+}
+
+export interface NativeTaskRunResult {
+  text: string;
+  results: ToolCallResult[];
+  /** CLI 是否通过私有 MCP 桥执行；Provider 路径为 false。 */
+  usedCliBridge: boolean;
+  history: NativeMessage[];
+  sessionId?: string;
+}
+
+/**
+ * 一次原生工具循环的生产编排。
+ *
+ * 模型只输出正文与工具调用；每个工具调用都经 ToolGateway 校验、绑定版本、
+ * 交 Runtime 单次执行，结果落盘后才回到模型。这里不解析任何整份执行协议。
+ */
+export async function runNativeTask(input: NativeTaskRunnerInput): Promise<NativeTaskRunResult> {
+  const runTool = input.runTool ?? defaultRunTool;
+  const sourceType = input.planner.sourceType ?? (input.planner.concurrent ? 'cloud' : 'web');
+  const context: { providerId?: string; modelId?: string } = input.planner.contextMeta ?? {};
+  const gateway = new ToolGateway(
+    input.grant,
+    {
+      taskId: input.taskId,
+      runId: input.runId,
+      roundId: input.roundId,
+      ...(input.participantId ? { participantId: input.participantId } : {}),
+      sourceType,
+      ...((context.providerId ?? input.participantId)
+        ? { sourceId: context.providerId ?? input.participantId }
+        : {})
+    },
+    async call => runTool({
+      taskId: input.taskId,
+      runId: input.runId,
+      roundId: input.roundId,
+      callId: call.identity.callId,
+      tool: call.tool,
+      args: call.args,
+      grant: input.grant,
+      dbPath: input.dbPath,
+      timeoutMs: 600_000
+    }),
+    {
+      maxCalls: input.grant.maxSteps,
+      emit: event => input.emit(event)
+    }
+  );
+
+  const bridge = sourceType === 'cli'
+    ? await startCliToolBridge({
+        grant: input.grant,
+        gateway,
+        allowedTools: input.grant.allowedTools
+      })
+    : null;
+  const history: NativeMessage[] = input.history ? [...input.history] : [];
+  let currentCall = '';
+  let sessionId: string | undefined = input.sessionId;
+  const checkpoint = () => {
+    input.onCheckpoint?.({
+      history: [...history],
+      ...(sessionId ? { sessionId } : {})
+    });
+  };
+  try {
+    const text = await input.planner.runToolSession?.({
+      question: input.question,
+      rootDir: input.rootDir,
+      tools: nativeTools(input.grant.allowedTools),
+      signal: input.signal,
+      history,
+      ...(input.history?.length ? { history } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      ...(bridge ? { mcpConfig: bridge.mcpConfig } : {}),
+      execute: async (name, args, sourceCallId, argumentError) => {
+        const result = await gateway.call({
+          nativeName: name,
+          args,
+          ...(sourceCallId ? { sourceCallId } : {}),
+          ...(argumentError ? { argumentError } : {})
+        });
+        if (result.status === 'completed') return result.result;
+        return {
+          error: result.error ?? '工具执行失败',
+          ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+          ...(result.status === 'rejected' ? { rejected: true } : {})
+        };
+      },
+      modelStarted: (id, modelId) => {
+        currentCall = id;
+        safeEmit(input.emit, modelCallStarted({
+          taskId: input.taskId,
+          roundId: input.roundId,
+          callId: id,
+          requestId: id,
+          purpose: 'tool_loop',
+          sourceType,
+          ...(input.participantId ? { participantId: input.participantId } : {}),
+          ...(context.providerId ? { providerId: context.providerId } : {}),
+          ...(modelId ?? context.modelId ? { modelId: modelId ?? context.modelId } : {})
+        }));
+      },
+      modelFinished: (id, usage, error) => {
+        safeEmit(input.emit, modelCallFinished({
+          taskId: input.taskId,
+          roundId: input.roundId,
+          callId: id,
+          requestId: id,
+          purpose: 'tool_loop',
+          sourceType,
+          ...(input.participantId ? { participantId: input.participantId } : {}),
+          ...(context.providerId ? { providerId: context.providerId } : {}),
+          ...(context.modelId ? { modelId: context.modelId } : {}),
+          status: error ? 'failed' : 'completed',
+          usage: usage ?? null,
+          ...(error ? { error } : {})
+        }));
+      },
+      output: (chunk, reasoning, modelId) => {
+        if (!chunk && !reasoning) return;
+        input.emit({
+          type: 'round.delta',
+          at: Date.now(),
+          taskId: input.taskId,
+          roundId: input.roundId,
+          streamId: currentCall || `native-${Date.now()}`,
+          purpose: 'tool_loop',
+          ...(chunk ? { text: chunk, reset: true, mode: 'snapshot' as const } : {}),
+          ...(reasoning ? { reasoning } : {}),
+          ...(context.providerId ? { providerId: context.providerId } : {}),
+          ...(modelId ?? context.modelId ? { modelId: modelId ?? context.modelId } : {})
+        });
+      },
+      saveHistory: next => {
+        history.splice(0, history.length, ...next);
+        checkpoint();
+      },
+      saveSession: id => {
+        sessionId = id;
+        checkpoint();
+      }
+    }) ?? (() => {
+      throw new Error(`${input.planner.siteLabel} 不支持原生工具调用，拒绝回退旧执行协议`);
+    })();
+    input.emit({
+      type: 'round.answer',
+      at: Date.now(),
+      taskId: input.taskId,
+      roundId: input.roundId,
+      text,
+      purpose: 'tool_loop'
+    });
+    return {
+      text,
+      results: [...gateway.getResults()],
+      usedCliBridge: Boolean(bridge),
+      history: [...history],
+      ...(sessionId ? { sessionId } : {})
+    };
+  } finally {
+    await bridge?.close();
+  }
+}

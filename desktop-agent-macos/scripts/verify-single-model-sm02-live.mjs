@@ -637,7 +637,7 @@ async function scenarioRepair(app) {
   const rounds = events.filter(event => event.type === 'round.started');
   const repairRounds = rounds.filter(event => event.inputType === 'execution_report');
   const decisions = events.filter(event => event.type === 'cycle.decision.created');
-  const repeated = decisions.filter(event => /没有任何新证据|重复|空转/.test(event.reason ?? ''));
+  const repeated = decisions.filter(event => /没有任何新证据|重复|空转|无进展/.test(event.reason ?? ''));
   const reports = events.filter(event => event.type === 'report.ready');
   const run = {
     scenario: SCENARIO,

@@ -153,20 +153,12 @@ export async function reviewCompleteness(input: ReviewerInput): Promise<Complete
     system: reviewSystem()
   };
 
-  let attempts = 1;
+  const attempts = 1;
   let answerResult: SubAgentAnswer;
-  let parsed: ReturnType<typeof parseReview> = null;
+  let parsed: ReturnType<typeof parseReview>;
   try {
     answerResult = await input.ask(input.agentId, task);
     parsed = parseReview(answerResult.text);
-    if (!parsed) {
-      attempts = 2;
-      answerResult = await input.ask(input.agentId, {
-        ...task,
-        system: [...reviewSystem(), '上一次输出不是可解析的 JSON。只输出 JSON，不要解释。']
-      });
-      parsed = parseReview(answerResult.text);
-    }
   } catch (error) {
     return {
       backend: 'unavailable',
@@ -189,7 +181,7 @@ export async function reviewCompleteness(input: ReviewerInput): Promise<Complete
       attempts,
       usage: answerResult.usage ?? null,
       latencyMs: answerResult.latencyMs ?? null,
-      fallbackReason: `完整性复核模型连续 ${String(attempts)} 次输出不是可解析的 JSON`
+      fallbackReason: '完整性复核模型输出不是可解析的 JSON'
     };
   }
   return {
@@ -226,20 +218,12 @@ export async function reviseAnswer(input: ReviserInput): Promise<AnswerRevision>
     system: revisionSystem(input.missing)
   };
 
-  let attempts = 1;
+  const attempts = 1;
   let answerResult: SubAgentAnswer;
-  let parsed: ReturnType<typeof parseRevision> = null;
+  let parsed: ReturnType<typeof parseRevision>;
   try {
     answerResult = await input.ask(input.agentId, task);
     parsed = parseRevision(answerResult.text);
-    if (!parsed) {
-      attempts = 2;
-      answerResult = await input.ask(input.agentId, {
-        ...task,
-        system: [...revisionSystem(input.missing), '上一次输出不是可解析的 JSON。只输出 JSON，不要解释。']
-      });
-      parsed = parseRevision(answerResult.text);
-    }
   } catch (error) {
     return {
       backend: 'unavailable',
@@ -262,7 +246,7 @@ export async function reviseAnswer(input: ReviserInput): Promise<AnswerRevision>
       attempts,
       usage: answerResult.usage ?? null,
       latencyMs: answerResult.latencyMs ?? null,
-      fallbackReason: `答案修订模型连续 ${String(attempts)} 次输出不是可解析的 JSON`
+      fallbackReason: '答案修订模型输出不是可解析的 JSON'
     };
   }
   return {

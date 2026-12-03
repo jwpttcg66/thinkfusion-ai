@@ -37,7 +37,14 @@ function report(overrides = {}) {
     verification: {
       verified: false,
       reasons: ['测试未通过'],
-      changedFiles: 0
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'failed', exitCode: 1, command: 'npm test', output: '1 test failed' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
     },
     ...overrides
   };
@@ -45,14 +52,13 @@ function report(overrides = {}) {
 
 const ISSUES = ['测试未覆盖校验失败分支'];
 
-test('事实指纹包含命令、退出码、输出、参数与验证结论', () => {
+test('事实指纹只收副作用、真实命令结果与验证结论', () => {
   const facts = evidenceFacts(report());
-  assert.ok(facts.some(fact => fact.startsWith('step:step-1:shell.run:completed:1')));
-  assert.ok(facts.some(fact => fact.startsWith('args:step-1:')));
-  assert.ok(facts.some(fact => fact.startsWith('out:step-1:')));
-  assert.ok(facts.some(fact => fact.includes('command:npm test:1')));
-  assert.ok(facts.includes('verified:no'));
-  assert.ok(facts.includes('reason:测试未通过'));
+  assert.deepEqual(facts, ['check:tests:failed']);
+  assert.equal(facts.some(fact => fact.startsWith('step:')), false);
+  assert.equal(facts.some(fact => fact.startsWith('args:')), false);
+  assert.equal(facts.some(fact => fact.startsWith('out:')), false);
+  assert.equal(facts.some(fact => fact.includes('reason:')), false);
 });
 
 test('第一次修复没有上一轮可比较，照常开', () => {
@@ -76,7 +82,76 @@ test('同一份报告 + 同一组评审问题：不再开一轮', () => {
   assert.match(gate.reason, /没有任何新证据/);
 });
 
-test('输出变了就算新证据（真跑出了不同结果）', () => {
+test('同一命令失败但 stepId/roundId 每轮都新生成：不算新证据，不再开一轮', () => {
+  const first = report();
+  const second = report({
+    roundId: 'round-2',
+    results: [
+      {
+        stepId: 'step-2',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test' },
+        result: { command: 'npm test', exitCode: 1, stdout: '1 test failed\n', stderr: '' }
+      }
+    ]
+  });
+  assert.deepEqual(evidenceFacts(first), evidenceFacts(report({ roundId: 'round-2' })));
+  assert.deepEqual(evidenceFacts(second), evidenceFacts(report({ roundId: 'round-3', results: second.results })));
+  const gate = shouldOpenRepairRound({
+    previous: { facts: evidenceFacts(first), issues: ISSUES },
+    current: { facts: evidenceFacts(second), issues: ISSUES }
+  });
+  assert.equal(gate.open, false);
+  assert.equal(gate.newFacts, 0);
+});
+
+test('只读观察（列目录/读文件）换路径不算修复进展', () => {
+  const first = report({
+    results: [
+      { stepId: 's1', tool: 'fs.list', status: 'completed', args: { path: '.' }, result: {} },
+      { stepId: 's2', tool: 'fs.readFile', status: 'completed', args: { path: 'package.json' }, result: { content: '{}' } }
+    ]
+  });
+  const second = report({
+    roundId: 'round-2',
+    results: [
+      { stepId: 's9', tool: 'fs.list', status: 'completed', args: { path: '/tmp/project' }, result: {} },
+      { stepId: 's10', tool: 'fs.readFile', status: 'completed', args: { path: '/tmp/project/package.json' }, result: { content: '{}' } },
+      { stepId: 's11', tool: 'shell.run', status: 'completed', args: { command: 'ls -la' }, result: { exitCode: 0, stdout: 'a\n' } }
+    ]
+  });
+  const gate = shouldOpenRepairRound({
+    previous: { facts: evidenceFacts(first), issues: ISSUES },
+    current: { facts: evidenceFacts(second), issues: ISSUES }
+  });
+  assert.equal(gate.open, false);
+  assert.equal(gate.newFacts, 0);
+});
+
+test('同一条失败命令换壳（2>&1 / 末尾 echo 退出码）不算新证据', () => {
+  const base = report({
+    results: [
+      { stepId: 's1', tool: 'shell.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 1, stdout: '> test', stderr: '' } }
+    ],
+    verification: undefined
+  });
+  const wrappers = report({
+    roundId: 'round-2',
+    results: [
+      { stepId: 's2', tool: 'shell.run', status: 'completed', args: { command: 'npm test 2>&1; echo "EXIT=$?"' }, result: { exitCode: 1, stdout: '> test\nEXIT=1', stderr: '' } }
+    ],
+    verification: undefined
+  });
+  assert.deepEqual(evidenceFacts(wrappers), evidenceFacts(base));
+  const gate = shouldOpenRepairRound({
+    previous: { facts: evidenceFacts(base), issues: ISSUES },
+    current: { facts: evidenceFacts(wrappers), issues: ISSUES }
+  });
+  assert.equal(gate.open, false);
+});
+
+test('只是失败输出变了、结论没变，不算修复有进展', () => {
   const next = report({
     roundId: 'round-2',
     results: [
@@ -93,11 +168,11 @@ test('输出变了就算新证据（真跑出了不同结果）', () => {
     previous: { facts: evidenceFacts(report()), issues: ISSUES },
     current: { facts: evidenceFacts(next), issues: ISSUES }
   });
-  assert.equal(gate.open, true);
-  assert.equal(gate.newFacts, 1);
+  assert.equal(gate.open, false);
+  assert.equal(gate.newFacts, 0);
 });
 
-test('退出码从 1 变 0 算新证据', () => {
+test('测试从失败变通过算新证据', () => {
   const next = report({
     roundId: 'round-2',
     results: [
@@ -109,7 +184,18 @@ test('退出码从 1 变 0 算新证据', () => {
         result: { command: 'npm test', exitCode: 0, stdout: 'ok\n', stderr: '' }
       }
     ],
-    verification: { verified: true, reasons: [], changedFiles: 0 }
+    verification: {
+      verified: true,
+      reasons: [],
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', exitCode: 0, command: 'npm test', output: 'ok' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
   });
   const gate = shouldOpenRepairRound({
     previous: { facts: evidenceFacts(report()), issues: ISSUES },

@@ -159,25 +159,12 @@ export async function assessStandardAnswer(input: StandardRubricInput): Promise<
     system: systemPrompt(input.item)
   };
 
-  let attempts = 1;
+  const attempts = 1;
   let answerResult: SubAgentAnswer;
-  let parsed: ParsedAssessment | null = null;
+  let parsed: ParsedAssessment | null;
   try {
     answerResult = await input.ask(input.agentId, baseTask);
     parsed = parseAssessment(answerResult.text);
-    if (!parsed) {
-      // 评分模型偶尔先写分析、忘了 JSON。只对解析失败重试一次；
-      // 仍然失败就标 unavailable，不伪造分数。
-      attempts = 2;
-      answerResult = await input.ask(input.agentId, {
-        ...baseTask,
-        system: [
-          ...(baseTask.system ?? []),
-          '上一次输出不是可解析的 JSON。不要写 Markdown 代码块，不要解释，只输出一个 JSON 对象。'
-        ]
-      });
-      parsed = parseAssessment(answerResult.text);
-    }
   } catch (error) {
     return {
       backend: 'unavailable',
@@ -211,7 +198,7 @@ export async function assessStandardAnswer(input: StandardRubricInput): Promise<
       boundaryCovered: false,
       passed: false,
       reason: '',
-      fallbackReason: `评分模型连续 ${String(attempts)} 次输出不是可解析的 JSON`,
+      fallbackReason: '评分模型输出不是可解析的 JSON',
       usage: answerResult.usage ?? null,
       latencyMs: answerResult.latencyMs ?? null,
       attempts

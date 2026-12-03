@@ -3,7 +3,7 @@
  *
  * 这一层只描述「怎么启动、跑出了什么」，不描述「该不该跑」——授权在
  * `TaskGrant` / `assertGrant`，进程边界在 Runtime。主进程持有配置（userData），
- * 每次执行随 `task.run` 下发一份只读快照，因此 Runtime 不需要读 userData，
+ * 每次执行随 `tool.run` 下发一份只读快照，因此 Runtime 不需要读 userData，
  * 也就不需要为了配置把执行搬回主进程。
  *
  * 三个诚实的约束：
@@ -41,6 +41,11 @@ export interface CliAgentConfig {
    * `agent.exec` 不读这个字段，仍按任务权限另走一套参数。
    */
   answerArgs?: string[];
+  /**
+   * 实施模式追加参数：原生工具循环只允许应用私有 MCP 代理，内置工具与其他
+   * MCP 必须同时禁用。没有这一项表示该 CLI 未核对原生工具传输。
+   */
+  toolSessionArgs?: string[];
   /**
    * 交互模式参数。空数组表示直接运行 CLI 本身（Qoder / Claude 不带参数就是交互模式）。
    * 与 headless 参数分开，避免把 `-p` 带到终端窗口里。

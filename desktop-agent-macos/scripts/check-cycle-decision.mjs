@@ -538,7 +538,9 @@ test('守卫：反空转真的接进了执行层（阈值、分类、指令三�
   assert.equal((orch.match(/code\.split\(':'\)\[0\]/g) ?? []).length, 1, '归一化错误码的地方不止一处');
   assert.match(orch, /deriveNoProgressCause\(\{[\s\S]{0,240}errorCodes,/, '分类没有复用归一化后的错误码');
   assert.ok(orch.includes('noProgressCause: decision.noProgressCause'), '事件记的不是判定真正用上的分类');
-  assert.ok(orch.includes('noProgress: cycleDecision.noProgressCause'), '空转指令没有随下一轮计划请求下发');
+  // 原生主链不再拼「下一轮计划请求」；空转分类只通过事件与统一决策生效。
+  // 旧提示词注入删除后，禁止它从 protocol 回落。
+  assert.doesNotMatch(orch, /buildReportPrompt|idleSection/, '空转仍在往旧计划提示里拼指令');
   // 下一轮的定位写死成「修复」时，REPLAN 轮在界面上会显示成修 bug，和事件里的决策对不上。
   assert.ok(!orch.includes('GDC 下一轮=repair'), '下一轮的定位仍写死为修复');
   assert.ok(!orch.includes("'修复轮重新规划'"), '阶段提示仍写死为修复轮');
@@ -546,10 +548,6 @@ test('守卫：反空转真的接进了执行层（阈值、分类、指令三�
   const contracts = readFileSync(new URL('../src/shared/contracts.ts', import.meta.url), 'utf8');
   const block = contracts.slice(contracts.indexOf("type: 'cycle.decision.created'"));
   assert.ok(block.slice(0, 1800).includes('noProgressCause:'), 'cycle.decision.created 少了空转分类字段');
-
-  // 算了没拼进提示词等于没做：这一段曾经是一个没人用的局部变量。
-  const protocol = readFileSync(new URL('../src/shared/protocol.ts', import.meta.url), 'utf8');
-  assert.ok(protocol.includes('${idleSection}'), '空转指令算出来了但没有进下一轮提示词');
 
   // 阈值来源只有一处解析：调用点各写各的 `?? 2` 会让「配置了但没生效」查不出来。
   const shared = readFileSync(new URL('../src/shared/cycle-decision.ts', import.meta.url), 'utf8');
