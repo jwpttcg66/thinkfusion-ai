@@ -78,6 +78,15 @@ SM-06「长任务联合验收」已 `IMPLEMENTED / TESTED / VERIFIED（2026-12-0
 崩溃窗口重启后只记 `interrupted`，未自动续跑。验收同时修掉「读取过的文件被误列为目标物」
 的投影缺陷，全量 `verify` 1095/1095，见
 [SM-06 验收](verification/reports/single-model/sm-06-20261203/README.md)。
+2026-12-03 补充「计划协议块截断误判」：用户看到「没有找到 desktop-agent/v1 协议块」，
+但卡片里已经显示协议名。根因是 Qoder 最终 assistant text 只写到半截（真机 369 字符），
+`stop_reason` 仍是 `end_turn`；旧解析器只认闭合 JSON，于是把「截断」报成「没写协议」。
+现在协议层返回 `truncated`，事件带 `cause=truncated`，时间线写「计划输出不完整」，
+自动修正提示也带真实原因；CLI 的 `stop_reason` 原样进入模型调用事件。真机任务
+`b5ed50a8-d5fb-4c13-9b37-18aca7f62eff` 在 4,267 字符处截断后自动修正并完成，
+`test.txt` 真实落盘；干净样本 `6a50e41d-ecd7-4e37-8aa5-905e0a3765eb` 一次规划完成。
+全量 `verify` 1097/1097，见
+[验收](verification/reports/single-model/plan-protocol-truncation-20261203/README.md)。
 SM-07 按用户 2026-12-03 要求跳过；≥2 小时无人值守验收继续暂缓，P0-04 历史未通过项保留。
 
 2026-12-02 补充「单模型收尾与停住后的玩家选项」：计划级必需独立审核缺口在单模型任务里
@@ -103,6 +112,7 @@ Harness 的提问方式，先给可执行选项（确认现成计划 / 继续任
 | 单模型执行（SM-02） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-02 真机）` | 六个场景全部通过：问答 15/15、分析 18/18、计划 17/17、实施 19/19、修复 14/14、暂停恢复取消 16/16；实施场景真实改 `src/value.js` 并跑通编译/运行/测试/诊断，修复场景在 3 轮内停住；Qoder 回答/规划源 `--tools ''`，执行链仍按 `danger-full-access` 映射 `bypass_permissions`；全量 `verify` 1072/1072，见 [验收](verification/reports/single-model/sm-02-20261202/README.md) |
 | 单模型执行（SM-05） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-03 真机）` | Runtime journal 记录任务/轮次/计划/步骤/调用身份与授权；内容 hash 对账、结果复用、可安全重试与阻塞口径分开；暂停续跑不重做已完成步骤，取消/崩溃不漂移终态；工作流入口单模型只记 `cli:qoder`。真机四段通过，定向 56/56、全量 `verify` 1094/1094；崩溃后在途 shell 的进程组回收仍是已知限制，见 [验收](verification/reports/single-model/sm-05-20261203/README.md) |
 | 单模型执行（SM-06） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-03 真机）` | 真实多文件任务走通失败测试→部分修改→暂停/恢复→压缩→定向修复→双次测试通过→规则评审→`COMPLETE`→目标物并集；暂停检查点、journal 身份、`cli:qoder` 调用账本和 11 次调用可核对；独立 SIGKILL 探针只记 `interrupted` 且不自动续跑。修复了只读文件被误列为交付的投影缺陷；全量 `verify` 1095/1095。≥2h 验收仍暂缓，见 [验收](verification/reports/single-model/sm-06-20261203/README.md) |
+| 单模型执行（计划截断修复） | `IMPLEMENTED / TESTED / VERIFIED（2026-12-03 真机）` | 半截 `desktop-agent/v1` JSON 识别为 `truncated`，不再误报「没有协议块」；事件带 `cause`，时间线写「计划输出不完整」，自动修正带真实原因；CLI `stop_reason` 进入调用事件。真机在 4,267 字符处截断后自动修正并完成，`test.txt` 落盘；全量 `verify` 1097/1097，见 [验收](verification/reports/single-model/plan-protocol-truncation-20261203/README.md) |
 | 单模型收尾与停住选项 | `IMPLEMENTED / TESTED / VERIFIED（停住选项真机）` | 执行后模型评审缺失只记录、不阻塞；停住结论带真实原因与目标物栏；停住卡提供确认现成计划 / 继续任务 / 先追加预算 + 自由输入。原 `2c913604` 任务在默认 `agent-store.json` 中只剩会话事件（任务记录已被此前的实例覆盖），无法重跑；改用新任务 `b0d54dca-28d5-4ab0-9f34-41cbe726916b` 验证 `paused` → 选项「继续任务」→ `planning`，`blocked` 现成计划审批由 `test:single-model` 覆盖。详见 [验收](verification/reports/single-model/final-conclusion-20261202/README.md) |
 | Global Memory | `IMPLEMENTED / TESTED / VERIFIED` | 存储、注入、治理已接线；历史 M2/M3 证据在 [verification/evidence/global-memory](verification/evidence/global-memory) |
 | 长任务上下文 | `IMPLEMENTED / TESTED / VERIFIED` | 摘要、裁剪、检查点、恢复和副作用核对已实现；Runtime journal 记录派发意图/实际授权，文件内容 hash 只在有明确预期时核对，完成结果可复用，未知副作用挡住直达续跑；重启后优先从检查点续跑、续不了点名到步骤（M2-2），「统计」页「上下文」段可核对指针来源、核对结果与重建原因（M2-3）；崩溃后在途独立进程组可能继续写盘，恢复按未知处理但不宣称已停止；默认关闭，优先级为 env > `context-manager.json` > 默认值 |

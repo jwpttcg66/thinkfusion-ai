@@ -2042,7 +2042,17 @@ export type AgentEvent = AgentEventBase &
         purpose?: ModelCallPurpose;
       }
     | { type: 'plan.ready'; taskId: string; roundId: string; plan: PlanPreview }
-    | { type: 'plan.invalid'; taskId: string; roundId: string; error: string }
+    | {
+        type: 'plan.invalid';
+        taskId: string;
+        roundId: string;
+        error: string;
+        /**
+         * 为什么不能用这份回答。旧事件没有此字段；`truncated` 表示模型已经
+         * 开始写协议块但输出中途结束，不能当成普通计划不合规展示。
+         */
+        cause?: 'protocol_missing' | 'truncated' | 'invalid' | 'conflict';
+      }
     | { type: 'clarification.required'; taskId: string; roundId: string; questions: string[] }
     | {
         type: 'step.preparing';

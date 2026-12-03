@@ -462,7 +462,7 @@ test('真实 spawn：不带权限参数、问题作为单个 argv、不在工程
     script,
     [
       'const args = process.argv.slice(2);',
-      'process.stdout.write(JSON.stringify({ result: `${args.join("\\u0001")}|cwd=${process.cwd()}` }));'
+      'process.stdout.write(JSON.stringify({ result: `${args.join("\\u0001")}|cwd=${process.cwd()}`, stop_reason: "end_turn" }));'
     ].join('\n'),
     'utf8'
   );
@@ -485,6 +485,7 @@ test('真实 spawn：不带权限参数、问题作为单个 argv、不在工程
   assert.ok(!outcome.text.includes(process.cwd()), '回答不在工程目录里跑');
   assert.equal(outcome.exitCode, 0);
   assert.equal(outcome.errorClassification, null);
+  assert.equal(outcome.finishReason, 'end_turn', 'CLI 回报的停止原因要原样带进记账');
   assert.equal(cwdPart.length > 0, true);
   assert.equal(cancelCliAnswer('不存在的请求'), false);
   fs.rmSync(dir, { recursive: true, force: true });

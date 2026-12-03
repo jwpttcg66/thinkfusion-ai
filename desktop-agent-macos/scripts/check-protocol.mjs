@@ -76,6 +76,49 @@ test('prose without a protocol block yields none', () => {
   assert.equal(result.kind, 'none');
 });
 
+// 2026-12-03 真机原文：Qoder 的 thinking 完整，最终 assistant text 只剩 369 字符，
+// 停在一句描述中间，但 stop_reason 仍是 end_turn。不能报成「没有找到协议块」。
+const TRUNCATED_QODER_PLAN = `\`\`\`json
+{
+  "protocol": "desktop-agent/v1",
+  "type": "plan",
+  "taskId": "3b1dfed2-0de9-4202-88f5-587c81de5453",
+  "roundId": "b872b698-b41e-4881-b3c4-7be2431579ac",
+  "title": "在工作区写入 test.txt（Java Hello World 源码）并真实编译运行验证",
+  "description": "在当前工作区根目录创建 test.txt，写入标准 Java Hello World 源码；随后回读确认内容落盘，并把同一份代码复制成 HelloWorld.java 用 javac 编译、java 运行，拿到真实的编译与输出证据。本机确实没有 J`;
+
+test('真机 369 字符的半截计划识别为截断，不报「没有协议块」', () => {
+  assert.equal(TRUNCATED_QODER_PLAN.length, 369, '回归样本必须保持真机原文长度');
+  const result = parseAnswer(TRUNCATED_QODER_PLAN, { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'truncated');
+  assert.match(result.error, /计划输出被截断/);
+  assert.match(result.error, /369 字符/);
+  assert.doesNotMatch(result.error, /没有找到/);
+});
+
+test('封闭代码围栏里仍未闭合的 JSON 也识别为截断', () => {
+  const result = parseAnswer(
+    '```json\n{"protocol":"desktop-agent/v1","type":"plan","steps":[\n```',
+    { taskId: TASK, roundId: ROUND }
+  );
+  assert.equal(result.kind, 'truncated');
+  assert.match(result.error, /JSON 没有闭合/);
+});
+
+test('protocol 不是第一个字段时，未闭合对象同样识别为截断', () => {
+  const result = parseAnswer(
+    '```json\n{"type":"plan","protocol":"desktop-agent/v1","steps":[\n```',
+    { taskId: TASK, roundId: ROUND }
+  );
+  assert.equal(result.kind, 'truncated');
+  assert.match(result.error, /计划输出被截断/);
+});
+
+test('只提到协议名、没有 JSON 对象的回答仍是 none', () => {
+  const result = parseAnswer('我无法输出 desktop-agent/v1 协议块。', { taskId: TASK, roundId: ROUND });
+  assert.equal(result.kind, 'none');
+});
+
 test('json without protocol field is ignored, not executed', () => {
   const result = parseAnswer('```json\n{"hello":"world"}\n```', { taskId: TASK, roundId: ROUND });
   assert.equal(result.kind, 'none');

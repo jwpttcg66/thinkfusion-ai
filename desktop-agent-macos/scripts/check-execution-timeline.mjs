@@ -71,6 +71,22 @@ test('工具名与目标：命令、搜索词、代码位置各有可读形式',
   assert.equal(target('code.definition', { path: 'a.ts', line: 12 }), 'a.ts:12');
 });
 
+test('计划输出被截断时不说「计划被拒绝」', () => {
+  const items = buildTimeline([{
+    type: 'plan.invalid',
+    at: 1000,
+    taskId: 't1',
+    roundId: 'r1',
+    error: '计划输出被截断：desktop-agent/v1 计划块只写到 369 字符就结束，JSON 没有闭合。',
+    cause: 'truncated'
+  }]);
+  const item = items.find(entry => entry.kind === 'milestone');
+  assert.ok(item);
+  assert.match(item.text, /计划输出不完整/);
+  assert.doesNotMatch(item.text, /计划被拒绝/);
+  assert.equal(item.tone, 'warn');
+});
+
 /**
  * M2-2 验收要求「UI 可核对上下文状态」：续跑与重规划都只落成 context.event，
  * 标签缺一项就退化成「上下文事件」四个字，用户分不出系统在等还是在重做。

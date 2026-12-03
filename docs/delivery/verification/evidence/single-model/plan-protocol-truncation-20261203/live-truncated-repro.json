@@ -1,0 +1,278 @@
+{
+  "name": "plan-protocol-truncation-live",
+  "startedAt": "2026-12-03T02:27:07.213Z",
+  "finishedAt": "2026-12-03T02:27:07.214Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder",
+    "task": "写一个test.txt里面写出 java程序hello world"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "answerArgs": [
+          "--tools",
+          ""
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "resumeArgs": [
+          "--resume",
+          "{sessionId}"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.104",
+        "available": true
+      }
+    },
+    {
+      "name": "研究设置落盘后仍为单模型",
+      "ok": true,
+      "detail": "single-model"
+    },
+    {
+      "name": "研究设置钉住 Qoder CLI",
+      "ok": true,
+      "detail": {
+        "executionMode": "cloud",
+        "fallbackEnabled": false,
+        "privacyMode": "allow-cloud",
+        "collaborationProfile": "single-model",
+        "leadAgentId": "cli:qoder",
+        "selectedWebChannels": [],
+        "selectedCloudModels": [],
+        "selectedCliAgents": [
+          "cli:qoder"
+        ],
+        "debateMode": "on"
+      }
+    },
+    {
+      "name": "提交返回任务 id",
+      "ok": true,
+      "detail": "b5ed50a8-d5fb-4c13-9b37-18aca7f62eff"
+    },
+    {
+      "name": "任务保存单模型策略",
+      "ok": true,
+      "detail": {
+        "version": 1,
+        "profile": "single-model",
+        "selectedSourceId": "cli:qoder",
+        "origin": "preference"
+      }
+    },
+    {
+      "name": "任务进入终态",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "没有旧的「没有找到协议块」误判",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "如有计划拒收，原因只能是截断",
+      "ok": false,
+      "detail": [
+        {
+          "cause": "truncated",
+          "error": "计划输出被截断：desktop-agent/v1 计划块只写到 4267 字符就结束，JSON 没有闭合。"
+        },
+        {
+          "cause": "invalid",
+          "error": "计划：覆盖已有文件的步骤必须带 expectedHash"
+        }
+      ]
+    },
+    {
+      "name": "截断时最终仍形成可执行计划",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "全部真实模型调用来自 Qoder CLI",
+      "ok": true,
+      "detail": [
+        {
+          "purpose": "goal_analysis",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        },
+        {
+          "purpose": "planning",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        },
+        {
+          "purpose": "plan_repair",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        },
+        {
+          "purpose": "plan_repair",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        }
+      ]
+    },
+    {
+      "name": "CLI 停止原因进入模型调用事件",
+      "ok": true,
+      "detail": [
+        {
+          "finishReason": "end_turn",
+          "outputChars": 4279
+        }
+      ]
+    },
+    {
+      "name": "test.txt 真实落盘且包含 Java Hello World",
+      "ok": true,
+      "detail": "public class HelloWorld {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, World!\");\n    }\n}\n"
+    },
+    {
+      "name": "任务最终完成",
+      "ok": true,
+      "detail": {
+        "status": "completed",
+        "summary": "执行完成，验证通过，目标标准已满足",
+        "error": null
+      }
+    },
+    {
+      "name": "研究默认值已恢复",
+      "ok": true,
+      "detail": {
+        "before": "single-model",
+        "after": "single-model"
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "task",
+      "id": "b5ed50a8-d5fb-4c13-9b37-18aca7f62eff",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-truncation-F3hznx",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 13,
+    "fail": 1
+  },
+  "source": {
+    "id": "cli:qoder"
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  },
+  "result": {
+    "taskId": "b5ed50a8-d5fb-4c13-9b37-18aca7f62eff",
+    "taskStatus": "completed",
+    "summary": "执行完成，验证通过，目标标准已满足",
+    "error": null,
+    "target": {
+      "path": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-truncation-F3hznx/test.txt",
+      "text": "public class HelloWorld {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, World!\");\n    }\n}\n"
+    },
+    "invalid": [
+      {
+        "at": 1796264733400,
+        "cause": "truncated",
+        "error": "计划输出被截断：desktop-agent/v1 计划块只写到 4267 字符就结束，JSON 没有闭合。"
+      },
+      {
+        "at": 1796264763495,
+        "cause": "invalid",
+        "error": "计划：覆盖已有文件的步骤必须带 expectedHash"
+      }
+    ],
+    "truncatedCount": 1,
+    "rounds": [
+      {
+        "roundId": "e0aea49d-36ba-43ec-88ed-62d1f8fc9303",
+        "roundNumber": 1,
+        "inputType": "user_prompt"
+      },
+      {
+        "roundId": "a8cb729d-7263-4d6e-bf0a-2c16455b364a",
+        "roundNumber": 2,
+        "inputType": "plan_repair"
+      },
+      {
+        "roundId": "3d73f151-422a-4bb0-b25d-9da1ad22608a",
+        "roundNumber": 3,
+        "inputType": "plan_repair"
+      }
+    ],
+    "calls": [
+      {
+        "purpose": "goal_analysis",
+        "sourceType": "cli",
+        "participantId": "cli:qoder",
+        "inputChars": 33
+      },
+      {
+        "purpose": "planning",
+        "sourceType": "cli",
+        "participantId": "cli:qoder",
+        "inputChars": 22046
+      },
+      {
+        "purpose": "plan_repair",
+        "sourceType": "cli",
+        "participantId": "cli:qoder",
+        "inputChars": 19637
+      },
+      {
+        "purpose": "plan_repair",
+        "sourceType": "cli",
+        "participantId": "cli:qoder",
+        "inputChars": 19612
+      }
+    ],
+    "planningFinished": [
+      {
+        "finishReason": "end_turn",
+        "outputChars": 4279,
+        "status": "completed"
+      }
+    ],
+    "planReady": 1
+  }
+}

@@ -253,7 +253,11 @@ export function TaskProgressCard(props: {
       <p className="task-progress-line">
         <span className="task-progress-key">最近活动</span>
         {lastEvent
-          ? `${new Date(lastEvent.at).toLocaleTimeString()} · ${EVENT_LABEL[lastEvent.type] ?? lastEvent.type}`
+          ? `${new Date(lastEvent.at).toLocaleTimeString()} · ${
+              lastEvent.type === 'plan.invalid' && lastEvent.cause === 'truncated'
+                ? '计划输出不完整，准备重出'
+                : EVENT_LABEL[lastEvent.type] ?? lastEvent.type
+            }`
           : '任务刚创建，还没有事件'}
       </p>
       {contextEvent && (

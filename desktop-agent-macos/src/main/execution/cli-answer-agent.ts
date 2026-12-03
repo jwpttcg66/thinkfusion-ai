@@ -45,6 +45,8 @@ export interface CliAnswerOutcome {
   durationMs: number;
   stderrTail: string;
   cliVersion: string | null;
+  /** CLI 自己回报的停止原因；没有回报就不填，不拿退出码猜。 */
+  finishReason?: string;
   errorClassification: CliErrorClassification | null;
 }
 
@@ -140,6 +142,11 @@ export function runCliAnswer(
       const text = redactSecrets(
         parsed && typeof parsed.result === 'string' ? parsed.result : trimTail(stdout)
       );
+      const finishReason = parsed && typeof parsed.stop_reason === 'string'
+        ? parsed.stop_reason
+        : parsed && typeof parsed.stopReason === 'string'
+          ? parsed.stopReason
+          : undefined;
       const stderrTail = redactSecrets(trimTail(stderr).slice(-8000));
       resolve({
         text,
@@ -149,6 +156,7 @@ export function runCliAnswer(
         durationMs: Date.now() - started,
         stderrTail,
         cliVersion: config.version ?? null,
+        ...(finishReason ? { finishReason } : {}),
         errorClassification: classifyCliError({
           exitCode,
           signal,
@@ -319,6 +327,7 @@ export class CliAnswerAgent implements SubAgent {
       requestId,
       // 进程输出里没有 token 用量；null 不是 0。
       usage: null,
+      ...(outcome.finishReason ? { finishReason: outcome.finishReason } : {}),
       latencyMs: outcome.durationMs > 0 ? outcome.durationMs : Date.now() - started
     };
   }

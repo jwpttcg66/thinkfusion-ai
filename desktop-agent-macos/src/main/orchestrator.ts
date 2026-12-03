@@ -2783,7 +2783,10 @@ export class AgentOrchestrator {
   private answerUsable(taskId: string, roundId: string, text: string): boolean {
     const echo = this.tasks.getRound(roundId)?.requestText;
     const result = parseAnswer(text, { taskId, roundId }, { ignoreEcho: echo });
-    return result.kind !== 'none' && result.kind !== 'invalid' && result.kind !== 'conflict';
+    return result.kind !== 'none'
+      && result.kind !== 'truncated'
+      && result.kind !== 'invalid'
+      && result.kind !== 'conflict';
   }
 
   private async consultPlanningPeer(
@@ -3306,17 +3309,31 @@ export class AgentOrchestrator {
     const echo = this.tasks.getRound(roundId)?.requestText;
     const result = parseAnswer(answer, { taskId, roundId }, { ignoreEcho: echo });
 
+    if (result.kind === 'truncated') {
+      this.tasks.updateRound(roundId, { status: 'plan_invalid' });
+      this.deps.emit({
+        type: 'plan.invalid',
+        at: Date.now(),
+        taskId,
+        roundId,
+        error: result.error,
+        cause: 'truncated'
+      });
+      if (this.repairPlan(taskId, result.error)) return;
+      throw new PlanUnusableError(result.error);
+    }
+
     if (result.kind === 'none') {
       this.tasks.updateRound(roundId, { status: 'plan_invalid' });
       const error = '回答中没有找到 desktop-agent/v1 协议块';
-      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error });
+      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error, cause: 'protocol_missing' });
       if (this.repairPlan(taskId, error)) return;
       throw new PlanUnusableError('回答中没有找到可执行计划，已停止自动执行');
     }
 
     if (result.kind === 'invalid') {
       this.tasks.updateRound(roundId, { status: 'plan_invalid' });
-      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error: result.error });
+      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error: result.error, cause: 'invalid' });
       if (this.repairPlan(taskId, result.error)) return;
       throw new PlanUnusableError(`计划校验失败：${result.error}`);
     }
@@ -3324,7 +3341,7 @@ export class AgentOrchestrator {
     if (result.kind === 'conflict') {
       this.tasks.updateRound(roundId, { status: 'plan_invalid' });
       const error = `回答中包含 ${result.blocks} 个互相冲突的协议消息，已拒绝执行`;
-      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error });
+      this.deps.emit({ type: 'plan.invalid', at: Date.now(), taskId, roundId, error, cause: 'conflict' });
       // 不自动重出：同一份回答里两个冲突块，重问一次多半还是两个。停成「受阻」等人，
       // 而不是终态失败——用户改一句说法就能接着走，不必把前几轮作废。
       throw new PlanUnusableError(error);

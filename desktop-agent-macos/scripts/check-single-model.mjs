@@ -21,6 +21,7 @@ import { reviewExecution } from '../out-test/main/engineering/review.js';
 import { normalizeExecutionConfig } from '../out-test/shared/conversation.js';
 import { projectEngineeringCollaborationResult } from '../out-test/shared/collaboration-result.js';
 import { requiresMultiView } from '../out-test/shared/execution-policy.js';
+import { buildTimeline } from '../out-test/shared/execution-timeline.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-single-model-'));
 const workspace = path.join(dir, 'ws');
@@ -150,6 +151,17 @@ function dangerPlanFromPrompt(prompt) {
     completion: { condition: '源文件仍存在' }
   }) + '\n```';
 }
+
+// 2026-12-03 真机原文：Qoder 的 thinking 完整，最终 text 只有 369 字符，
+// 停在一句描述中间，但 stop_reason 仍是 end_turn。
+const TRUNCATED_QODER_PLAN = `\`\`\`json
+{
+  "protocol": "desktop-agent/v1",
+  "type": "plan",
+  "taskId": "3b1dfed2-0de9-4202-88f5-587c81de5453",
+  "roundId": "b872b698-b41e-4881-b3c4-7be2431579ac",
+  "title": "在工作区写入 test.txt（Java Hello World 源码）并真实编译运行验证",
+  "description": "在当前工作区根目录创建 test.txt，写入标准 Java Hello World 源码；随后回读确认内容落盘，并把同一份代码复制成 HelloWorld.java 用 javac 编译、java 运行，拿到真实的编译与输出证据。本机确实没有 J`;
 
 function planningAdapter(id) {
   return {
@@ -442,6 +454,57 @@ test('完全权限计划从 plan_ready 直达执行，不经过 awaiting_approva
   assert.ok(statuses.includes('executing'), '完全权限必须自动开始执行');
   assert.equal(statuses.includes('awaiting_approval'), false, '完全权限不能暴露审批等待态');
   assert.ok(statuses.indexOf('executing') > statuses.indexOf('plan_ready'), '执行必须发生在计划之后');
+  const current = tasks.get(task.taskId);
+  if (!['completed', 'failed', 'cancelled'].includes(current.status)) {
+    await orchestrator.cancel(task.taskId);
+  }
+});
+
+test('规划回答被截断时标成截断并自动修正，不当成「没有协议块」', async () => {
+  let planningCalls = 0;
+  const lead = {
+    ...fakeAdapter('cli:qoder'),
+    waitForAnswer: async (requestId, snapshot, timeoutMs, sentText = '') => {
+      if (sentText.includes('上一份计划没有通过本地校验')) return planFromPrompt(sentText);
+      if (sentText.includes('desktop-agent/v1')) {
+        planningCalls += 1;
+        return TRUNCATED_QODER_PLAN;
+      }
+      return '目标理解：在工作区写入 Java Hello World。';
+    }
+  };
+  const { tasks, events, orchestrator } = setup({
+    adapter: () => lead,
+    memberAdapter: id => (id === 'cli:qoder' ? lead : null),
+    runPlan: async () => report([
+      step('fs.readFile', { path: 'README.md' }, { stepId: 's1' })
+    ], { verification: passedChecks })
+  });
+  const task = await orchestrator.submit({
+    prompt: '写一个test.txt里面写出 java程序hello world',
+    permissionPreset: 'danger-full-access',
+    workspaceRoot: workspace,
+    planDebate: 'off',
+    planners: [{ id: 'cli:qoder', label: 'Qoder', adapter: lead }],
+    executionPolicy: policy()
+  });
+  await waitForTaskEvent(events, task.taskId, event => event.type === 'plan.ready');
+
+  const invalid = events.find(event => event.type === 'plan.invalid' && event.taskId === task.taskId);
+  assert.ok(invalid, '第一次规划必须留下不可执行的决定');
+  assert.equal(invalid.cause, 'truncated');
+  assert.match(invalid.error, /计划输出被截断/);
+  assert.doesNotMatch(invalid.error, /没有找到 desktop-agent\/v1 协议块/);
+  assert.equal(planningCalls, 1, '截断只应重出一次计划，不应循环');
+  assert.ok(events.some(event =>
+    event.type === 'log' && /计划没通过校验/.test(event.message) && /截断/.test(event.message)
+  ), '修正轮要把真实原因交给模型');
+
+  const timeline = buildTimeline(events.filter(event => event.taskId === task.taskId));
+  const milestone = timeline.find(item => item.kind === 'milestone' && /计划输出不完整/.test(item.text));
+  assert.ok(milestone, '时间线必须说明输出不完整');
+  assert.doesNotMatch(milestone.text, /计划被拒绝/);
+
   const current = tasks.get(task.taskId);
   if (!['completed', 'failed', 'cancelled'].includes(current.status)) {
     await orchestrator.cancel(task.taskId);

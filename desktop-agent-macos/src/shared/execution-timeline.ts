@@ -172,6 +172,11 @@ function milestone(
       // 要不要人点，由审批卡和「计划已自动批准」那条日志说，不由这里猜。
       return { kind: 'milestone', key, at: event.at, text: `计划就绪：${event.plan.title}（${String(event.plan.steps.length)} 步）`, tone: 'info' };
     case 'plan.invalid':
+      // 截断不是「计划不合规」：模型已经开始写协议块，只是输出在半途结束。
+      // 用户看到「计划被拒绝」会去改需求，实际该做的是让同一次生成重来。
+      if (event.cause === 'truncated') {
+        return { kind: 'milestone', key, at: event.at, text: `计划输出不完整：${event.error}`, tone: 'warn' };
+      }
       return { kind: 'milestone', key, at: event.at, text: `计划被拒绝：${event.error}`, tone: 'error' };
     case 'clarification.required':
       return { kind: 'milestone', key, at: event.at, text: `需要澄清：${event.questions.join(' / ')}`, tone: 'warn' };

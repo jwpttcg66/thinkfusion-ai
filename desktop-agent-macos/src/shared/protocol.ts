@@ -20,6 +20,7 @@ import {
 
 export type ParseResult =
   | { kind: 'none' }
+  | { kind: 'truncated'; error: string }
   | { kind: 'invalid'; error: string }
   | { kind: 'conflict'; blocks: number }
   | { kind: 'plan'; plan: AgentPlan; planNotes?: string[] }
@@ -186,6 +187,27 @@ export function extractJsonBlocks(text: string): string[] {
   for (const candidate of balancedObjects(text)) push(candidate);
 
   return blocks;
+}
+
+/**
+ * 回答里已经开始写 desktop-agent/v1 计划，但 JSON 没有闭合。
+ *
+ * 真机 2026-12-03：Qoder CLI 自己的会话日志里 thinking 是完整的，最终
+ * assistant text 却只有 369 字符，停在一句描述中间，`stop_reason` 仍是
+ * `end_turn`。这种回答没有可解析的协议块，但把它报成「没有找到协议块」
+ * 是错诊断——模型明明找到了协议，只是没写完。
+ */
+function truncatedProtocolError(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const protocolAt = trimmed.indexOf(PROTOCOL);
+  if (protocolAt === -1) return null;
+  const objectAt = trimmed.lastIndexOf('{', protocolAt);
+  if (objectAt === -1) return null;
+  if (matchBrace(trimmed, objectAt) !== -1) return null;
+  const head = trimmed.slice(objectAt, protocolAt);
+  if (!/"protocol"\s*:\s*"?/.test(head)) return null;
+  return `计划输出被截断：desktop-agent/v1 计划块只写到 ${String(trimmed.length)} 字符就结束，JSON 没有闭合。`;
 }
 
 /** 认识的协议 type；缺 `protocol` 字段时靠它认人。 */
@@ -742,9 +764,11 @@ export function parseAnswer(
   expected: { taskId: string; roundId: string },
   options: { ignoreEcho?: string } = {}
 ): ParseResult {
-  const blocks = extractJsonBlocks(stripEcho(text, options.ignoreEcho));
+  const answer = stripEcho(text, options.ignoreEcho);
+  const blocks = extractJsonBlocks(answer);
   const candidates: Candidate[] = [];
   let parseFailure: string | null = null;
+  let truncatedFailure: string | null = null;
 
   for (const raw of blocks) {
     let value: unknown;
@@ -754,6 +778,9 @@ export function parseAnswer(
       try {
         value = JSON.parse(repairJson(raw));
       } catch (error) {
+        if (raw.includes(PROTOCOL)) {
+          truncatedFailure ??= truncatedProtocolError(raw);
+        }
         // Only a block that mentions the protocol is worth reporting: prose
         // containing braces would otherwise turn into a bogus parse error.
         if (raw.includes(PROTOCOL) && parseFailure === null) {
@@ -766,6 +793,8 @@ export function parseAnswer(
   }
 
   if (candidates.length === 0) {
+    truncatedFailure ??= truncatedProtocolError(answer);
+    if (truncatedFailure !== null) return { kind: 'truncated', error: truncatedFailure };
     return parseFailure === null ? { kind: 'none' } : { kind: 'invalid', error: `协议块无法解析：${parseFailure}` };
   }
 
