@@ -224,6 +224,16 @@ test('没有契约时不伪造符合度，只按执行与验证判定', () => {
   }));
   assert.equal(waiting.decision, 'WAIT_USER');
   assert.match(waiting.reason, /目标契约还未确认/);
+  // 开下一轮不是「停在人这里」：已经有任务文字时，不能一边继续修复一边说
+  // 「目标契约还未确认」，否则用户会以为流程卡在目标确认上（2026-12-03 真机）。
+  const repairing = decideCycleAction(input({
+    goalStatus: undefined,
+    goalFit: null,
+    delivery: { execution: 'COMPLETED', verification: 'UNVERIFIED', goal: 'UNKNOWN' },
+    review: { needsFix: true, blockingIssues: 0, unresolved: 1 }
+  }));
+  assert.equal(repairing.decision, 'REPAIR');
+  assert.doesNotMatch(repairing.reason, /目标契约还未确认/);
 });
 
 test('预算：还能收尾就收尾，需要再开一轮才判耗尽', () => {

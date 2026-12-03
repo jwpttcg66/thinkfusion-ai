@@ -2308,9 +2308,14 @@ export class AgentOrchestrator {
     return shouldOpenRepairRound({
       previous: {
         facts: evidenceFacts(previous),
-        issues: previousReview?.type === 'review.ready' ? previousReview.issues : []
+        issues: previousReview?.type === 'review.ready' ? previousReview.issues : [],
+        verification: deliveryFromReport(previous).verification
       },
-      current: { facts: evidenceFacts(report), issues: review.issues }
+      current: {
+        facts: evidenceFacts(report),
+        issues: review.issues,
+        verification: deliveryFromReport(report).verification
+      }
     });
   }
 

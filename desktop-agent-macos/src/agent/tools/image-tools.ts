@@ -11,6 +11,8 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import type { TaskGrant } from '../../shared/contracts';
 import { resolveGrantedPath } from '../policy';
@@ -106,3 +108,80 @@ async function imageResize(
 }
 
 export const imageTools = { imageResize };
+
+export interface PreviewDownscale {
+  buffer: Buffer;
+  width: number;
+  height: number;
+  format: 'jpeg';
+  /** 原图像素尺寸；缩放前记录，展示时能说清「原图多大」。 */
+  sourceWidth: number;
+  sourceHeight: number;
+  /** 试过的缩放档位数，1 表示第一档就压到了上限以内。 */
+  attempts: number;
+}
+
+/**
+ * 把超大图片压成可交给模型的预览图（不落用户目录、不覆盖原图）。
+ *
+ * 为什么要有这一步：`fs.readImage` 原来遇到 >1.5MB 直接报错，模型于是拿不到
+ * 任何画面，只能反复重试或换工具。真机 2026-12-03 里两轮都耗在
+ * 「图片超过 1572864 bytes 上限」上。图片太大是尺寸问题，不是内容问题——
+ * 用 sips 等比缩到长边 1600 以内并转 JPEG，既保住看得见的内容，也不把
+ * base64 撑爆上下文。原图完全不改，只读预览。
+ *
+ * 仍压不进上限时才抛错；调用方据此如实报错，不拿空图冒充。
+ */
+export async function downscaleForPreview(
+  source: string,
+  options: { maxBytes: number; maxDimension?: number; quality?: number }
+): Promise<PreviewDownscale> {
+  if (process.platform !== 'darwin') {
+    throw new Error('当前系统没有 sips，无法生成图片预览');
+  }
+  const sourceSize = await dimensions(source);
+  const firstDimension = Math.max(1, Math.trunc(options.maxDimension ?? 1600));
+  const firstQuality = Math.max(1, Math.min(100, Math.trunc(options.quality ?? 70)));
+  // 逐档缩小、降低质量；绝大多数大图第一档就足够，后面几档是兜底。
+  const attempts = [
+    { max: firstDimension, quality: firstQuality },
+    { max: Math.min(firstDimension, 1280), quality: 60 },
+    { max: Math.min(firstDimension, 1024), quality: 50 },
+    { max: Math.min(firstDimension, 800), quality: 40 },
+    { max: Math.min(firstDimension, 640), quality: 35 }
+  ];
+  let lastError: Error | null = null;
+  for (const [index, attempt] of attempts.entries()) {
+    const output = path.join(os.tmpdir(), `thinkfusion-preview-${randomUUID()}.jpg`);
+    try {
+      const result = await run('/usr/bin/sips', [
+        '-s', 'format', 'jpeg',
+        '-s', 'formatOptions', String(attempt.quality),
+        '-Z', String(attempt.max),
+        source,
+        '--out', output
+      ]);
+      if (result.code !== 0) {
+        throw new Error(`缩放失败：${result.stderr.trim() || '没有输出'}`);
+      }
+      const buffer = await fs.readFile(output);
+      if (buffer.length <= options.maxBytes || index === attempts.length - 1) {
+        const scaled = await dimensions(output);
+        return {
+          buffer,
+          width: scaled.width,
+          height: scaled.height,
+          format: 'jpeg',
+          sourceWidth: sourceSize.width,
+          sourceHeight: sourceSize.height,
+          attempts: index + 1
+        };
+      }
+    } catch (error) {
+      lastError = error as Error;
+    } finally {
+      await fs.rm(output, { force: true }).catch(() => undefined);
+    }
+  }
+  throw lastError ?? new Error('图片缩放失败');
+}

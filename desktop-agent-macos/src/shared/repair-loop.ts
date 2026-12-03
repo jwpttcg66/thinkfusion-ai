@@ -21,6 +21,15 @@ export interface RepairLoopState {
   facts: readonly string[];
   /** 评审给出的待修问题。 */
   issues: readonly string[];
+  /**
+   * 这一轮的验证结论（`deliveryFromReport().verification`）。
+   *
+   * 只比事实指纹会把「又重写了一遍同一个文件」当成进展：文件内容每次不同，
+   * 哈希就不同。真机 2026-12-03 里，同一项「改了文件但没有任何成功验证」
+   * 被自动采纳进修复计划后，每轮重写 HTML 都能产生新哈希，于是连开三轮。
+   * 判定真正有没有前进，还要看验证结论变没变。
+   */
+  verification?: DeliveryState['verification'];
 }
 
 /** 会真正改变工作区的工具；只有它们才可能构成「修复有进展」。 */
@@ -248,6 +257,29 @@ export function shouldOpenRepairRound(input: {
 
   const before = new Set(previous.facts);
   const newFacts = current.facts.filter(fact => !before.has(fact)).length;
+  const known = new Set(normalizeIssues(previous.issues));
+  const newIssues = normalizeIssues(current.issues).filter(issue => !known.has(issue));
+
+  // 同一验证缺口重复：评审没有提出新问题，验证结论也一字没变（仍未通过/未验证），
+  // 只是又重写了同一批文件。重写不算修复进展——继续开轮只会重复同一件事。
+  // 只比较两边都显式给了验证结论的调用；老调用方不传时保持原来的「事实变了就开」。
+  const verificationStalled = newIssues.length === 0
+    && current.issues.length > 0
+    && previous.verification !== undefined
+    && current.verification !== undefined
+    && previous.verification === current.verification
+    && current.verification !== 'PASSED';
+  if (verificationStalled) {
+    return {
+      open: false,
+      reason:
+        `评审没有提出新问题，验证结论仍与上一轮相同（${VERIFICATION_TEXT[current.verification!]}）：` +
+        '只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止',
+      newFacts,
+      newIssues: []
+    };
+  }
+
   if (newFacts > 0) {
     return {
       open: true,
@@ -257,8 +289,6 @@ export function shouldOpenRepairRound(input: {
     };
   }
 
-  const known = new Set(normalizeIssues(previous.issues));
-  const newIssues = normalizeIssues(current.issues).filter(issue => !known.has(issue));
   if (newIssues.length > 0) {
     return {
       open: true,
@@ -277,3 +307,10 @@ export function shouldOpenRepairRound(input: {
     newIssues: []
   };
 }
+
+const VERIFICATION_TEXT: Record<NonNullable<RepairLoopState['verification']>, string> = {
+  PASSED: '已通过',
+  PARTIAL: '部分通过',
+  FAILED: '未通过',
+  UNVERIFIED: '未验证'
+};

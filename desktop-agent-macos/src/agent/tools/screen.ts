@@ -92,7 +92,15 @@ export async function captureScreen(
     const { x, y, width, height } = args.region;
     argv.push('-R', `${x},${y},${width},${height}`);
   }
-  argv.push(outPath);
+  // screencapture 不能直接写隐藏文件：路径以 `.` 开头时它仍然退出 0，但什么
+  // 也不生成（2026-12-03 真机：模型把截图写成 `.genius-preview.png`，于是
+  // 报告里多了一条假的「截屏成功但没有文件」）。先写同目录的普通临时名，
+  // 再移动到用户要求的路径，既不改变交付位置，也不受隐藏文件限制。
+  const capturePath = path.join(
+    path.dirname(outPath),
+    `tf-capture-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}.png`
+  );
+  argv.push(capturePath);
 
   const started = Date.now();
   const run = await runScreencapture(argv);
@@ -103,6 +111,22 @@ export async function captureScreen(
       ? '（可能缺少「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制，勾选 ThinkFusion 后重启应用）'
       : '';
     throw new Error(`截屏失败，退出码 ${String(run.code)}${run.stderr ? `：${run.stderr.trim()}` : ''}${hint}`);
+  }
+
+  const captureStat = await fs.stat(capturePath).catch(() => null);
+  if (!captureStat || !captureStat.isFile()) throw new Error('截屏命令返回成功，但没有生成文件');
+  if (captureStat.size === 0) {
+    await fs.rm(capturePath, { force: true }).catch(() => undefined);
+    throw new Error('截图文件是空的——通常是没有授予「屏幕录制」权限，请在系统设置里允许后重试');
+  }
+  if (capturePath !== outPath) {
+    try {
+      await fs.rename(capturePath, outPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+      await fs.copyFile(capturePath, outPath);
+      await fs.rm(capturePath, { force: true });
+    }
   }
 
   const stat = await fs.stat(outPath).catch(() => null);

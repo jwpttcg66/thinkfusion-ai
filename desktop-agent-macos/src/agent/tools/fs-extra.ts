@@ -19,6 +19,7 @@ import { constants } from 'node:fs';
 import type { TaskGrant } from '../../shared/contracts';
 import { resolveGrantedPath } from '../policy';
 import { withFileLock } from './file-lock';
+import { downscaleForPreview } from './image-tools';
 
 const MAX_EDIT_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
@@ -335,17 +336,49 @@ export const fsExtraTools = {
     if (!mime[ext]) throw new Error(`不支持的图片格式：${ext || '(无扩展名)'}`);
     const stat = await fs.lstat(target);
     if (!stat.isFile()) throw new Error('读取目标必须是普通文件');
-    if (stat.size > MAX_IMAGE_BYTES) throw new Error(`图片超过 ${MAX_IMAGE_BYTES} bytes 上限`);
-    const buffer = await fs.readFile(target);
-    const size = imageSize(buffer, ext);
+    const original = await fs.readFile(target);
+    const originalSha256 = sha256(original);
+    const originalSize = imageSize(original, ext);
+
+    // 超过上限不是「读不了」：缩一张预览图交给模型，原图一个字节都不动。
+    // 只有缩放后仍压不进上限才如实报错，不拿不完整的图冒充原图。
+    if (stat.size > MAX_IMAGE_BYTES) {
+      const preview = await downscaleForPreview(target, { maxBytes: MAX_IMAGE_BYTES });
+      if (preview.buffer.length > MAX_IMAGE_BYTES) {
+        throw new Error(
+          `图片超过 ${MAX_IMAGE_BYTES} bytes 上限，缩到 ${String(preview.width)}x${String(preview.height)} 后仍有 ` +
+          `${String(preview.buffer.length)} bytes`
+        );
+      }
+      return {
+        path: target,
+        mime: 'image/jpeg',
+        bytes: stat.size,
+        width: preview.width,
+        height: preview.height,
+        originalWidth: originalSize?.width ?? null,
+        originalHeight: originalSize?.height ?? null,
+        sha256: originalSha256,
+        base64Bytes: preview.buffer.length,
+        resized: true,
+        note:
+          `原图 ${String(stat.size)} bytes 超过上限，已按长边等比缩放为 ` +
+          `${String(preview.width)}x${String(preview.height)} JPEG 预览（原图未改动）`,
+        base64: preview.buffer.toString('base64')
+      };
+    }
+
+    const size = originalSize;
     return {
       path: target,
       mime: mime[ext],
       bytes: stat.size,
       width: size?.width ?? null,
       height: size?.height ?? null,
-      sha256: sha256(buffer),
-      base64: buffer.toString('base64')
+      sha256: originalSha256,
+      base64Bytes: original.length,
+      resized: false,
+      base64: original.toString('base64')
     };
   },
 
