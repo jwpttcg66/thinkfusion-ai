@@ -15,7 +15,8 @@ export class PlatformAccessibility implements AccessibilityProvider {
   private helperPath() {
     const candidates = [
       path.join(process.resourcesPath || '', 'ax-bridge'),
-      path.resolve(process.cwd(), 'resources/ax-bridge')
+      path.resolve(process.cwd(), 'resources/ax-bridge'),
+      path.resolve(__dirname, '../../resources/ax-bridge')
     ];
     return candidates.find(p => fs.existsSync(p));
   }
@@ -23,7 +24,11 @@ export class PlatformAccessibility implements AccessibilityProvider {
   private request<T>(command: string, maxDepth = 4): Promise<T> {
     if (process.platform !== 'darwin') return Promise.reject(new Error('Accessibility provider not implemented for this OS'));
     const helper = this.helperPath();
-    if (!helper) return Promise.reject(new Error('AX helper missing. Run: npm run build:ax:mac'));
+    if (!helper) {
+      return Promise.reject(new Error(
+        '桌面窗口/控件操作需要 AX helper；先运行 npm run build:ax:mac。截图不需要它。'
+      ));
+    }
     return new Promise((resolve, reject) => {
       const child = spawn(helper, [], { stdio: ['pipe', 'pipe', 'pipe'] });
       let stdout = ''; let stderr = '';

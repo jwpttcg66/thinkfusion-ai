@@ -24,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { autoContinueOf, continueExitText, decideRecheckClose, isContinueRoundAllowed, meansOfRound } from '../out-test/shared/task-continue.js';
+import { autoContinueOf, continueExitText, decideRecheckClose, isContinueRoundAllowed, meansOfRound, routeTaskComposer } from '../out-test/shared/task-continue.js';
 import { ContinueTaskRoundSchema, SetTaskAutoContinueSchema } from '../out-test/shared/schemas.js';
 import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 
@@ -99,6 +99,24 @@ test('只有「待确认的交付」和「停在轮次开始前」能要求再�
   // 别的状态各有出口（继续任务 / 追加并继续），正在跑的状态插一轮会两条线抢同一个工作区。
   for (const status of ['planning', 'executing', 'verifying', 'paused', 'interrupted', 'budget_exhausted', 'completed', 'failed', 'cancelled', 'blocked', 'created']) {
     assert.equal(isContinueRoundAllowed(status), false, `${status} 不该有这条出口`);
+  }
+});
+
+test('任务页主输入框按状态接到已有入口，不能静默新建任务', () => {
+  // 原来主输入框只要有活动任务也走 submitConversation：同一段工作被拆成
+  // 两个任务、两条会话。可继续的状态必须接回原任务。
+  assert.deepEqual(routeTaskComposer('report_pending'), { kind: 'continue-round' });
+  assert.deepEqual(routeTaskComposer('awaiting_next_round'), { kind: 'continue-round' });
+  for (const status of ['paused', 'interrupted', 'blocked']) {
+    assert.deepEqual(routeTaskComposer(status), { kind: 'resume-with-instruction' }, `${status} 要按人的方案接回原任务`);
+  }
+  assert.deepEqual(routeTaskComposer('awaiting_clarification'), { kind: 'answer-clarification' });
+
+  // 不能继续的状态必须明说，且提示里要写明「没有新建任务」。
+  for (const status of ['budget_exhausted', 'plan_ready', 'awaiting_approval', 'planning', 'executing', 'verifying', 'completed', 'failed', 'cancelled', 'created']) {
+    const route = routeTaskComposer(status);
+    assert.notEqual(route.kind, 'continue-round', `${status} 不能开新一轮`);
+    assert.ok(route.message.includes('没有新建任务'), `${status} 的提示要说清这次没有偷偷新建任务`);
   }
 });
 
@@ -337,6 +355,27 @@ test('渲染层与 IPC：入口、preload、IPC 三层都接上', () => {
   // 动作行按「停在哪」出，不再写死 report_pending：关掉无人值守后的落点也要有出口。
   assert.ok(app.includes('continueExitText(activeTask.status)'), '动作行的措辞没走唯一出处');
   assert.ok(app.includes('&& continueExit && ('), 'awaiting_next_round 没接上这条动作行');
+});
+
+test('渲染层：任务页主输入框先认当前任务，再走提交新会话', () => {
+  const app = read('src/renderer/src/App.tsx');
+  const submitStart = app.indexOf('async function submit()');
+  const submitEnd = app.indexOf('async function selectConversation', submitStart);
+  assert.ok(submitStart > 0 && submitEnd > submitStart, '找不到 submit() 边界');
+  const body = app.slice(submitStart, submitEnd);
+  const taskBranch = body.indexOf('const currentTaskId = activeTask?.taskId ?? activeConversation?.taskId');
+  const newConversation = body.indexOf('window.agentAPI.submitConversation');
+  assert.ok(taskBranch > 0, '主输入框没有识别当前任务');
+  assert.ok(newConversation > taskBranch, '先认当前任务，不能先走 submitConversation');
+  assert.ok(body.includes('await submitIntoTask(currentTaskId'), '识别到当前任务后必须接回原任务');
+
+  const taskStart = app.indexOf('async function submitIntoTask');
+  const taskEnd = app.indexOf('async function submit()', taskStart);
+  assert.ok(taskStart > 0 && taskEnd > taskStart, '找不到 submitIntoTask() 边界');
+  const taskBody = app.slice(taskStart, taskEnd);
+  assert.ok(taskBody.includes("route.kind === 'continue-round'"), '可继续状态要调 continueWithUserInstruction');
+  assert.ok(taskBody.includes('continueWithUserInstruction({ taskId, instruction })'), '没有接续轮 IPC');
+  assert.ok(taskBody.includes('resumeTaskWithInstruction({ taskId, instruction })'), '暂停/中断/受阻没有接恢复入口');
 });
 
 // P0-D 真机：重判定这颗按钮只重算「本轮验证」，不能替用户认定「目标已达成」。

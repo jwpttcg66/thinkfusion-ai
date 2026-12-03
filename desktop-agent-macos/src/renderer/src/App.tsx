@@ -13,7 +13,7 @@ import type {
 } from '../../shared/contracts';
 import { EMPTY_TASK_VIEW, applyTaskViewEvent, projectTaskView, verificationIsComplete, type TaskView } from '../../shared/task-view';
 import { buildConclusion } from '../../shared/task-conversation';
-import { continueExitText, isDeliveryCloseAllowed } from '../../shared/task-continue';
+import { continueExitText, isDeliveryCloseAllowed, routeTaskComposer } from '../../shared/task-continue';
 import { buildTaskStopDecision, type TaskStopOptionId } from '../../shared/task-stop';
 import { isConversationResultDisplayable, projectConversationCollaborationResult } from '../../shared/collaboration-result';
 import {
@@ -1381,6 +1381,61 @@ export default function App() {
     setFocusRequest(n => n + 1);
   }
 
+  /**
+   * 任务页里再写一句，继续的是这条任务本身。
+   *
+   * 原来主输入框只要有活动任务也走 `submitConversation`，结果是同一段工作
+   * 被拆成两个任务、两条会话。这里按任务状态接到已有入口：待确认交付开
+   * 新一轮，暂停/中断/受阻按人写的方案重新规划，澄清态直接回答。不能继续
+   * 的状态只提示、保留原话，绝不偷偷新建任务。
+   */
+  async function submitIntoTask(taskId: string, text: string, attachmentPaths: string[]) {
+    let task = activeTask?.taskId === taskId ? activeTask : await window.agentAPI.getTask(taskId);
+    if (!task) {
+      setError('任务不存在或尚未加载完成；本次输入没有提交，也没有新建任务。');
+      return;
+    }
+    const route = routeTaskComposer(task.status);
+    if (route.kind !== 'continue-round'
+      && route.kind !== 'resume-with-instruction'
+      && route.kind !== 'answer-clarification') {
+      setNotice(route.message);
+      composerRef.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    // 续轮入口没有附件读取通道；把路径作为数据附在指令后面，让原生工具
+    // 循环按路径读取，而不是假装附件已经进了模型上下文。
+    const instruction = attachmentPaths.length > 0
+      ? `${text}\n\n附件：${attachmentPaths.join('、')}`
+      : text;
+
+    setSubmitting(true);
+    setError('');
+    setNotice('');
+    setPhases({});
+    setAnswerDeltas({});
+    setDebateLive(null);
+    try {
+      if (route.kind === 'continue-round') {
+        const result = await window.agentAPI.continueWithUserInstruction({ taskId, instruction });
+        setNotice(`已在原任务开第 ${String(result.roundNumber)} 轮（没有新建任务）；门禁：${result.gate.reason}`);
+      } else if (route.kind === 'resume-with-instruction') {
+        const result = await window.agentAPI.resumeTaskWithInstruction({ taskId, instruction });
+        setNotice(`已在原任务按你的方案开第 ${String(result.roundNumber)} 轮（没有新建任务）。`);
+      } else {
+        await window.agentAPI.answerClarification({ taskId, answer: instruction });
+        setNotice('已在原任务里回答模型的提问（没有新建任务）。');
+      }
+      setPrompt('');
+      setAttachments([]);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function submit() {
     const text = prompt.trim();
     if (!text) {
@@ -1393,6 +1448,14 @@ export default function App() {
 
     // 界面只传路径：正文在发送那一刻由主进程读盘，这里不留副本。
     const attachmentPaths = attachments.map(item => item.path);
+
+    // 已经在一个任务里：这一句属于同一个任务，不能另起一个。
+    // 任务可能还没加载完，所以同时看活动任务和会话上记录的 taskId。
+    const currentTaskId = activeTask?.taskId ?? activeConversation?.taskId ?? null;
+    if (currentTaskId) {
+      await submitIntoTask(currentTaskId, text, attachmentPaths);
+      return;
+    }
 
     // An open conversation that already answered takes the message as a
     // follow-up. The page keeps its own context, so the question goes out as

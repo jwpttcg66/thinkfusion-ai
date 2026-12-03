@@ -29,6 +29,56 @@ export function isContinueRoundAllowed(status: AgentTask['status']): boolean {
 }
 
 /**
+ * 任务页主输入框按当前任务状态该怎么走。
+ *
+ * 原来错在哪：主输入框只判断「这条会话有没有 taskId」，有任务就继续往下走
+ * `submitConversation`，于是同一个任务里再写一句就凭空多出一个新任务。
+ * 任务自己的继续/恢复入口其实都在（`continueWithUserInstruction` /
+ * `resumeWithInstruction`），只是主输入框没接上。
+ *
+ * 这里只回答「该走哪条已有入口」，不新建任务、不改状态。不能继续的状态
+ * 也必须明确说出来，让界面保留原话，而不是静默开一条新任务。
+ */
+export type TaskComposerRoute =
+  | { kind: 'continue-round' }
+  | { kind: 'resume-with-instruction' }
+  | { kind: 'answer-clarification' }
+  | { kind: 'needs-plan-decision'; message: string }
+  | { kind: 'budget-exhausted'; message: string }
+  | { kind: 'busy'; message: string }
+  | { kind: 'closed'; message: string };
+
+export function routeTaskComposer(status: AgentTask['status']): TaskComposerRoute {
+  if (isContinueRoundAllowed(status)) return { kind: 'continue-round' };
+  if (status === 'paused' || status === 'interrupted' || status === 'blocked') {
+    return { kind: 'resume-with-instruction' };
+  }
+  if (status === 'awaiting_clarification') return { kind: 'answer-clarification' };
+  if (status === 'budget_exhausted') {
+    return {
+      kind: 'budget-exhausted',
+      message: '任务预算已用尽；请先在「任务 → 统计」追加轮次或模型调用，再输入下一条要求。本次输入没有提交，也没有新建任务。'
+    };
+  }
+  if (status === 'plan_ready' || status === 'awaiting_approval') {
+    return {
+      kind: 'needs-plan-decision',
+      message: '任务正在等你确认计划；请先确认或拒绝这份计划，再输入下一条要求。本次输入没有提交，也没有新建任务。'
+    };
+  }
+  if (status === 'completed' || status === 'failed' || status === 'cancelled') {
+    return {
+      kind: 'closed',
+      message: '这个任务已经结束（完成 / 失败 / 已取消）。本次输入没有提交，也没有新建任务；要继续同一件事请点「新对话」重新授权。'
+    };
+  }
+  return {
+    kind: 'busy',
+    message: '任务正在执行或准备中；等这一轮结束再输入。本次输入没有提交，也没有新建任务。'
+  };
+}
+
+/**
  * 报告已经落在用户手里、可以就地收尾的状态（M3-4 的「接受未验证并结束」出口）。
  *
  * 原来只认 `report_pending`，于是关掉无人值守停在 `awaiting_next_round` 的人反而比留着
