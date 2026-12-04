@@ -79,7 +79,7 @@ import {
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
 import { isContinueRoundAllowed, isDeliveryCloseAllowed, autoContinueOf, meansOfRound, decideRecheckClose } from '../shared/task-continue';
 import { classifyFault, stopIntent, PlanUnusableError, describeIgnoredAnnotations } from '../shared/task-fault';
-import { deliveryFromReport, evidenceFacts, repeatedCommands, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
+import { deliveryFromReport, evidenceFacts, repeatedCommands, reportGaps, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
 import {
   acceptanceEvidenceVersion,
   acceptanceSentence,
@@ -2416,12 +2416,14 @@ export class AgentOrchestrator {
       previous: {
         facts: evidenceFacts(previous),
         issues: previousReview?.type === 'review.ready' ? previousReview.issues : [],
-        verification: deliveryFromReport(previous).verification
+        verification: deliveryFromReport(previous).verification,
+        gaps: reportGaps(previous)
       },
       current: {
         facts: evidenceFacts(report),
         issues: review.issues,
-        verification: deliveryFromReport(report).verification
+        verification: deliveryFromReport(report).verification,
+        gaps: reportGaps(report)
       }
     });
   }
