@@ -2773,6 +2773,7 @@ export type AgentEvent = AgentEventBase &
         name: string;
         isError: boolean;
         output?: string;
+        workspaceChangedPaths?: string[];
       }
     | {
         type: 'cli.session';

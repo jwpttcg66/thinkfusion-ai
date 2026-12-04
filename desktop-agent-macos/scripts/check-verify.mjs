@@ -786,7 +786,7 @@ test('非 git 工作区删除文件：removedPathsBetween 能识别，验证不�
     const before = snapshotWorkspace(dir);
     fs.rmSync(path.join(dir, 'old.txt'));
     const after = snapshotWorkspace(dir);
-    assert.deepEqual(removedPathsBetween(before, after), ['old.txt']);
+    assert.deepEqual(removedPathsBetween(before, after, dir), ['old.txt']);
     const outcome = verifyExecution([
       step('fs.writeFile', 'completed', { path: 'keep.txt', sha256: 'k' }, { path: 'keep.txt', content: 'keep' }),
       step('shell.run', 'completed', { exitCode: 0, changedPaths: ['keep.txt', 'old.txt'], removedPaths: ['old.txt'] }, { command: 'rm old.txt' }),
@@ -794,6 +794,41 @@ test('非 git 工作区删除文件：removedPathsBetween 能识别，验证不�
     ]);
     assert.equal(outcome.verified, true, outcome.reasons.join('；'));
     assert.equal(outcome.checks.changedFiles.includes('old.txt'), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('非 git 快照达到上限时仍保留被遗漏但实际存在的文件', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-snapshot-limit-'));
+  try {
+    for (let index = 0; index < 4000; index += 1) {
+      fs.writeFileSync(path.join(dir, `z${String(index).padStart(4, '0')}.txt`), 'existing');
+    }
+    const before = snapshotWorkspace(dir);
+    fs.writeFileSync(path.join(dir, 'added.txt'), 'added');
+    const after = snapshotWorkspace(dir);
+    assert.deepEqual(removedPathsBetween(before, after, dir), []);
+    assert.deepEqual(changedPathsBetween(before, after, dir), ['added.txt']);
+    assert.equal(before.complete, true);
+    assert.equal(after.complete, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('快照不完整时仍能报告先前观测到的真实删除', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-snapshot-deep-'));
+  try {
+    const file = path.join(dir, 'deleted.txt');
+    fs.writeFileSync(file, 'old');
+    const before = snapshotWorkspace(dir);
+    fs.unlinkSync(file);
+    fs.mkdirSync(path.join(dir, ...Array(13).fill('deep')), { recursive: true });
+    const after = snapshotWorkspace(dir);
+    assert.equal(after.complete, false);
+    assert.deepEqual(removedPathsBetween(before, after, dir), ['deleted.txt']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
