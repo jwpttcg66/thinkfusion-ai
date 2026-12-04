@@ -97,6 +97,9 @@ export const TOOL_NAME: Record<string, string> = {
   'process.list': '列进程',
   'process.kill': '结束进程',
   'web.fetch': '抓网页',
+  // 源端执行时 CLI 自己的工具调用也走这一步：写死成 `agent.exec` 会让界面
+  // 出现「agent.exec: 已完成」，用户看不出那是 Write 还是 Read。
+  'agent.exec': 'CLI 工具',
   'web.search': '联网搜索'
 };
 
@@ -111,6 +114,15 @@ export function target(tool: string, args?: Record<string, unknown>): string {
   const pairs = (keys: string[]) => keys.map(one).filter(Boolean).join(' · ');
   if (tool === 'shell.run' || tool === 'test.run' || tool === 'code.run') {
     return pairs(['command', 'language', 'path']);
+  }
+  // CLI 源端执行：`args.tool` 是 CLI 报的真实工具名（Write/Edit/Read…），
+  // `args.cli` 是进程级那一步。两者都带上才能看出「谁在动手」。
+  if (tool === 'agent.exec') {
+    const name = one('tool');
+    const cli = one('cli');
+    return [name || (cli ? `${cli} 进程` : ''), one('file_path') || one('path')]
+      .filter(Boolean)
+      .join(' · ');
   }
   if (tool === 'code.definition' || tool === 'code.references' || tool === 'code.impact' || tool === 'code.context') {
     const path = one('path');
@@ -282,12 +294,73 @@ function milestone(
             }
           : {})
       };
-    case 'task.completed':
-      return { kind: 'milestone', key, at: event.at, text: `任务完成${event.summary ? `：${event.summary}` : ''}`, tone: 'ok' };
+    case 'task.completed':      return { kind: 'milestone', key, at: event.at, text: `任务完成${event.summary ? `：${event.summary}` : ''}`, tone: 'ok' };
     case 'task.failed':
       return { kind: 'milestone', key, at: event.at, text: `任务失败：${event.error}`, tone: 'error' };
     case 'task.cancelled':
       return { kind: 'milestone', key, at: event.at, text: '任务已取消', tone: 'warn' };
+    // CLI 源端执行：只投影真实观测到的事实。逐行 stdout 不进里程碑（会淹掉
+    // 整条对话流），由工具/退出/变更事件承担「它在做什么」。
+    case 'cli.process.start':
+      return {
+        kind: 'milestone',
+        key,
+        at: event.at,
+        text: `CLI 源端执行开始：${event.cliId}${event.version ? `@${event.version}` : ''} · ${event.permissionPreset}`,
+        tone: 'info',
+        detail: [`工作目录：${event.cwd}`, `启动：${event.argv.join(' ')}`].join('\n')
+      };
+    case 'cli.tool.call':
+      return {
+        kind: 'milestone',
+        key,
+        at: event.at,
+        text: `CLI 调用工具：${event.name}`,
+        tone: 'muted',
+        ...(event.input ? { detail: JSON.stringify(event.input, null, 2).slice(0, 4000) } : {})
+      };
+    case 'cli.tool.result':
+      return {
+        kind: 'milestone',
+        key,
+        at: event.at,
+        text: `CLI 工具返回：${event.name}${event.isError ? '（错误）' : ''}`,
+        tone: event.isError ? 'warn' : 'muted',
+        ...(event.output ? { detail: event.output.slice(0, 4000) } : {})
+      };
+    case 'cli.session':
+      return {
+        kind: 'milestone',
+        key,
+        at: event.at,
+        text: `${event.resumed ? '续跑' : '新建'} CLI 会话：${event.sessionId}`,
+        tone: 'muted'
+      };
+    case 'cli.workspace.changed':
+      return {
+        kind: 'milestone',
+        key,
+        at: event.at,
+        text: `CLI 改动 ${String(event.paths.length)} 个文件（应用快照）`,
+        tone: 'info',
+        ...(event.paths.length > 0 ? { detail: event.paths.join('\n') } : {})
+      };
+    case 'cli.process.exit': {
+      const outcome = event.cancelled
+        ? '已取消'
+        : event.timedOut
+          ? '超时终止'
+          : event.exitCode === 0
+            ? '正常退出'
+            : `退出码 ${String(event.exitCode)}`;
+      return {
+        kind: 'milestone',
+        key,
+        at: event.at,
+        text: `CLI ${outcome} · ${duration(event.durationMs)}`,
+        tone: event.exitCode === 0 && !event.timedOut && !event.cancelled ? 'ok' : 'warn'
+      };
+    }
     case 'log':
       return {
         kind: 'milestone',

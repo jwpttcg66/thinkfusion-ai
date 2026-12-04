@@ -1,6 +1,7 @@
 import type { AgentEvent, TaskGrant } from '../../shared/contracts';
 import { nativeTools } from '../../shared/native-tools';
 import type { NativeMessage } from '../../shared/tool-session';
+import type { CliNativeEvidence } from '../../shared/cli-events';
 import type { PlanningAdapter } from '../adapters/browser/page-driver';
 import { modelCallFinished, modelCallStarted, safeEmit } from '../model-call-accounting';
 import { runTool as defaultRunTool } from '../agent-manager';
@@ -33,8 +34,15 @@ export interface NativeTaskRunnerInput {
 export interface NativeTaskRunResult {
   text: string;
   results: ToolCallResult[];
-  /** CLI 是否通过私有 MCP 桥执行；Provider 路径为 false。 */
+  /** CLI 是否通过私有 MCP 桥执行；Provider 路径与源端执行为 false。 */
   usedCliBridge: boolean;
+  /**
+   * 本轮实际的执行路径。`native` = CLI 自己跑工具循环（无应用网关结果，
+   * 事实来自 `cli` 证据）；`bridge` = CLI 经私有 MCP 桥；`provider` = 模型。
+   */
+  executionPath: 'native' | 'bridge' | 'provider';
+  /** 源端执行的完整事实；只有 `executionPath === 'native'` 时才有。 */
+  cli?: CliNativeEvidence;
   history: NativeMessage[];
   sessionId?: string;
 }
@@ -80,16 +88,34 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
     }
   );
 
-  const bridge = sourceType === 'cli'
+  // 先判断走哪条路，再决定建不建桥：源端已就绪就不要先起一个用不上的
+  // MCP 代理（那会让「执行期间不回调」变成假话）。
+  const nativeReadiness = sourceType === 'cli'
+    ? input.planner.nativeExecutionReady?.(input.grant.permissionPreset) ?? {
+        ok: false,
+        reason: '这个来源没有声明源端执行能力'
+      }
+    : { ok: false, reason: '' };
+  const useNative = sourceType === 'cli' && nativeReadiness.ok;
+  if (sourceType === 'cli' && !useNative) {
+    safeEmit(input.emit, {
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      level: 'info',
+      message: `CLI 源端执行未启用（${nativeReadiness.reason ?? '未验证'}），本轮走应用执行（MCP 桥）；不会静默改用更宽权限。`
+    });
+  }
+  const bridge = sourceType === 'cli' && !useNative
     ? await startCliToolBridge({
         grant: input.grant,
         gateway,
         allowedTools: input.grant.allowedTools
       })
-    : null;
-  const history: NativeMessage[] = input.history ? [...input.history] : [];
+    : null;  const history: NativeMessage[] = input.history ? [...input.history] : [];
   let currentCall = '';
   let sessionId: string | undefined = input.sessionId;
+  let cliEvidence: CliNativeEvidence | undefined;
   const checkpoint = () => {
     input.onCheckpoint?.({
       history: [...history],
@@ -107,6 +133,11 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
       ...(input.history?.length ? { history } : {}),
       ...(sessionId ? { sessionId } : {}),
       ...(bridge ? { mcpConfig: bridge.mcpConfig } : {}),
+      roundId: input.roundId,
+      permissionPreset: input.grant.permissionPreset,
+      ...(useNative
+        ? { cliEvidence: (evidence: CliNativeEvidence) => { cliEvidence = evidence; } }
+        : {}),
       execute: async (name, args, sourceCallId, argumentError) => {
         const result = await gateway.call({
           nativeName: name,
@@ -189,6 +220,8 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
       text,
       results: [...gateway.getResults()],
       usedCliBridge: Boolean(bridge),
+      executionPath: useNative ? 'native' : bridge ? 'bridge' : 'provider',
+      ...(cliEvidence ? { cli: cliEvidence } : {}),
       history: [...history],
       ...(sessionId ? { sessionId } : {})
     };

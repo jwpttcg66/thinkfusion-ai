@@ -205,6 +205,8 @@ const api: AgentApi = {
     ipcRenderer.invoke('cli:set-enabled', input),
   getCliCapabilities: (): Promise<CliCapabilityRecordView[]> => ipcRenderer.invoke('cli:capabilities'),
   verifyCliAgent: (id: string): Promise<CliVerifyResult> => ipcRenderer.invoke('cli:verify', id),
+  verifyCliNative: (id: string): Promise<{ ok: boolean; error?: string; recorded: string[]; detail?: string }> =>
+    ipcRenderer.invoke('cli:verify-native', id),
   pickCliExecutable: (): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke('cli:pick-executable'),
   setCliSoftwareSource: (input: { id: string; command?: string; softwareSource: CliSoftwareSource }): Promise<CliAgentView[]> =>
     ipcRenderer.invoke('cli:set-software-source', input),

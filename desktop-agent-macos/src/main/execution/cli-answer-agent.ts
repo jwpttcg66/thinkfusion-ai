@@ -6,6 +6,7 @@ import { parseCliResultJson } from '../../shared/cli-result';
 import { redactSecrets } from '../../shared/redact';
 import type { ChannelStatus } from '../../shared/conversation';
 import type { CliAgentConfig, CliAgentView } from '../../shared/cli-agents';
+import type { CliNativeEvidence, CliPermissionPreset } from '../../shared/cli-events';
 import type { SubAgent, SubAgentAnswer, SubAgentIdentity, SubAgentTask } from '../agents/types';
 import { configDirArgs, prepareCliSessionConfig } from './cli-session-isolation';
 
@@ -75,6 +76,23 @@ export interface CliAnswerDeps {
     resumeSessionId?: string;
     timeoutMs?: number;
   }) => Promise<CliToolSessionOutcome>;
+  /** 源端执行是否就绪；未配置时表示该 CLI 只能走应用执行。 */
+  nativeReady?: (input: { cliId: string; preset: CliPermissionPreset }) => { ok: boolean; reason?: string };
+  /**
+   * 源端独立执行：CLI 用自己的工具跑完，执行期间不回调应用。
+   * 没有这一项表示只支持应用执行（MCP 桥）。
+   */
+  runNative?: (input: {
+    cliId: string;
+    task: string;
+    rootDir: string;
+    taskId: string;
+    roundId?: string;
+    permissionPreset: CliPermissionPreset;
+    resumeSessionId?: string;
+    timeoutMs?: number;
+    signal: AbortSignal;
+  }) => Promise<CliNativeEvidence>;
 }
 
 export interface CliToolSessionOutcome {
@@ -300,6 +318,9 @@ export function runCliToolSession(
     args.push(...config.newSessionArgs.map(arg => arg.split('{sessionId}').join(sessionId)));
   }
   const env = answerEnv(config);
+  // 用环境变量指定配置根的 CLI：任务目录覆盖用户级目录，避免插件/其他 MCP 跟进来。
+  const envKey = config.sessionIsolation?.configDirEnv;
+  if (envKey && isolatedConfigDir) env[envKey] = isolatedConfigDir;
   // MCP 代理自己的 env 已带 ELECTRON_RUN_AS_NODE；不要把它注入 CLI 本体，
   // 否则以 Electron 运行时实现的 CLI 可能被改成 Node 模式。
 
@@ -443,6 +464,27 @@ function failureOf(outcome: CliAnswerOutcome): string | null {
   return null;
 }
 
+/**
+ * 源端执行的失败判定：只看进程事实。
+ *
+ * 空正文不算失败——CLI 可能只改文件不回话，事实由 diff 与验收报告给出；
+ * 反过来，正文写得再像「完成了」也不能抵消非零退出码或超时。
+ */
+function nativeFailureOf(evidence: CliNativeEvidence): string | null {
+  if (evidence.cancelled) return '这次执行被取消了';
+  if (evidence.timedOut) return `超过 ${Math.round(CLI_ANSWER_TIMEOUT_MS / 1000)} 秒没有完成，已终止进程组`;
+  const classified = evidence.errorClassification;
+  if (classified) {
+    const detail = classified.evidence ? `（${classified.evidence}）` : '';
+    return `${classified.kind}${detail}`;
+  }
+  if (evidence.exitCode !== null && evidence.exitCode !== 0) {
+    const tail = evidence.stderrTail.trim().split('\n').filter(Boolean).slice(-2).join(' ');
+    return `退出码 ${evidence.exitCode}${tail ? `：${tail}` : ''}`;
+  }
+  return null;
+}
+
 export class CliAnswerAgent implements SubAgent {
   readonly identity: SubAgentIdentity;
   readonly id: string;
@@ -544,7 +586,7 @@ export class CliAnswerAgent implements SubAgent {
   }
 
   async runToolSession(session: import('../../shared/tool-session').ToolSession): Promise<string> {
-    if (!this.deps.runToolSession) {
+    if (!this.deps.runToolSession && !this.deps.runNative) {
       throw new Error(`${this.label} 尚未验证原生工具传输，不能用于实施；不会回退旧执行协议`);
     }
     const requestId = `${this.id}-${++this.seq}-${Date.now()}`;
@@ -554,6 +596,41 @@ export class CliAnswerAgent implements SubAgent {
     this.pending.add(requestId);
     session.modelStarted(requestId, this.id);
     try {
+      // 源端执行优先：CLI 自己跑工具循环。没有能力记录就走应用执行，
+      // 但这条路径由调用方（native-task-runner）显式选择并记日志，
+      // 不在这里静默改道。
+      const preset = session.permissionPreset;
+      const nativeReady = preset && this.deps.runNative
+        ? this.deps.nativeReady?.({ cliId: this.cliId, preset }) ?? { ok: false, reason: '没有能力记录' }
+        : { ok: false, reason: '本轮没有权限档' };
+      if (preset && nativeReady.ok && this.deps.runNative) {
+        const evidence = await this.deps.runNative({
+          cliId: this.cliId,
+          task: session.question,
+          rootDir: session.rootDir,
+          // 源端执行必须有任务身份（配置隔离与会话绑定都靠它）；
+          // 没有 taskId 时用本次请求 id 兜底，绝不落回用户级配置。
+          taskId: session.taskId ?? requestId,
+          ...(session.roundId ? { roundId: session.roundId } : {}),
+          permissionPreset: preset,
+          ...(session.sessionId ? { resumeSessionId: session.sessionId } : {}),
+          timeoutMs: CLI_ANSWER_TIMEOUT_MS,
+          signal: session.signal
+        });
+        session.cliEvidence?.(evidence);
+        const failure = nativeFailureOf(evidence);
+        if (failure) {
+          session.modelFinished(requestId, null, failure);
+          throw new Error(failure);
+        }
+        session.modelFinished(requestId, null);
+        session.output(evidence.text);
+        if (evidence.sessionId) session.saveSession(evidence.sessionId);
+        return evidence.text;
+      }
+      if (!this.deps.runToolSession) {
+        throw new Error(`${this.label} 源端执行未就绪（${nativeReady.reason ?? '未验证'}），且没有应用执行配置`);
+      }
       const outcome = await this.deps.runToolSession({
         cliId: this.cliId,
         task: session.question,
@@ -577,6 +654,15 @@ export class CliAnswerAgent implements SubAgent {
       this.pending.delete(requestId);
       session.signal.removeEventListener('abort', onAbort);
     }
+  }
+
+  /**
+   * 源端执行是否就绪。`native-task-runner` 用它在**建桥之前**决定走哪条路，
+   * 避免先起一个 MCP 桥再发现应当走源端。
+   */
+  nativeExecutionReady(preset: CliPermissionPreset): { ok: boolean; reason?: string } {
+    if (!this.deps.runNative) return { ok: false, reason: '没有配置源端执行器' };
+    return this.deps.nativeReady?.({ cliId: this.cliId, preset }) ?? { ok: false, reason: '没有能力记录' };
   }
 
   cancel(requestId: string): void {

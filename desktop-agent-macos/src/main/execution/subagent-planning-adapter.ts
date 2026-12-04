@@ -73,6 +73,14 @@ export class SubAgentPlanningAdapter implements PlanningAdapter {
     return this.agent.runToolSession(session);
   }
 
+  /** CLI 源端执行能力由真正的成员回答；没有这个方法就表示不支持。 */
+  nativeExecutionReady(preset: 'read-only' | 'workspace-write' | 'danger-full-access'): { ok: boolean; reason?: string } {
+    const agent = this.agent as {
+      nativeExecutionReady?: (value: 'read-only' | 'workspace-write' | 'danger-full-access') => { ok: boolean; reason?: string };
+    };
+    return agent.nativeExecutionReady?.(preset) ?? { ok: false, reason: '这个成员不支持源端执行' };
+  }
+
   async getStatus(): Promise<DeepSeekStatus> {
     const status = await this.agent.health();
     return {

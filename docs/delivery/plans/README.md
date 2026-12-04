@@ -14,6 +14,12 @@
   单次原生工具循环硬替换（TL-00～TL-12），删除模型生成/解析/修补整份执行协议的旧链。
   原生执行主链已有实现及固定 Qoder 真机，覆盖边界与后续缺口以 STATUS 和专项报告为准；不得把历史草稿说明当当前状态。
 
+- [active/QODER-DIRECT-DELEGATION.md](active/QODER-DIRECT-DELEGATION.md)：
+  CLI 软件源独立执行与任务委派（CLI-00～CLI-06）。CLI 自跑工具循环与原生会话、不回调
+  ThinkFusion；应用负责选源、授权、进程管理、证据与验收；工程任务与子 Agent 共用执行入口。
+  当前为 `DESIGN / PLANNED`；授权边界已裁决（应用执行逐次授权、CLI 源端执行按任务授权），
+  生产启用待隔离/取消/证据回收实测；全部计划改完才允许真机。
+
 - [active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md](active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md)：
   先关闭辩论及额外模型审核，再验单模型基本闭环，随后补齐长任务、上下文与恢复，最后逐项恢复协作。
   实施状态见 [STATUS](../STATUS.md)，第一交付仅做关闭配置与派发隔离。

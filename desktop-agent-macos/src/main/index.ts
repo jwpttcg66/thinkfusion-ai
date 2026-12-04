@@ -173,10 +173,12 @@ import {
   cliCapabilityRecords,
   configureCliAgents,
   enabledCliAgentIds,
+  cliNativeReady,
   listCliAgents,
   setCliAgentEnabled,
   setCliSoftwareSource,
-  verifyCliHeadless
+  verifyCliHeadless,
+  verifyCliNativeExecution
 } from './cli-agents';
 import {
   cancelCliAnswer,
@@ -186,6 +188,7 @@ import {
   CLI_ANSWER_TIMEOUT_MS
 } from './execution/cli-answer-agent';
 import { SubAgentPlanningAdapter } from './execution/subagent-planning-adapter';
+import { runCliNative } from './execution/cli-native-executor';
 import type { PlannerMember } from './orchestrator';
 import {
   commitTaskWorktree,
@@ -4082,6 +4085,16 @@ function registerIpc() {
     return verifyCliHeadless(raw);
   });
 
+  /**
+   * 验证源端执行：真实跑一次 CLI（写文件、取消、续跑），逐项写能力记录。
+   * 同样只在用户点击时执行，会消耗模型额度。
+   */
+  ipcMain.handle('cli:verify-native', async (event, raw: unknown) => {
+    trustedUiSender(event);
+    if (typeof raw !== 'string' || !raw.trim()) throw new Error('无效的 CLI id');
+    return verifyCliNativeExecution(raw);
+  });
+
   ipcMain.handle('cli:set-enabled', async (event, raw: unknown) => {
     trustedUiSender(event);
     const input = CliAgentToggleSchema.parse(raw);
@@ -6152,6 +6165,27 @@ app.whenReady().then(async () => {
             isolationRoot: path.join(app.getPath('userData'), 'cli-isolation'),
             ...(taskId ? { taskId } : {}),
             timeoutMs
+          });
+        },
+        // 源端执行：按真实能力记录决定能不能走；不能走时由调用方显式记日志，
+        // 这里不偷偷换成 MCP 桥。
+        nativeReady: ({ cliId, preset }) => cliNativeReady({ id: cliId, preset }),
+        runNative: async ({ cliId, task, rootDir, taskId, roundId, permissionPreset, resumeSessionId, timeoutMs, signal }) => {
+          const config = cliAnswerConfig(cliId);
+          if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
+          return runCliNative({
+            config,
+            taskId,
+            runId: taskId,
+            ...(roundId ? { roundId } : {}),
+            question: task,
+            rootDir,
+            permissionPreset,
+            ...(resumeSessionId ? { resumeSessionId } : {}),
+            ...(timeoutMs ? { timeoutMs } : {}),
+            isolationRoot: path.join(app.getPath('userData'), 'cli-isolation'),
+            signal,
+            emit: event => emit(event)
           });
         },
         cancel: requestId => cancelCliAnswer(requestId)
