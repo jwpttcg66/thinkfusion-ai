@@ -103,6 +103,24 @@ FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
 [实施任务书](plans/active/FLOW-VERIFICATION-CLOSURE.md)、
 [验收清单](verification/checklists/flow-verification-closure.md)。
 
+## 会话计划交接（2026-12-04）
+
+自动档计划交接第一阶段：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机）**。
+改动前 `main@a13be8c` 复现：同一工程会话生成 v1、修订 v2，自动档发送「按第二版开始做」
+会创建任务，但 `acceptedConversationPlan` 为空，计划版本没有交接。修复后：
+
+- 分类问句带会话计划上下文，模型只回 `plan_intent` / `plan_version`；应用按真实
+  计划核对 `planId` 与版本，核对通过才写 `planRef`，创建任务时冻结计划快照。
+- 自动档确认 v2：任务 `7ad72eda…` `completed/passed`，`acceptedConversationPlan.version=2`，
+  只产生 v2 要求的 `beta.txt`，`note.txt` 不存在；主会话显示「会话计划 v2」和交付文件。
+- 新请求：已有 v2 时发送另一件事，任务 `3ffb0053…` 不绑定旧计划，
+  `delta.txt` 为 `delta-ok`，`completed/passed`。
+- 版本已被替换、版本不存在、继续讨论均在会话中澄清/收口，不建任务、不写项目。
+- `check-routing-model` 新增 7 个用例；`typecheck` 通过，`verify` 1219/1219。
+
+报告：[自动档计划交接真机验收](verification/reports/plan-handoff-20261204/README.md)。
+边界：只验证固定 `cli:qoder`；General/Knowledge 与 FV-07 未执行；`danger-full-access` 不声称隔离。
+
 ## CLI 源端独立执行（2026-12-04）
 
 架构书 §8.2 与 ADR 0007 后续演进已随 `main@858db6d` 合入：CLI 软件源的目标路径是

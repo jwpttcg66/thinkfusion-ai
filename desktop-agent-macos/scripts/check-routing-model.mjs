@@ -64,12 +64,12 @@ test('分类器的 system 只讲三类与输出格式，不含例子堆砌', () 
   assert.match(ROUTING_SYSTEM, /execution/);
   assert.match(ROUTING_SYSTEM, /clarify/);
   assert.match(ROUTING_SYSTEM, /JSON/);
-  assert.ok(ROUTING_SYSTEM.length < 600, 'system 太长会拖慢每次判定');
+  assert.ok(ROUTING_SYSTEM.length < 900, 'system 太长会拖慢每次判定；新增计划字段后仍控制在 900 内');
 });
 
 test('解析：裸 JSON、代码块、中文 kind、大小写都能认', () => {
   assert.deepEqual(parseRoutingVerdict('{"kind":"analysis","reason":"只是看看"}'), {
-    kind: 'analysis', reason: '只是看看', readsProject: null
+    kind: 'analysis', reason: '只是看看', readsProject: null, planIntent: null, planVersion: null
   });
   assert.equal(parseRoutingVerdict('```json\n{"kind":"execution","reason":"要改文件"}\n```').kind, 'execution');
   assert.equal(parseRoutingVerdict('{"kind":"分析","reason":"只读"}').kind, 'analysis');
@@ -446,4 +446,142 @@ test('明确实施追问把当前会话计划版本交给工程任务', async ()
   assert.equal(result.taskId, 'task-1');
   assert.deepEqual(submitted[0].acceptedConversationPlan, plan);
   assert.equal(submitted[0].prompt, '按刚确认的计划开始实施');
+});
+
+// ---------------------------------------------------------------------------
+// 会话计划交接：自动档必须由模型判定「确认哪一版」或「新请求」
+// ---------------------------------------------------------------------------
+
+function planArtifact(version, status, goal = `计划 v${version}`) {
+  return {
+    planId: `plan-v${version}`,
+    version,
+    conversationId: 'conversation-plan-handoff',
+    turnId: `turn-${version}`,
+    status,
+    goal,
+    scope: '项目目录',
+    steps: [{ id: 'write', title: '写入文件', changeTargets: ['note.txt'], verification: [] }],
+    risks: [], acceptance: [], rollback: [], evidenceRefs: [],
+    createdAt: version
+  };
+}
+
+function conversationWithPlans(store, { current, history = [] }) {
+  const conversation = {
+    conversationId: 'conversation-plan-handoff',
+    title: '计划交接',
+    status: 'answered',
+    intent: 'engineering',
+    workspaceMode: 'engineering',
+    workspaceRoot: '/tmp/project',
+    permissionPreset: 'read-only',
+    executionConfig: { executionMode: 'cloud' },
+    channels: [], threads: {},
+    ...(current ? { plan: current } : {}),
+    ...(history.length > 0 ? { planHistory: history } : {})
+  };
+  store.upsertConversation(conversation);
+  return conversation;
+}
+
+test('分类结果能解析 plan_intent / plan_version，认不出时留 null', () => {
+  const verdict = parseRoutingVerdict('{"kind":"execution","read_project":true,"plan_intent":"confirm","plan_version":"2","reason":"按第二版实施"}');
+  assert.equal(verdict.planIntent, 'confirm');
+  assert.equal(verdict.planVersion, 2);
+  assert.equal(parseRoutingVerdict('{"kind":"execution","reason":"新请求"}').planIntent, null);
+  assert.equal(parseRoutingVerdict('{"kind":"execution","plan_intent":"乱写","plan_version":-1,"reason":"x"}').planIntent, null);
+  assert.equal(parseRoutingVerdict('{"kind":"execution","plan_intent":"乱写","plan_version":-1,"reason":"x"}').planVersion, null);
+});
+
+test('分类问句带出当前/历史计划版本，但不夹带整份步骤', () => {
+  const question = buildRoutingQuestion({
+    text: '按第二版开始做',
+    hasProject: true,
+    plans: {
+      current: { planId: 'plan-v2', version: 2, status: 'ready', goal: '写入 beta.txt' },
+      history: [{ version: 1, status: 'superseded', goal: '写入 alpha.txt' }]
+    }
+  });
+  assert.match(question, /用户的这句话：按第二版开始做/);
+  assert.match(question, /当前 v2（ready）：写入 beta\.txt/);
+  assert.match(question, /历史 v1（superseded）/);
+  assert.doesNotMatch(question, /changeTargets|verification/);
+});
+
+test('自动档确认 v2：模型判定 confirm，应用核对后把 v2 快照交给任务', async () => {
+  const store = fakeStore();
+  const v2 = planArtifact(2, 'ready', '写入 beta.txt');
+  const v1 = planArtifact(1, 'superseded', '写入 alpha.txt');
+  conversationWithPlans(store, { current: v2, history: [v1] });
+  let sawPlans = null;
+  const { runner, submitted } = makePlannerRunner({
+    store,
+    routeWithModel: async input => {
+      sawPlans = input.plans;
+      return { kind: 'execution', reason: '按第二版实施', readsProject: true, planIntent: 'confirm', planVersion: 2 };
+    }
+  });
+  const result = await runner.followup('conversation-plan-handoff', '按第二版开始做');
+  assert.equal(sawPlans?.current?.version, 2);
+  assert.equal(sawPlans?.history?.[0]?.version, 1);
+  assert.equal(result.taskId, 'task-1');
+  assert.deepEqual(submitted[0].acceptedConversationPlan, v2);
+  const texts = runner.messages('conversation-plan-handoff').map(message => message.text).join('\n');
+  assert.match(texts, /模型判定.*确认会话计划 v2/);
+  assert.match(texts, /会话计划 v2 已转交工程任务/);
+});
+
+test('自动档新实施请求：模型判 new，不继承旧计划', async () => {
+  const store = fakeStore();
+  const v2 = planArtifact(2, 'ready', '写入 beta.txt');
+  conversationWithPlans(store, { current: v2, history: [planArtifact(1, 'superseded')] });
+  const { runner, submitted } = makePlannerRunner({
+    store,
+    routeWithModel: async () => ({ kind: 'execution', reason: '另一件实施', readsProject: true, planIntent: 'new', planVersion: null })
+  });
+  const result = await runner.followup('conversation-plan-handoff', '再做另一件事：写 gamma.txt');
+  assert.equal(result.taskId, 'task-1');
+  assert.equal(submitted[0].acceptedConversationPlan, undefined);
+});
+
+test('引用已被替换的 v1：不建任务，明确要求确认当前版本', async () => {
+  const store = fakeStore();
+  const v2 = planArtifact(2, 'ready');
+  conversationWithPlans(store, { current: v2, history: [planArtifact(1, 'superseded')] });
+  const { runner, submitted } = makePlannerRunner({
+    store,
+    routeWithModel: async () => ({ kind: 'execution', reason: '按第一版实施', readsProject: true, planIntent: 'confirm', planVersion: 1 })
+  });
+  const result = await runner.followup('conversation-plan-handoff', '按第一版开始做');
+  assert.equal(result.taskId, undefined);
+  assert.equal(submitted.length, 0);
+  const texts = runner.messages('conversation-plan-handoff').map(message => message.text).join('\n');
+  assert.match(texts, /已被 v2 替换/);
+});
+
+test('引用不存在的版本：不建任务，指出当前可执行版本', async () => {
+  const store = fakeStore();
+  const v2 = planArtifact(2, 'ready');
+  conversationWithPlans(store, { current: v2, history: [planArtifact(1, 'superseded')] });
+  const { runner, submitted } = makePlannerRunner({
+    store,
+    routeWithModel: async () => ({ kind: 'execution', reason: '按第三版实施', readsProject: true, planIntent: 'confirm', planVersion: 3 })
+  });
+  const result = await runner.followup('conversation-plan-handoff', '按第三版开始做');
+  assert.equal(result.taskId, undefined);
+  assert.equal(submitted.length, 0);
+  assert.match(runner.messages('conversation-plan-handoff').map(m => m.text).join('\n'), /没有找到计划 v3/);
+});
+
+test('继续讨论计划：模型判 discuss，收口为分析，不建任务', async () => {
+  const store = fakeStore();
+  conversationWithPlans(store, { current: planArtifact(2, 'ready') });
+  const { runner, submitted } = makePlannerRunner({
+    store,
+    routeWithModel: async () => ({ kind: 'analysis', reason: '讨论第二版风险', readsProject: false, planIntent: 'discuss', planVersion: null })
+  });
+  const result = await runner.followup('conversation-plan-handoff', '第二版还有什么风险');
+  assert.equal(result.taskId, undefined);
+  assert.equal(submitted.length, 0);
 });

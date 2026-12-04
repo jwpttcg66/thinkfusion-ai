@@ -7,9 +7,16 @@
  * - **只判路由，不干活。** 只回标签 + 理由；模型不可用就中断。
  */
 
-import type { TaskRouting } from '../../shared/workspace';
+import type { ConversationPlanIntent, TaskRouting } from '../../shared/workspace';
 
 export type RoutingKind = 'analysis' | 'execution' | 'clarify';
+
+export interface RoutingPlanContext {
+  /** 当前可执行计划；没有生成过计划时不传。 */
+  current?: { planId: string; version: number; status: string; goal: string };
+  /** 历史计划（已被替换或失败）；只报版本与状态，不把旧计划当可执行。 */
+  history?: Array<{ version: number; status: string; goal: string }>;
+}
 
 export interface RoutingVerdict {
   kind: RoutingKind;
@@ -21,6 +28,14 @@ export interface RoutingVerdict {
    * 调用方按规则兜底，不当成 false。
    */
   readsProject: boolean | null;
+  /**
+   * 这句话与会话计划的关系。
+   *
+   * `null` = 模型没答或答了不认识的值；应用不能猜成 confirm/new。
+   */
+  planIntent: ConversationPlanIntent | null;
+  /** `confirm` 时模型指出的版本；其他情况或没答为 null。 */
+  planVersion: number | null;
 }
 
 /** 本地判定给 4 秒：本机小模型通常够用，拖太久会占住唯一的推理槽。 */
@@ -52,8 +67,11 @@ export const ROUTING_SYSTEM = [
   '—— 只有这句话指向当前工程/仓库/本机代码，或明确要求查看、定位、修改本机代码 → true；',
   '—— 通用知识、技术选型、方案比较、产品/职业建议（例如「go 适合做聊天工具吗」）→ false；',
   '—— 只问随附文件本身（有多少行、里面写了什么、按这个命令跑）→ false；附件要和工程对照才 true。',
+  '如果提供了会话计划，再判断这句话与计划的关系：',
+  'plan_intent —— confirm：明确要按某一版计划开始实施；new：提出与旧计划无关的新实施请求；discuss：继续讨论、修订或只分析计划；none：没有计划语境或无法判断。',
+  'plan_version —— confirm 时给出要执行的版本号（整数）；其他情况留空。不要猜版本，也不要把历史版本说成可执行。',
   '只输出一行 JSON，不要代码块、不要多余文字：',
-  '{"kind":"analysis|execution|clarify","read_project":true|false,"reason":"不超过20个字的中文理由"}'
+  '{"kind":"analysis|execution|clarify","read_project":true|false,"plan_intent":"confirm|new|discuss|none","plan_version":2,"reason":"不超过20个字的中文理由"}'
 ].join('\n');
 
 /** 判定时每份附件最多带多少字。判定只需要看出「这是命令清单 / 需求 / 日志」。 */
@@ -71,6 +89,7 @@ export function buildRoutingQuestion(input: {
   attachmentNames?: readonly string[];
   attachmentExcerpts?: ReadonlyArray<{ name: string; text: string }>;
   hasProject?: boolean;
+  plans?: RoutingPlanContext;
 }): string {
   const lines = [`用户的这句话：${input.text}`];
   const excerpts = (input.attachmentExcerpts ?? []).filter(item => item && item.name);
@@ -87,6 +106,17 @@ export function buildRoutingQuestion(input: {
   lines.push(
     `工程目录：${input.hasProject ? '已选择（只有这句话指向它时才需要读）' : '未选择'}`
   );
+  if (input.plans?.current || (input.plans?.history && input.plans.history.length > 0)) {
+    lines.push('会话计划：');
+    if (input.plans.current) {
+      const current = input.plans.current;
+      lines.push(`—— 当前 v${String(current.version)}（${current.status}）：${current.goal}`);
+    }
+    for (const item of input.plans.history ?? []) {
+      lines.push(`—— 历史 v${String(item.version)}（${item.status}）：${item.goal}`);
+    }
+    lines.push('用户这句话是在确认执行某一版计划做实施，还是提出新的实施请求，或只是继续讨论/修订？');
+  }
   return lines.join('\n');
 }
 
@@ -108,14 +138,22 @@ export function parseRoutingVerdict(raw: string): RoutingVerdict | null {
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const value = parsed as { kind?: unknown; reason?: unknown; read_project?: unknown };
+  const value = parsed as {
+    kind?: unknown;
+    reason?: unknown;
+    read_project?: unknown;
+    plan_intent?: unknown;
+    plan_version?: unknown;
+  };
   const kind = normalizeKind(value.kind);
   if (!kind) return null;
   const reason = typeof value.reason === 'string' ? value.reason.trim().slice(0, 60) : '';
   return {
     kind,
     reason: reason || '模型未给出理由',
-    readsProject: normalizeBoolean(value.read_project)
+    readsProject: normalizeBoolean(value.read_project),
+    planIntent: normalizePlanIntent(value.plan_intent),
+    planVersion: normalizePlanVersion(value.plan_version)
   };
 }
 
@@ -131,6 +169,23 @@ function normalizeBoolean(value: unknown): boolean | null {
   if (['true', 'yes', 'y', '1', '是', '需要'].includes(text)) return true;
   if (['false', 'no', 'n', '0', '否', '不需要'].includes(text)) return false;
   return null;
+}
+
+/** 模型偶尔会写中文或大小写变体，这里收敛成固定值。不认识的返回 null。 */
+function normalizePlanIntent(value: unknown): ConversationPlanIntent | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim().toLowerCase();
+  if (['confirm', 'confirmed', 'execute', 'run', '确认', '执行'].includes(text)) return 'confirm';
+  if (['new', 'restart', 'another', '新', '新请求', '另起'].includes(text)) return 'new';
+  if (['discuss', 'revise', 'analysis', '讨论', '修订', '分析'].includes(text)) return 'discuss';
+  if (['none', 'na', '无', '没有'].includes(text)) return 'none';
+  return null;
+}
+
+function normalizePlanVersion(value: unknown): number | null {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : NaN;
+  if (!Number.isInteger(number) || number <= 0) return null;
+  return number;
 }
 
 /** 模型偶尔会写中文或大小写变体，这里收敛成三个固定值。 */
@@ -154,6 +209,10 @@ export function applyRoutingVerdict(rule: TaskRouting, verdict: RoutingVerdict):
   // 模型没答 read_project 时留空，交给 `needsProjectEvidence()` 按规则兜底；
   // 写成 false 会把工程证据整段省掉，那是最危险的方向。
   const readsProject = verdict.readsProject ?? undefined;
+  const planFields = {
+    ...(verdict.planIntent === null ? {} : { planIntent: verdict.planIntent }),
+    ...(verdict.planVersion === null ? {} : { planVersion: verdict.planVersion })
+  };
   if (verdict.kind === 'clarify') {
     return {
       ...rule,
@@ -164,7 +223,8 @@ export function applyRoutingVerdict(rule: TaskRouting, verdict: RoutingVerdict):
       signals: [],
       stages: undefined,
       needsClarification: true,
-      ...(readsProject === undefined ? {} : { readsProject })
+      ...(readsProject === undefined ? {} : { readsProject }),
+      ...planFields
     };
   }
   return {
@@ -176,6 +236,7 @@ export function applyRoutingVerdict(rule: TaskRouting, verdict: RoutingVerdict):
     signals: [],
     // 模型判成实施时，「先分析再修改」的两阶段记录仍然有效。
     needsClarification: undefined,
-    ...(readsProject === undefined ? {} : { readsProject })
+    ...(readsProject === undefined ? {} : { readsProject }),
+    ...planFields
   };
 }
