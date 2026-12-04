@@ -62,15 +62,27 @@ interface ExitEcho { label: string | null; index: number }
  * 管道里 `npm test | tee log` 之后外壳退出码是 tee 的 0，真实测试结果只在
  * `PIPESTATUS` 里；模型再用 echo 回显它，和 `$?` 是同一类遮蔽。
  */
-const EXIT_MARKER = /\$(?:\?|\{?PIPESTATUS(?:\[[^\]]+\])?\}?|\{?pipestatus(?:\[[^\]]+\])?\}?)/;
+const EXIT_MARKER = /\$(?:\?|\{\?\}|\{?PIPESTATUS(?:\[[^\]]+\])?\}?|\{?pipestatus(?:\[[^\]]+\])?\}?)/;
 
 /**
- * 命令里所有回显退出码的 echo/printf。
+ * 测试/构建命令是否被管道或后续命令接走。
  *
- * 不再只认「最后一句」：`npm test > log 2>&1; echo "exit=$?"; wc -c log`
- * 把回显夹在中间，外壳退出码仍会被后面的命令冲成 0。只要出现过回显，
- * 就必须读回真实值；读不到就不能按外壳 0 判通过。
+ * `npm test > log 2>&1` 的重定向不改变退出码，可以信外壳；但
+ * `npm test | tee log` 或 `npm test; wc` 之后，外壳退出码属于 tee/wc，
+ * 没有可见真实值时不能按 0 判通过。
  */
+function testCommandIsChained(command: string): boolean {
+  // 只把 `;`、`|`、`||` 当作「外壳退出码不再属于测试」的分隔：
+  // `javac && java` / `npm test && echo ok` 会短路传播失败，外壳退出码仍可信。
+  const segments = stripQuoted(command).split(/;|\|\|?/).map(item => item.trim()).filter(Boolean);
+  let lastTest = -1;
+  for (const [index, segment] of segments.entries()) {
+    if (SHELL_TEST.test(segment) || SHELL_BUILD.test(segment) || SHELL_MAKE.test(segment)) lastTest = index;
+  }
+  return lastTest >= 0 && lastTest < segments.length - 1;
+}
+
+/** 命令里所有回显退出码的 echo/printf（不再只认最后一句）。 */
 function exitEchoes(command: string): ExitEcho[] {
   const found: ExitEcho[] = [];
   const echo = /(?:;|&&|\|\|)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))/g;
@@ -94,11 +106,12 @@ function exitEchoes(command: string): ExitEcho[] {
     found.push({ label, index: match.index ?? 0 });
   }
   return found.sort((a, b) => a.index - b.index);
-}/**
+}
+/**
  * 命令末尾用 `echo "EXIT=$?"` 回显真实退出码时，外壳自己的退出码是 echo 的 0，
  * 不能拿它当命令通过。这里从输出里读回被回显的值：
  * - `undefined`：没有这种外壳，按原退出码；
- * - `null`：检测到回显但读不到值，真实结果不可信；
+ * - `null`：检测到回显但读不到值，或测试命令被管道/后续命令接走，真实结果不可信；
  * - 数字：以这个值为准（0 才算通过）。
  */
 export function maskedExitCode(
@@ -108,7 +121,10 @@ export function maskedExitCode(
 ): number | null | undefined {
   if (!command) return undefined;
   const echoes = exitEchoes(command);
-  if (echoes.length === 0) return undefined;
+  if (echoes.length === 0) {
+    // 没有可见退出码，但测试/构建后面还接了管道或别的命令：外壳 0 不是它的结果。
+    return testCommandIsChained(command) ? null : undefined;
+  }
   const text = `${textOf(stdout)}\n${textOf(stderr)}`;
   let value: number | null = null;
   let read = false;

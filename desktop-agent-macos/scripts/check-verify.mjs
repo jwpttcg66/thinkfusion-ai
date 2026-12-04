@@ -678,3 +678,24 @@ test('管道后回显 PIPESTATUS：读回真实测试退出码，不按 tee/echo
   // 真实值没出现在输出里时按未验证处理，不退回外壳 0。
   assert.equal(maskedExitCode(command, '', ''), null);
 });
+
+test('${?} 与 $? 等价：回显真实退出码仍按失败处理', () => {
+  const command = 'npm test 2>&1; echo "---EXIT:${?}---"';
+  assert.equal(maskedExitCode(command, '---EXIT:1---', ''), 1);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: '---EXIT:1---' }, { command })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+});
+
+test('测试接进管道但没有可见退出码：不信任外壳 0；纯重定向仍信外壳退出码', () => {
+  assert.equal(maskedExitCode('npm test | tee /tmp/log', '', ''), null);
+  assert.equal(maskedExitCode('npm test; wc -l /tmp/log', '', ''), null);
+  assert.equal(maskedExitCode('npm test > /tmp/log 2>&1', '', ''), undefined);
+  const piped = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'npm test | tee /tmp/log' })
+  ]);
+  assert.equal(piped.checks.tests.status, 'failed');
+});
