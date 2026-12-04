@@ -22,4 +22,6 @@
 | 0018 | [只读流程观察入口](0018-flow-observation.md) | Accepted / IMPLEMENTED |
 | 0019 | [单次工具循环硬替换模型执行协议](0019-native-tool-loop-hard-replacement.md) | Accepted / DESIGN（实现未完成，无旧链 fallback） |
 
+| 0020 | [分离执行结束、验收通过与接受风险](0020-flow-verification-closure.md) | Proposed（流程验证收口设计，未声明实施） |
+
 更早的 Gate 0 材料见 git 提交历史。

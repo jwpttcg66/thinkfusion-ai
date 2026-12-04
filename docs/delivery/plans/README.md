@@ -7,9 +7,12 @@
 
 仍有未闭合项、会继续推进的计划：
 
+- [active/FLOW-VERIFICATION-CLOSURE.md](active/FLOW-VERIFICATION-CLOSURE.md)：
+  流程验证与验收收口（FV-00～07）：先统一证据和收尾语义，再修复/停止、UI、恢复与固定单源真机矩阵；本文为规划。
+
 - [active/TOOL-LOOP-HARD-REPLACEMENT.md](active/TOOL-LOOP-HARD-REPLACEMENT.md)：
   单次原生工具循环硬替换（TL-00～TL-12），删除模型生成/解析/修补整份执行协议的旧链。
-  当前先交付架构与计划；原型代码已封存，运行代码尚未替换。
+  原生执行主链已有实现及固定 Qoder 真机，覆盖边界与后续缺口以 STATUS 和专项报告为准；不得把历史草稿说明当当前状态。
 
 - [active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md](active/V4-SINGLE-MODEL-EXECUTION-TASK-BOOK.md)：
   先关闭辩论及额外模型审核，再验单模型基本闭环，随后补齐长任务、上下文与恢复，最后逐项恢复协作。
