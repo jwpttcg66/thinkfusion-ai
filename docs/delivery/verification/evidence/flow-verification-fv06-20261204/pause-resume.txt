@@ -1,0 +1,31 @@
+
+> thinkfusion-ai@0.3.0 build:agent
+> tsc -p tsconfig.agent.json
+
+
+> thinkfusion-ai@0.3.0 build:test
+> tsc -p tsconfig.test.json && node --test scripts/check-tool-loop-guard.mjs
+
+✔ Runtime 不再接受整份计划执行 IPC (1.408583ms)
+✔ 旧提示模板与正文解析器不能回到 protocol 模块 (0.271375ms)
+✔ orchestrator 不再保留整份计划执行方法 (0.858958ms)
+✔ 原生执行链不解析正文协议 (0.324292ms)
+✔ 裁判与完整性复核不再二次要求模型重写 JSON (0.439916ms)
+✔ 生产源码不再声明 json_protocol 工具调用模式 (0.254625ms)
+✔ 构建产物里也不残留旧入口 (0.410208ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 105.794083
+FAIL v15-round1-stopped — completed/passed
+FAIL v15-round1-test-failed — []
+FAIL v15-old-removed — 第一轮状态 completed，无法继续
+OK   v12-pause-reached — paused
+OK   v12-pause-checkpoint — ["context.checkpoint.paused"]
+OK   v12-resume-same-task — completed
+OK   v12-resume-no-switch-source — cli:qoder
+证据：/Users/yalla/data/localLab/thinkfusion-ai-fv-closure/docs/delivery/verification/evidence/flow-verification-fv06-20261204/result-v15-pause.json

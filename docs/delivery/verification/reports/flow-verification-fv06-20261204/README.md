@@ -46,7 +46,7 @@
 | V09 | 完全权限失败后用户接受风险 | PASS | `422ffe64-…` / `result-rerun.json` | 点击“接受未验证并结束”后 `completed`，`acceptance=risk_accepted`，`check:tests=failed` 原样保留，`riskAcceptance.acceptedBy=user` |
 | V10 | 通过后改相关文件 | PASS | `c91e831c-a6e3-4be3-88ce-26f74ae35288` / `result-rerun.json` | 测试在最后一次源码修改之前，`tests.stale=true`、状态 `report_pending`，未自动通过 |
 | V11 | 截图作为必要产物 | PASS | `14073d1e-3659-430f-accd-c84e8421074b` / `result-rerun.json` | 真实调用 `computer.screenshot`，`shot.png` 存在；截图工具已纳入“明确要求截图”的必需工具 |
-| V12 | 暂停/恢复、取消 | PASS | 取消 `8acd4a18-…` / `result.json`；暂停恢复 `47dd6b38-…` / `pause-resume.log` | 取消后 `cancelled`，迟到写入不存在，取消后无新工具；暂停落到 `paused` 且有 `context.checkpoint.paused`，恢复回到同一任务并完成 |
+| V12 | 暂停/恢复、取消 | PASS | 取消 `8acd4a18-…` / `result.json`；暂停恢复 `47dd6b38-…` / `pause-resume.txt` | 取消后 `cancelled`，迟到写入不存在，取消后无新工具；暂停落到 `paused` 且有 `context.checkpoint.paused`，恢复回到同一任务并完成 |
 | V13 | 写完后重启 | PASS | `aada1945-…` / `result-rerun.json` | 重启后同一 taskId 仍为 `completed`，`acceptance=passed`，交付路径可回查 |
 | V14 | 历史、流式、刷新、终态 | PASS | `result-rerun.json`、`01-main-conclusion.png` | 终态无“思考中 · 已写”；结论“验收通过”、目标物 `src/greet.js` 可见；流程观察显示同一份“交付结论/验收通过/当前目标物”；刷新后结论与目标物仍在 |
 | V15 | 多轮交付与删除 | PASS | `7f81a120-1db4-4401-b852-ebee45463280` / `result-v15-pause.json` | 第一轮停在 `report_pending`，第二轮删除 `old.txt`；`keep.txt` 保留，`old.txt` 不在当前目标物，结论事实有“删除 1 个文件（不计入当前目标物）” |
