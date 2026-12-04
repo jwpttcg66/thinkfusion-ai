@@ -33,6 +33,8 @@ import {
 } from '../out-test/main/cli-capabilities.js';
 import { runNativeTask } from '../out-test/main/execution/native-task-runner.js';
 import { cliEvidenceSteps } from '../out-test/main/execution/cli-evidence.js';
+import { configureTaskWorktrees, ensureTaskWorktree } from '../out-test/main/task-worktree.js';
+import { deniedFor } from '../out-test/main/cli-agents.js';
 import { cancelCliDelegations, runCliDelegation } from '../out-test/main/execution/cli-delegation.js';
 import { compareNativeCheckpoint } from '../out-test/shared/cli-checkpoint.js';
 import { verifyExecution } from '../out-test/agent/verification.js';
@@ -240,17 +242,9 @@ test('能力记录按权限档绑定，workspace-write 不能给 read-only 当�
   );
 });
 
-test('只有执行记录、没有该档隔离记录时拒绝启动', () => {
+test('旧 CLI 权限探针的隔离记录不能开放受限档', () => {
   const config = configOf({ command: '/bin/echo' });
-  const userData = tempDir('tf-native-userdata-');
-  configureCliCapabilities({ userDataDir: userData, defaults: [config] });
-  recordNativeCapability({
-    config,
-    capability: 'native-execution',
-    preset: 'workspace-write',
-    version: config.version,
-    note: 'test'
-  });
+  prepareCapabilities(config);
   assert.throws(
     () => prepareCliNativeArgs(config, {
       taskId: 't',
@@ -291,7 +285,7 @@ test('工作目录必须是绝对路径', () => {
 test('源端执行产生真实事件、正文与 diff，工具结果缺失时不补造', async () => {
   const command = makeFakeCli();
   const config = configOf({ command });
-  prepareCapabilities(config);
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
   const root = gitRepo();
   const events = [];
   const first = await runCliNative({
@@ -300,7 +294,7 @@ test('源端执行产生真实事件、正文与 diff，工具结果缺失时不
     runId: 'run-1',
     question: 'write a.txt',
     rootDir: root,
-    permissionPreset: 'workspace-write',
+    permissionPreset: 'danger-full-access',
     timeoutMs: 20000,
     emit: event => events.push(event)
   });
@@ -324,7 +318,7 @@ test('源端执行产生真实事件、正文与 diff，工具结果缺失时不
     runId: 'run-2',
     question: 'two-tools',
     rootDir: root,
-    permissionPreset: 'workspace-write',
+    permissionPreset: 'danger-full-access',
     timeoutMs: 20000
   });
   const t2 = second.toolCalls.find(call => call.id === 't2');
@@ -335,7 +329,7 @@ test('源端执行产生真实事件、正文与 diff，工具结果缺失时不
 test('同一工作目录不允许并发源端执行', async () => {
   const command = makeFakeCli();
   const config = configOf({ command });
-  prepareCapabilities(config);
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
   const root = gitRepo();
   const running = runCliNative({
     config,
@@ -344,7 +338,7 @@ test('同一工作目录不允许并发源端执行', async () => {
     attemptId: 'busy-attempt',
     question: 'sleep here',
     rootDir: root,
-    permissionPreset: 'workspace-write',
+    permissionPreset: 'danger-full-access',
     timeoutMs: 30000
   });
   await new Promise(resolve => setTimeout(resolve, 300));
@@ -356,7 +350,7 @@ test('同一工作目录不允许并发源端执行', async () => {
       runId: 'run-b',
       question: 'write a.txt',
       rootDir: root,
-      permissionPreset: 'workspace-write',
+      permissionPreset: 'danger-full-access',
       timeoutMs: 5000
     }),
     /拒绝并发写入/
@@ -371,7 +365,7 @@ test('同一工作目录不允许并发源端执行', async () => {
 test('取消回收进程组，结果标记为取消', async () => {
   const command = makeFakeCli();
   const config = configOf({ command });
-  prepareCapabilities(config);
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
   const root = gitRepo();
   const controller = new AbortController();
   const started = Date.now();
@@ -382,7 +376,7 @@ test('取消回收进程组，结果标记为取消', async () => {
     runId: 'run-cancel',
     question: 'sleep here',
     rootDir: root,
-    permissionPreset: 'workspace-write',
+    permissionPreset: 'danger-full-access',
     timeoutMs: 60000,
     signal: controller.signal
   });
@@ -394,7 +388,7 @@ test('取消回收进程组，结果标记为取消', async () => {
 test('超时按进程事实记录，不算完成', async () => {
   const command = makeFakeCli();
   const config = configOf({ command });
-  prepareCapabilities(config);
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
   const root = gitRepo();
   const evidence = await runCliNative({
     config,
@@ -402,7 +396,7 @@ test('超时按进程事实记录，不算完成', async () => {
     runId: 'run-timeout',
     question: 'sleep here',
     rootDir: root,
-    permissionPreset: 'workspace-write',
+    permissionPreset: 'danger-full-access',
     timeoutMs: 1200
   });
   assert.equal(evidence.timedOut, true);
@@ -416,7 +410,7 @@ test('取消未知 attempt 返回 false，不假装成功', () => {
 test('源端路径不建 MCP 桥，usedCliBridge 为 false', async () => {
   const command = makeFakeCli();
   const config = configOf({ command });
-  prepareCapabilities(config);
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
   const root = gitRepo();
   const planner = {
     siteLabel: 'Fake CLI',
@@ -451,7 +445,7 @@ test('源端路径不建 MCP 桥，usedCliBridge 为 false', async () => {
     rootDir: root,
     grant: {
       taskId: 'task-native',
-      permissionPreset: 'workspace-write',
+      permissionPreset: 'danger-full-access',
       approvalPolicy: 'off',
       rootDir: root,
       allowedTools: ['fs.writeFile'],
@@ -570,6 +564,7 @@ test('父任务取消传播到子任务进程', async () => {
     instruction: '改 a.ts',
     cliId: 'fake',
     permissionPreset: 'workspace-write',
+    permissionCeiling: 'danger-full-access',
     rootDir: os.tmpdir(),
     emit: () => undefined,
     run: async () => {
@@ -599,6 +594,7 @@ test('子任务结果由父任务验收，自报完成不算通过', async () =>
     instruction: '修改 a.ts 的解析逻辑',
     cliId: 'fake',
     permissionPreset: 'workspace-write',
+    permissionCeiling: 'danger-full-access',
     rootDir: os.tmpdir(),
     emit: event => events.push(event),
     run: async args => {
@@ -657,6 +653,9 @@ test('子任务委派有产品入口，且走同一个执行器', () => {
   const dialog = readSource('src/renderer/src/components/engineering/CliDelegationDialog.tsx');
   const delegation = readSource('src/main/execution/cli-delegation.ts');
   assert.match(main, /task:delegate-cli/);
+  assert.match(main, /ensureTaskWorktree\(\{ rootDir: args.rootDir, taskId: args.taskId \}\)/);
+  assert.match(main, /rootDir: worktree.dir/);
+  assert.match(delegation, /workspaceDir: evidence.cwd/);
   assert.match(preload, /task:delegate-cli/);
   assert.match(bar, /CliDelegationLauncher/);
   assert.match(dialog, /delegateCliSubtask/);
@@ -893,4 +892,39 @@ test('工具调用里的绝对路径折回仓库相对路径，同一处改动�
   }));
   const write = steps.find(step => step.stepId === 'cli-tool-call-write');
   assert.deepEqual(write.result.changedPaths, ['hello.js']);
+});
+
+test('越界探针必须由命中目标的同一次调用返回权限拒绝', () => {
+  const attempted = { input: { file_path: '/outside/probe' } };
+  const denied = { isError: true, output: 'permission denied' };
+  assert.equal(deniedFor({ toolCalls: [attempted, denied] }, '/outside/probe'), false);
+  assert.equal(deniedFor({ toolCalls: [{ ...attempted, ...denied }] }, '/outside/probe'), true);
+});
+
+test('子任务写入独立 Git 工作树，结果指向实际执行目录', async () => {
+  const parent = gitRepo();
+  configureTaskWorktrees({ root: tempDir('tf-cli-child-worktrees-') });
+  const relativePath = 'delegated-output.txt';
+  const view = await runCliDelegation({
+    parentTaskId: 'parent-worktree',
+    instruction: '写出委派任务产物',
+    cliId: 'qoder',
+    permissionPreset: 'danger-full-access',
+    permissionCeiling: 'danger-full-access',
+    rootDir: parent,
+    emit: () => {},
+    run: async args => {
+      const worktree = await ensureTaskWorktree({ rootDir: args.rootDir, taskId: args.taskId });
+      fs.writeFileSync(path.join(worktree.dir, relativePath), 'child only');
+      return cliEvidenceFixture({
+        cwd: worktree.dir,
+        changedPaths: [relativePath],
+        toolCalls: []
+      });
+    }
+  });
+  assert.notEqual(view.workspaceDir, parent);
+  assert.equal(fs.existsSync(path.join(parent, relativePath)), false);
+  assert.equal(fs.readFileSync(path.join(view.workspaceDir, relativePath), 'utf8'), 'child only');
+  assert.deepEqual(view.changedPaths, [relativePath]);
 });

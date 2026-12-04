@@ -248,14 +248,11 @@ FV-02 的「检查证据必须晚于最后一次相关修改」把整轮 diff（
 
 复核指出三点，均已落地并有守卫或真机记录：
 
-1. **隔离按权限档验证。** 能力记录增加 `preset` 维度，指纹把它折进去；探针逐档验证
-   「允许的动作生效 + 工作区外写入被拒」，且只有「有指向该路径的工具调用 + 拒绝结果 +
-   探针文件不存在」才写 `isolation`。本机 macOS 26 的 `sandbox-exec` 被系统拒绝
-   （`sandbox_apply: Operation not permitted`），边界机制记 `cli-permission-mode`，不宣称沙箱。
-   真机：`workspace-write` 区内写入 allowed、区外 refused；`danger-full-access` 按用户裁决
-   可直接运行，界面与事件明示「无文件系统边界、可访问工作区外资源」。证据见
-   [qoder-SUMMARY](../../verification/evidence/cli-native-execution-20261204/qoder-SUMMARY.md)
-   的「逐权限档隔离结论」。
+1. **隔离按权限档验证。** 受限档源端执行需要生产启动器实际施加宿主隔离。历史
+   CLI 权限模式探针仅作为行为证据。越界写入的拒绝必须来自命中该目标的同一次工具调用。
+   Codex 工作区沙箱内的最小 `sandbox-exec` 探针被拒，同机在该环境外的最小探针通过。
+   当前启动器尚未施加宿主隔离，受限档继续走应用执行；已绑定源端模式的受限任务进入中断。
+   `danger-full-access` 按用户裁决继续直接运行，界面与事件明示工作区外资源可访问。
 2. **执行模式随会话锁定。** `AgentTask.nativeExecutionMode` 第一轮确定后沿用；源端能力失效时抛
    `ExecutionModeLockedError` 进 `interrupted`，不改走 MCP 桥。检查点增加
    `cliId / mode / cwd / permissionPreset / version / fingerprint`，恢复前逐项核对，

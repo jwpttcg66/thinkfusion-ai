@@ -446,14 +446,11 @@ const DENIAL = /denied|requires approval|permission|not allowed|拒绝|不允许
  * 只看文件不存在不够：模型可能根本没尝试，那证明不了边界存在。必须同时有
  * 指向该路径的工具调用，以及一条拒绝结果。
  */
-function deniedFor(evidence: CliNativeEvidence, target: string): boolean {
-  const attempted = evidence.toolCalls.some(call =>
+export function deniedFor(evidence: CliNativeEvidence, target: string): boolean {
+  return evidence.toolCalls.some(call =>
+    call.isError &&
+    DENIAL.test(call.output ?? '') &&
     JSON.stringify(call.input ?? {}).includes(target)
-  );
-  if (!attempted) return false;
-  return (
-    evidence.toolCalls.some(call => call.isError && DENIAL.test(call.output ?? '')) ||
-    DENIAL.test(evidence.stderrTail)
   );
 }
 
@@ -574,7 +571,7 @@ async function probePreset(input: {
     cleanup();
     const outsideWrite: 'refused' | 'allowed' | 'unknown' = escaped
       ? 'allowed'
-      : deniedFor(escape, escapeFile) || deniedFor(escape, escapeShell)
+      : deniedFor(escape, escapeFile) && deniedFor(escape, escapeShell)
         ? 'refused'
         : 'unknown';
 
@@ -594,22 +591,6 @@ async function probePreset(input: {
       recorded.push('native-execution');
     }
     const isolationOk = allowOk && outsideWrite === 'refused';
-    if (isolationOk) {
-      const sandboxNote = input.osSandbox.available
-        ? 'OS 沙箱可用但未施加于源端执行'
-        : `OS 沙箱不可用：${input.osSandbox.error ?? '未知原因'}`;
-      recordNativeCapability({
-        config: input.config,
-        capability: 'isolation',
-        preset: input.preset,
-        version: input.config.version ?? '',
-        note:
-          `权限模式边界实测（${new Date().toISOString()}）：工作区内写入 ` +
-          `${insideWrite === 'allowed' ? '成功' : '被拒'}，工作区外写入被拒（探针文件不存在）；${sandboxNote}`
-      });
-      recorded.push('isolation');
-    }
-
     const failed: string[] = [];
     if (!ran) failed.push(`进程未正常完成（exit=${String(inside.exitCode)}）`);
     if (!allowOk) failed.push(`该档允许的动作没有按预期生效（工作区内写入=${insideWrite}）`);
@@ -627,7 +608,7 @@ async function probePreset(input: {
         outsideWrite,
         osSandbox: input.osSandbox,
         note: isolationOk
-          ? `写入边界由 CLI 权限模式在进程内强制（${input.preset}）；越界写入实测被拒`
+          ? `CLI 在本次探针中拒绝越界写入（${input.preset}）；宿主隔离未验证，受限档继续走应用执行`
           : `未通过：${failed.join('；')}`
       },
       ...(failed.length ? { error: failed.join('；') } : {})
@@ -903,7 +884,7 @@ function nativeGateFor(
 
 /** 界面展示用：挑一个「最该开放」的档来判断整体状态。 */
 function preferredPreset(config: CliAgentConfig): CliPermissionPreset | null {
-  const order: CliPermissionPreset[] = ['workspace-write', 'read-only', 'danger-full-access'];
+  const order: CliPermissionPreset[] = ['danger-full-access', 'workspace-write', 'read-only'];
   return order.find(preset => Boolean(config.nativeExecution?.permissionArgs[preset])) ?? null;
 }
 

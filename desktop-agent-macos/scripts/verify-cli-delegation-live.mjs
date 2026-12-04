@@ -88,6 +88,7 @@ const view = await runCliDelegation({
     '最后把这次改动写进 result.md。只改必要的代码。',
   cliId,
   permissionPreset: 'danger-full-access',
+  permissionCeiling: 'danger-full-access',
   rootDir: root,
   timeoutMs: 300_000,
   emit: event => events.push(event),
