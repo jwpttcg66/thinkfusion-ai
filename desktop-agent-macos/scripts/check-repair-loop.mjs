@@ -403,6 +403,30 @@ test('同一条失败命令换壳（2>&1 / 末尾 echo 退出码）不算新证�
   assert.equal(gate.open, false);
 });
 
+test('printf 回显退出码的包装同样不算换了做法', () => {
+  const base = report({
+    results: [
+      { stepId: 's1', tool: 'shell.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 1, stdout: '> test', stderr: '' } }
+    ],
+    verification: undefined
+  });
+  const wrapped = report({
+    roundId: 'round-2',
+    results: [
+      {
+        stepId: 's2',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: `npm test 2>&1; printf '\\n__EXIT__=%s\\n' "$?"` },
+        result: { exitCode: 0, stdout: '> test\n__EXIT__=1\n', stderr: '' }
+      }
+    ],
+    verification: undefined
+  });
+  assert.deepEqual(evidenceFacts(wrapped), evidenceFacts(base));
+  assert.deepEqual(commandOutcomes(wrapped), ['npm test#1']);
+});
+
 test('只是失败输出变了、结论没变，不算修复有进展', () => {
   const next = report({
     roundId: 'round-2',
