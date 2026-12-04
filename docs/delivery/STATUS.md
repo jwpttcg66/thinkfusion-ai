@@ -45,6 +45,78 @@ FV-01～FV-07：**PLANNED，未在本任务实施**。复用现有执行环，�
 [实施任务书](plans/active/FLOW-VERIFICATION-CLOSURE.md)、
 [验收清单](verification/checklists/flow-verification-closure.md)。
 
+## CLI 源端独立执行（2026-12-04）
+
+架构书 §8.2 与 ADR 0007 后续演进已随 `main@858db6d` 合入：CLI 软件源的目标路径是
+**源端独立执行**——CLI 自跑工具循环、维护原生会话，执行期间不回调 ThinkFusion；
+应用负责选源、授权、进程管理、证据收集与验收；工程任务和子 Agent 共用同一执行入口。
+
+授权边界已裁决（方案 A）：**应用执行继续逐次授权；CLI 源端执行按任务授权**，
+但必须具备可验证的宿主隔离、取消与证据回收；已写入 `AGENTS.md` §6.3、强制标准 §4、架构书 §8.2。
+
+### 已实现并验证
+
+| 工作包 | 状态 | 事实 |
+| --- | --- | --- |
+| CLI-00 文档与授权 | `DONE` | ADR 0021、计划书、索引、STATUS、§6.3、强制标准、架构书表述一致 |
+| CLI-01 契约/能力/守卫 | `IMPLEMENTED / TESTED` | 能力维度扩为 `text-answer`/`native-execution`/`session-resume`/`cancel`/`events`，指纹覆盖启动参数、事件格式、各权限档参数、配置根；`scripts/check-cli-native-execution.mjs` 17 项进 `verify` |
+| CLI-02 Qoder 源端执行 | `IMPLEMENTED / TESTED / LIVE_TESTED` | 共用执行器 `execution/cli-native-executor.ts`：进程组、超时、取消、事件归一化、工作区快照、并发写拒绝；`native-task-runner` 先问能力再决定建不建桥，`usedCliBridge=false` |
+| CLI-05 观测与入口 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli.*` 事件进入事件契约与时间线；设置页新增「验证源端执行」；对话页显示进程、真实工具、diff、退出；缺失事件标未知 |
+| CLI-06 Qoder 四项能力 | `LIVE_TESTED` | 真实 Qoder 1.1.105：写文件 + diff、工具事件、取消收敛、同源续跑全部通过，见 [证据](verification/evidence/cli-native-execution-20261204/qoder-SUMMARY.md) |
+| CLI-06 应用内端到端 | `LIVE_TESTED` | 真实应用 + 真实 Qoder + 真实任务：源端直接启动（argv 无 `--mcp-config`）、`Write` 工具事件、diff 改动 `note.txt`、`exit=0`、第二轮 `--resume` 同一 session、界面可见全流程（18 项断言全通过），见 [界面证据](verification/evidence/cli-native-execution-20261204/ui-SUMMARY.md) |
+| CLI-06 多步任务回归 | `LIVE_TESTED` | 同一任务「写 hello.js → 用 node 跑 → 写 result.md」修复前跑满 **9 轮**（每轮评审都写「外部 Agent 改了文件但没有运行断言 / 命令没有退出码」）并停在 `report_pending`；修复后 **1 轮**、5 次工具调用、`completed`。证据见 [real-task](verification/evidence/cli-native-execution-20261204/real-task/ui-SUMMARY.md) |
+
+### 未完成 / 边界
+
+- **应用内端到端已跑通，但样本仍然少**：最小任务（新建一个文件）与多步任务
+  （写 `hello.js` → 用 `node` 跑 → 写 `result.md`）都走源端、都 `exit=0`。
+  还没有「改工程代码 → 跑测试 → 交付」这种带既有代码库的样本，因此本能力
+  仍不宣称对全部任务 `VERIFIED`。
+- **验收用配置副本，不动真身**：`agent-store.json` 是整份覆盖写，验收实例与
+  用户正在用的实例同时写会互相抹掉（此前丢过两次）。`verify-cli-native-ui-cdp.mjs`
+  复制配置到临时目录、用 `THINKFUSION_USER_DATA` 启动，核对进程命令行确实指向
+  副本，并核对真身里**没有本任务的 taskId 与探针工作目录**。不再用 sha256 当判据：
+  用户自己的实例也在写，字节变化无法归因（实测中真身 sha256 就变过两次，与本轮
+  验收无关）。
+- **CLI-03 Claude 未开放**：参数按 `claude --help` 核对（`stream-json` 需 `--verbose`，
+  `--permission-prompts none` 避免挂住），配置根用 `CLAUDE_CONFIG_DIR` 指向空任务目录；
+  没有真机记录，能力记录为空，启动前会明确拒绝，不会回退旧链。
+- **CLI-04 子 Agent 委派**：执行器已支持 `parentTaskId` + 权限上限收窄 + 父取消传播并有单测，
+  但产品里没有「父任务委派 CLI 子任务」的入口可接，**没有伪造一个入口**，故标 `PARTIAL`。
+- **读权限档**：Qoder 的 `read-only` 没有可核对的源端参数，该档不开放源端执行，
+  继续走应用执行；不拿 `accept_edits` 顶替。
+- **CLI 跑过的命令算证据，但来源如实标注**：CLI 的 shell 工具调用按命令原文折成
+  `shell.run`（`result.source='cli-tool'`），退出码优先从 `echo "exit=$?"` 的回显里
+  读真实值，读不到才用工具状态（成功 0 / 失败 1）。命令与输出都来自 `cli.tool.call`
+  / `cli.tool.result` 事件，不是 CLI 的结论文本；CLI 只声称「我测过了」而没有任何
+  工具事件时仍判未验证（验收清单 D01）。
+- **没有命令的工具调用不再产生「命令证据」**：`Read`/`Edit` 这类步骤以前会被记成
+  一条 `agent.exec / exitCode: null` 的假命令，评审每轮都据此报「命令没有退出码」。
+- 全部改动在 `task/cli-native-execution` 工作树，未合并、未推送。
+
+### 本次顺带修正的四个缺陷
+
+- **脱敏规则误伤证据字段**：旧规则按「名字以 SESSION/TOKEN/品牌名开头」判敏感，
+  连 `session_id`、`qodercli_version`、`token_usage` 都被抹成 `[REDACTED:SECRET]`，
+  正好毁掉会话续跑与能力对账要核对的字段。改为按**名字结尾**判定，并拆成
+  「有界长度找赋值 + 单独判名字」两步：20 万字符长行从 52 秒降到 26 毫秒。
+  密钥类名字（`*_api_key`、`*_token`、`apiKey`、`password`…）仍然全部命中。
+- **对话页工具计数漏算 CLI 调用**：页头只数应用侧 `step`，源端执行时显示
+  「0 次工具调用」，同一屏却列着「CLI 调用工具：Write」。现在把 `cli.tool.call`
+  一并计入。
+- **源端执行空转 9 轮**（2026-12-04 真机，用户报「轮数太多了」）：CLI 的 `Bash`
+  调用被折成 `agent.exec`，证据口径读不出 `run`，`node hello.js` 跑多少遍都不算
+  验证过；同时每个工具步骤都在账本里留一条没有退出码的假命令。评审因此每轮
+  都写「外部 Agent 改了文件但没有运行断言」「命令没有退出码」，`needsFix=true`
+  → 再开一轮 → 同样的调用，6 轮后才被无进展检测拦下，最后停在 `report_pending`。
+  修复：shell 调用按命令原文折成 `shell.run`（带退出码与 `source='cli-tool'`），
+  工具调用型 `agent.exec` 不再产生命令证据。同一任务**9 轮 → 1 轮**，
+  决策从「REPAIR ×6」变成「COMPLETE」。守卫见
+  `scripts/check-cli-native-execution.mjs` 的四条新用例。
+- **源端步骤在界面上叫 `agent.exec`**：对话流对这类步骤只打印「agent.exec：已完成」，
+  用户看不出那是 `Write` 还是 `Read`。现在显示「CLI 工具 Write：hello.js」，
+  进程那一步显示「qoder 源端进程，退出码 0」；时间线标题同样按真实工具名。
+
 ## 当前能力
 
 2026-12-03 单次工具循环硬替换：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机）**。

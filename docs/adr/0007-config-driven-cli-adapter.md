@@ -55,4 +55,6 @@ CLI 接入本身**不是**能力插件目录里的条目，但 `agent.exec` 作�
 
 ## 后续架构演进（2026-12-04）
 
-配置驱动继续用于 CLI 软件源的发现、参数、权限配置和版本绑定。计划中的独立执行能力由共用执行器承载，CLI 特有的流式协议和会话行为由源配置或必要的解析适配处理。Qoder 与 Claude CLI 分别验证，未来 OpenCLI 走同一接入契约。生产启用条件和应用执行、源端执行的职责详见 [工具循环架构 §8.2](../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md#82-cli-软件源)。
+配置驱动继续用于 CLI 软件源的发现、参数、权限配置和版本绑定。计划中的独立执行能力由共用执行器承载，CLI 特有的流式协议和会话行为由源配置或必要的解析适配处理。Qoder 与 Claude CLI 分别验证，未来 OpenCLI 走同一接入契约。
+
+源端独立执行作为正式决策记录在 [ADR 0021](0021-cli-source-native-execution.md)；生产启用条件和应用执行、源端执行的职责详见 [工具循环架构 §8.2](../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md#82-cli-软件源)，实施工作包见 [CLI 软件源独立执行实施计划书](../delivery/plans/active/QODER-DIRECT-DELEGATION.md)。
