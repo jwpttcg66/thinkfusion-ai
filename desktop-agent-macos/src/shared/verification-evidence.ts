@@ -55,12 +55,28 @@ function escapeRegExp(value: string): string {
 }
 
 function echoExitLabel(command: string): string | null {
-  const match = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))\s*$/);
-  if (!match) return null;
-  const text = match[2] ?? match[3] ?? '';
-  if (!text.includes('$?')) return null;
-  const label = text.slice(0, text.indexOf('$?'));
-  return label.trim() || null;
+  const echo = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))\s*$/);
+  if (echo) {
+    const text = echo[2] ?? echo[3] ?? '';
+    if (!text.includes('$?')) return null;
+    return text.slice(0, text.indexOf('$?')).trim() || null;
+  }
+  // `printf '__EXIT__=%s\n' "$?"` 与 echo 是同一个漏洞：外壳的退出码变成 printf 的 0，
+  // 真实结果只留在输出里。真机 FV-01 就踩到过——测试明明失败，末尾加一句 printf
+  // 回显退出码，`checks.tests` 就被读成 passed。这里按同一口径读回被回显的值。
+  const printf = command.match(
+    /(?:;|&&)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?\s*$/
+  );
+  if (!printf) return null;
+  const format = printf[2] ?? printf[3] ?? '';
+  const arg = printf[5] ?? printf[6] ?? '';
+  if (!arg.includes('$?')) return null;
+  const placeholders = format.match(/%[-+ 0-9.#]*[a-zA-Z]/g) ?? [];
+  // 只有一个占位符、只回显一个 `$?` 才读得准；多种占位符交给「读不到值」的失败口径，
+  // 不猜哪个数字才是退出码。
+  if (placeholders.length !== 1) return null;
+  const label = format.slice(0, format.indexOf(placeholders[0])).replace(/\\[ntr]/g, ' ').trim();
+  return label || null;
 }
 
 /**

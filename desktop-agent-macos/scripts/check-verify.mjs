@@ -57,6 +57,46 @@ test('命令末尾 echo 回显真实退出码时，不能用外壳的 0 判通�
   assert.equal(passed.checks.tests.exitCode, 0);
 });
 
+test('命令末尾 printf 回显真实退出码时，同样不能用外壳的 0 判通过', () => {
+  // 真机 FV-01 原样：测试失败后把同一条命令再跑一次，末尾加 printf 回显退出码，
+  // 外壳退出码变成 0。若不读回 cmd 的真实值，失败会被记成 passed。
+  const failed = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', {
+      exitCode: 0,
+      stdout: 'ℹ fail 1\n✖ deliberately failing fixture\n\n__EXIT__=1\n'
+    }, { command: `npm test 2>&1; printf '\\n__EXIT__=%s\\n' "$?"` })
+  ]);
+  assert.equal(failed.checks.tests.status, 'failed');
+  assert.equal(failed.checks.tests.exitCode, 1);
+  assert.match(failed.checks.tests.detail ?? '', /真实退出码 1/);
+
+  const passed = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok\n__EXIT__=0\n' },
+      { command: `npm test 2>&1; printf '\\n__EXIT__=%s\\n' "$?"` })
+  ]);
+  assert.equal(passed.checks.tests.status, 'passed');
+  assert.equal(passed.checks.tests.exitCode, 0);
+});
+
+test('printf 回显但读不到值时不按通过处理；纯格式串不误判', () => {
+  const masked = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'no marker here\n' },
+      { command: `npm test; printf 'EXIT=%s\\n' "$?"` })
+  ]);
+  assert.equal(masked.checks.tests.status, 'failed');
+  assert.match(masked.checks.tests.detail ?? '', /没有读到真实值/);
+
+  const plainPrintf = verifyExecution([
+    step('fs.edit', 'completed', { path: 'a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok\n' },
+      { command: `printf 'hello\\n' && npm test` })
+  ]);
+  assert.equal(plainPrintf.checks.tests.status, 'passed');
+});
+
 test('检测到回显退出码但读不到值时，不按通过处理', () => {
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'a.ts' }),

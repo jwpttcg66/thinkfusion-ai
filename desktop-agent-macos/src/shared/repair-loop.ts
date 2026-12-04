@@ -177,12 +177,16 @@ function normalizeIssues(issues: readonly string[]): string[] {
     .filter(Boolean);
 }
 
-/** 同一命令换壳（2>&1 / 末尾 echo 退出码）不改变它「做了哪件事」的判断。 */
+/** 同一命令换壳（2>&1 / 末尾 echo|printf 回显退出码）不改变它「做了哪件事」的判断。 */
 function normalizeCommand(raw: string): string {
   if (!raw) return '';
   return raw
-    .replace(/\s*(?:;|&&)\s*echo\s+(['"]?)(?:EXIT|exit|EXIT_CODE|exit_code)\s*=\s*\$\?\1\s*$/i, '')
-    .replace(/\s*(?:;|&&)\s*echo\s+(['"]?)---?exit=\$\?\1\s*$/i, '')
+    // 末尾回显退出码的尾巴不算「换了做法」：echo 与 printf 是同一个包装手法，
+    // 标签叫 EXIT、`__EXIT__=` 还是别的都不影响主命令是哪一条。
+    .replace(
+      /\s*(?:;|&&)\s*(?:echo|printf)\s+(?:(['"])[^'"]*\1|[^\s;]+)(?:\s+(?:(['"])[^'"]*\2|[^\s;]+))?\s*$/,
+      tail => (/\$\?/.test(tail) ? '' : tail)
+    )
     .replace(/\s+2>&1/g, '')
     .replace(/\s+/g, ' ')
     .trim();

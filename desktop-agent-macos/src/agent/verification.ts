@@ -184,7 +184,7 @@ function commandResult(step: StepResult): { status: CheckStatus; exitCode?: numb
       ...(rawExitCode === undefined ? {} : { exitCode: rawExitCode }),
       ...(command === undefined ? {} : { command }),
       ...(output === undefined ? {} : { output }),
-      detail: '命令用 echo 回显退出码，但没有读到真实值：不能按外壳的退出码判通过'
+      detail: '命令用 echo/printf 回显退出码，但没有读到真实值：不能按外壳的退出码判通过'
     };
   }
   if (exitCode === undefined) {
