@@ -208,8 +208,7 @@ export interface ConversationDeps {
    * 工程空间的路由判定：模型主导时交给模型，网页主导按规则。
    *
    * 注入而不 import 实现：挑哪家模型、此刻有没有 Key、本地推理槽空不空，
-   * 都是运行时信息。返回 null 表示「判不了」，runner 退回规则。
-   * 不传 = 只有规则（现有全部老测试行为不变）。
+   * 都是运行时信息。模型档没有有效判定时中断。
    */
   routeWithModel?: (input: {
     text: string;
@@ -221,6 +220,8 @@ export interface ConversationDeps {
     executionMode: ConversationExecutionConfig['executionMode'];
     leadAgentId?: string;
     selectedCloudModels?: string[];
+    selectedCliAgents?: string[];
+    selectedLocalModels?: string[];
     /** 判定过程的推理/正文增量；有就推到会话，界面不再空等。 */
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
   }) => Promise<RoutingVerdict | null>;
@@ -716,11 +717,9 @@ export class ConversationRunner {
 
     const workspaceMode = normalizeWorkspaceMode(input.workspaceMode);
     const executionConfig = normalizeExecutionConfig(input.executionConfig);
-    /**
-     * 工程空间只跑一次规则分类：普通问答在这里直接收敛，其余请求再按需问模型分流。
-     * 知识空间仍走原 classifyIntent，老行为不变。
-     */
-    const engineeringRule = workspaceMode === 'engineering'
+    const automaticModelRouting = workspaceMode === 'engineering' &&
+      !input.taskKindOverride && executionConfig.executionMode !== 'web';
+    const engineeringRule = workspaceMode === 'engineering' && !automaticModelRouting
       ? routeTask({
           text,
           workspaceMode,
@@ -743,9 +742,8 @@ export class ConversationRunner {
     const intent: Intent = engineeringRule
       ? this.engineeringIntentFor(engineeringRule, text)
       : classifyIntent(text);
-    // 第5项：统一入口算一次「直答还是实施」，只记录不改写既有分流——
-    // 真正的 handoff/awaitUser 分支仍按 engineeringRule 走，行为零变化。
-    const workItem = resolveWorkItem({
+    // 自动模型分流完成后再填写交付类型。
+    const workItem = automaticModelRouting ? undefined : resolveWorkItem({
       text,
       workspaceMode,
       ...(input.taskKindOverride ? { override: input.taskKindOverride } : {}),
@@ -759,9 +757,9 @@ export class ConversationRunner {
       title: text.slice(0, TITLE_CHARS),
       intent: intent.kind,
       intentReason: intent.reason,
-      deliverable: workItem.deliverable,
+      ...(workItem ? { deliverable: workItem.deliverable } : {}),
       // 第5项：提交时先记分析声明（sources 为空，回答还没发生）；收口时再回填真实来源。
-      ...(workItem.analysis ? { analysis: workItem.analysis } : {}),
+      ...(workItem?.analysis ? { analysis: workItem.analysis } : {}),
       status: 'thinking',
       channels: [],
       createdAt: now,
@@ -778,7 +776,7 @@ export class ConversationRunner {
     };
 
     // V2.1 Model Router：先按意图占位；工程判定回来后再按 taskKind 重算。
-    this.applyModelRoute(conversation, toRouteTaskKind(intent.kind));
+    if (!automaticModelRouting) this.applyModelRoute(conversation, toRouteTaskKind(intent.kind));
 
     const trace = this.traceFor(conversation.conversationId);
     trace?.beginTurn({
@@ -814,8 +812,8 @@ export class ConversationRunner {
         meta: { code: routing.taskKind }
       });
     } else if (workspaceMode === 'engineering') {
-      const directRule = engineeringRule!;
-      if (directRule.taskKind === 'answer') {
+      const directRule = engineeringRule;
+      if (directRule?.taskKind === 'answer') {
         routing = directRule;
         conversation.routing = routing;
         conversation.updatedAt = Date.now();
@@ -832,6 +830,7 @@ export class ConversationRunner {
         const routingTarget =
           executionConfig.leadAgentId
           ?? executionConfig.selectedCloudModels?.[0]
+          ?? executionConfig.selectedCliAgents?.[0]
           ?? (executionConfig.executionMode === 'local' ? '本地模型' : '已选云端模型');
         // 非网页档只留「工程判定」卡本身：卡的 reasoning 已经写明准备询问谁，
         // 再叠一条系统提示只会把同一次判定说两遍。网页档仍保留规则判定提示。
@@ -853,37 +852,48 @@ export class ConversationRunner {
         });
         let routingText = '';
         let routingReasoning = '';
-        routing = await this.engineeringRouting({
-          text,
-          attachments,
-          override: undefined,
-          hasProject: !!input.workspaceRoot,
-          rule: directRule,
-          executionMode: executionConfig.executionMode,
-          ...(executionConfig.leadAgentId ? { leadAgentId: executionConfig.leadAgentId } : {}),
-          ...(executionConfig.selectedCloudModels
-            ? { selectedCloudModels: executionConfig.selectedCloudModels }
-            : {}),
-          onDelta: chunk => {
-            if (chunk.reset) {
-              routingText = chunk.text ?? '';
-              routingReasoning = chunk.reasoning ?? '';
-            } else {
-              if (chunk.text) routingText += chunk.text;
-              if (chunk.reasoning) routingReasoning += chunk.reasoning;
+        try {
+          routing = await this.engineeringRouting({
+            text,
+            attachments,
+            override: undefined,
+            hasProject: !!input.workspaceRoot,
+            ...(directRule ? { rule: directRule } : {}),
+            executionMode: executionConfig.executionMode,
+            ...(executionConfig.leadAgentId ? { leadAgentId: executionConfig.leadAgentId } : {}),
+            ...(executionConfig.selectedCloudModels
+              ? { selectedCloudModels: executionConfig.selectedCloudModels }
+              : {}),
+            selectedCliAgents: executionConfig.selectedCliAgents,
+            selectedLocalModels: executionConfig.selectedLocalModels,
+            onDelta: chunk => {
+              if (chunk.reset) {
+                routingText = chunk.text ?? '';
+                routingReasoning = chunk.reasoning ?? '';
+              } else {
+                if (chunk.text) routingText += chunk.text;
+                if (chunk.reasoning) routingReasoning += chunk.reasoning;
+              }
+              this.deps.emit({
+                type: 'answer.delta',
+                at: Date.now(),
+                conversationId: conversation.conversationId,
+                channelId: routingChannelId,
+                text: routingText,
+                reasoning: routingReasoning,
+                reset: true
+              });
             }
-            this.deps.emit({
-              type: 'answer.delta',
-              at: Date.now(),
-              conversationId: conversation.conversationId,
-              channelId: routingChannelId,
-              text: routingText,
-              reasoning: routingReasoning,
-              reset: true
-            });
-          }
-        });
-        conversation.routing = routing;
+          });
+        } catch (error) {
+          this.deps.emit({
+            type: 'answer.delta', at: Date.now(), conversationId: conversation.conversationId,
+            channelId: routingChannelId, text: '', reset: true, done: true
+          });
+          this.fail(conversation, error);
+          return conversation;
+        }
+        this.applyEngineeringRouting(conversation, routing, text);
         conversation.updatedAt = Date.now();
         this.applyModelRoute(conversation, toRouteTaskKind(routing.taskKind));
         // 判定思考必须落盘：仅靠 answer.delta 会在 IPC 返回时被清空，界面又变回空等。
@@ -891,7 +901,7 @@ export class ConversationRunner {
           role: 'channel',
           channelId: routingChannelId,
           text: [
-            `判定：${routingLabel(routing)}（${routing.reason}）。这只是任务类型，下一步是生成执行计划，计划确认前不会改动任何文件。`,
+            `判定：${routingLabel(routing)}（${routing.reason}）。`,
             routingText.trim() ? `模型输出：\n${routingText.trim()}` : ''
           ].filter(Boolean).join('\n\n'),
           ...(routingReasoning.trim() ? { reasoning: routingReasoning.trim() } : {})
@@ -1123,78 +1133,87 @@ export class ConversationRunner {
     return conversation;
   }
 
-  /**
-   * 工程空间的路由：普通问答直接返回；其余工程请求才由模型辅助分流。
-   *
-   * 闸门顺序：
-   * 1. 用户明确选了「本次按分析/实施」→ 直接用，不问模型；
-   * 2. 规则已确认普通问答 → 直接返回，不调用路由模型；
-   * 3. 还没选工程目录 → 先让用户选，判了也跑不了；
-   * 4. 网页主导或没接线 → 规则；
-   * 5. 模型超时 / 报错 / 回不合法的 JSON → 规则兜底。
-   *
-   * 首问传入已算好的 `rule`，避免同一条消息先通用分类再工程分类。
-   */
+  private applyEngineeringRouting(conversation: Conversation, routing: TaskRouting, text: string): void {
+    conversation.routing = routing;
+    const intent = this.engineeringIntentFor(routing, text);
+    conversation.intent = intent.kind;
+    conversation.intentReason = intent.reason;
+    conversation.deliverable = routing.taskKind === 'plan' ? 'plan'
+      : routing.taskKind === 'engineering_execution' || routing.stages?.includes('execution') ? 'implementation'
+      : 'answer';
+    const needsAnalysis = routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify' ||
+      intent.kind === 'compare' || intent.kind === 'extract' ||
+      (routing.taskKind === 'answer' && intent.kind === 'research');
+    conversation.analysis = needsAnalysis
+      ? { needed: true, sources: [], recommendation: routing.taskKind === 'clarify' ? 'need_clarification' : 'answer_only' }
+      : undefined;
+    if (intent.kind === 'extract') {
+      if (conversation.extractUrl !== intent.url) conversation.pageEvidence = undefined;
+      conversation.extractUrl = intent.url;
+    } else {
+      conversation.extractUrl = undefined;
+      conversation.pageEvidence = undefined;
+    }
+  }
+
+  /** 显式档位由用户决定。自动分流在模型档必须取得模型判定。 */
   private async engineeringRouting(input: {
     text: string;
     attachments: readonly AttachmentText[];
     override?: TaskModeOverride;
     hasProject: boolean;
-    /** 首问已算过一次规则；复用结果，避免普通消息重复分类。 */
     rule?: TaskRouting;
     executionMode: ExecutionMode;
     leadAgentId?: string;
     selectedCloudModels?: string[];
+    selectedCliAgents?: string[];
+    selectedLocalModels?: string[];
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
   }): Promise<TaskRouting> {
-    const rule = input.rule ?? routeTask({
-      text: input.text,
-      workspaceMode: 'engineering',
-      override: input.override,
-      hasProject: input.hasProject,
-      attachmentCount: input.attachments.length
-    });
-    if (input.override || rule.needsProject) return rule;
-    // P0 流程简化：已经明确是普通问答时不再额外调用路由模型，也不进工程编排。
-    if (rule.taskKind === 'answer') return rule;
-    if (input.executionMode === 'web' || !this.deps.routeWithModel) return rule;
+    if (input.override || input.executionMode === 'web') {
+      return input.rule ?? routeTask({
+        text: input.text,
+        workspaceMode: 'engineering',
+        override: input.override,
+        hasProject: input.hasProject,
+        attachmentCount: input.attachments.length
+      });
+    }
+
+    let verdict: RoutingVerdict | null | undefined;
     try {
-      // 云端/本地判定一开始就推空壳：界面立刻挂「工程判定」卡，
-      // 首包前也能看见「正在连通…」，不会像卡住。
-      input.onDelta?.({ reset: true, text: '', reasoning: '' });
-      const verdict = await this.deps.routeWithModel({
+      verdict = await this.deps.routeWithModel?.({
         text: input.text,
         attachmentNames: input.attachments.map(item => item.name),
-        // 附上开头，否则「按这个文件执行」和「这个方案」在判定时没有区别，
-        // 模型只能凭句子里的词猜，又回到补动词表那条路。
         attachmentExcerpts: input.attachments.map(item => ({ name: item.name, text: item.text })),
         hasProject: input.hasProject,
         executionMode: input.executionMode,
         ...(input.leadAgentId ? { leadAgentId: input.leadAgentId } : {}),
         ...(input.selectedCloudModels ? { selectedCloudModels: input.selectedCloudModels } : {}),
+        ...(input.selectedCliAgents ? { selectedCliAgents: input.selectedCliAgents } : {}),
+        ...(input.selectedLocalModels ? { selectedLocalModels: input.selectedLocalModels } : {}),
         ...(input.onDelta ? { onDelta: input.onDelta } : {})
       });
-      const routed = verdict ? applyRoutingVerdict(rule, verdict) : rule;
-      if (routed.taskKind === 'engineering_analysis') {
-        const need = needsProjectEvidence({
-          text: input.text,
-          attachmentCount: input.attachments.length,
-          modelReadsProject: routed.readsProject
-        });
-        if (!need.read) {
-          return {
-            ...routed,
-            taskKind: 'answer',
-            reason: `普通问答：${need.reason}`,
-            readsProject: false
-          };
-        }
-      }
-      return routed;
-    } catch {
-      // 判定失败不能把提问拦下来：退回规则，用户顶多看到「待确认」。
-      return rule;
+    } catch (error) {
+      throw new Error(`工程判定失败，本轮已中断：${error instanceof Error ? error.message : String(error)}`);
     }
+    if (!verdict || (verdict.kind === 'analysis' && typeof verdict.readsProject !== 'boolean')) {
+      throw new Error('工程判定失败，本轮已中断：所选模型未返回有效判定');
+    }
+
+    const needsProject = !input.hasProject &&
+      (verdict.kind === 'execution' || (verdict.kind === 'analysis' && verdict.readsProject === true));
+    const routed = applyRoutingVerdict({
+      workspaceMode: 'engineering',
+      taskKind: 'answer',
+      source: 'model',
+      reason: verdict.reason,
+      needsProject
+    }, verdict);
+    if (routed.taskKind === 'engineering_analysis' && routed.readsProject === false) {
+      return { ...routed, taskKind: 'answer' };
+    }
+    return routed;
   }
 
   /**
@@ -1622,6 +1641,7 @@ export class ConversationRunner {
 
     // 追问已受理但回答还没落库：先落中间态，界面不再显示空闲/可再次提交。
     conversation.status = 'thinking';
+    conversation.error = undefined;
     conversation.updatedAt = Date.now();
     this.save(conversation);
 
@@ -1670,27 +1690,28 @@ export class ConversationRunner {
     // 与首问相同：必须先做预判分流（云端/本地问模型；网页走规则），再决定是否转交。
     if (conversation.workspaceMode === 'engineering') {
       const followConfig = normalizeExecutionConfig(conversation.executionConfig);
-      const routing = await this.engineeringRouting({
-        text: question,
-        attachments,
-        override: taskKindOverride,
-        hasProject: !!conversation.workspaceRoot,
-        executionMode: followConfig.executionMode,
-        ...(followConfig.leadAgentId ? { leadAgentId: followConfig.leadAgentId } : {}),
-        ...(followConfig.selectedCloudModels
-          ? { selectedCloudModels: followConfig.selectedCloudModels }
-          : {})
-      });
-      conversation.routing = routing;
-      if (routing.taskKind === 'plan') conversation.deliverable = 'plan';
-      const turnIntent = this.engineeringIntentFor(routing, question);
-      conversation.intent = turnIntent.kind;
-      if (turnIntent.kind === 'extract') {
-        if (conversation.extractUrl !== turnIntent.url) conversation.pageEvidence = undefined;
-        conversation.extractUrl = turnIntent.url;
-      } else {
-        conversation.extractUrl = undefined;
-        conversation.pageEvidence = undefined;
+      let routing: TaskRouting;
+      try {
+        routing = await this.engineeringRouting({
+          text: question,
+          attachments,
+          override: taskKindOverride,
+          hasProject: !!conversation.workspaceRoot,
+          executionMode: followConfig.executionMode,
+          ...(followConfig.leadAgentId ? { leadAgentId: followConfig.leadAgentId } : {}),
+          ...(followConfig.selectedLocalModels ? { selectedLocalModels: followConfig.selectedLocalModels } : {}),
+          ...(followConfig.selectedCliAgents ? { selectedCliAgents: followConfig.selectedCliAgents } : {}),
+          ...(followConfig.selectedCloudModels
+            ? { selectedCloudModels: followConfig.selectedCloudModels }
+            : {})
+        });
+      } catch (error) {
+        this.fail(conversation, error);
+        return conversation;
+      }
+      this.applyEngineeringRouting(conversation, routing, question);
+      if (routing.needsProject && routing.taskKind === 'engineering_analysis') {
+        return this.awaitUser(conversation, '模型判定这次需要读取工程目录。请先选择项目，再重新提问。');
       }
       if (routing.taskKind === 'answer') {
         // 普通追问不再展示上一轮工程证据卡，也不能把旧项目范围带进记忆。

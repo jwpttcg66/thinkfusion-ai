@@ -1535,7 +1535,7 @@ test('工程普通问答按日常问答，首轮与追问回答都不挂项目�
   ];
   const { runner } = makeRunner(channels, {
     deps: {
-      routeWithModel: async () => { routed += 1; return { kind: 'analysis', reason: 'x' }; },
+      routeWithModel: async () => { routed += 1; return { kind: 'analysis', reason: '通用写作', readsProject: false }; },
       modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
     }
   });
@@ -1546,7 +1546,7 @@ test('工程普通问答按日常问答，首轮与追问回答都不挂项目�
   await settle(runner, started.conversationId);
   assert.equal(started.routing?.taskKind, 'answer');
   assert.equal(started.taskId, undefined, '普通问答不创建工程任务');
-  assert.equal(routed, 0, '普通问答不再额外调用路由模型');
+  assert.equal(routed, 1, '首问先由模型判定');
   assert.equal(asked.length, 1, '普通问答只选一个回答源，不进多模型编排');
   assert.deepEqual(started.modelRoute?.answerers, ['a'], '界面只能记录实际选中的回答源');
   assert.equal(started.modelRoute?.estimatedCalls, 1);
@@ -1558,19 +1558,19 @@ test('工程普通问答按日常问答，首轮与追问回答都不挂项目�
   await runner.followup(started.conversationId, '再写一首', { executionMode: 'cloud' });
   await waitFor(() => asked.length === 1);
   await settle(runner, started.conversationId);
-  assert.equal(routed, 0, '追问普通问答也不调用路由模型');
+  assert.equal(routed, 2, '追问也必须由模型判定');
   assert.equal(asked.length, 1, '追问仍只选一个回答源');
   assert.ok(asked.every(item => item.memory?.projectId === undefined), '追问普通问答仍不应挂项目记忆');
   assert.ok(asked.some(item => item.memory?.injectionPoint === 'master-agent'), '追问回答也要带记忆范围');
 });
 
-test('工程空间普通问答不需要项目目录，也不出现路由判定卡', async () => {
+test('工程空间无需目录的普通问答也展示模型判定', async () => {
   const asked = [];
   const { runner, store } = makeRunner([
     fakeChannel('a', async input => { asked.push(input); return answer('普通回答'); })
   ], {
     deps: {
-      routeWithModel: async () => { throw new Error('普通问答不应调用路由模型'); },
+      routeWithModel: async () => ({ kind: 'analysis', reason: '通用写作', readsProject: false }),
       modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
     }
   });
@@ -1583,8 +1583,8 @@ test('工程空间普通问答不需要项目目录，也不出现路由判定�
   assert.equal(started.routing?.needsProject, false);
   assert.equal(started.status, 'answered');
   assert.equal(asked.length, 1);
-  assert.ok(!store.listMessages(started.conversationId).some(message => message.channelId === '__routing__'),
-    '普通问答不再展示误导性的工程判定卡');
+  assert.ok(store.listMessages(started.conversationId).some(message => message.channelId === '__routing__'),
+    '普通问答应展示实际模型判定');
 });
 
 test('旧知识会话显式分析：无需项目，按工程只读分析回答', async () => {
@@ -1785,6 +1785,7 @@ test('统一入口：知识研究问题直接回答后也回填 analysis.sources
     fakeChannel('a', async () => answer('Redis 连接数按场景配置'))
   ], {
     deps: {
+      routeWithModel: async () => ({ kind: 'analysis', reason: '无需工程目录', readsProject: false }),
       modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
     }
   });
@@ -1882,6 +1883,7 @@ test('工程分析后再追问普通问答会清空旧工程证据卡', async ()
     fakeChannel('a', async input => { asked.push(input); return answer('分析回答'); })
   ], {
     deps: {
+      routeWithModel: async () => ({ kind: 'analysis', reason: '无需工程目录', readsProject: false }),
       modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }]
     }
   });
@@ -2026,6 +2028,7 @@ test('工程空间显式网页提取在直达回答前抓正文，并把正文�
     fakeChannel('a', input => { asked.push(input); return answer('提取回答'); })
   ], {
     deps: {
+      routeWithModel: async () => ({ kind: 'analysis', reason: '无需工程目录', readsProject: false }),
       modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
       fetchPage: async target => {
         fetched += 1;

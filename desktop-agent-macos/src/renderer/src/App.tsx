@@ -724,6 +724,7 @@ export default function App() {
    */
   const routingPreview = useMemo(() => {
     if (!prompt.trim()) return null;
+    if (workspaceMode === 'engineering' && executionConfig.executionMode !== 'web' && !taskKindOverride) return null;
     return routeTask({
       text: prompt,
       workspaceMode,
@@ -732,7 +733,7 @@ export default function App() {
       // 预览要和发送后同一套判据：带了文件时「没说做什么」不再是待确认。
       attachmentCount: attachments.length
     });
-  }, [prompt, workspaceMode, workspace, taskKindOverride, attachments.length]);
+  }, [prompt, workspaceMode, workspace, taskKindOverride, attachments.length, executionConfig.executionMode]);
   const conversationBusy =
     activeConversation !== null &&
     ['thinking', 'collecting', 'comparing', 'synthesizing'].includes(activeConversation.status);
@@ -1495,7 +1496,9 @@ export default function App() {
     // something. Asking for one up front — which is what this used to do for
     // every message — is the exact behaviour this rebuild removes.
     const intent = classifyIntent(text);
-    const routingBeforeSubmit = routeTask({
+    const modelRouting = workspaceMode === 'engineering' &&
+      executionConfig.executionMode !== 'web' && !taskKindOverride;
+    const routingBeforeSubmit = modelRouting ? undefined : routeTask({
       text,
       workspaceMode,
       hasProject: !!workspace,
@@ -1503,12 +1506,11 @@ export default function App() {
       attachmentCount: attachmentPaths.length
     });
     let root = workspace;
-    // 统一入口下，知识问答/普通分析不需要项目也能直接回答；只有明确实施、
-    // 工作区操作，或规则判定这一问必须读本机工程时才先让用户选目录。
-    const needsDirectory =
+    const needsDirectory = !modelRouting && (
       intent.kind === 'workspace' ||
-      routingBeforeSubmit.taskKind === 'engineering_execution' ||
-      routingBeforeSubmit.needsProject === true;
+      routingBeforeSubmit?.taskKind === 'engineering_execution' ||
+      routingBeforeSubmit?.needsProject === true
+    );
     if (needsDirectory && !root) {
       try {
         const dir = await window.agentAPI.chooseDirectory();
