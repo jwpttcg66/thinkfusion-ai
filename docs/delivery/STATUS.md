@@ -34,6 +34,17 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 | `NOT STARTED` | 尚无可交付实现 |
 | `HISTORICAL` | 旧基线材料，只供追溯 |
 
+## 流程验证收口规划（2026-12-04）
+
+FV-00 架构书、ADR、实施任务书和验收矩阵已编写并完成文档核对；
+类型检查与 1119 项回归通过，默认窗口仅只读核对已有任务，不代表 FV 新功能真机验收。
+见 [文档核对记录](verification/reports/flow-verification-design-20261204/README.md)。
+FV-01～FV-07：**PLANNED，未在本任务实施**。复用现有执行环，区分验收通过与接受风险，
+补足证据有效性、修复进展、UI 和恢复矩阵；不启动 ≥2h 终验，不自动换源。
+见 [架构书](../architecture/FLOW-VERIFICATION-CLOSURE.md)、
+[实施任务书](plans/active/FLOW-VERIFICATION-CLOSURE.md)、
+[验收清单](verification/checklists/flow-verification-closure.md)。
+
 ## 当前能力
 
 2026-12-03 单次工具循环硬替换：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机）**。

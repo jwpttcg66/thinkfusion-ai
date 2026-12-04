@@ -6,6 +6,10 @@
 本目录只放人写的结论 `.md`。同一场景的原始产物（`live.json`、截图、`dev.log`）在
 [`../evidence/<场景>/`](../evidence/README.md)，报告用相对路径 `../../evidence/<场景>/…` 引用。
 
+## 流程验证设计核对
+
+- [flow-verification-design-20261204/README.md](flow-verification-design-20261204/README.md)：FV-00 文档、自动化与默认窗口只读核对；不是待实施矩阵通过证明。
+
 ## 专项能力
 
 | 能力 | 报告 |

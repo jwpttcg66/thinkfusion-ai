@@ -10,6 +10,11 @@ V1 领域设计快照见 [`../archive/architecture/v3-domain-v1/`](../archive/RE
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 当前代码的分层、模块边界与关键数据流（描述现状，不是目标设计） |
 
+## 原生工具流程验证
+
+- [FLOW-VERIFICATION-CLOSURE.md](FLOW-VERIFICATION-CLOSURE.md)：执行结束、验收通过、风险接受、有效证据、修复停止与恢复的目标设计。
+- [TOOL-LOOP-FINAL-ARCHITECTURE.md](TOOL-LOOP-FINAL-ARCHITECTURE.md)：单次工具循环架构；实施状态以 STATUS 为准。
+
 ## 当前架构专题
 
 | 文档 | 唯一职责 |

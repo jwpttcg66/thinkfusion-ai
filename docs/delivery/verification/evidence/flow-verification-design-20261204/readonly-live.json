@@ -1,0 +1,42 @@
+{
+  "purpose": "文档任务只读真机核对，不是新功能验收",
+  "startedBy": "任务树 npm run dev:local",
+  "defaultDataDirectory": true,
+  "newModelTasksSubmitted": 0,
+  "settingsMutated": false,
+  "historyCount": 1,
+  "ui": {
+    "title": "ThinkFusion",
+    "hasRoot": true,
+    "errorOverlay": false
+  },
+  "samples": [
+    {
+      "taskId": "735f5e16-9df3-4945-96f5-712bb8c93b2c",
+      "found": false
+    },
+    {
+      "taskId": "af7ea74b-30a2-4dd3-be44-5c2d5edba08f",
+      "found": false
+    },
+    {
+      "taskId": "a3c15319-ab33-421b-a9ee-e86739ddc5b4",
+      "found": false
+    }
+  ],
+  "existingTasks": [
+    {
+      "taskId": "06691e47-47b2-4c48-bcd2-793bba7b72e4",
+      "status": "completed",
+      "summary": "执行完成，验证通过",
+      "eventCount": 55,
+      "eventTypes": [
+        "step.completed",
+        "cycle.stage.completed",
+        "report.ready",
+        "cycle.decision.created",
+        "task.completed"
+      ]
+    }
+  ]
+}
