@@ -1,0 +1,31 @@
+
+> thinkfusion-ai@0.3.0 build:agent
+> tsc -p tsconfig.agent.json
+
+默认数据目录启动：/Users/yalla/Library/Application Support/thinkfusion-ai
+OK   renderer-ready — http://localhost:5173/
+OK   source-is-fixed-qoder — {"mode":"cloud","lead":"cli:qoder","cli":["cli:qoder"]}
+pass task 0a3632ff-d176-40b3-b8de-c56fb1153720
+OK   pass-task-completed — completed
+OK   pass-acceptance-passed — "passed"
+OK   pass-summary-matches-verdict — passed / 执行完成，验证通过
+OK   pass-event-carries-acceptance — "passed"
+OK   pass-ui-shows-acceptance — 已完成 | 最近一次周期判定：COMPLETE · 按完成收尾｜执行与验证均已完成（无目标契约，按交付证据判定） | 已完成 | 验收结论：验收通过 | 执行完成，验证通过 | 已完成
+fail task 9983550a-f0d8-4cdf-a763-3193f4a8eeda
+OK   fail-task-did-not-auto-pass — report_pending / acceptance=failed
+OK   fail-acceptance-not-passed — "failed"
+OK   fail-test-condition-failed — {"id":"check:tests","label":"测试","status":"failed","detail":"检查真实退出/诊断为失败","evidenceRefs":["report:be565761-d55d-4707-87b2-a485b606902b"]}
+OK   accept-button-visible — clicked
+OK   user-accept-completes — completed
+OK   acceptance-risk-accepted — "risk_accepted"
+OK   accept-summary-not-passed — 执行完成（已接受风险（保留缺口：测试））
+OK   accept-event-carries-risk-acceptance — "risk_accepted"
+OK   risk-record-is-user-bound — {"acceptedAt":1796353747325,"acceptedBy":"user","conditionIds":["check:tests"],"evidenceVersion":"be565761-d55d-4707-87b2-a485b606902b:1796353746064","note":"用户确认接受当前缺口"}
+OK   accept-keeps-failed-evidence — ["check:tests:failed"]
+OK   fail-ui-shows-risk — 已完成 | 已完成 | 已完成 | 你确认接受「测试」：任务按完成收尾。验证缺口保留在报告里，不会被当成已验证。 | 验收结论：已接受风险（保留缺口：测试） | 执行完成（已接受风险（保留缺口：测试）） | 已按完成收尾：这一轮保持「未验证」，缺口记在报告里 | 已完成
+OK   old-task-viewable — 制作一个网页，输出我是天才 姜文平
+OK   old-task-acceptance-unknown — 已完成 | 最近一次周期判定：COMPLETE · 按完成收尾｜执行与验证均已完成（无目标契约，按交付证据判定） | 已完成 | 网页已完成并在浏览器中打开了。 | 验收结论：历史任务，验收状态未知 | 已完成
+OK   disk-persisted-pass — {"status":"completed","acceptance":"passed"}
+OK   disk-persisted-risk — {"status":"completed","acceptance":"risk_accepted","riskAcceptance":{"acceptedAt":1796353747325,"acceptedBy":"user","conditionIds":["check:tests"],"evidenceVersion":"be565761-d55d-4707-87b2-a485b606902b:1796353746064","note":"用户确认接受当前缺口"}}
+OK   disk-legacy-untouched — {"status":"completed","acceptance":null}
+证据：/tmp/fv01-evidence/result.json
