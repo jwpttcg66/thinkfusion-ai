@@ -6,7 +6,7 @@
  * 1. 纯函数——问句长什么样（用户原话必须原样在里）、模型回的那一行怎么解析、
  *    模型结论怎么套回 `TaskRouting`。这几条决定「模型说错时会不会出事」。
  * 2. 会话链路——本地 / 云端 / 混合必须先问模型分流；网页主导只用规则；
- *    显式「按分析」不问模型；模型失败退回规则。
+ *    显式「按分析」不问模型；模型失败中断。
  *
  * Run with: npm run test:routing-model
  */
@@ -237,13 +237,13 @@ test('模型主导（本地/云端/混合）时真的去问模型分流，并用
       }
     });
     const conversation = await runner.start({
-      text: '按这个方案修改项目',
+      text: '编写一个html, 输出 first one, 浏览器可以打开',
       workspaceMode: 'engineering',
       workspaceRoot: '/tmp/project',
       executionConfig: { executionMode }
     });
     assert.equal(calls.length, 1, `${executionMode} 档应该分流一次`);
-    assert.equal(calls[0].text, '按这个方案修改项目', '送给模型的是用户原话');
+    assert.equal(calls[0].text, '编写一个html, 输出 first one, 浏览器可以打开', '送给模型的是用户原话');
     assert.equal(calls[0].executionMode, executionMode);
     assert.equal(conversation.routing.taskKind, 'engineering_execution');
     assert.equal(conversation.routing.source, 'model');
@@ -283,7 +283,7 @@ test('云端主导会把主导人与参与模型交给分流判定', async () =>
 test('云端分流只试用户点名或勾选的模型，不遍历全部 Provider 兜底', () => {
   const source = fs.readFileSync(fileURLToPath(new URL('../src/main/index.ts', import.meta.url)), 'utf8');
   assert.doesNotMatch(source, /for \(const provider of cloudProviders\)/, '选中源失败后不能补用未勾选模型');
-  assert.match(source, /if \(preferred\.length === 0\) return null/, '没有勾选云端模型时必须直接返回 null');
+  assert.match(source, /当前执行档没有选定判定模型/);
 });
 test('网页主导不问模型：网页读不到别人的回答，还会污染用户账号', async () => {
   let called = 0;
@@ -302,7 +302,7 @@ test('网页主导不问模型：网页读不到别人的回答，还会污染�
   assert.equal(conversation.routing.taskKind, 'answer');
 });
 
-test('模型判不了（null / 抛错）就退回规则，不拦提问', async () => {
+test('模型判不了（null / 抛错）就中断任务', async () => {
   for (const routeWithModel of [async () => null, async () => { throw new Error('ollama 没起'); }]) {
     const runner = makeRunner({ routeWithModel });
     const conversation = await runner.start({
@@ -311,9 +311,29 @@ test('模型判不了（null / 抛错）就退回规则，不拦提问', async (
       workspaceRoot: '/tmp/project',
       executionConfig: { executionMode: 'local' }
     });
-    assert.equal(conversation.routing.taskKind, 'answer');
-    assert.equal(conversation.routing.source, 'rule');
+    assert.equal(conversation.status, 'failed');
+    assert.match(conversation.error, /工程判定/);
+    assert.equal(conversation.taskId, undefined);
   }
+});
+
+test('模型追问分流不可用时中断且不交 Planner', async () => {
+  const { runner, submitted } = makePlannerRunner({ routeWithModel: async () => null });
+  const initial = await runner.start({
+    text: '待定',
+    workspaceMode: 'engineering',
+    workspaceRoot: '/tmp/project',
+    executionConfig: { executionMode: 'web' }
+  });
+  // 首问只建立会话，云端追问走真正的自动分流入口。
+  await new Promise(resolve => setImmediate(resolve));
+  const result = await runner.followup(initial.conversationId, '新建一个 HTML 文件', {
+    executionMode: 'cloud',
+    selectedCliAgents: ['cli:qoder']
+  });
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /工程判定/);
+  assert.equal(submitted.length, 0);
 });
 
 test('用户在输入框明确选了「本次按分析」就不问模型', async () => {
@@ -380,11 +400,11 @@ test('网页主导：问题指向工程时照旧真读，不拿旧证据糊弄',
   assert.match(texts, /没能读取工程目录/, '要看工程就必须真读，读不到就如实说读不到');
 });
 
-test('云端工程未选目录：不问 ROUTING_SYSTEM，先拦下让用户选项目', async () => {
+test('云端工程未选目录：先由模型判断是否需要工程', async () => {
   let called = 0;
   let submitted = 0;
   const runner = makeRunner({
-    routeWithModel: async () => { called += 1; return { kind: 'analysis', reason: 'x' }; },
+    routeWithModel: async () => { called += 1; return { kind: 'analysis', reason: 'x', readsProject: true }; },
     submitWorkspace: async () => { submitted += 1; return { taskId: 'x' }; }
   });
   const conversation = await runner.start({
@@ -392,7 +412,7 @@ test('云端工程未选目录：不问 ROUTING_SYSTEM，先拦下让用户选�
     workspaceMode: 'engineering',
     executionConfig: { executionMode: 'cloud' }
   });
-  assert.equal(called, 0, '未选目录也不问路由模型');
+  assert.equal(called, 1, '未选目录仍须由模型判定');
   assert.equal(submitted, 0, '未选目录不得交 Planner');
   assert.match(
     runner.messages(conversation.conversationId).map(m => m.text).join('\n'),

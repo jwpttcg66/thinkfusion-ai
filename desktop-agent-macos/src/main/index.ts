@@ -1179,20 +1179,7 @@ function splitCloudMemberId(id: string): { providerId: string; modelId: string }
   return { providerId: id.slice(0, colon), modelId: id.slice(colon + 1) };
 }
 
-/**
- * 工程空间的路由判定。
- *
- * 为什么不用网页通道：网页读不到别人的回答，把「这句是分析还是实施」发进去
- * 会在用户账号里留下一条无意义会话，且要走 5-20 秒。所以这里只碰模型。
- *
- * 用哪家模型按执行模式定：
- * - 云端主导：只用云端，优先用户点名的主导人 / 勾选的参与模型，不先烧本地 4 秒；
- * - 本地主导：只用本地；
- * - 混合：本地先试，失败再云端。
- *
- * 任何一步失败（没 Key、超时、回的不是 JSON）都返回 null，由 runner 退回
- * `routeTask()` 的规则结论——判定失败不该让提问卡住。
- */
+/** 由本轮选定的模型判定工程意图，失败由会话中断。 */
 async function routeEngineeringWithModel(input: {
   text: string;
   attachmentNames: readonly string[];
@@ -1201,11 +1188,13 @@ async function routeEngineeringWithModel(input: {
   executionMode?: ExecutionMode;
   leadAgentId?: string;
   selectedCloudModels?: string[];
+  selectedCliAgents?: string[];
+  selectedLocalModels?: string[];
   onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
 }): Promise<RoutingVerdict | null> {
   const question = buildRoutingQuestion(input);
   const request = { question, system: [ROUTING_SYSTEM] };
-  const mode = input.executionMode ?? 'hybrid';
+  const mode = input.executionMode;
   const push = (chunk: { text?: string; reasoning?: string; reset?: boolean }) => {
     try {
       input.onDelta?.(chunk);
@@ -1279,51 +1268,55 @@ async function routeEngineeringWithModel(input: {
         });
       }
       return parseRoutingVerdict(answer.text);
-    } catch {
-      push({
-        reset: true,
-        reasoning: `问 ${target} 未拿到判定（超时或连通失败），将退回规则`
-      });
-      return null;
+    } catch (error) {
+      throw new Error(`${target} 未完成判定：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       clearInterval(beat);
     }
   };
 
-  const tryLocal = async (): Promise<RoutingVerdict | null> => {
-    if (!localProvider) return null;
-    return fromProvider(localProvider, undefined, ROUTING_TIMEOUT_MS);
-  };
+  const asCliId = (id: string) => id.startsWith('cli:') ? id : `cli:${id}`;
+  const selectedCli = input.selectedCliAgents?.map(asCliId);
+  const selectedLocal = input.selectedLocalModels?.map(id =>
+    localProvider && !id.startsWith(`${localProvider.id}:`) ? `${localProvider.id}:${id}` : id);
+  const cloudTarget = input.selectedCloudModels?.[0] ?? selectedCli?.[0];
+  const localTarget = selectedLocal ? selectedLocal[0] : localProvider?.id;
+  const target = input.leadAgentId ?? (mode === 'local' ? localTarget
+    : mode === 'cloud' ? cloudTarget
+    : selectedLocal?.[0] ?? cloudTarget ?? localTarget);
+  if (!target) throw new Error('当前执行档没有选定判定模型');
 
-  const tryCloudPair = async (providerId: string, modelId: string): Promise<RoutingVerdict | null> => {
-    if (!apiKeys?.has(providerId)) return null;
-    const provider = cloudProviders.find(item => item.id === providerId);
-    if (!provider) return null;
-    return fromProvider(provider, modelId, CLOUD_ROUTING_TIMEOUT_MS);
-  };
-
-  /** 用户点名 / 勾选的云端成员，按顺序试；一个都没有就返回 null，不补未勾选模型。 */
-  const tryCloud = async (): Promise<RoutingVerdict | null> => {
-    const preferred: string[] = [];
-    if (input.leadAgentId) preferred.push(input.leadAgentId);
-    for (const id of input.selectedCloudModels ?? []) {
-      if (!preferred.includes(id)) preferred.push(id);
+  const parts = splitCloudMemberId(target);
+  const useLocal = localProvider && (target === localProvider.id || parts?.providerId === localProvider.id);
+  let verdict: RoutingVerdict | null;
+  if ((mode === 'local' || mode === 'hybrid') && useLocal && localProvider) {
+    if (selectedLocal && !selectedLocal.includes(target)) {
+      throw new Error(`${target} 不在本轮所选本地模型中`);
     }
-    if (preferred.length === 0) return null;
-    for (const id of preferred) {
-      const parts = splitCloudMemberId(id);
-      if (!parts) continue;
-      const verdict = await tryCloudPair(parts.providerId, parts.modelId);
-      if (verdict) return verdict;
+    verdict = await fromProvider(localProvider, parts?.modelId, ROUTING_TIMEOUT_MS);
+  } else if ((mode === 'cloud' || mode === 'hybrid') && target.startsWith('cli:')) {
+    const cli = cliAnswerAgents.find(agent => agent.id === target);
+    if (!cli || (selectedCli && !selectedCli.includes(target))) {
+      throw new Error(`${target} 不在本轮可用的 CLI 来源中`);
     }
-    return null;
-  };
-
-  if (mode === 'cloud') return tryCloud();
-  if (mode === 'local') return tryLocal();
-
-  // 混合：本地先试，失败再云端（和文档里「本地优先、云端兜底」一致）。
-  return (await tryLocal()) ?? (await tryCloud());
+    const health = await cli.health();
+    if (!health.available) throw new Error(`${cli.label} 不可用：${health.detail ?? '来源未就绪'}`);
+    push({ reset: true, reasoning: `正在问 ${cli.label} 做工程判定…` });
+    const answer = await cli.ask({ ...request, stage: 'initial', timeoutMs: CLOUD_ROUTING_TIMEOUT_MS });
+    push({ text: answer.text, ...(answer.reasoning ? { reasoning: answer.reasoning } : {}), reset: true });
+    verdict = parseRoutingVerdict(answer.text);
+  } else if ((mode === 'cloud' || mode === 'hybrid') && parts && !useLocal) {
+    if (input.selectedCloudModels && !input.selectedCloudModels.includes(target)) {
+      throw new Error(`${target} 不在本轮所选云端模型中`);
+    }
+    const provider = cloudProviders.find(item => item.id === parts.providerId);
+    if (!provider || !apiKeys?.has(parts.providerId)) throw new Error(`${target} 不可用或缺少 API Key`);
+    verdict = await fromProvider(provider, parts.modelId, CLOUD_ROUTING_TIMEOUT_MS);
+  } else {
+    throw new Error(`${target} 不适用于当前执行档`);
+  }
+  if (!verdict) throw new Error(`${target} 未返回有效的工程判定 JSON`);
+  return verdict;
 }
 
 /**
