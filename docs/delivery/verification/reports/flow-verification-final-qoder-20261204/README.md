@@ -18,6 +18,21 @@
 修复后 V15 目标物为 `keep.txt` + 测试文件，`old.txt` 移出并显示“删除 1 个文件”。
 最终代码 `5f587de`：`typecheck` 通过，`verify` **1188/1188**。
 
+随后又合入 main 的“受限档隔离门禁与子任务工作树修复”，合并后任务分支为
+`5b457c4`：`typecheck` 通过，`verify` **1205/1205**；在合并后的代码上补做真机
+smoke（写代码+跑测试、取消、UI）通过，源端 argv 仍无 `--mcp-config`。
+
+## 合并 main 后的补跑
+
+`5b457c4` 真机任务 `09f75214`（新任务）：
+- 源端 `qoder -p --output-format stream-json ... --permission-mode bypass_permissions`
+- 修改 `src/greet.js`，`npm test` 从失败变退出码 0，`acceptance=passed`
+- UI 显示 `CLI 源端执行开始：qoder@1.1.105`、验收通过、目标物，终态无假思考
+- 取消长命令：任务 `cancelled`、迟到文件不存在；`cli.process.exit` 的真实收敛
+  已在完整矩阵的 `4ac30342-…` 上记录为 `exitCode=143 / cancelled=true`
+
+证据：[evidence/merged-isolation-20261204](../../evidence/merged-isolation-20261204/)。
+
 ## 环境
 
 | 项 | 值 |

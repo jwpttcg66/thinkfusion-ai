@@ -88,8 +88,9 @@ V04 使用 Node VM 的 DOM 模拟执行点击，不是真实浏览器；FV-07 �
 2026-12-04 合并 `main`（CLI 源端独立执行 / ADR 0021）后，在任务分支
 `5f587de` 用默认数据目录、固定 `cli:qoder` 重跑完整 V01～V15：全部场景有明确真机结论；
 真机发现并修复“非 git 工作区丢交付路径”和“CLI 删除文件仍留在目标物”两个源端缺口。
-`typecheck` 通过，`verify` 1188/1188。报告：
-[最终代码完整真机矩阵](verification/reports/flow-verification-final-qoder-20261204/README.md)。
+随后又合入 main 的“受限档隔离门禁与子任务工作树修复”，合并后 `5b457c4`
+`typecheck` 通过、`verify` 1205/1205，并在该代码上补做写代码+测试、取消与 UI 真机 smoke。
+报告：[最终代码完整真机矩阵](verification/reports/flow-verification-final-qoder-20261204/README.md)。
 FV-07 按授权扩展来源覆盖：**PLANNED**，需用户明确授权具体来源后才能执行，不在本轮自动选源。
 
 FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
