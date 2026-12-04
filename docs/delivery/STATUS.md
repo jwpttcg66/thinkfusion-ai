@@ -78,19 +78,23 @@ FV-05 暂停、取消和恢复的证据一致性：**IMPLEMENTED / TESTED**。
 不派发执行器、不落盘；`native-task-runner` 接本轮 `signal.aborted`。补旧引擎恢复拒绝、
 恢复失败不改原权限、迟到写不执行等回归。
 
-FV-06 固定单源定向真机收口：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机，2026-12-04）**。
-默认数据目录、任务树最终代码 `0ab1fb1`、单模型、完全权限跑 V01～V15；矩阵全部场景有明确结论。
+FV-06 固定单源定向真机收口：**IMPLEMENTED / TESTED，真机收口阻断**。
+默认数据目录、任务树最终代码 `0ab1fb1`、单模型、完全权限跑 V01～V15，部分编号只覆盖代表样本。
 真机同时修复 5 组会把失败误判通过的退出码遮蔽写法，以及“运行 npm test”误判 run、
 “不要修改测试”吃掉测试要求、截图工具只认 `screen.capture` 等缺陷。
 V04 使用 Node VM 的 DOM 模拟执行点击，不是真实浏览器；FV-07 需用户授权来源后另做。
 报告：[FV-06 真机收口](verification/reports/flow-verification-fv06-20261204/README.md)。
 
 2026-12-04 合并 `main`（CLI 源端独立执行 / ADR 0021）后，在任务分支
-`5f587de` 用默认数据目录、固定 `cli:qoder` 重跑完整 V01～V15：全部场景有明确真机结论；
+`5f587de` 用默认数据目录、固定 `cli:qoder` 重跑 V01～V15 的代表样本；
 真机发现并修复“非 git 工作区丢交付路径”和“CLI 删除文件仍留在目标物”两个源端缺口。
 随后又合入 main 的“受限档隔离门禁与子任务工作树修复”，合并后 `5b457c4`
 `typecheck` 通过、`verify` 1205/1205，并在该代码上补做写代码+测试、取消与 UI 真机 smoke。
-报告：[最终代码完整真机矩阵](verification/reports/flow-verification-final-qoder-20261204/README.md)。
+从 `862c449` 复核后，`10271e8` 修复 CLI 测试证据过期与非 Git 快照截断误报删除，
+全量 `verify` 1210/1210，固定 Qoder 真机反例及复测对照通过。
+V05 多轮补验通过。V07 两种反例最终均验收失败并停止；切换包装多开一轮，同内容重写在第二轮停止。
+V11 必需截图失败仍可被误判通过，V13 手动继续会重放结果未知的写入；单源流程仍有阻断。
+报告：[固定 Qoder 真机矩阵](verification/reports/flow-verification-final-qoder-20261204/README.md)。
 FV-07 按授权扩展来源覆盖：**PLANNED**，需用户明确授权具体来源后才能执行，不在本轮自动选源。
 
 FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，

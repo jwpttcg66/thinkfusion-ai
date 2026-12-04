@@ -13,6 +13,8 @@ import path from 'node:path';
 
 export interface WorkspaceSnapshot {
   git: boolean;
+  /** 是否遍历完快照范围内的条目。 */
+  complete: boolean;
   head: string | null;
   /** path → `status|size|mtimeMs` */
   entries: Map<string, string>;
@@ -41,27 +43,43 @@ const FALLBACK_MAX_ENTRIES = 4000;
  */
 function fallbackSnapshot(cwd: string): WorkspaceSnapshot {
   const entries = new Map<string, string>();
+  let complete = true;
+  let limitReached = false;
   const walk = (dir: string, rel: string, depth: number): void => {
-    if (entries.size >= FALLBACK_MAX_ENTRIES || depth > 12) return;
+    if (depth > 12) {
+      complete = false;
+      return;
+    }
     let items: fs.Dirent[];
-    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try {
+      items = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      complete = false;
+      return;
+    }
+    items.sort((left, right) => left.name.localeCompare(right.name));
     for (const item of items) {
-      if (entries.size >= FALLBACK_MAX_ENTRIES) return;
+      if (limitReached) return;
       if (FALLBACK_SKIP_DIRS.has(item.name)) continue;
       const full = path.join(dir, item.name);
       const next = rel ? `${rel}/${item.name}` : item.name;
       if (item.isDirectory()) { walk(full, next, depth + 1); continue; }
       if (!item.isFile()) continue;
+      if (entries.size >= FALLBACK_MAX_ENTRIES) {
+        complete = false;
+        limitReached = true;
+        return;
+      }
       try {
         const stat = fs.statSync(full);
         entries.set(next, `??|${stat.size}|${stat.mtimeMs}`);
       } catch {
-        // 读不到的文件不写进快照，避免把权限问题当成改动。
+        complete = false;
       }
     }
   };
   walk(cwd, '', 0);
-  return { git: false, head: null, entries };
+  return { git: false, complete, head: null, entries };
 }
 
 export function snapshotWorkspace(cwd: string): WorkspaceSnapshot {
@@ -90,7 +108,7 @@ export function snapshotWorkspace(cwd: string): WorkspaceSnapshot {
       index += 1;
     }
   }
-  return { git: true, head: runGit(cwd, ['rev-parse', 'HEAD'])?.trim() ?? null, entries };
+  return { git: true, complete: true, head: runGit(cwd, ['rev-parse', 'HEAD'])?.trim() ?? null, entries };
 }
 
 export function changedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceSnapshot, cwd: string): string[] {
@@ -99,7 +117,7 @@ export function changedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceS
     if (before.entries.get(file) !== signature) changed.add(file);
   }
   for (const file of before.entries.keys()) {
-    if (!after.entries.has(file)) changed.add(file);
+    if (!after.entries.has(file) && (after.git || after.complete || missingOnDisk(cwd, file))) changed.add(file);
   }
   if (before.head && after.head && before.head !== after.head) {
     const diff = runGit(cwd, ['diff', '--name-only', before.head, after.head]);
@@ -115,17 +133,20 @@ export function changedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceS
  *
  * 源端 CLI 用 `rm` / 自己的删除工具改文件，不会产生 `fs.remove` 步骤；
  * 结论只按 `fs.remove` 判删除，会把已经删掉的旧文件继续算成当前交付。
- * 这里同时覆盖 git 的 D 状态与兜底快照的「前有后无」。
+ * 从快照差集取候选，并确认路径确实不存在。
  */
-export function removedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceSnapshot): string[] {
-  const removed = new Set<string>();
-  for (const file of before.entries.keys()) {
-    if (!after.entries.has(file)) removed.add(file);
+export function removedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceSnapshot, cwd: string): string[] {
+  return changedPathsBetween(before, after, cwd).filter(file => missingOnDisk(cwd, file));
+}
+
+function missingOnDisk(cwd: string, file: string): boolean {
+  try {
+    fs.lstatSync(path.join(cwd, file));
+    return false;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
   }
-  for (const [file, signature] of after.entries) {
-    if (signature.startsWith('D') || signature.startsWith(' D')) removed.add(file);
-  }
-  return [...removed].sort();
 }
 
 /**

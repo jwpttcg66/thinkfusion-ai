@@ -38,6 +38,7 @@ import { deniedFor } from '../out-test/main/cli-agents.js';
 import { cancelCliDelegations, runCliDelegation } from '../out-test/main/execution/cli-delegation.js';
 import { compareNativeCheckpoint } from '../out-test/shared/cli-checkpoint.js';
 import { verifyExecution } from '../out-test/agent/verification.js';
+import { evaluateAcceptance } from '../out-test/shared/acceptance.js';
 import { buildEvidenceLedger } from '../out-test/shared/engineering-evidence.js';
 import { target, toolLabel } from '../out-test/shared/execution-timeline.js';
 
@@ -59,6 +60,16 @@ const question = args.join(' ');
 const emit = value => process.stdout.write(JSON.stringify(value) + '\\n');
 if (question.includes('sleep')) {
   setTimeout(() => { emit({ type: 'result', result: 'slept' }); }, 60000);
+} else if (question.includes('parallel-complete')) {
+  emit({ type: 'assistant', message: { content: [
+    { type: 'tool_use', id: 'test', name: 'Bash', input: { command: 'npm test' } },
+    { type: 'tool_use', id: 'read', name: 'Read', input: { path: 'README.md' } }
+  ] } });
+  emit({ type: 'user', message: { content: [
+    { type: 'tool_result', tool_use_id: 'read', content: 'read' },
+    { type: 'tool_result', tool_use_id: 'test', content: 'tests passed' }
+  ] } });
+  emit({ type: 'result', result: 'done' });
 } else if (question.includes('two-tools')) {
   emit({ type: 'system', session_id: 'fake-session-2' });
   emit({ type: 'assistant', message: { content: [
@@ -846,6 +857,8 @@ test('跑完之后又写文件，运行证据仍然判过期', () => {
 
 test('跑完之后写文档不否定同轮的运行证据', () => {
   const steps = cliEvidenceSteps(cliEvidenceFixture({
+    changedPaths: ['result.md'],
+    trailingWorkspaceChanges: [],
     toolCalls: [
       {
         id: 'call-bash',
@@ -858,6 +871,7 @@ test('跑完之后写文档不否定同轮的运行证据', () => {
       },
       {
         id: 'call-report',
+        workspaceChangedPaths: ['result.md'],
         name: 'Write',
         input: { file_path: '/repo/result.md', content: '# 结果' },
         output: 'ok',
@@ -927,4 +941,69 @@ test('子任务写入独立 Git 工作树，结果指向实际执行目录', asy
   assert.equal(fs.existsSync(path.join(parent, relativePath)), false);
   assert.equal(fs.readFileSync(path.join(view.workspaceDir, relativePath), 'utf8'), 'child only');
   assert.deepEqual(view.changedPaths, [relativePath]);
+});
+
+test('CLI 测试通过后通过 Bash 改源码，旧测试不能作为验收证据', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture({
+    changedPaths: ['hello.js'],
+    toolCalls: [
+      { id: 'test', name: 'Bash', input: { command: 'npm test' }, isError: false, startedAt: 1, endedAt: 2 },
+      { id: 'rewrite', name: 'Bash', input: { command: 'printf broken > hello.js' }, isError: false, startedAt: 3, endedAt: 4 }
+    ]
+  }));
+  const outcome = verifyExecution(steps, { plannedKinds: ['tests'] });
+  assert.equal(outcome.fullyVerified, false);
+  assert.equal(outcome.checks.tests.stale, true);
+});
+
+
+test('CLI 对观察到的 Bash 写入要求复测，复测可恢复验收', () => {
+  const initial = cliEvidenceFixture({
+    changedPaths: ['hello.js'],
+    trailingWorkspaceChanges: [],
+    toolCalls: [
+      { id: 'first-test', name: 'Bash', input: { command: 'npm test' }, startedAt: 1, endedAt: 2, workspaceChangedPaths: [] },
+      { id: 'rewrite', name: 'Bash', input: { command: 'node rewrite.js' }, startedAt: 3, endedAt: 4, workspaceChangedPaths: ['hello.js'] }
+    ]
+  });
+  const options = { plannedKinds: ['tests'] };
+  assert.equal(verifyExecution(cliEvidenceSteps(initial), options).checks.tests.stale, true);
+  const retested = { ...initial, toolCalls: [...initial.toolCalls, {
+    id: 'retest', name: 'Bash', input: { command: 'npm test' }, startedAt: 5, endedAt: 6, workspaceChangedPaths: []
+  }] };
+  assert.equal(verifyExecution(cliEvidenceSteps(retested), options).fullyVerified, true);
+  assert.equal(verifyExecution(cliEvidenceSteps({
+    ...retested, trailingWorkspaceChanges: ['hello.js']
+  }), options).fullyVerified, false);
+  assert.equal(verifyExecution(cliEvidenceSteps({
+    ...retested, workspaceObservationIncomplete: true
+  }), options).fullyVerified, false);
+});
+
+
+test('并发观测窗口没有源码变化时保留测试，窗口内有变化时旧结果过期', async () => {
+  const config = configOf({ command: makeFakeCli() });
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
+  const run = (rootDir, emit) => runCliNative({
+    config,
+    taskId: 'parallel-evidence',
+    runId: 'parallel-evidence',
+    question: 'parallel-complete',
+    rootDir,
+    permissionPreset: 'danger-full-access',
+    emit
+  });
+  const clean = await run(gitRepo());
+  const options = { plannedKinds: ['tests'] };
+  assert.equal(verifyExecution(cliEvidenceSteps(clean), options).checks.tests.status, 'passed');
+
+  const root = gitRepo();
+  const changed = await run(root, event => {
+    if (event.type === 'cli.tool.call' && event.toolCallId === 'read') {
+      fs.writeFileSync(path.join(root, 'new.js'), 'module.exports = 1;');
+    }
+  });
+  const result = verifyExecution(cliEvidenceSteps(changed), options);
+  assert.equal(result.checks.tests.stale, true);
+  assert.equal(result.fullyVerified, false);
 });

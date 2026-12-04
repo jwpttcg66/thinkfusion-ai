@@ -409,6 +409,18 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
       });
     };
 
+    let lastSnapshot = before;
+    let workspaceObservationIncomplete = !before.complete;
+    const activeToolIds = new Set<string>();
+    let batchCalls: CliToolCallCapture[] = [];
+    const batchChanges = new Set<string>();
+    const observeWorkspace = (next = snapshotWorkspace(input.rootDir)): string[] => {
+      workspaceObservationIncomplete ||= !next.complete || next.git !== lastSnapshot.git;
+      const changes = changedPathsBetween(lastSnapshot, next, input.rootDir);
+      lastSnapshot = next;
+      return changes;
+    };
+
     const noteToolCall = (id: string, name: string, args: unknown) => {
       if (toolCalls.has(id)) return;
       const capture: CliToolCallCapture = {
@@ -419,6 +431,13 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
           : null,
         startedAt: Date.now()
       };
+      if (activeToolIds.size === 0) {
+        batchCalls = [];
+        batchChanges.clear();
+      }
+      activeToolIds.add(id);
+      batchCalls.push(capture);
+      for (const file of observeWorkspace()) batchChanges.add(file);
       toolCalls.set(id, capture);
       emit({
         type: 'cli.tool.call',
@@ -454,6 +473,14 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
       capture.output = redactSecrets(output).slice(0, MAX_TOOL_OUTPUT_CHARS);
       capture.isError = isError;
       capture.endedAt = Date.now();
+      if (!activeToolIds.delete(id)) workspaceObservationIncomplete = true;
+      for (const file of observeWorkspace()) batchChanges.add(file);
+      // 并发调用共享同一个观测窗口。窗口内有变更时，不能断定窗口内的任一检查
+      // 覆盖了变更后的版本；后续独立窗口仍可通过复测补证。
+      if (activeToolIds.size === 0) {
+        const observed = [...batchChanges];
+        for (const call of batchCalls) call.workspaceChangedPaths = observed;
+      }
       toolCalls.set(id, capture);
       emit({
         type: 'cli.tool.result',
@@ -464,6 +491,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         toolCallId: id,
         name: capture.name,
         isError,
+        ...(capture.workspaceChangedPaths?.length ? { workspaceChangedPaths: capture.workspaceChangedPaths } : {}),
         ...(capture.output ? { output: capture.output } : {})
       });
     };
@@ -551,7 +579,9 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
       activeRoots.delete(rootKey);
       const after = snapshotWorkspace(input.rootDir);
       const changedPaths = changedPathsBetween(before, after, input.rootDir);
-      const removedPaths = removedPathsBetween(before, after);
+      const removedPaths = removedPathsBetween(before, after, input.rootDir);
+      const trailingWorkspaceChanges = observeWorkspace(after);
+      workspaceObservationIncomplete ||= activeToolIds.size > 0;
       // 进程退出后应用自己读一遍改动文件：这是「交付物到底在盘上是什么」的
       // 唯一一手事实。纯文档 / 数据交付没有可跑的检查，这份指纹就是回读证据。
       const changedSha256 = changedPaths.length > 0
@@ -614,6 +644,8 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         changedPaths,
         removedPaths,
         ...(Object.keys(changedSha256).length > 0 ? { changedSha256 } : {}),
+        trailingWorkspaceChanges,
+        workspaceObservationIncomplete,
         toolCalls: [...toolCalls.values()],
         usage: { modelCalls: null, toolCalls: toolCalls.size, tokens: usageTokens },
         stdoutTail,

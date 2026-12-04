@@ -14,12 +14,9 @@
  *    工具事件，`result.source='cli-tool'` 标明来源。
  * 2. 非 shell 的工具调用（Read/Edit/Write…）仍记 `agent.exec`，参数里保留
  *    真实工具名与输入；它们没有自己的命令，不该被记成「跑过一条命令」。写文件
- *    的那几次调用额外带 `changedPaths`，让「写」与「跑」的先后能量得出来。
- * 3. 进程级汇总排在最前，带整轮的 `changedPaths`——`verifyExecution` 用它识别
- *    「外部 CLI 改过文件」；排在最前是因为它的 diff 是整轮跑完才算出来的，
- *    排在后面会被当成「跑完之后又写了代码」，同轮证据全部作废。没有退出码的
- *    命令不会被算作通过（宁可漏认）。它同时带 `changedSha256`：进程退出后应用
- *    亲自读过的内容指纹，纯文档/数据交付靠它作证（写的人不回读，应用回读）。
+ *    的那几次调用保留写入目标。运行时快照为每个工具边界补充磁盘事实。
+ * 3. 进程汇总保留净变更和最终回读指纹。验证层使用工具边界及进程尾部的
+ *    磁盘观测判断命令是否过期。
  */
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -77,10 +74,15 @@ function relativeTo(rootDir: string, target: string): string {
 }
 
 export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
+  const codeChanges = [...evidence.changedPaths, ...(evidence.removedPaths ?? [])].filter(isCodePath);
+  const legacyCodeChanges = evidence.trailingWorkspaceChanges === undefined && codeChanges.length > 0;
   const steps: StepResult[] = evidence.toolCalls.map(call => {
+    const workspaceObservation = call.workspaceChangedPaths === undefined
+      ? {}
+      : { workspaceChangedPaths: call.workspaceChangedPaths };
     const base = {
       stepId: `cli-tool-${call.id}`,
-      status: (call.isError ? 'failed' : 'completed') as StepResult['status'],
+      status: (call.isError ? 'failed' : call.endedAt === undefined ? 'skipped' : 'completed') as StepResult['status'],
       verified: false,
       durationMs: call.endedAt ? Math.max(0, call.endedAt - call.startedAt) : 0
     };
@@ -93,35 +95,39 @@ export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
         tool: 'shell.run' as StepResult['tool'],
         args: { command },
         result: {
-          exitCode: call.isError ? 1 : 0,
+          ...(call.endedAt === undefined ? {} : { exitCode: call.isError ? 1 : 0 }),
           stdout: call.output ?? '',
-          source: 'cli-tool'
+          source: 'cli-tool',
+          ...workspaceObservation,
+          ...(legacyCodeChanges ? { cliMayHaveWrittenAfterEarlierCheck: true } : {})
         },
         ...(call.isError ? { error: `${call.name} 返回错误` } : {})
       };
     }
-    // 写文件的调用把目标路径记在这一步上：验证层要靠**步骤顺序**判断「检查之后
-    // 代码又变了没有」（FV-02）。只记在整轮末尾的 diff 上，等于告诉它「所有工具
-    // 都在检查之后才写」，同轮的运行证据会一律判过期。
-    //
-    // 只记源码路径：`run` 的过期判定范围是「全部改动」，于是跑完之后写一份
-    // `result.md` 也会把刚才的运行判成过期——真机上任务因此连开 3 轮，评审每轮
-    // 都写「运行证据已过期」。文档/产物类改动仍进整轮汇总（文件证据不丢），
-    // 但不再否定同轮运行；源码改动照样会让学生证据作废。
+    // 旧报告没有边界快照，保留显式源码写入的时序证据。
     const written = CLI_WRITE_TOOL.test(call.name) ? writtenPathOf(call.input) : null;
     const writtenRelative = written ? relativeTo(evidence.cwd, written) : null;
-    const attributed = writtenRelative && isCodePath(writtenRelative) ? writtenRelative : null;
+    const attributed = call.workspaceChangedPaths === undefined && writtenRelative && isCodePath(writtenRelative)
+      ? writtenRelative
+      : null;
     return {
       ...base,
       tool: 'agent.exec' as StepResult['tool'],
       args: { tool: call.name, ...(call.input ?? {}) },
       result: {
+        ...workspaceObservation,
         ...(call.output !== undefined ? { output: call.output } : {}),
         ...(attributed ? { changedPaths: [attributed] } : {})
       },
       ...(call.isError ? { error: `${call.name} 返回错误` } : {})
     };
   });
+  const unattributedLegacyChanges = legacyCodeChanges && codeChanges.some(file =>
+    !steps.some(step => {
+      const result = step.result as { changedPaths?: string[] } | null;
+      return result?.changedPaths?.includes(file);
+    })
+  );
   const processFailed = evidence.timedOut || (evidence.exitCode !== null && evidence.exitCode !== 0);
   // 进程级汇总放在**最前**：它带的是整轮结束时算出来的 diff（`changedPaths`），
   // 一旦排在工具调用之后，验证层会认为「跑完之后又改了文件」，同轮的运行/测试
@@ -144,6 +150,9 @@ export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
       timedOut: evidence.timedOut,
       cancelled: evidence.cancelled,
       changedPaths: evidence.changedPaths,
+      workspaceObservationIncomplete: evidence.workspaceObservationIncomplete === true,
+      cliTrailingCodeChanges: unattributedLegacyChanges ||
+        evidence.trailingWorkspaceChanges?.some(isCodePath) === true,
       ...(evidence.removedPaths && evidence.removedPaths.length > 0
         ? { removedPaths: evidence.removedPaths }
         : {}),
