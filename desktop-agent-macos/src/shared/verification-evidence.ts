@@ -54,44 +54,38 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function echoExitLabel(command: string): string | null {
-  // 末尾可能把回显写进文件：`echo "npm-test-exit-code=$?" > /tmp/x.exit`。
-  // 这种写法外壳退出码仍是 echo 的 0，但真实值不在 stdout 里，必须按「读不到」处理。
-  const echo = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s*>>?\s*\S+)?\s*$/);
-  if (echo) {
-    const text = echo[2] ?? echo[3] ?? '';
-    if (!text.includes('$?')) return null;
-    return text.slice(0, text.indexOf('$?')).trim() || null;
-  }
-  // `printf '__EXIT__=%s\n' "$?"` 与 echo 是同一个漏洞：外壳的退出码变成 printf 的 0，
-  // 真实结果只留在输出里。真机 FV-01 就踩到过——测试明明失败，末尾加一句 printf
-  // 回显退出码，`checks.tests` 就被读成 passed。这里按同一口径读回被回显的值。
-  const printf = command.match(
-    /(?:;|&&)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?(?:\s*>>?\s*\S+)?\s*$/
-  );
-  if (!printf) return null;
-  const format = printf[2] ?? printf[3] ?? '';
-  const arg = printf[5] ?? printf[6] ?? '';
-  if (!arg.includes('$?')) return null;
-  const placeholders = format.match(/%[-+ 0-9.#]*[a-zA-Z]/g) ?? [];
-  // 只有一个占位符、只回显一个 `$?` 才读得准；多种占位符交给「读不到值」的失败口径，
-  // 不猜哪个数字才是退出码。
-  if (placeholders.length !== 1) return null;
-  const label = format.slice(0, format.indexOf(placeholders[0])).replace(/\\[ntr]/g, ' ').trim();
-  return label || null;
-}
+interface ExitEcho { label: string | null; index: number }
 
 /**
- * 命令末尾是否用 echo/printf 回显了 `$?`（含把回显写进文件）。
+ * 命令里所有回显 `$?` 的 echo/printf。
  *
- * 和 `echoExitLabel` 分开：这里只回答「外壳退出码是否被遮蔽」。一旦遮蔽，
- * 就不能拿外壳的 0 当通过；读不到真实值就按未验证处理。
+ * 不再只认「最后一句」：`npm test > log 2>&1; echo "exit=$?"; wc -c log`
+ * 把回显夹在中间，外壳退出码仍会被后面的命令冲成 0。只要出现过回显，
+ * 就必须读回真实值；读不到就不能按外壳 0 判通过。
  */
-function hasTrailingExitEcho(command: string): boolean {
-  return /(?:;|&&)\s*(?:echo|printf)\b[^;|&\n]*\$\?[^;|&\n]*(?:\s*>>?\s*\S+)?\s*$/.test(command);
-}
-
-/**
+function exitEchoes(command: string): ExitEcho[] {
+  const found: ExitEcho[] = [];
+  const echo = /(?:;|&&|\|\|)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))/g;
+  for (const match of command.matchAll(echo)) {
+    const text = match[2] ?? match[3] ?? '';
+    if (!text.includes('$?')) continue;
+    found.push({ label: text.slice(0, text.indexOf('$?')).trim() || null, index: match.index ?? 0 });
+  }
+  const printf = /(?:;|&&|\|\|)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?/g;
+  for (const match of command.matchAll(printf)) {
+    const format = match[2] ?? match[3] ?? '';
+    const arg = match[5] ?? match[6] ?? '';
+    if (!arg.includes('$?')) continue;
+    const placeholders = format.match(/%[-+ 0-9.#]*[a-zA-Z]/g) ?? [];
+    if (placeholders.length !== 1) {
+      found.push({ label: null, index: match.index ?? 0 });
+      continue;
+    }
+    const label = format.slice(0, format.indexOf(placeholders[0])).replace(/\\[ntr]/g, ' ').trim() || null;
+    found.push({ label, index: match.index ?? 0 });
+  }
+  return found.sort((a, b) => a.index - b.index);
+}/**
  * 命令末尾用 `echo "EXIT=$?"` 回显真实退出码时，外壳自己的退出码是 echo 的 0，
  * 不能拿它当命令通过。这里从输出里读回被回显的值：
  * - `undefined`：没有这种外壳，按原退出码；
@@ -104,17 +98,23 @@ export function maskedExitCode(
   stderr: unknown
 ): number | null | undefined {
   if (!command) return undefined;
-  if (!hasTrailingExitEcho(command)) return undefined;
-  const label = echoExitLabel(command);
-  // 回显了 `$?` 但看不出标签，或值被重定向进文件：真实结果不在 stdout/stderr，
-  // 不能退回外壳的 0。
-  if (!label) return null;
+  const echoes = exitEchoes(command);
+  if (echoes.length === 0) return undefined;
   const text = `${textOf(stdout)}\n${textOf(stderr)}`;
-  const matches = [...text.matchAll(new RegExp(`${escapeRegExp(label)}\\s*(-?\\d+)`, 'g'))];
-  const last = matches[matches.length - 1];
-  if (!last) return null;
-  const value = Number(last[1]);
-  return Number.isFinite(value) ? value : null;
+  let value: number | null = null;
+  let read = false;
+  for (const echo of echoes) {
+    if (!echo.label) continue;
+    const matches = [...text.matchAll(new RegExp(`${escapeRegExp(echo.label)}\\s*(-?\\d+)`, 'g'))];
+    const last = matches[matches.length - 1];
+    if (!last) continue;
+    const parsed = Number(last[1]);
+    if (!Number.isFinite(parsed)) continue;
+    value = parsed;
+    read = true;
+  }
+  // 出现过 $? 回显却一个值都读不到（例如被重定向进文件）：不能退回外壳 0。
+  return read ? value : null;
 }
 
 /**

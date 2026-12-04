@@ -654,3 +654,14 @@ test('正常的 echo 回显仍读回真实退出码', () => {
   assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', ''), 1);
   assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=0', ''), 0);
 });
+
+test('退出码回显夹在中间（后面还有命令）：仍读回真实值，不按外壳 0 通过', () => {
+  const command = 'npm test > /tmp/log 2>&1; echo "exit=$?"; wc -c /tmp/log';
+  assert.equal(maskedExitCode(command, 'exit=1\n120 /tmp/log', ''), 1);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'exit=1\n120 /tmp/log' }, { command })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.equal(outcome.checks.tests.exitCode, 1);
+});
