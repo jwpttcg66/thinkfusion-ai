@@ -53,6 +53,7 @@ export interface CliDelegationRunInput {
   instruction: string;
   cliId: string;
   permissionPreset: CliPermissionPreset;
+  permissionCeiling: CliPermissionPreset;
   rootDir: string;
   timeoutMs?: number;
   emit: (event: AgentEvent) => void;
@@ -99,7 +100,7 @@ export async function runCliDelegation(input: CliDelegationRunInput): Promise<Cl
       rootDir: input.rootDir,
       permissionPreset: input.permissionPreset,
       parentTaskId: input.parentTaskId,
-      permissionCeiling: input.permissionPreset,
+      permissionCeiling: input.permissionCeiling,
       ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
       emit: relay
     });
@@ -132,7 +133,7 @@ export async function runCliDelegation(input: CliDelegationRunInput): Promise<Cl
       cancelled: evidence.cancelled,
       timedOut: evidence.timedOut,
       durationMs: evidence.durationMs,
-      workspaceDir: input.rootDir,
+      workspaceDir: evidence.cwd,
       changedPaths: evidence.changedPaths,
       verified: verification.verified,
       summary,
@@ -145,7 +146,7 @@ export async function runCliDelegation(input: CliDelegationRunInput): Promise<Cl
       level: view.verified ? 'info' : 'warn',
       message:
         `子任务 ${delegationId} ${status === 'completed' ? '结束' : status === 'cancelled' ? '已取消' : '失败'}：` +
-        `退出码 ${String(evidence.exitCode)}，${summary}。改动在 ${input.rootDir}。`
+        `退出码 ${String(evidence.exitCode)}，${summary}。改动在 ${evidence.cwd}。`
     });
     return view;
   } finally {

@@ -194,6 +194,7 @@ import type { PlannerMember } from './orchestrator';
 import {
   commitTaskWorktree,
   configureTaskWorktrees,
+  ensureTaskWorktree,
   getTaskWorktree,
   mergeTaskWorktree,
   removeTaskWorktree,
@@ -4008,10 +4009,16 @@ function registerIpc() {
       instruction,
       cliId,
       permissionPreset: preset,
+      permissionCeiling: parent.permissionPreset,
       rootDir,
       ...(typeof payload.timeoutMs === 'number' ? { timeoutMs: payload.timeoutMs } : {}),
       emit: next => emit(next),
-      run: args => {
+      run: async args => {
+        const worktree = await ensureTaskWorktree({ rootDir: args.rootDir, taskId: args.taskId });
+        const currentParent = orchestrator.taskForDelegation(parentTaskId);
+        if (['cancelled', 'cancel_requested', 'cancelling'].includes(currentParent.status)) {
+          throw new Error('父任务已取消，未启动 CLI 子任务');
+        }
         const config = cliAnswerConfig(cliId);
         if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
         return runCliNative({
@@ -4020,7 +4027,7 @@ function registerIpc() {
           attemptId: args.attemptId,
           runId: args.taskId,
           question: args.question,
-          rootDir: args.rootDir,
+          rootDir: worktree.dir,
           permissionPreset: args.permissionPreset,
           parentTaskId: args.parentTaskId,
           permissionCeiling: args.permissionCeiling,

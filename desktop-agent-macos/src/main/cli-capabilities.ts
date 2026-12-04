@@ -275,7 +275,12 @@ export function resolveNativeCapability(
   if (!config.nativeExecution.capabilities.includes(capability)) {
     return { verified: false, reason: `配置未声明 ${capability} 能力` };
   }
-  const perPreset = capability === 'native-execution' || capability === 'isolation';
+  // The production launcher uses plain spawn. Older CLI permission-mode
+  // probes do not establish a host-enforced boundary for that process.
+  if (capability === 'isolation') {
+    return { verified: false, reason: '源端启动器尚未施加宿主隔离' };
+  }
+  const perPreset = capability === 'native-execution';
   if (perPreset && !preset) {
     return { verified: false, reason: `${capability} 必须按权限档核对，缺少权限档` };
   }
