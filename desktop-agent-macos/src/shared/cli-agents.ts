@@ -167,6 +167,13 @@ export interface CliAgentView extends CliAgentConfig {
   nativeExecutionStatus?: 'verified' | 'unverified' | 'unsupported';
   /** 源端执行不能启动的原因（能力未验证/权限档缺失等）。 */
   nativeReason?: string;
+  /** 界面判断整体状态时用的权限档。 */
+  nativePreset?: CliPermissionPreset;
+  /**
+   * 该执行档的真实边界说明。完全权限会写明「可访问工作区外的资源」，
+   * 不允许把它写成「已隔离」。
+   */
+  nativeIsolationNote?: string;
 }
 
 /** 能力验证记录的只读视图：哪一版、哪组参数、什么时候、验了什么。 */

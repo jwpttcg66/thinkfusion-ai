@@ -28,10 +28,13 @@ import {
 import {
   configureCliCapabilities,
   nativeCapabilityFingerprint,
-  recordCapability
+  recordCapability,
+  recordNativeCapability
 } from '../out-test/main/cli-capabilities.js';
 import { runNativeTask } from '../out-test/main/execution/native-task-runner.js';
 import { cliEvidenceSteps } from '../out-test/main/execution/cli-evidence.js';
+import { cancelCliDelegations, runCliDelegation } from '../out-test/main/execution/cli-delegation.js';
+import { compareNativeCheckpoint } from '../out-test/shared/cli-checkpoint.js';
 import { verifyExecution } from '../out-test/agent/verification.js';
 import { buildEvidenceLedger } from '../out-test/shared/engineering-evidence.js';
 import { target, toolLabel } from '../out-test/shared/execution-timeline.js';
@@ -111,28 +114,48 @@ function configOf({ command, id = 'fake', version = '9.9.9', permissionArgs } = 
       args: ['-p', '--output-format', 'stream-json'],
       eventFormat: 'stream-json',
       permissionArgs: permissionArgs ?? {
+        'read-only': ['--permission-mode', 'plan'],
         'workspace-write': ['--permission-mode', 'accept_edits'],
         'danger-full-access': ['--permission-mode', 'bypass_permissions']
       },
-      capabilities: ['native-execution', 'events', 'cancel', 'session-resume'],
+      capabilities: ['native-execution', 'events', 'cancel', 'session-resume', 'isolation'],
       network: 'unknown'
     }
   };
 }
 
-/** 每个用例独立的 userData：能力记录互不影响。 */
-function prepareCapabilities(config, { verify = true } = {}) {
+/**
+ * 每个用例独立的 userData：能力记录互不影响。
+ *
+ * 记录按口径分开：native-execution / isolation 绑定权限档；events / cancel /
+ * session-resume 与权限档无关。默认只给 workspace-write，用来证明别的档不能
+ * 复用这份记录。
+ */
+function prepareCapabilities(config, { verify = true, presets = ['workspace-write'] } = {}) {
   const userData = tempDir('tf-native-userdata-');
   configureCliCapabilities({ userDataDir: userData, defaults: [config] });
   if (!verify) return userData;
-  for (const capability of ['native-execution', 'events']) {
-    recordCapability({
-      cliId: config.id,
-      capability,
+  for (const preset of presets) {
+    recordNativeCapability({
+      config,
+      capability: 'native-execution',
+      preset,
       version: config.version,
-      fingerprint: nativeCapabilityFingerprint(config),
       note: 'test'
     });
+    // 完全权限没有边界，按裁决只记执行、不记隔离。
+    if (preset !== 'danger-full-access') {
+      recordNativeCapability({
+        config,
+        capability: 'isolation',
+        preset,
+        version: config.version,
+        note: 'test'
+      });
+    }
+  }
+  for (const capability of ['events', 'cancel', 'session-resume']) {
+    recordNativeCapability({ config, capability, version: config.version, note: 'test' });
   }
   return userData;
 }
@@ -165,7 +188,13 @@ test('能力未验证时启动前拒绝，不换源也不降级', () => {
 });
 
 test('权限档没有实测参数时拒绝，不拿更宽的档替代', () => {
-  const config = configOf({ command: '/bin/echo' });
+  const config = configOf({
+    command: '/bin/echo',
+    permissionArgs: {
+      'workspace-write': ['--permission-mode', 'accept_edits'],
+      'danger-full-access': ['--permission-mode', 'bypass_permissions']
+    }
+  });
   prepareCapabilities(config);
   assert.throws(
     () => prepareCliNativeArgs(config, {
@@ -192,6 +221,57 @@ test('子任务不能超过父任务权限上限', () => {
     }),
     /超过父任务上限/
   );
+});
+
+// —— 2026-12-04 复核指出的两个门禁缺口：
+// 1) 在一个权限档下验证过，不能给另一个档当通行证；
+// 2) 只验证「能写文件」不算隔离，必须证明越界写入真的被挡住。
+test('能力记录按权限档绑定，workspace-write 不能给 read-only 当通行证', () => {
+  const config = configOf({ command: '/bin/echo' });
+  prepareCapabilities(config, { presets: ['workspace-write'] });
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 't',
+      question: 'q',
+      permissionPreset: 'read-only',
+      rootDir: os.tmpdir()
+    }),
+    /read-only/
+  );
+});
+
+test('只有执行记录、没有该档隔离记录时拒绝启动', () => {
+  const config = configOf({ command: '/bin/echo' });
+  const userData = tempDir('tf-native-userdata-');
+  configureCliCapabilities({ userDataDir: userData, defaults: [config] });
+  recordNativeCapability({
+    config,
+    capability: 'native-execution',
+    preset: 'workspace-write',
+    version: config.version,
+    note: 'test'
+  });
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 't',
+      question: 'q',
+      permissionPreset: 'workspace-write',
+      rootDir: os.tmpdir()
+    }),
+    /没有宿主隔离实测记录/
+  );
+});
+
+test('完全权限按裁决可直接运行，不要求隔离记录', () => {
+  const config = configOf({ command: '/bin/echo' });
+  prepareCapabilities(config, { presets: ['danger-full-access'] });
+  const prepared = prepareCliNativeArgs(config, {
+    taskId: 't',
+    question: 'q',
+    permissionPreset: 'danger-full-access',
+    rootDir: os.tmpdir()
+  });
+  assert.ok(prepared.args.includes('bypass_permissions'), '完全权限要用自己的实测参数');
 });
 
 test('工作目录必须是绝对路径', () => {
@@ -391,6 +471,164 @@ test('源端路径不建 MCP 桥，usedCliBridge 为 false', async () => {
   assert.equal(outcome.results.length, 0, '源端执行没有应用网关结果');
 });
 
+// —— 2026-12-04 复核：执行模式要随会话锁定，恢复前要逐项核对检查点。
+test('执行模式锁定为源端但能力不可用时中断，不改走 MCP 桥', async () => {
+  const config = configOf({ command: makeFakeCli() });
+  prepareCapabilities(config, { verify: false });
+  const root = gitRepo();
+  const planner = {
+    siteLabel: 'Fake CLI',
+    sourceType: 'cli',
+    nativeExecutionReady: () => ({ ok: false, reason: '当前版本没有实测记录' }),
+    runToolSession: async () => 'should not run'
+  };
+  await assert.rejects(
+    runNativeTask({
+      taskId: 'task-locked',
+      runId: 'run-locked',
+      roundId: 'round-locked',
+      question: 'write a.txt',
+      rootDir: root,
+      lockedMode: 'native',
+      grant: {
+        taskId: 'task-locked',
+        permissionPreset: 'workspace-write',
+        approvalPolicy: 'off',
+        rootDir: root,
+        allowedTools: ['fs.writeFile'],
+        expiresAt: Date.now() + 60000,
+        maxSteps: 5,
+        grantVersion: 1,
+        stepApproval: 'off'
+      },
+      planner,
+      dbPath: path.join(root, '.db'),
+      emit: () => undefined,
+      signal: new AbortController().signal
+    }),
+    /执行模式已锁定|不会自动改走应用执行/
+  );
+});
+
+test('检查点任一维度不符就不沿用原会话', () => {
+  const stored = {
+    cliId: 'qoder',
+    mode: 'native',
+    cwd: '/repo/a',
+    permissionPreset: 'workspace-write',
+    version: '1.1.105',
+    fingerprint: 'f1'
+  };
+  assert.deepEqual(compareNativeCheckpoint(stored, { ...stored }), []);
+  assert.deepEqual(compareNativeCheckpoint(stored, { ...stored, mode: 'bridge' }), ['执行模式']);
+  assert.deepEqual(compareNativeCheckpoint(stored, { ...stored, cwd: '/repo/b' }), ['工作目录']);
+  assert.deepEqual(compareNativeCheckpoint(stored, { ...stored, permissionPreset: 'read-only' }), ['权限档']);
+  assert.deepEqual(compareNativeCheckpoint(stored, { ...stored, fingerprint: 'f2' }), ['启动参数指纹']);
+  assert.deepEqual(compareNativeCheckpoint(stored, { ...stored, version: '1.1.106' }), ['CLI 版本']);
+});
+
+function evidenceFixture(overrides = {}) {
+  return {
+    cliId: 'fake',
+    attemptId: 'attempt-1',
+    version: '9.9.9',
+    permissionPreset: 'workspace-write',
+    exitCode: 0,
+    signal: null,
+    timedOut: false,
+    cancelled: false,
+    durationMs: 1200,
+    text: 'done',
+    cwd: os.tmpdir(),
+    changedPaths: ['a.ts'],
+    toolCalls: [
+      {
+        id: 'w1',
+        name: 'Write',
+        input: { file_path: 'a.ts' },
+        output: 'ok',
+        isError: false,
+        startedAt: Date.now(),
+        endedAt: Date.now()
+      }
+    ],
+    usage: { modelCalls: null, toolCalls: 1, tokens: null },
+    stdoutTail: '',
+    stderrTail: '',
+    errorClassification: null,
+    ...overrides
+  };
+}
+
+test('父任务取消传播到子任务进程', async () => {
+  let release;
+  const gate = new Promise(resolve => {
+    release = resolve;
+  });
+  const pending = runCliDelegation({
+    parentTaskId: 'parent-cancel',
+    instruction: '改 a.ts',
+    cliId: 'fake',
+    permissionPreset: 'workspace-write',
+    rootDir: os.tmpdir(),
+    emit: () => undefined,
+    run: async () => {
+      await gate;
+      return evidenceFixture();
+    }
+  });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const seen = [];
+  const stopped = cancelCliDelegations('parent-cancel', attemptId => {
+    seen.push(attemptId);
+    return true;
+  });
+  assert.equal(stopped, 1);
+  assert.equal(seen.length, 1);
+  release();
+  const view = await pending;
+  assert.equal(view.status, 'completed');
+  // 取消之后再取消，不应该重复计数。
+  assert.equal(cancelCliDelegations('parent-cancel', () => true), 0);
+});
+
+test('子任务结果由父任务验收，自报完成不算通过', async () => {
+  const events = [];
+  const view = await runCliDelegation({
+    parentTaskId: 'parent-verify',
+    instruction: '修改 a.ts 的解析逻辑',
+    cliId: 'fake',
+    permissionPreset: 'workspace-write',
+    rootDir: os.tmpdir(),
+    emit: event => events.push(event),
+    run: async args => {
+      // 子任务事件必须挂到父任务上，否则主会话看不到它在做什么。
+      args.emit({
+        type: 'cli.process.start',
+        at: Date.now(),
+        taskId: args.taskId,
+        attemptId: args.attemptId,
+        cliId: 'fake',
+        version: '9.9.9',
+        argv: ['fake'],
+        cwd: args.rootDir,
+        permissionPreset: args.permissionPreset
+      });
+      return evidenceFixture({ text: '我已经全部完成，测试也通过了' });
+    }
+  });
+  assert.equal(view.status, 'completed');
+  assert.equal(view.verified, false, '改了代码没有运行证据，不能被自报完成骗过');
+  assert.match(view.summary, /未通过/);
+  assert.ok(
+    events.some(event => event.type === 'cli.process.start' && event.taskId === 'parent-verify'),
+    '子任务事件要挂到父任务'
+  );
+  assert.ok(
+    events.some(event => event.type === 'log' && /子任务/.test(event.message) && event.taskId === 'parent-verify')
+  );
+});
+
 test('验证开关只允许验证流程使用', () => {
   const executor = readSource('src/main/execution/cli-native-executor.ts');
   const agents = readSource('src/main/cli-agents.ts');
@@ -410,6 +648,22 @@ test('IPC 与设置面板都暴露源端验证入口', () => {
   assert.match(main, /cli:verify-native/);
   assert.match(preload, /cli:verify-native/);
   assert.match(panel, /验证源端执行/);
+});
+
+test('子任务委派有产品入口，且走同一个执行器', () => {
+  const main = readSource('src/main/index.ts');
+  const preload = readSource('src/preload/index.ts');
+  const bar = readSource('src/renderer/src/components/engineering/EngineeringWorkbenchBar.tsx');
+  const dialog = readSource('src/renderer/src/components/engineering/CliDelegationDialog.tsx');
+  const delegation = readSource('src/main/execution/cli-delegation.ts');
+  assert.match(main, /task:delegate-cli/);
+  assert.match(preload, /task:delegate-cli/);
+  assert.match(bar, /CliDelegationLauncher/);
+  assert.match(dialog, /delegateCliSubtask/);
+  assert.match(delegation, /parentTaskId/);
+  assert.match(delegation, /permissionCeiling/);
+  // 结算必须走既有验收，不能凭子任务自报。
+  assert.match(delegation, /verifyExecution/);
 });
 
 // —— 2026-12-04 真机：一个三步任务连开 9 轮，每轮评审都写「外部 Agent 改了
@@ -476,6 +730,39 @@ test('CLI 的 shell 调用按真实命令折成 shell.run，并成为运行证�
   assert.equal(outcome.verified, true, `应当验证通过：${outcome.reasons.join(' / ')}`);
   assert.equal(outcome.checks.run.status, 'passed');
   assert.equal(outcome.checks.run.output, 'hello everybody');
+});
+
+test('进程级汇总步骤带上应用侧内容指纹，没有指纹时不伪造', () => {
+  const withHashes = cliEvidenceSteps(cliEvidenceFixture({
+    changedPaths: ['note.txt'],
+    changedSha256: { 'note.txt': 'hash-note' }
+  }));
+  const summary = withHashes[0];
+  assert.ok(summary.stepId.startsWith('cli-run-'), '进程级汇总必须在最前');
+  assert.deepEqual(summary.result.changedSha256, { 'note.txt': 'hash-note' });
+
+  const withoutHashes = cliEvidenceSteps(cliEvidenceFixture({ changedPaths: ['result.md'] }));
+  assert.equal(withoutHashes[0].result.changedSha256, undefined, '读不到内容就不要编一个指纹');
+});
+
+test('CLI 只写文档：应用侧回读算交付，一轮就能收（真机 note.txt 多跑一轮的修复）', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture({
+    changedPaths: ['note.txt'],
+    changedSha256: { 'note.txt': 'hash-note' },
+    toolCalls: [{
+      id: 'call-write-note',
+      name: 'Write',
+      input: { file_path: 'note.txt', content: 'native-smoke-ok' },
+      output: 'ok',
+      isError: false,
+      startedAt: 1,
+      endedAt: 2
+    }]
+  }));
+  const outcome = verifyExecution(steps);
+  assert.equal(outcome.verified, true, `应当算交付：${outcome.reasons.join(' / ')}`);
+  assert.equal(outcome.fullyVerified, true);
+  assert.doesNotMatch(outcome.reasons.join('；'), /没有独立的构建/);
 });
 
 test('失败的命令不会被折成通过', () => {

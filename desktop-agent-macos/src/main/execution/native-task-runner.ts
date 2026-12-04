@@ -7,6 +7,7 @@ import { modelCallFinished, modelCallStarted, safeEmit } from '../model-call-acc
 import { runTool as defaultRunTool } from '../agent-manager';
 import { startCliToolBridge } from './cli-tool-bridge';
 import { ToolGateway } from './tool-gateway';
+import { ExecutionModeLockedError } from '../../shared/task-fault';
 import type { ToolCallResult } from '../../shared/tool-call';
 
 export interface NativeTaskRunnerInput {
@@ -25,8 +26,17 @@ export interface NativeTaskRunnerInput {
   maxToolCalls?: number;
   history?: NativeMessage[];
   sessionId?: string;
+  /**
+   * 任务已锁定的执行模式。第一轮不传（按能力自由选择）；之后必须沿用，
+   * 因为源端会话与 MCP 桥会话不能互认。
+   */
+  lockedMode?: 'native' | 'bridge';
   /** 每完成一次模型回合或拿到 CLI session 就落一份恢复锚点。 */
-  onCheckpoint?: (checkpoint: { history: NativeMessage[]; sessionId?: string }) => void;
+  onCheckpoint?: (checkpoint: {
+    history: NativeMessage[];
+    sessionId?: string;
+    mode: 'native' | 'bridge';
+  }) => void;
   /** 测试注入；生产默认走 agent-manager 的单次工具 IPC。 */
   runTool?: typeof defaultRunTool;
 }
@@ -96,14 +106,24 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
         reason: '这个来源没有声明源端执行能力'
       }
     : { ok: false, reason: '' };
-  const useNative = sourceType === 'cli' && nativeReadiness.ok;
+  const lockedMode = input.lockedMode;
+  if (sourceType === 'cli' && lockedMode === 'native' && !nativeReadiness.ok) {
+    // 模式在上一轮已经锁定：不能悄悄改走 MCP 桥，也不能拿另一条链路的
+    // session id 假装续跑。停成中断，让用户补齐能力或选择新尝试。
+    throw new ExecutionModeLockedError(
+      `执行模式已锁定为 CLI 源端，但当前不可用（${nativeReadiness.reason ?? '未验证'}）；不会自动改走应用执行（MCP 桥）`
+    );
+  }
+  const useNative = sourceType === 'cli' && lockedMode !== 'bridge' && nativeReadiness.ok;
   if (sourceType === 'cli' && !useNative) {
     safeEmit(input.emit, {
       type: 'log',
       at: Date.now(),
       taskId: input.taskId,
       level: 'info',
-      message: `CLI 源端执行未启用（${nativeReadiness.reason ?? '未验证'}），本轮走应用执行（MCP 桥）；不会静默改用更宽权限。`
+      message: lockedMode === 'bridge'
+        ? '本任务的执行模式已锁定为应用执行（MCP 桥），本轮沿用；不会改走源端执行。'
+        : `CLI 源端执行未启用（${nativeReadiness.reason ?? '未验证'}），本轮走应用执行（MCP 桥）；不会静默改用更宽权限。`
     });
   }
   const bridge = sourceType === 'cli' && !useNative
@@ -119,6 +139,7 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
   const checkpoint = () => {
     input.onCheckpoint?.({
       history: [...history],
+      mode: useNative ? 'native' : 'bridge',
       ...(sessionId ? { sessionId } : {})
     });
   };

@@ -100,18 +100,23 @@ FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
 
 授权边界已裁决（方案 A）：**应用执行继续逐次授权；CLI 源端执行按任务授权**，
 但必须具备可验证的宿主隔离、取消与证据回收；已写入 `AGENTS.md` §6.3、强制标准 §4、架构书 §8.2。
+2026-12-04 补充裁决：`read-only` / `workspace-write` 逐档验证隔离；`danger-full-access`
+可直接运行，但界面与事件必须明示「无文件系统边界、可访问工作区外资源」。
 
 ### 已实现并验证
 
 | 工作包 | 状态 | 事实 |
 | --- | --- | --- |
 | CLI-00 文档与授权 | `DONE` | ADR 0021、计划书、索引、STATUS、§6.3、强制标准、架构书表述一致 |
-| CLI-01 契约/能力/守卫 | `IMPLEMENTED / TESTED` | 能力维度扩为 `text-answer`/`native-execution`/`session-resume`/`cancel`/`events`，指纹覆盖启动参数、事件格式、各权限档参数、配置根；`scripts/check-cli-native-execution.mjs` 21 项进 `verify` |
+| CLI-01 契约/能力/守卫 | `IMPLEMENTED / TESTED` | 能力维度扩为 `text-answer`/`native-execution`/`isolation`/`session-resume`/`cancel`/`events`，指纹覆盖启动参数、事件格式、各权限档参数、配置根与权限档；`scripts/check-cli-native-execution.mjs` 31 项进 `verify` |
 | CLI-02 Qoder 源端执行 | `IMPLEMENTED / TESTED / LIVE_TESTED` | 共用执行器 `execution/cli-native-executor.ts`：进程组、超时、取消、事件归一化、工作区快照、并发写拒绝；`native-task-runner` 先问能力再决定建不建桥，`usedCliBridge=false` |
+| CLI-04 子任务委派 | `IMPLEMENTED / TESTED` | 任务头「派 CLI 子任务」→ `task:delegate-cli` → 共用执行器（独立 taskId/会话、权限上限、父取消传播）→ 结果回父任务，`verifyExecution` 给验收结论；子任务自报完成不算通过 |
 | CLI-05 观测与入口 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli.*` 事件进入事件契约与时间线；设置页新增「验证源端执行」；对话页显示进程、真实工具、diff、退出；缺失事件标未知 |
 | CLI-06 Qoder 四项能力 | `LIVE_TESTED` | 真实 Qoder 1.1.105：写文件 + diff、工具事件、取消收敛、同源续跑全部通过，见 [证据](verification/evidence/cli-native-execution-20261204/qoder-SUMMARY.md) |
+| CLI-06 逐权限档隔离 | `LIVE_TESTED` | 2026-12-04 重验：`workspace-write` 区内写入 allowed、区外写入 refused（探针文件不存在且事件有拒绝）；`danger-full-access` 区内写入 allowed、**按裁决无边界**；OS 沙箱 `sandbox_apply: Operation not permitted`，边界机制如实记 `cli-permission-mode` |
 | CLI-06 应用内端到端 | `LIVE_TESTED` | 真实应用 + 真实 Qoder + 真实任务：源端直接启动（argv 无 `--mcp-config`）、`Write` 工具事件、diff 改动 `note.txt`、`exit=0`、第二轮 `--resume` 同一 session、界面可见全流程（18 项断言全通过），见 [界面证据](verification/evidence/cli-native-execution-20261204/ui-SUMMARY.md) |
 | CLI-06 多步任务回归 | `LIVE_TESTED` | 同一任务「写 hello.js → 用 node 跑 → 写 result.md」修复前跑满 **9 轮**（每轮评审都写「外部 Agent 改了文件但没有运行断言 / 命令没有退出码」）并停在 `report_pending`；修复后 **1 轮**、5 次工具调用、`completed`。证据见 [real-task](verification/evidence/cli-native-execution-20261204/real-task/ui-SUMMARY.md) |
+| CLI-06 文档类交付单轮 | `LIVE_TESTED` | 「新建 `note.txt` 写一行」修复前 **2 轮**：第 1 轮判「外部 Agent 改了文件，但没有独立的构建 / 测试 / 运行断言或诊断」，第 2 轮只回读一遍就收（本轮无写操作 → 无需验证）。根因是纯文档交付没有可跑的检查，而 CLI 写完即退出、不会回读自己的文件。改为**应用在进程结束后回读改动文件（内容指纹）即算非代码交付证据**（`changedSha256` 随 `cli.evidence` 进报告），源码改动仍必须跑过检查；真机 **1 轮**、`needsFix=false`，报告理由写明「应用已在执行结束后回读 1 个文件（内容与写入一致）」。见 [界面证据](verification/evidence/cli-native-execution-20261204/ui-SUMMARY.md) |
 
 ### 未完成 / 边界
 
@@ -128,8 +133,17 @@ FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
 - **CLI-03 Claude 未开放**：参数按 `claude --help` 核对（`stream-json` 需 `--verbose`，
   `--permission-prompts none` 避免挂住），配置根用 `CLAUDE_CONFIG_DIR` 指向空任务目录；
   没有真机记录，能力记录为空，启动前会明确拒绝，不会回退旧链。
-- **CLI-04 子 Agent 委派**：执行器已支持 `parentTaskId` + 权限上限收窄 + 父取消传播并有单测，
-  但产品里没有「父任务委派 CLI 子任务」的入口可接，**没有伪造一个入口**，故标 `PARTIAL`。
+- **OS 级沙箱在本机不可用**：macOS 26 上 `sandbox-exec` 返回
+  `sandbox_apply: Operation not permitted`。因此 `read-only` / `workspace-write` 的边界
+  记录为「CLI 权限模式在进程内强制 + 越界写入实测被拒」，不写成「已沙箱」。这是可验证的
+  效果约束，但不是内核对文件系统的强制隔离；该项限制已写进证据与 ADR 0021。
+- **执行模式锁定**：任务第一轮确定 `native` 或 `bridge` 后沿用；源端能力失效时抛
+  `ExecutionModeLockedError` 落 `interrupted`，不改走 MCP 桥。检查点带
+  `cliId/mode/cwd/permissionPreset/version/fingerprint`，恢复前逐项核对，不符不沿用 session。
+- **`workspace-write` 下 Qoder 不能跑命令**：`accept_edits` 只自动批准文件编辑，Bash 调用
+  因「没有审批面」被自动拒绝（真机工具事件里是 denied）。所以「改代码 → 跑测试」这类任务
+  必须用 `danger-full-access`；界面与 `cli.process.start` 事件已明示「无文件系统边界、
+  可访问工作区外资源」。这是本机的实际行为，不是我们可以替 CLI 决定的能力。
 - **读权限档**：Qoder 的 `read-only` 没有可核对的源端参数，该档不开放源端执行，
   继续走应用执行；不拿 `accept_edits` 顶替。
 - **CLI 跑过的命令算证据，但来源如实标注**：CLI 的 shell 工具调用按命令原文折成

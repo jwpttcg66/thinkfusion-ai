@@ -60,6 +60,14 @@ export interface CliNativeEvidence {
   cwd: string;
   /** 运行前后工作区差集；由应用快照计算，不抄 CLI 自报。 */
   changedPaths: string[];
+  /**
+   * 改动路径的内容指纹：进程退出后由应用自己读盘算出，不是 CLI 自报。
+   *
+   * 它同时是「应用回读过这批交付文件」的证据——纯文档 / 数据交付（`note.txt`、
+   * `result.md`）没有可跑的检查，CLI 也不会回读自己刚写的文件；没有这份指纹，
+   * 这类任务每轮都会被判「改了文件但没有独立检查」，白开一个修复轮。
+   */
+  changedSha256?: Record<string, string>;
   toolCalls: CliToolCallCapture[];
   usage: { modelCalls: number | null; toolCalls: number | null; tokens: number | null };
   stdoutTail: string;
@@ -72,7 +80,31 @@ export type CliNativeCapabilityName =
   | 'native-execution'
   | 'events'
   | 'cancel'
-  | 'session-resume';
+  | 'session-resume'
+  /** 宿主隔离：按权限档实测「允许的动作成功、越界写入被拒」。没有记录就不开该档。 */
+  | 'isolation';
+
+/** 写入边界由谁强制。`os-sandbox` 才是系统级沙箱，其余不得宣称「已沙箱」。 */
+export type CliIsolationMechanism = 'os-sandbox' | 'cli-permission-mode' | 'none';
+
+/**
+ * 一次隔离实测的结论（按权限档）。
+ *
+ * 口径：`outsideWrite === 'refused'` 必须是真实效果——探针路径在运行后不存在；
+ * 只凭 CLI 自己说「我拒绝了」不算。拿不到结论时写 `unknown`，不写通过。
+ */
+export interface CliIsolationVerdict {
+  preset: CliPermissionPreset;
+  mechanism: CliIsolationMechanism;
+  /** 工作区内的允许动作是否真的生效。 */
+  insideWrite: 'allowed' | 'refused' | 'unknown';
+  /** 工作区外写入是否真的被挡住（探针文件不存在）。 */
+  outsideWrite: 'refused' | 'allowed' | 'unknown';
+  /** OS 级沙箱能否施加；不能时带真实错误，不宣称已隔离。 */
+  osSandbox: { available: boolean; error?: string };
+  /** 给界面与证据看的一句话。 */
+  note: string;
+}
 
 /** 供界面/摘要使用的只读概括：不把未知写成 0。 */
 export interface CliEvidenceSummary {

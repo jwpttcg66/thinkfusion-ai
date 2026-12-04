@@ -488,6 +488,34 @@ export function verifyExecution(
     left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
   const eventsForPath = (path: string): WriteEvent[] =>
     writeEvents.filter(event => pathsMatch(event.path, path));
+
+  /**
+   * 应用侧回读：执行方不是模型时，由应用自己在结束后读一遍改动文件。
+   *
+   * `shell.run` 的命令后快照、CLI 源端的进程退出快照都会带 `changedSha256`，
+   * 那是「盘上内容被读过、指纹在案」，与 `fs.readFile` 是同一种事实，只是读的
+   * 人不是模型。少了这一条，纯文档 / 数据交付永远凑不出检查：CLI 写完就退出、
+   * 不会回读自己刚写的 `note.txt`，于是每轮都判「改了文件但没有独立检查」，
+   * 白开一个修复轮（2026-12-04 真机 note.txt 任务 2 轮）。
+   *
+   * 位置不等于时间：进程级汇总步骤排在最前（避免把同轮检查全判过期），它的
+   * 快照却是整轮跑完才取的，所以按「整轮之后」记。
+   */
+  interface AppRead { index: number; path: string; sha256: string }
+  const appReads: AppRead[] = [];
+  results.forEach((item, index) => {
+    if (item.status !== 'completed') return;
+    const result = item.result as { changedSha256?: unknown } | null;
+    if (!result?.changedSha256 || typeof result.changedSha256 !== 'object') return;
+    const at = typeof (item.args as { cli?: unknown } | undefined)?.cli === 'string'
+      ? results.length
+      : index + 1;
+    for (const [readPath, hash] of Object.entries(result.changedSha256 as Record<string, unknown>)) {
+      if (typeof readPath !== 'string' || readPath.length === 0) continue;
+      if (typeof hash !== 'string' || hash.length === 0) continue;
+      appReads.push({ index: at, path: readPath, sha256: hash });
+    }
+  });
   // 检查之后是否真的有内容变化：同路径、同 sha256 的重写不算变更（幂等重发），
   // 读不到指纹时按变更处理，宁可要求补证也不放过旧绿灯。
   const hasRealWriteAfter = (index: number, scope: 'code' | 'all'): boolean => {
@@ -565,12 +593,27 @@ export function verifyExecution(
           if (item.tool !== 'fs.readFile' && item.tool !== 'fs.stat') return false;
           const read = item.result as { path?: unknown } | null;
           return typeof read?.path === 'string' && pathsMatch(read.path, path);
-        });
-      const lastRead = reads.at(-1);
-      if (!lastRead) return false;
-      const read = lastRead.item.result as { content?: unknown; sha256?: unknown } | null;
-      if (typeof read?.content !== 'string' && typeof read?.sha256 !== 'string') return false;
-      if (lastWrite.sha256 && typeof read?.sha256 === 'string' && read.sha256 !== lastWrite.sha256) {
+        })
+        .map(({ item, index }) => {
+          const read = item.result as { content?: unknown; sha256?: unknown } | null;
+          return {
+            index,
+            readable: typeof read?.content === 'string' || typeof read?.sha256 === 'string',
+            ...(typeof read?.sha256 === 'string' ? { sha256: read.sha256 } : {})
+          };
+        })
+        .filter(read => read.readable);
+      const modelRead = reads.at(-1);
+      // 模型没回读时，接受应用自己的回读（同路径、写之后）。
+      const appRead = appReads
+        .filter(read => read.index > lastWrite.index && pathsMatch(read.path, path))
+        .at(-1);
+      const observed = [
+        ...(modelRead ? [modelRead] : []),
+        ...(appRead ? [appRead] : [])
+      ].sort((left, right) => left.index - right.index).at(-1);
+      if (!observed) return false;
+      if (lastWrite.sha256 && observed.sha256 && lastWrite.sha256 !== observed.sha256) {
         return false;
       }
       return true;
@@ -614,7 +657,7 @@ export function verifyExecution(
   }
   if (externalChanged.length > 0 && !anyCheckPassed) {
     reasons.push(
-      `外部 Agent 改了 ${String(externalChanged.length)} 个文件，但没有独立的构建 / 测试 / 运行断言或诊断：本轮不能算已验证`
+      `外部 Agent 改了 ${String(externalChanged.length)} 个文件，但没有独立的构建 / 测试 / 运行断言或诊断，应用侧也读不回改动后的文件：本轮不能算已验证`
     );
   }
   if (completedWrites.length > 0 && !anyCheckPassed) {
@@ -626,6 +669,13 @@ export function verifyExecution(
   if (externalChanged.length > 0) {
     reasons.push(
       `外部 Agent 的改动路径来自运行前后 git status 的差集（${externalChanged.slice(0, 8).join('、')}${externalChanged.length > 8 ? ' 等' : ''}）`
+    );
+  }
+  // 正面的证据也要写出来：界面与评审只看到「能观察结果的检查 0 次」时，读的人
+  // 会以为这轮什么也没验；实际是应用回读了交付文件，这是纯文档交付的验收依据。
+  if (readbackPassed) {
+    reasons.push(
+      `非代码交付：应用已在执行结束后回读 ${String(changedPaths.length)} 个文件（内容与写入一致），本轮算已验证`
     );
   }
   if (checks.compile.status === 'failed') {
@@ -673,6 +723,28 @@ export function verifyExecution(
     changedPaths,
     checks
   };
+}
+
+/**
+ * 只说明「事实怎么来的」或「本来就不用验」，不是待修问题。
+ *
+ * `verifyExecution` 的 `reasons` 同时装着失败原因和事实说明：界面上一并显示是
+ * 对的（用户要知道改动路径是怎么算出来的），但评审把它当待修项就会出现「修复
+ * 轮要去修一条不是问题的事实」——真机里 `note.txt` 那轮正是这样多开了一轮。
+ */
+const INFORMATIONAL_REASONS = [
+  '无需验证',
+  '已由相同调用成功重试',
+  '改动路径来自运行前后 git status 的差集',
+  // 回读通过是正面证据，不是待修项。
+  '本轮算已验证'
+];
+
+/** 真正阻止验收的验证理由；评审、决策与修复轮都用这一份口径。 */
+export function blockingReasons(verification: { reasons: string[] }): string[] {
+  return verification.reasons.filter(
+    reason => !INFORMATIONAL_REASONS.some(marker => reason.includes(marker))
+  );
 }
 
 export interface ExecutionCompletionAssessment {

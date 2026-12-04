@@ -90,6 +90,26 @@ function isolateUserData() {
     const from = path.join(REAL_USER_DATA, name);
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(dir, name));
   }
+  // 能力记录按 (cliId, capability, version, os, fingerprint, preset) 绑定；
+  // 真身里可能还是旧的单维记录。允许用一份新记录覆盖/补齐副本，才能验收
+  // 「按权限档开放」之后的链路。
+  const extra = process.env.TF_UI_CAPABILITIES;
+  if (extra && fs.existsSync(extra)) {
+    const target = path.join(dir, 'cli-capabilities.json');
+    const base = fs.existsSync(target)
+      ? JSON.parse(fs.readFileSync(target, 'utf8'))
+      : { records: [] };
+    const keyOf = record =>
+      [record.cliId, record.capability, record.version, record.os, record.fingerprint, record.preset ?? ''].join('|');
+    const seen = new Set((base.records ?? []).map(keyOf));
+    const more = JSON.parse(fs.readFileSync(extra, 'utf8'));
+    for (const record of more.records ?? []) {
+      if (seen.has(keyOf(record))) continue;
+      base.records.push(record);
+      seen.add(keyOf(record));
+    }
+    fs.writeFileSync(target, `${JSON.stringify(base, null, 2)}\n`, 'utf8');
+  }
   return dir;
 }
 
@@ -378,6 +398,60 @@ async function main() {
     note('native-process-exited', Boolean(exit), exit ? `exit=${String(exit.exitCode)} cancelled=${String(exit.cancelled)}` : '没有 cli.process.exit');
     const toolCall = events.find(item => item.type === 'cli.tool.call');
     note('real-tool-events', Boolean(toolCall), toolCall ? `${toolCall.name}` : '没有工具事件（标未知）');
+
+    /**
+     * 写文档类交付不该被再开一轮。
+     *
+     * 2026-12-04 真机这条任务跑了 2 轮：第 1 轮写完 `note.txt` 被判「改了文件但
+     * 没有独立的构建 / 测试 / 运行断言」，第 2 轮只回读一遍就收尾。修好后应用
+     * 自己在进程结束后回读改动文件，第 1 轮就该算交付——这条断言盯的就是它。
+     */
+    if (process.env.TF_UI_DELEGATE !== '1') {
+      const needsFixRounds = evidence.events.filter(item => item.type === 'review.ready' && item.needsFix === true).length;
+      note('single-round-doc-delivery', rounds <= 1 && needsFixRounds === 0,
+        `${String(rounds)} 轮，其中 needsFix ${String(needsFixRounds)} 轮`);
+    }
+
+    /**
+     * 可选：同一任务里派一个真实 CLI 子任务（CLI-04 产品闭环）。
+     *
+     * 只看 IPC 返回不够：入口要在界面上，子任务事件要挂到父任务、父任务要拿
+     * 真实证据验收，执行模式要随任务锁定。这些都写进同一条证据。
+     */
+    if (process.env.TF_UI_DELEGATE === '1') {
+      const beforeDelegation = Date.now();
+      const entryVisible = String(await ev('document.body.innerText')).includes('派 CLI 子任务');
+      note('delegation-entry-visible', entryVisible, entryVisible ? '任务头有「派 CLI 子任务」' : '界面上没有入口');
+      const delegation = await ev(
+        `window.agentAPI.delegateCliSubtask(${JSON.stringify({
+          taskId,
+          instruction:
+            '在当前项目根目录创建 delegate.js，内容是一行 console.log("delegated-ok")；' +
+            '然后运行 node delegate.js 确认输出 delegated-ok。只做这一件事。',
+          cliId: 'qoder',
+          permissionPreset: 'danger-full-access'
+        })})`,
+        8 * 60 * 1000
+      );
+      evidence.delegation = delegation;
+      note('delegation-completed', delegation?.status === 'completed',
+        `${delegation?.status ?? '无返回'} · ${delegation?.summary ?? ''}`);
+      note('delegation-verified', delegation?.verified === true, delegation?.summary ?? '没有验收结论');
+      note('delegation-changed-file', (delegation?.changedPaths ?? []).includes('delegate.js'),
+        (delegation?.changedPaths ?? []).join('、') || '没有改动');
+      const afterEvents = (await ev(`window.agentAPI.getTaskEvents(${JSON.stringify(taskId)})`)) ?? [];
+      const childStarts = afterEvents.filter(item => item.type === 'cli.process.start' && item.at >= beforeDelegation);
+      note('delegation-events-on-parent', childStarts.length >= 1,
+        `${String(childStarts.length)} 个子任务进程事件挂到父任务`);
+      const afterTask = await ev(`window.agentAPI.getTask(${JSON.stringify(taskId)})`);
+      note('mode-locked-native', afterTask?.nativeExecutionMode === 'native',
+        String(afterTask?.nativeExecutionMode ?? '未记录'));
+      note('checkpoint-bound', Boolean(afterTask?.nativeCheckpoint?.fingerprint),
+        JSON.stringify(afterTask?.nativeCheckpoint ?? null).slice(0, 200));
+      const delegateFile = path.join(repo, 'delegate.js');
+      note('delegation-file-exists', fs.existsSync(delegateFile),
+        fs.existsSync(delegateFile) ? fs.readFileSync(delegateFile, 'utf8').trim().slice(0, 80) : '没有写出来');
+    }
 
     const noteFile = path.join(repo, EXPECT_FILE);
     const wrote = fs.existsSync(noteFile) && fs.readFileSync(noteFile, 'utf8').includes(EXPECT_CONTENT);

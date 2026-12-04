@@ -188,7 +188,8 @@ import {
   CLI_ANSWER_TIMEOUT_MS
 } from './execution/cli-answer-agent';
 import { SubAgentPlanningAdapter } from './execution/subagent-planning-adapter';
-import { runCliNative } from './execution/cli-native-executor';
+import { cancelCliNative, runCliNative } from './execution/cli-native-executor';
+import { cancelCliDelegations, runCliDelegation } from './execution/cli-delegation';
 import type { PlannerMember } from './orchestrator';
 import {
   commitTaskWorktree,
@@ -3946,7 +3947,91 @@ function registerIpc() {
 
   ipcMain.handle('task:cancel', async (event, taskId: unknown) => {
     trustedUiSender(event);
-    await orchestrator.cancel(TaskIdSchema.parse(taskId));
+    const id = TaskIdSchema.parse(taskId);
+    // 父任务取消先传播到还在跑的 CLI 子进程：子任务不能独立于父任务继续写盘。
+    const stopped = cancelCliDelegations(id, attemptId => cancelCliNative(attemptId));
+    if (stopped > 0) {
+      emit({
+        type: 'log',
+        at: Date.now(),
+        taskId: id,
+        level: 'warn',
+        message: `已把取消传播给 ${String(stopped)} 个 CLI 子任务`
+      });
+    }
+    await orchestrator.cancel(id);
+  });
+
+  /**
+   * 父任务派发一个 CLI 子任务（CLI-04）。
+   *
+   * 边界在 IPC 层先检查：父任务存在且未结束、权限不超过父任务、该源真有
+   * 五项能力记录；随后交给共用执行器，子任务用自己的 taskId 隔离会话，
+   * 结果由父任务按真实证据验收（`runCliDelegation`）。
+   */
+  ipcMain.handle('task:delegate-cli', async (event, raw: unknown) => {
+    trustedUiSender(event);
+    const payload = (raw ?? {}) as Record<string, unknown>;
+    const parentTaskId = TaskIdSchema.parse(payload.taskId);
+    const instruction = typeof payload.instruction === 'string' ? payload.instruction.trim() : '';
+    if (!instruction) throw new Error('子任务说明不能为空');
+    if (instruction.length > 4000) throw new Error('子任务说明最多 4000 字');
+    const cliId = typeof payload.cliId === 'string' ? payload.cliId.trim() : '';
+    if (!cliId) throw new Error('缺少 CLI 来源');
+    const parent = orchestrator.taskForDelegation(parentTaskId);
+    // 结束的任务仍可派发后续子任务（工作区还在）；只有取消中的没有再写的意义。
+    if (['cancelled', 'cancel_requested', 'cancelling'].includes(parent.status)) {
+      throw new Error(`任务已取消（${parent.status}），不能继续派发子任务`);
+    }
+
+    const RANK: Record<string, number> = {
+      'read-only': 0,
+      'workspace-write': 1,
+      'danger-full-access': 2
+    };
+    const requested = payload.permissionPreset;
+    const preset = typeof requested === 'string' && requested in RANK
+      ? (requested as 'read-only' | 'workspace-write' | 'danger-full-access')
+      : parent.permissionPreset;
+    if (RANK[preset] > RANK[parent.permissionPreset]) {
+      throw new Error(
+        `子任务权限「${preset}」超过父任务上限「${parent.permissionPreset}」；子任务只能收窄，不能扩大`
+      );
+    }
+    const ready = cliNativeReady({ id: cliId, preset });
+    if (!ready.ok) throw new Error(`这个来源不能执行源端子任务：${ready.reason ?? '未验证'}`);
+    const rootDir = parent.workspaceRoot;
+    if (!rootDir) throw new Error('父任务还没有工作目录，不能派发子任务');
+
+    const view = await runCliDelegation({
+      parentTaskId,
+      instruction,
+      cliId,
+      permissionPreset: preset,
+      rootDir,
+      ...(typeof payload.timeoutMs === 'number' ? { timeoutMs: payload.timeoutMs } : {}),
+      emit: next => emit(next),
+      run: args => {
+        const config = cliAnswerConfig(cliId);
+        if (!config) throw new Error(`没有这个 CLI Agent：${cliId}`);
+        return runCliNative({
+          config,
+          taskId: args.taskId,
+          attemptId: args.attemptId,
+          runId: args.taskId,
+          question: args.question,
+          rootDir: args.rootDir,
+          permissionPreset: args.permissionPreset,
+          parentTaskId: args.parentTaskId,
+          permissionCeiling: args.permissionCeiling,
+          ...(args.timeoutMs ? { timeoutMs: args.timeoutMs } : {}),
+          isolationRoot: path.join(app.getPath('userData'), 'cli-isolation'),
+          emit: args.emit
+        });
+      }
+    });
+    orchestrator.recordCliDelegation(parentTaskId, view);
+    return view;
   });
 
   // 验证闸门卡住时的两个出口：重新判定（执行事实不变，只重算结论）与

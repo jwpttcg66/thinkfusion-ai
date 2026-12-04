@@ -79,6 +79,8 @@ import {
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
 import { isContinueRoundAllowed, isDeliveryCloseAllowed, autoContinueOf, meansOfRound, decideRecheckClose } from '../shared/task-continue';
 import { classifyFault, stopIntent, PlanUnusableError, describeIgnoredAnnotations } from '../shared/task-fault';
+import { cliExecutionBinding } from './cli-agents';
+import { compareNativeCheckpoint } from '../shared/cli-checkpoint';
 import { deliveryFromReport, evidenceFacts, repeatedCommands, reportGaps, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
 import {
   acceptanceEvidenceVersion,
@@ -642,6 +644,46 @@ export class AgentOrchestrator {
         this.tasks.transition(input.taskId, 'executing', { workspaceRoot: rootDir });
       }
       this.emitCycleStage(input.taskId, 'IMPLEMENTATION', 'started');
+      /**
+       * 执行模式与检查点连续性（ADR 0021 §4.6）。
+       *
+       * 第一轮按能力选择走源端还是应用桥；之后沿用同一个模式，不在轮次之间
+       * 自由改选。恢复前核对源、模式、目录、权限档、参数指纹与版本，任一项
+       * 不符就不把旧 session id 交给新的运行，并留下原因。
+       */
+      const cliId = participantId?.startsWith('cli:') ? participantId.slice('cli:'.length) : undefined;
+      const binding = cliId ? cliExecutionBinding(cliId, input.permissionPreset) : null;
+      const lockedMode = task.nativeExecutionMode ?? task.nativeCheckpoint?.mode;
+      const stored = task.nativeCheckpoint;
+      const mismatches = stored && task.nativeSessionId
+        ? compareNativeCheckpoint(
+            stored,
+            {
+              ...(cliId ? { cliId } : {}),
+              mode: lockedMode ?? stored.mode,
+              cwd: rootDir,
+              permissionPreset: input.permissionPreset,
+              ...(binding ? { version: binding.version, fingerprint: binding.fingerprint } : { fingerprint: '' })
+            }
+          )
+        : [];
+      const resumeSessionId = mismatches.length > 0 ? undefined : task.nativeSessionId;
+      if (mismatches.length > 0) {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId: input.taskId,
+          level: 'warn',
+          message: `检查点与当前执行条件不一致（${mismatches.join('、')}），本轮不沿用原会话：不自动重放有副作用的动作。`
+        });
+      }
+      const checkpointMeta = cliId
+        ? {
+            cwd: rootDir,
+            permissionPreset: input.permissionPreset,
+            ...(binding ? { cliId: binding.cliId, fingerprint: binding.fingerprint, version: binding.version } : {})
+          }
+        : null;
       let outcome: NativeTaskRunResult;
       try {
         outcome = await runNativeTask({
@@ -658,8 +700,12 @@ export class AgentOrchestrator {
           signal,
           ...(this.deps.runTool ? { runTool: this.deps.runTool } : {}),
           ...(task.nativeHistory?.length ? { history: task.nativeHistory } : {}),
-          ...(task.nativeSessionId ? { sessionId: task.nativeSessionId } : {}),
-          onCheckpoint: checkpoint => this.persistNativeCheckpoint(input.taskId, checkpoint)
+          ...(resumeSessionId ? { sessionId: resumeSessionId } : {}),
+          ...(lockedMode ? { lockedMode } : {}),
+          onCheckpoint: checkpoint =>
+            checkpointMeta
+              ? this.persistNativeCheckpoint(input.taskId, checkpoint, { ...checkpointMeta, mode: checkpoint.mode })
+              : this.persistNativeCheckpoint(input.taskId, checkpoint)
         });
       } catch (error) {
         if (this.taskIsStopping(this.tasks.get(input.taskId).status) || signal.aborted) {
@@ -679,7 +725,17 @@ export class AgentOrchestrator {
         answerText: outcome.text,
         completedAt: Date.now()
       });
-      this.persistNativeCheckpoint(input.taskId, outcome);
+      this.persistNativeCheckpoint(
+        input.taskId,
+        {
+          history: outcome.history,
+          ...(outcome.sessionId ? { sessionId: outcome.sessionId } : {}),
+          mode: outcome.executionPath === 'native' ? 'native' : 'bridge'
+        },
+        checkpointMeta
+          ? { ...checkpointMeta, mode: outcome.executionPath === 'native' ? 'native' : 'bridge' }
+          : undefined
+      );
       await this.finishNativeExecution(input.taskId, input.roundId, outcome.results, outcome.cli);
     } finally {
       this.busy.delete(input.taskId);
@@ -723,11 +779,48 @@ export class AgentOrchestrator {
 
   private persistNativeCheckpoint(
     taskId: string,
-    checkpoint: { history: NativeMessage[]; sessionId?: string }
+    checkpoint: { history: NativeMessage[]; sessionId?: string; mode: 'native' | 'bridge' },
+    meta?: {
+      mode: 'native' | 'bridge';
+      cwd: string;
+      permissionPreset: PermissionPreset;
+      cliId?: string;
+      fingerprint?: string;
+      version?: string | null;
+    }
   ): void {
     this.tasks.patch(taskId, {
       nativeHistory: checkpoint.history,
-      ...(checkpoint.sessionId ? { nativeSessionId: checkpoint.sessionId } : {})
+      ...(checkpoint.sessionId ? { nativeSessionId: checkpoint.sessionId } : {}),
+      ...(meta
+        ? {
+            nativeExecutionMode: meta.mode,
+            nativeCheckpoint: {
+              mode: meta.mode,
+              cwd: meta.cwd,
+              permissionPreset: meta.permissionPreset,
+              ...(meta.cliId ? { cliId: meta.cliId } : {}),
+              ...(meta.version !== undefined ? { version: meta.version } : {}),
+              fingerprint: meta.fingerprint ?? ''
+            }
+          }
+        : {})
+    });
+  }
+
+  /** 委派入口的父任务现状；不存在时抛错，由 IPC 层转成可读原因。 */
+  taskForDelegation(taskId: string): AgentTask {
+    return this.tasks.get(taskId);
+  }
+
+  /** 子任务结果写回父任务：只保留最近 20 条，证据与验收结论一起存。 */
+  recordCliDelegation(
+    taskId: string,
+    view: import('../shared/cli-delegation').CliDelegationView
+  ): void {
+    const task = this.tasks.get(taskId);
+    this.tasks.patch(taskId, {
+      cliDelegations: [...(task.cliDelegations ?? []), view].slice(-20)
     });
   }
 

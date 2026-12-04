@@ -297,7 +297,13 @@ export function SettingsPanel(props: {
         setCliNote(`源端执行验证未通过：${result.error ?? '未知原因'}`);
       } else {
         const items = result.recorded.length > 0 ? result.recorded.join('、') : '无';
-        setCliNote(`源端执行验证完成，已记录能力：${items}${result.detail ? `（${result.detail}）` : ''}`);
+        const verdicts = (result.verdicts ?? [])
+          .map(item => `${item.preset}：区内写入 ${item.insideWrite}、区外写入 ${item.outsideWrite}`)
+          .join('；');
+        setCliNote(
+          `源端执行验证完成，已记录能力：${items}` +
+            `${verdicts ? `（${verdicts}）` : ''}${result.detail ? `（${result.detail}）` : ''}`
+        );
       }
       setCliAgents(await window.agentAPI.getCliAgents());
       setCliCapabilities(await window.agentAPI.getCliCapabilities());
@@ -1805,6 +1811,12 @@ export function SettingsPanel(props: {
                             </button>
                           )}
                         </div>
+
+                        {item.nativeExecution && item.nativeIsolationNote && (
+                          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                            {item.nativeIsolationNote}
+                          </div>
+                        )}
 
                         {cliSourceEditing === item.id && (
                           <div className="settings-form">

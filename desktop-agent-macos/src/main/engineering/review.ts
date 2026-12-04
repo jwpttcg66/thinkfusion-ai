@@ -24,7 +24,7 @@ import { planHasObservableEvidence, stepEvidenceKinds } from '../../shared/verif
 import { defaultPolicyForRisk } from '../../shared/dmoca';
 import { assessCollaborationRisk, checkPlanCapabilities } from './plan-review';
 import { WORKSPACE_WRITE_TOOLS as WRITE_TOOLS } from '../../shared/workspace-write-tools';
-import { assessExecutionCompletion } from '../../agent/verification';
+import { assessExecutionCompletion, blockingReasons } from '../../agent/verification';
 
 type CommandRef = Extract<EvidenceRef, { kind: 'command' }>;
 
@@ -405,7 +405,7 @@ export function ruleReview(
     // 验证结论已经按统一口径算好了（编译 / 测试 / 运行断言 / 诊断都算检查），
     // 这里只把它读出来。「本轮没有写操作，无需验证」不是问题，别写进待修列表。
     if (!verification.verified) {
-      const reasons = verification.reasons.filter(reason => !reason.includes('无需验证'));
+      const reasons = blockingReasons(verification);
       if (reasons.length > 0) issues.push(...reasons);
       else issues.push('本轮未通过验证，但没有给出原因');
     }

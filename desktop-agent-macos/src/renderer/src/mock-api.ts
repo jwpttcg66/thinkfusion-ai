@@ -431,6 +431,9 @@ export function createMockApi(): AgentApi {
     getCliCapabilities: async () => [],
     verifyCliAgent: async () => ({ ok: false, version: null, error: '预览模式不能运行真实 CLI 验证' }),
     verifyCliNative: async () => ({ ok: false, error: '预览模式不能运行真实 CLI 验证', recorded: [] }),
+    delegateCliSubtask: async () => {
+      throw new Error('预览模式不能派发真实 CLI 子任务');
+    },
     pickCliExecutable: async () => ({ canceled: true }),
     setCliSoftwareSource: async () => [],
     attachTerminal: async sessionId => ({

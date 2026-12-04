@@ -1496,6 +1496,26 @@ export interface AgentTask {
   /** CLI/Provider 自己声明的原生会话 id；只作关联，不跨任务共享。 */
   nativeSessionId?: string;
   /**
+   * 本任务锁定的执行模式。
+   *
+   * 第一次执行确定后就不在轮次之间自由改选：源端会话与 MCP 桥会话不能互认，
+   * 悄悄换路等于拿另一条链路的 session id 假装续跑。模式不可用时应中断并
+   * 让用户选择新尝试，而不是静默降级。
+   */
+  nativeExecutionMode?: 'native' | 'bridge';
+  /**
+   * 原生检查点的连续性字段：恢复前逐项核对源、模式、目录、权限档与参数指纹。
+   * 任一项不符就不沿用这个会话（不自动重放有副作用的动作）。
+   */
+  nativeCheckpoint?: {
+    cliId?: string;
+    mode: 'native' | 'bridge';
+    cwd: string;
+    permissionPreset: PermissionPreset;
+    version?: string | null;
+    fingerprint: string;
+  };
+  /**
    * 一次连续执行过程的身份；暂停/恢复复用，明确重跑才变化。
    * 老任务没有这个字段，读取方按 taskId 兼容处理。
    */
@@ -1510,6 +1530,8 @@ export interface AgentTask {
   resumeStatus?: TaskStatus;
   /** CLI 原生会话关联：cliId → 该任务的 session id；只保存 id，不复制凭据。 */
   cliSessions?: Record<string, string>;
+  /** 父任务派发过的 CLI 子任务；只保留最近 20 条，证据由父任务验收。 */
+  cliDelegations?: import('./cli-delegation').CliDelegationView[];
   /** 编码工作流的业务状态；老任务没有这个字段，按 task.status 推导。 */
   codingState?: import('./coding-workflow').CodingState;
   title: string;
@@ -3957,7 +3979,20 @@ export interface AgentApi {
    * 验证源端独立执行：真实跑一次 CLI（写文件）、取消与续跑，逐项写能力记录。
    * 会消耗模型额度；未验证前该源不会走源端执行。
    */
-  verifyCliNative(id: string): Promise<{ ok: boolean; error?: string; recorded: string[]; detail?: string }>;
+  verifyCliNative(id: string): Promise<{
+    ok: boolean;
+    error?: string;
+    recorded: string[];
+    detail?: string;
+    verdicts?: import('./cli-events').CliIsolationVerdict[];
+  }>;
+  /**
+   * 父任务派发一个 CLI 子任务：独立会话与 taskId，权限不超过父任务上限，
+   * 父任务取消会传播到子进程；结果带真实证据与父任务验收结论。
+   */
+  delegateCliSubtask(input: import('./cli-delegation').CliDelegationRequest): Promise<
+    import('./cli-delegation').CliDelegationView
+  >;
   /** 用系统文件对话框亲手挑一个可执行文件；只返回路径，不执行。 */
   pickCliExecutable(): Promise<{ canceled: boolean; path?: string }>;
   /** 登记软件来源 / 改可执行命令；绝对路径必须是上一步挑过的。 */
