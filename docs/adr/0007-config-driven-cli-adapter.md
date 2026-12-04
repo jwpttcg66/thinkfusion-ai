@@ -51,3 +51,8 @@ CLI 接入本身**不是**能力插件目录里的条目，但 `agent.exec` 作�
 必须遵守同一套登记规则：`TOOL_NAMES` 白名单、`StepSchema` 逐工具分支、
 `local-plugins.ts` 注册、`CAPABILITY_CATALOG` 与 `TOOL_SPEC` 说明。少任何一处
 都会出现「模型写了步骤却执行不了」。本 ADR 不改这条规则。
+
+
+## 后续架构演进（2026-12-04）
+
+配置驱动继续用于 CLI 软件源的发现、参数、权限配置和版本绑定。计划中的独立执行能力由共用执行器承载，CLI 特有的流式协议和会话行为由源配置或必要的解析适配处理。Qoder 与 Claude CLI 分别验证，未来 OpenCLI 走同一接入契约。生产启用条件和应用执行、源端执行的职责详见 [工具循环架构 §8.2](../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md#82-cli-软件源)。
