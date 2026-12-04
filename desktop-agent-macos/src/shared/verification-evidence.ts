@@ -193,7 +193,9 @@ export function planEvidenceKinds(
 
 const PROMPT_TEST =
   /(测试|单元测试|回归测试|集成测试|\bnpm\s+(?:run\s+)?test\b|\bpnpm\s+test\b|\byarn\s+test\b|\bpytest\b|\bgo\s+test\b|\bnode\s+--test\b)/i;
-const PROMPT_TEST_NEGATED = /(不用|无需|不要|跳过|不跑|别跑)[^，。；\n]{0,8}测试/;
+const PROMPT_TEST_NEGATED = /(?:不用|无需|不要|跳过|不跑|别跑|禁止|不必)\s*(?:再|去|要)?\s*(?!修改|改|动|写|更新|编辑)[^，。；\n]{0,6}测试/;
+/** 「修改/改测试文件」只是禁止改测试，不代表要求跑测试。 */
+const TEST_EDIT_PHRASE = /(?:修改|改写|改|动|写|更新|编辑)\s*(?:一下|一遍)?\s*测试(?:文件|代码|用例)?/g;
 const PROMPT_COMPILE = /(编译|\btypecheck\b|\bcompile\b|\bbuild\b|\btsc\b|\bjavac\b|\bmvn\s+(?:package|install)\b|\bgo\s+build\b)/i;
 const PROMPT_RUN = /(运行|跑起来|启动程序|\brun\s+(?:the\s+)?(?:program|app|it)\b)/i;
 const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\bgo\s+vet\b|\btsc\s+--noEmit\b)/i;
@@ -204,6 +206,8 @@ const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\b
  * 真实任务里只跑了测试、没有单独运行程序，完成检查就永远缺 run，验收被判待补证。
  */
 const TEST_PHRASE = /(?:运行|执行|跑|再跑|重跑|re-?run)\s*(?:一下|一次|一遍)?\s*(?:npm\s+(?:run\s+)?test|pnpm\s+test|yarn\s+test|pytest|go\s+test|node\s+--test|测试)/gi;
+/** 「不要运行任何命令」是禁止，不是要求程序运行。 */
+const NEGATED_RUN = /(?:不要|不用|无需|禁止|别|勿|不)\s*(?:再|去|要|用)?\s*(?:运行|跑|执行)/g;
 
 /**
  * 用户原话里明确要求的检查类别。
@@ -213,10 +217,13 @@ const TEST_PHRASE = /(?:运行|执行|跑|再跑|重跑|re-?run)\s*(?:一下|一
  */
 export function requestedEvidenceKinds(text: string): EvidenceKind[] {
   const kinds: EvidenceKind[] = [];
-  if (PROMPT_TEST.test(text) && !PROMPT_TEST_NEGATED.test(text)) kinds.push('tests');
+  const testText = text.replace(TEST_EDIT_PHRASE, ' ');
+  if (PROMPT_TEST.test(testText) && !PROMPT_TEST_NEGATED.test(testText)) kinds.push('tests');
   if (PROMPT_COMPILE.test(text)) kinds.push('compile');
-  // 先去掉「运行 npm test」「跑一遍测试」这类测试短语，剩下的「运行」才是程序运行。
-  if (PROMPT_RUN.test(text.replace(TEST_PHRASE, ' '))) kinds.push('run');
+  // 先去掉「运行 npm test」「跑一遍测试」这类测试短语，剩下的「运行」才是程序运行；
+  // 「不要运行任何命令」是禁止，也不能被当成要求运行。
+  const runText = text.replace(TEST_PHRASE, ' ').replace(NEGATED_RUN, ' ');
+  if (PROMPT_RUN.test(runText)) kinds.push('run');
   if (PROMPT_DIAGNOSTICS.test(text)) kinds.push('diagnostics');
   return kinds;
 }

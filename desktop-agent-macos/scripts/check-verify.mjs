@@ -115,6 +115,11 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
   assert.deepEqual(requestedEvidenceKinds('运行 npm test，把退出码报告给我'), ['tests']);
   assert.deepEqual(requestedEvidenceKinds('运行程序确认它启动，再跑一遍测试').sort(), ['run', 'tests']);
   assert.deepEqual(requestedEvidenceKinds('跑测试并运行 npm test'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('先跑测试，改完不要再运行任何命令'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('不要运行程序，只改文本'), []);
+  assert.deepEqual(requestedEvidenceKinds('运行 npm test，但不要修改测试文件'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('不要改测试，只改源码'), []);
+  assert.deepEqual(requestedEvidenceKinds('不用测试，只改文本'), []);
   assert.deepEqual(requestedEvidenceKinds('只改文本，不用测试'), []);
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'value.js' }),
