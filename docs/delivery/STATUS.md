@@ -86,11 +86,10 @@ V04 使用 Node VM 的 DOM 模拟执行点击，不是真实浏览器；FV-07 �
 报告：[FV-06 真机收口](verification/reports/flow-verification-fv06-20261204/README.md)。
 
 2026-12-04 合并 `main`（CLI 源端独立执行 / ADR 0021）后，在任务分支
-`46f7ddc` 用默认数据目录、固定 `cli:qoder` 再做一次定向真机复核：
-写代码+跑测试通过且 `acceptance=passed`，argv 无 `--mcp-config`；
-取消后 `exitCode=143`、`cancelled=true`，迟到写入不存在；UI 显示源端执行、
-验收通过、目标物，终态无假思考。`typecheck` 通过，`verify` 1185/1185。
-报告：[合并 main 后固定 qoder 复核](verification/reports/fv-main-merge-qoder-20261204/README.md)。
+`5f587de` 用默认数据目录、固定 `cli:qoder` 重跑完整 V01～V15：全部场景有明确真机结论；
+真机发现并修复“非 git 工作区丢交付路径”和“CLI 删除文件仍留在目标物”两个源端缺口。
+`typecheck` 通过，`verify` 1188/1188。报告：
+[最终代码完整真机矩阵](verification/reports/flow-verification-final-qoder-20261204/README.md)。
 FV-07 按授权扩展来源覆盖：**PLANNED**，需用户明确授权具体来源后才能执行，不在本轮自动选源。
 
 FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
