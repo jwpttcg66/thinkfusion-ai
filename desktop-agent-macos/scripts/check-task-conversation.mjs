@@ -2043,3 +2043,22 @@ test('停住时先给可执行选项：现成计划是推荐项，自由输入�
 
   assert.equal(buildTaskStopDecision({ status: 'executing' }), null);
 });
+
+// FV-04：模型调用结束、应用进入验证时，不再显示模型思考。
+test('模型调用结束后 live 清空：验证阶段不继续显示「思考中」', async () => {
+  const { reduceTaskStream, EMPTY_TASK_STREAM, isLive } = await import('../out-test/shared/task-stream.js');
+  let state = reduceTaskStream(EMPTY_TASK_STREAM, {
+    type: 'round.started', at: 1, taskId: task, roundId: 'r1'
+  });
+  state = reduceTaskStream(state, {
+    type: 'round.delta', at: 2, taskId: task, roundId: 'r1', streamId: 'c1',
+    reasoning: '正在分析需求', text: '', mode: 'delta'
+  });
+  assert.equal(isLive(state), true);
+  state = reduceTaskStream(state, {
+    type: 'task.model.call.finished', at: 3, taskId: task, roundId: 'r1', callId: 'c1'
+  });
+  assert.equal(state.reasoning, '');
+  assert.equal(state.text, '');
+  assert.equal(isLive(state), false, '模型已结束，应用核对期间不能继续显示模型思考');
+});

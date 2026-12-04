@@ -170,6 +170,8 @@ export interface CliRunResult {
   truncated: boolean;
   /** 运行前后 git status 的差集，已做去重与排序；不是 CLI 自报。 */
   changedPaths: string[];
+  /** 改动文件的内容指纹：同路径同大小但内容不同也算一次变更（FV-02）。 */
+  changedSha256?: Record<string, string>;
   /** CLI 结构化输出里的最终文本；解析失败时是 stdout 尾部。 */
   text: string;
   model: CliModelIdentity;

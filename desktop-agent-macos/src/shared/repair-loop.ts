@@ -30,6 +30,13 @@ export interface RepairLoopState {
    * 判定真正有没有前进，还要看验证结论变没变。
    */
   verification?: DeliveryState['verification'];
+  /**
+   * 这一轮仍未满足的条件集合（`reportGaps`）。
+   *
+   * 只看总状态会把「三个失败减少到一个」当成没变化：两边都是 FAILED。
+   * 修复是否有进展，最终要能回答「未满足的条件有没有真的少一条」。
+   */
+  gaps?: readonly string[];
 }
 
 /** 会真正改变工作区的工具；只有它们才可能构成「修复有进展」。 */
@@ -171,6 +178,45 @@ export function evidenceFacts(report: ExecutionReport): string[] {
   return facts;
 }
 
+
+/**
+ * 报告里仍未满足的条件集合。
+ *
+ * 与验收条件同一口径：失败的检查、过期证据、失败的执行、失败步骤与错误码。
+ * 只收稳定、可跨轮比较的标识，不收输出或 stepId（每轮都会变，会把同一缺口
+ * 误判成新证据）。
+ */
+export function reportGaps(report: ExecutionReport): string[] {
+  const gaps = new Set<string>();
+  const checks = report.verification?.checks;
+  if (checks) {
+    const rows: Array<[string, unknown]> = [
+      ['compile', checks.compile],
+      ['run', checks.run],
+      ['tests', checks.tests],
+      ['diagnostics', checks.diagnostics]
+    ];
+    for (const [id, raw] of rows) {
+      const check = asRecord(raw);
+      if (!check) continue;
+      if (check.stale === true) gaps.add(`check:${id}:stale`);
+      else if (check.status === 'failed') gaps.add(`check:${id}:failed`);
+    }
+  }
+  if (report.status === 'failed') gaps.add('execution:failed');
+  if (report.status === 'partial') gaps.add('execution:partial');
+  if (report.verification && !verificationIsComplete(report.verification) && gaps.size === 0) {
+    gaps.add('verification:incomplete');
+  }
+  for (const step of report.results) {
+    if (step.status === 'failed') gaps.add(`failure:${step.tool}`);
+  }
+  for (const error of report.errors) {
+    gaps.add(`error:${error.code.split(':')[0]?.trim() || error.code}`);
+  }
+  return [...gaps].sort();
+}
+
 function normalizeIssues(issues: readonly string[]): string[] {
   return issues
     .map(issue => issue.replace(/\s+/g, '').trim())
@@ -264,15 +310,41 @@ export function shouldOpenRepairRound(input: {
   const known = new Set(normalizeIssues(previous.issues));
   const newIssues = normalizeIssues(current.issues).filter(issue => !known.has(issue));
 
+  // 未满足条件从多到少＝真实进展，哪怕总验证状态仍是 FAILED。
+  // 只在两边都给了条件集合时比较；老调用方不传时保持原行为。
+  const gapsComparable = previous.gaps !== undefined && current.gaps !== undefined;
+  const previousGaps = new Set(previous.gaps ?? []);
+  const currentGaps = new Set(current.gaps ?? []);
+  const gapReduced = gapsComparable
+    && currentGaps.size < previousGaps.size
+    && [...currentGaps].every(gap => previousGaps.has(gap));
+
   // 同一验证缺口重复：评审没有提出新问题，验证结论也一字没变（仍未通过/未验证），
   // 只是又重写了同一批文件。重写不算修复进展——继续开轮只会重复同一件事。
   // 只比较两边都显式给了验证结论的调用；老调用方不传时保持原来的「事实变了就开」。
+  const gapSetUnchanged = gapsComparable
+    && currentGaps.size === previousGaps.size
+    && [...currentGaps].every(gap => previousGaps.has(gap));
   const verificationStalled = newIssues.length === 0
-    && current.issues.length > 0
     && previous.verification !== undefined
     && current.verification !== undefined
     && previous.verification === current.verification
-    && current.verification !== 'PASSED';
+    && current.verification !== 'PASSED'
+    && !gapReduced
+    // 有条件集合时按集合判：集合一模一样且验证结论没变，就是同一缺口又做了一遍；
+    // 没有条件集合的老调用方仍按评审问题数判。
+    && (gapsComparable ? gapSetUnchanged : current.issues.length > 0);
+  if (gapReduced) {
+    return {
+      open: true,
+      reason:
+        `未满足的条件从 ${String(previousGaps.size)} 项减少到 ${String(currentGaps.size)} 项：` +
+        '这是真实进展，可以在预算内继续修复剩余条件',
+      newFacts,
+      newIssues
+    };
+  }
+
   if (verificationStalled) {
     return {
       open: false,

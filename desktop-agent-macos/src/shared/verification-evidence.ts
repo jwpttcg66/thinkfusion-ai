@@ -54,36 +54,64 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function echoExitLabel(command: string): string | null {
-  const echo = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))\s*$/);
-  if (echo) {
-    const text = echo[2] ?? echo[3] ?? '';
-    if (!text.includes('$?')) return null;
-    return text.slice(0, text.indexOf('$?')).trim() || null;
+interface ExitEcho { label: string | null; index: number }
+
+/**
+ * 真实退出码的取值形式：`$?`、`${PIPESTATUS[0]}`、`$pipestatus[1]`。
+ *
+ * 管道里 `npm test | tee log` 之后外壳退出码是 tee 的 0，真实测试结果只在
+ * `PIPESTATUS` 里；模型再用 echo 回显它，和 `$?` 是同一类遮蔽。
+ */
+const EXIT_MARKER = /\$(?:\?|\{\?\}|\{?PIPESTATUS(?:\[[^\]]+\])?\}?|\{?pipestatus(?:\[[^\]]+\])?\}?)/;
+
+/**
+ * 测试/构建命令是否被管道或后续命令接走。
+ *
+ * `npm test > log 2>&1` 的重定向不改变退出码，可以信外壳；但
+ * `npm test | tee log` 或 `npm test; wc` 之后，外壳退出码属于 tee/wc，
+ * 没有可见真实值时不能按 0 判通过。
+ */
+function testCommandIsChained(command: string): boolean {
+  // 只把 `;`、`|`、`||` 当作「外壳退出码不再属于测试」的分隔：
+  // `javac && java` / `npm test && echo ok` 会短路传播失败，外壳退出码仍可信。
+  const segments = stripQuoted(command).split(/;|\|\|?/).map(item => item.trim()).filter(Boolean);
+  let lastTest = -1;
+  for (const [index, segment] of segments.entries()) {
+    if (SHELL_TEST.test(segment) || SHELL_BUILD.test(segment) || SHELL_MAKE.test(segment)) lastTest = index;
   }
-  // `printf '__EXIT__=%s\n' "$?"` 与 echo 是同一个漏洞：外壳的退出码变成 printf 的 0，
-  // 真实结果只留在输出里。真机 FV-01 就踩到过——测试明明失败，末尾加一句 printf
-  // 回显退出码，`checks.tests` 就被读成 passed。这里按同一口径读回被回显的值。
-  const printf = command.match(
-    /(?:;|&&)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?\s*$/
-  );
-  if (!printf) return null;
-  const format = printf[2] ?? printf[3] ?? '';
-  const arg = printf[5] ?? printf[6] ?? '';
-  if (!arg.includes('$?')) return null;
-  const placeholders = format.match(/%[-+ 0-9.#]*[a-zA-Z]/g) ?? [];
-  // 只有一个占位符、只回显一个 `$?` 才读得准；多种占位符交给「读不到值」的失败口径，
-  // 不猜哪个数字才是退出码。
-  if (placeholders.length !== 1) return null;
-  const label = format.slice(0, format.indexOf(placeholders[0])).replace(/\\[ntr]/g, ' ').trim();
-  return label || null;
+  return lastTest >= 0 && lastTest < segments.length - 1;
 }
 
+/** 命令里所有回显退出码的 echo/printf（不再只认最后一句）。 */
+function exitEchoes(command: string): ExitEcho[] {
+  const found: ExitEcho[] = [];
+  const echo = /(?:;|&&|\|\|)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))/g;
+  for (const match of command.matchAll(echo)) {
+    const text = match[2] ?? match[3] ?? '';
+    const marker = text.match(EXIT_MARKER);
+    if (!marker) continue;
+    found.push({ label: text.slice(0, marker.index).trim() || null, index: match.index ?? 0 });
+  }
+  const printf = /(?:;|&&|\|\|)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?/g;
+  for (const match of command.matchAll(printf)) {
+    const format = match[2] ?? match[3] ?? '';
+    const arg = match[5] ?? match[6] ?? '';
+    if (!EXIT_MARKER.test(arg)) continue;
+    const placeholders = format.match(/%[-+ 0-9.#]*[a-zA-Z]/g) ?? [];
+    if (placeholders.length !== 1) {
+      found.push({ label: null, index: match.index ?? 0 });
+      continue;
+    }
+    const label = format.slice(0, format.indexOf(placeholders[0])).replace(/\\[ntr]/g, ' ').trim() || null;
+    found.push({ label, index: match.index ?? 0 });
+  }
+  return found.sort((a, b) => a.index - b.index);
+}
 /**
  * 命令末尾用 `echo "EXIT=$?"` 回显真实退出码时，外壳自己的退出码是 echo 的 0，
  * 不能拿它当命令通过。这里从输出里读回被回显的值：
  * - `undefined`：没有这种外壳，按原退出码；
- * - `null`：检测到回显但读不到值，真实结果不可信；
+ * - `null`：检测到回显但读不到值，或测试命令被管道/后续命令接走，真实结果不可信；
  * - 数字：以这个值为准（0 才算通过）。
  */
 export function maskedExitCode(
@@ -92,14 +120,26 @@ export function maskedExitCode(
   stderr: unknown
 ): number | null | undefined {
   if (!command) return undefined;
-  const label = echoExitLabel(command);
-  if (!label) return undefined;
+  const echoes = exitEchoes(command);
+  if (echoes.length === 0) {
+    // 没有可见退出码，但测试/构建后面还接了管道或别的命令：外壳 0 不是它的结果。
+    return testCommandIsChained(command) ? null : undefined;
+  }
   const text = `${textOf(stdout)}\n${textOf(stderr)}`;
-  const matches = [...text.matchAll(new RegExp(`${escapeRegExp(label)}\\s*(-?\\d+)`, 'g'))];
-  const last = matches[matches.length - 1];
-  if (!last) return null;
-  const value = Number(last[1]);
-  return Number.isFinite(value) ? value : null;
+  let value: number | null = null;
+  let read = false;
+  for (const echo of echoes) {
+    if (!echo.label) continue;
+    const matches = [...text.matchAll(new RegExp(`${escapeRegExp(echo.label)}\\s*(-?\\d+)`, 'g'))];
+    const last = matches[matches.length - 1];
+    if (!last) continue;
+    const parsed = Number(last[1]);
+    if (!Number.isFinite(parsed)) continue;
+    value = parsed;
+    read = true;
+  }
+  // 出现过 $? 回显却一个值都读不到（例如被重定向进文件）：不能退回外壳 0。
+  return read ? value : null;
 }
 
 /**
@@ -178,10 +218,21 @@ export function planEvidenceKinds(
 
 const PROMPT_TEST =
   /(测试|单元测试|回归测试|集成测试|\bnpm\s+(?:run\s+)?test\b|\bpnpm\s+test\b|\byarn\s+test\b|\bpytest\b|\bgo\s+test\b|\bnode\s+--test\b)/i;
-const PROMPT_TEST_NEGATED = /(不用|无需|不要|跳过|不跑|别跑)[^，。；\n]{0,8}测试/;
+const PROMPT_TEST_NEGATED = /(?:不用|无需|不要|跳过|不跑|别跑|禁止|不必)\s*(?:再|去|要)?\s*(?!修改|改|动|写|更新|编辑)[^，。；\n]{0,6}测试/;
+/** 「修改/改测试文件」只是禁止改测试，不代表要求跑测试。 */
+const TEST_EDIT_PHRASE = /(?:修改|改写|改|动|写|更新|编辑)\s*(?:一下|一遍)?\s*测试(?:文件|代码|用例)?/g;
 const PROMPT_COMPILE = /(编译|\btypecheck\b|\bcompile\b|\bbuild\b|\btsc\b|\bjavac\b|\bmvn\s+(?:package|install)\b|\bgo\s+build\b)/i;
 const PROMPT_RUN = /(运行|跑起来|启动程序|\brun\s+(?:the\s+)?(?:program|app|it)\b)/i;
 const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\bgo\s+vet\b|\btsc\s+--noEmit\b)/i;
+/**
+ * 「运行 npm test / 跑测试」里的动词不是「运行程序」。
+ *
+ * 之前 PROMPT_RUN 直接匹配「运行」，于是「运行 npm test」同时被记成 run 与 tests；
+ * 真实任务里只跑了测试、没有单独运行程序，完成检查就永远缺 run，验收被判待补证。
+ */
+const TEST_PHRASE = /(?:运行|执行|跑|再跑|重跑|re-?run)\s*(?:一下|一次|一遍)?\s*(?:npm\s+(?:run\s+)?test|pnpm\s+test|yarn\s+test|pytest|go\s+test|node\s+--test|测试)/gi;
+/** 「不要运行任何命令」是禁止，不是要求程序运行。 */
+const NEGATED_RUN = /(?:不要|不用|无需|禁止|别|勿|不)\s*(?:再|去|要|用)?\s*(?:运行|跑|执行)/g;
 
 /**
  * 用户原话里明确要求的检查类别。
@@ -191,9 +242,13 @@ const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\b
  */
 export function requestedEvidenceKinds(text: string): EvidenceKind[] {
   const kinds: EvidenceKind[] = [];
-  if (PROMPT_TEST.test(text) && !PROMPT_TEST_NEGATED.test(text)) kinds.push('tests');
+  const testText = text.replace(TEST_EDIT_PHRASE, ' ');
+  if (PROMPT_TEST.test(testText) && !PROMPT_TEST_NEGATED.test(testText)) kinds.push('tests');
   if (PROMPT_COMPILE.test(text)) kinds.push('compile');
-  if (PROMPT_RUN.test(text)) kinds.push('run');
+  // 先去掉「运行 npm test」「跑一遍测试」这类测试短语，剩下的「运行」才是程序运行；
+  // 「不要运行任何命令」是禁止，也不能被当成要求运行。
+  const runText = text.replace(TEST_PHRASE, ' ').replace(NEGATED_RUN, ' ');
+  if (PROMPT_RUN.test(runText)) kinds.push('run');
   if (PROMPT_DIAGNOSTICS.test(text)) kinds.push('diagnostics');
   return kinds;
 }

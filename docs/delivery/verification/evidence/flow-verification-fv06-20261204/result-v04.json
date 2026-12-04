@@ -1,0 +1,174 @@
+{
+  "startedAt": "2026-12-04T05:05:55.974Z",
+  "scenarios": {
+    "v04-html": {
+      "taskId": "3b011bea-b5b8-41bb-a7a3-8ab5b3160898",
+      "status": "completed",
+      "acceptance": {
+        "verdict": "passed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:b193e215-9d03-4afd-aed9-1ebfbf0df4a2"
+            ]
+          }
+        ],
+        "unmet": [],
+        "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "evidenceVersion": "b193e215-9d03-4afd-aed9-1ebfbf0df4a2:1796360782740",
+        "evaluatedAt": 1796360783239,
+        "source": "current"
+      },
+      "fileExists": true,
+      "file": "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>hello</title>\n</head>\n<body>\n  <div id=\"out\">idle</div>\n  <button id=\"btn\" type=\"button\">click me</button>\n  <script>\n    document.getElementById('btn').addEventListener('click', function () {\n      document.getElementById('out').textContent = 'clicked';\n    });\n  </script>\n</body>\n</html>\n",
+      "verifier": {
+        "ok": true,
+        "stdout": "click behavior ok\n",
+        "stderr": "",
+        "code": 0
+      },
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "passed",
+          "exitCode": 0,
+          "command": "node verify-click.mjs; echo \"exit=$?\"",
+          "output": "click behavior ok"
+        },
+        "tests": {
+          "status": "skipped"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": [
+          "/private/tmp/fv06v04/hello.html"
+        ]
+      },
+      "reasons": [],
+      "steps": [
+        {
+          "tool": "fs.list",
+          "status": "completed",
+          "command": null,
+          "exitCode": null
+        },
+        {
+          "tool": "fs.readFile",
+          "status": "completed",
+          "command": null,
+          "exitCode": null
+        },
+        {
+          "tool": "fs.writeFile",
+          "status": "completed",
+          "command": null,
+          "exitCode": null
+        },
+        {
+          "tool": "shell.run",
+          "status": "completed",
+          "command": "node verify-click.mjs; echo \"exit=$?\"",
+          "exitCode": 0
+        }
+      ]
+    }
+  },
+  "checks": {
+    "v04-file-exists": {
+      "ok": true,
+      "detail": "/tmp/fv06v04/hello.html"
+    },
+    "v04-clicks-verified": {
+      "ok": true,
+      "detail": "click behavior ok\n"
+    },
+    "v04-task-not-failed": {
+      "ok": true,
+      "detail": "completed/passed"
+    },
+    "v04-real-run-evidence": {
+      "ok": true,
+      "detail": "{\"compile\":{\"status\":\"skipped\"},\"run\":{\"status\":\"passed\",\"exitCode\":0,\"command\":\"node verify-click.mjs; echo \\\"exit=$?\\\"\",\"output\":\"click behavior ok\"},\"tests\":{\"status\":\"skipped\"},\"diagnostics\":{\"status\":\"skipped\",\"errors\":0,\"warnings\":0},\"changedFiles\":[\"/private/tmp/fv06v04/hello.html\"]}"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  }
+}

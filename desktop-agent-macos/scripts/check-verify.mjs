@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifyExecution, hasGenuineDelivery } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
-import { planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
+import { maskedExitCode, planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
 
 const report = (verification) => ({ verification });
 const checks = (over = {}) => ({
@@ -112,6 +112,14 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
     requestedEvidenceKinds('编译并运行程序，再跑单元测试').sort(),
     ['compile', 'run', 'tests']
   );
+  assert.deepEqual(requestedEvidenceKinds('运行 npm test，把退出码报告给我'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('运行程序确认它启动，再跑一遍测试').sort(), ['run', 'tests']);
+  assert.deepEqual(requestedEvidenceKinds('跑测试并运行 npm test'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('先跑测试，改完不要再运行任何命令'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('不要运行程序，只改文本'), []);
+  assert.deepEqual(requestedEvidenceKinds('运行 npm test，但不要修改测试文件'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('不要改测试，只改源码'), []);
+  assert.deepEqual(requestedEvidenceKinds('不用测试，只改文本'), []);
   assert.deepEqual(requestedEvidenceKinds('只改文本，不用测试'), []);
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'value.js' }),
@@ -547,4 +555,147 @@ test('计划没要求但实际跑失败的检查仍然拦住', () => {
     { plannedKinds: ['compile'] }
   );
   assert.equal(outcome.fullyVerified, false, '实际执行过且失败的测试不能因为是额外步骤就被忽略');
+});
+
+// FV-02：证据必须覆盖最后一次相关修改，且回读必须对得上目标文件与版本。
+test('先跑通过测试、再改同一源码文件：旧测试证据过期，不能继续算通过', () => {
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h1' }, { path: 'src/a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' }),
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h2' }, { path: 'src/a.ts' })
+  ]);
+  assert.equal(outcome.checks.tests.stale, true);
+  assert.equal(outcome.checks.tests.status, 'skipped');
+  assert.equal(outcome.fullyVerified, false);
+  assert.match(outcome.reasons.join('；'), /已过期/);
+  assert.equal(verificationIsComplete(outcome), false);
+});
+
+test('改完源码再跑测试：证据没有过期', () => {
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h1' }, { path: 'src/a.ts' }),
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h2' }, { path: 'src/a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' })
+  ]);
+  assert.equal(outcome.checks.tests.stale, undefined);
+  assert.equal(outcome.checks.tests.status, 'passed');
+});
+
+test('同内容幂等重写不制造假过期（sha256 相同）', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: 'src/a.ts', sha256: 'same' }, { path: 'src/a.ts', content: 'x' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'npm test' }),
+    step('fs.writeFile', 'completed', { path: 'src/a.ts', sha256: 'same' }, { path: 'src/a.ts', content: 'x' })
+  ]);
+  assert.equal(outcome.checks.tests.stale, undefined);
+  assert.equal(outcome.checks.tests.status, 'passed');
+});
+
+test('回读另一个文件不能替目标文件作证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'ha' }, { path: 'a.txt', content: 'hello' }),
+    step('fs.writeFile', 'completed', { path: '/tmp/b.txt', sha256: 'hb' }, { path: 'b.txt', content: 'world' }),
+    step('fs.readFile', 'completed', { path: '/tmp/b.txt', content: 'world', sha256: 'hb' }, { path: 'b.txt' })
+  ]);
+  assert.equal(outcome.verified, false);
+  assert.match(outcome.reasons.join('；'), /不能算已验证/);
+});
+
+test('所有目标文本文件都回读到当前版本才算验证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'ha' }, { path: 'a.txt', content: 'hello' }),
+    step('fs.writeFile', 'completed', { path: '/tmp/b.txt', sha256: 'hb' }, { path: 'b.txt', content: 'world' }),
+    step('fs.readFile', 'completed', { path: '/tmp/a.txt', content: 'hello', sha256: 'ha' }, { path: 'a.txt' }),
+    step('fs.readFile', 'completed', { path: '/tmp/b.txt', content: 'world', sha256: 'hb' }, { path: 'b.txt' })
+  ]);
+  assert.equal(outcome.verified, true);
+  assert.equal(outcome.fullyVerified, true);
+});
+
+test('回读内容指纹与写入版本不一致：不算验证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'write-hash' }, { path: 'a.txt', content: 'hello' }),
+    step('fs.readFile', 'completed', { path: '/tmp/a.txt', content: 'hello', sha256: 'old-hash' }, { path: 'a.txt' })
+  ]);
+  assert.equal(outcome.verified, false);
+});
+
+test('HTML 要求交互行为：只有回读不等于行为验证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/page.html', sha256: 'h' }, { path: 'page.html', content: '<html></html>' }),
+    step('fs.readFile', 'completed', { path: '/tmp/page.html', content: '<html></html>', sha256: 'h' }, { path: 'page.html' })
+  ], { plannedKinds: ['run'] });
+  assert.equal(outcome.verified, true, '文件存在且可读仍是真事实');
+  assert.equal(outcome.fullyVerified, false, '但用户要的交互行为没有跑过');
+  assert.equal(verificationIsComplete(outcome), false);
+});
+
+// FV-06 真机暴露：把测试输出与退出码都重定向进文件时，外壳 0 不能当通过。
+test('退出码回显被重定向进文件：读不到真实值就按失败，不拿外壳 0 判通过', () => {
+  assert.equal(
+    maskedExitCode('npm test > /tmp/log 2>&1; echo "npm-test-exit-code=$?" > /tmp/exit', '', ''),
+    null
+  );
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: '' }, {
+      command: 'npm test > /tmp/log 2>&1; echo "npm-test-exit-code=$?" > /tmp/exit'
+    })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.match(outcome.checks.tests.detail ?? '', /没有读到真实值/);
+});
+
+test('退出码回显没有标签且写进文件：同样不能按外壳 0 通过', () => {
+  assert.equal(maskedExitCode('npm test > /tmp/log 2>&1; echo $? > /tmp/exit', '', ''), null);
+});
+
+test('正常的 echo 回显仍读回真实退出码', () => {
+  assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', ''), 1);
+  assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=0', ''), 0);
+});
+
+test('退出码回显夹在中间（后面还有命令）：仍读回真实值，不按外壳 0 通过', () => {
+  const command = 'npm test > /tmp/log 2>&1; echo "exit=$?"; wc -c /tmp/log';
+  assert.equal(maskedExitCode(command, 'exit=1\n120 /tmp/log', ''), 1);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'exit=1\n120 /tmp/log' }, { command })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.equal(outcome.checks.tests.exitCode, 1);
+});
+
+test('管道后回显 PIPESTATUS：读回真实测试退出码，不按 tee/echo 的 0 通过', () => {
+  const command = 'npm test 2>&1 | tee /tmp/log; echo "EXIT=${PIPESTATUS[0]}"';
+  assert.equal(maskedExitCode(command, 'EXIT=1', ''), 1);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'EXIT=1' }, { command })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.equal(outcome.checks.tests.exitCode, 1);
+  // 真实值没出现在输出里时按未验证处理，不退回外壳 0。
+  assert.equal(maskedExitCode(command, '', ''), null);
+});
+
+test('${?} 与 $? 等价：回显真实退出码仍按失败处理', () => {
+  const command = 'npm test 2>&1; echo "---EXIT:${?}---"';
+  assert.equal(maskedExitCode(command, '---EXIT:1---', ''), 1);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: '---EXIT:1---' }, { command })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+});
+
+test('测试接进管道但没有可见退出码：不信任外壳 0；纯重定向仍信外壳退出码', () => {
+  assert.equal(maskedExitCode('npm test | tee /tmp/log', '', ''), null);
+  assert.equal(maskedExitCode('npm test; wc -l /tmp/log', '', ''), null);
+  assert.equal(maskedExitCode('npm test > /tmp/log 2>&1', '', ''), undefined);
+  const piped = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'npm test | tee /tmp/log' })
+  ]);
+  assert.equal(piped.checks.tests.status, 'failed');
 });

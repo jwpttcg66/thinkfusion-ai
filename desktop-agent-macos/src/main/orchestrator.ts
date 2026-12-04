@@ -79,7 +79,7 @@ import {
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
 import { isContinueRoundAllowed, isDeliveryCloseAllowed, autoContinueOf, meansOfRound, decideRecheckClose } from '../shared/task-continue';
 import { classifyFault, stopIntent, PlanUnusableError, describeIgnoredAnnotations } from '../shared/task-fault';
-import { deliveryFromReport, evidenceFacts, repeatedCommands, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
+import { deliveryFromReport, evidenceFacts, repeatedCommands, reportGaps, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
 import {
   acceptanceEvidenceVersion,
   acceptanceSentence,
@@ -739,7 +739,13 @@ export class AgentOrchestrator {
     const verification = verifyExecution(stepResults, {
       plannedKinds: requestedEvidenceKinds(task.userPrompt)
     });
-    const completion = assessExecutionCompletion(stepResults, verification);
+    const completion = assessExecutionCompletion(stepResults, verification, {
+      // 用户明确要截图时，截图失败是交付缺口，不能因为「已有写文件+测试」被当成辅助失败忽略。
+      // 原生截图有两个真实工具：screen.capture 与 computer.screenshot，二者都算。
+      requiredTools: /截图|截屏|屏幕截图|screenshot/i.test(task.userPrompt)
+        ? new Set(['screen.capture', 'computer.screenshot'])
+        : undefined
+    });
     const report: ExecutionReport = {
       protocol: PROTOCOL,
       type: 'execution_report',
@@ -2411,12 +2417,14 @@ export class AgentOrchestrator {
       previous: {
         facts: evidenceFacts(previous),
         issues: previousReview?.type === 'review.ready' ? previousReview.issues : [],
-        verification: deliveryFromReport(previous).verification
+        verification: deliveryFromReport(previous).verification,
+        gaps: reportGaps(previous)
       },
       current: {
         facts: evidenceFacts(report),
         issues: review.issues,
-        verification: deliveryFromReport(report).verification
+        verification: deliveryFromReport(report).verification,
+        gaps: reportGaps(report)
       }
     });
   }

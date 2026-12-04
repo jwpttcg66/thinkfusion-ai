@@ -20,7 +20,7 @@ import type { CliAgentConfig, CliModelIdentity, CliRunResult } from '../../share
 import { classifyCliError } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
 import { redactSecrets } from '../../shared/redact';
-import { snapshotWorkspace, changedPathsBetween, type WorkspaceSnapshot } from './workspace-snapshot';
+import { snapshotWorkspace, changedPathsBetween, fingerprintChanged, type WorkspaceSnapshot } from './workspace-snapshot';
 
 /** 每个流最多留 2 MB；再多就不是「输出」，是把日志塞进内存。 */
 const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
@@ -296,6 +296,7 @@ export function runCliAgent(config: CliAgentConfig, request: CliRunRequest): Pro
       );
       const stdoutTail = redactSecrets(trimTail(out.text, TAIL_CHARS));
       const stderrTail = redactSecrets(trimTail(err.text, TAIL_CHARS));
+      const changedPaths = changedPathsBetween(before, after, request.cwd);
       const errorClassification = classifyCliError({
         exitCode,
         signal,
@@ -317,7 +318,8 @@ export function runCliAgent(config: CliAgentConfig, request: CliRunRequest): Pro
         stdoutTail,
         stderrTail,
         truncated: out.truncated || err.truncated,
-        changedPaths: changedPathsBetween(before, after, request.cwd),
+        changedPaths,
+        changedSha256: fingerprintChanged(request.cwd, changedPaths),
         text,
         model: {
           ...model,
