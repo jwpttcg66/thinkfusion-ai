@@ -94,7 +94,7 @@ import {
   type EngineeringOrchestrationPlan
 } from './research/engineering-orchestration';
 import type { JudgeVerdict } from './judge/types';
-import { applyRoutingVerdict, type RoutingVerdict } from './research/routing-classifier';
+import { applyRoutingVerdict, type RoutingPlanContext, type RoutingVerdict } from './research/routing-classifier';
 import type { TraceRecorder } from './trace/trace-recorder';
 import { errorCodeOf, type TraceMeta, type TraceSource, type TraceStatus } from '../shared/trace';
 
@@ -225,6 +225,8 @@ export interface ConversationDeps {
     selectedLocalModels?: string[];
     /** 判定过程的推理/正文增量；有就推到会话，界面不再空等。 */
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
+    /** 会话已有计划时，把当前/历史版本交给模型判断这句话与计划的关系。 */
+    plans?: RoutingPlanContext;
   }) => Promise<RoutingVerdict | null>;
   /** 当前工程 READY generation；搜索开始时固定，避免一轮内跨代。 */
   generationFor?: (root: string) => Promise<number | null>;
@@ -1170,6 +1172,9 @@ export class ConversationRunner {
     selectedCliAgents?: string[];
     selectedLocalModels?: string[];
     onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
+    /** 会话当前的计划与历史；用于模型判断「确认 v几」还是新请求。 */
+    plan?: ConversationPlanArtifact | null;
+    planHistory?: readonly ConversationPlanArtifact[];
   }): Promise<TaskRouting> {
     if (input.override || input.executionMode === 'web') {
       return input.rule ?? routeTask({
@@ -1182,6 +1187,7 @@ export class ConversationRunner {
     }
 
     let verdict: RoutingVerdict | null | undefined;
+    const plans = this.routingPlanContext(input.plan, input.planHistory);
     try {
       verdict = await this.deps.routeWithModel?.({
         text: input.text,
@@ -1193,7 +1199,8 @@ export class ConversationRunner {
         ...(input.selectedCloudModels ? { selectedCloudModels: input.selectedCloudModels } : {}),
         ...(input.selectedCliAgents ? { selectedCliAgents: input.selectedCliAgents } : {}),
         ...(input.selectedLocalModels ? { selectedLocalModels: input.selectedLocalModels } : {}),
-        ...(input.onDelta ? { onDelta: input.onDelta } : {})
+        ...(input.onDelta ? { onDelta: input.onDelta } : {}),
+        ...(plans ? { plans } : {})
       });
     } catch (error) {
       throw new Error(`工程判定失败，本轮已中断：${error instanceof Error ? error.message : String(error)}`);
@@ -1214,7 +1221,88 @@ export class ConversationRunner {
     if (routed.taskKind === 'engineering_analysis' && routed.readsProject === false) {
       return { ...routed, taskKind: 'answer' };
     }
+    return this.validatePlanRouting(routed, verdict, input);
+  }
+
+  /** 会话计划 → 判定上下文；只报版本、状态与目标，不把整份步骤塞进分类调用。 */
+  private routingPlanContext(
+    plan: ConversationPlanArtifact | null | undefined,
+    history: readonly ConversationPlanArtifact[] | undefined
+  ): RoutingPlanContext | undefined {
+    const current = plan?.status === 'ready'
+      ? { planId: plan.planId, version: plan.version, status: plan.status, goal: plan.goal }
+      : undefined;
+    const past = (history ?? [])
+      .filter(item => item.status === 'ready' || item.status === 'superseded')
+      .slice(-5)
+      .map(item => ({ version: item.version, status: item.status, goal: item.goal }));
+    if (!current && past.length === 0) return undefined;
+    return {
+      ...(current ? { current } : {}),
+      ...(past.length > 0 ? { history: past } : {})
+    };
+  }
+
+  /**
+   * 应用核对模型给的计划引用。
+   *
+   * 模型只说「用户确认了某一版」；哪一份才是可执行的、版本是否还存在，
+   * 由应用按会话里的真实计划核对。核对不过就收敛成 clarify，不建任务。
+   */
+  private validatePlanRouting(
+    routed: TaskRouting,
+    verdict: RoutingVerdict,
+    input: { text: string; plan?: ConversationPlanArtifact | null; planHistory?: readonly ConversationPlanArtifact[] }
+  ): TaskRouting {
+    if (routed.taskKind !== 'engineering_execution') return routed;
+    const current = input.plan?.status === 'ready' ? input.plan : null;
+    const history = input.planHistory ?? [];
+    let planRef: { planId: string; version: number } | undefined;
+    let issue: string | undefined;
+    if (verdict.planIntent === 'confirm') {
+      if (!current) {
+        issue = '当前会话没有可执行的计划；请先生成计划，或明确说明这是新的实施请求。';
+      } else if (verdict.planVersion === null) {
+        planRef = { planId: current.planId, version: current.version };
+      } else if (verdict.planVersion === current.version) {
+        planRef = { planId: current.planId, version: current.version };
+      } else {
+        const old = history.find(item => item.version === verdict.planVersion);
+        issue = old
+          ? `计划 v${String(verdict.planVersion)} 已被 v${String(current.version)} 替换，不能执行旧版本；请确认当前版本或重新生成计划。`
+          : `没有找到计划 v${String(verdict.planVersion)}；当前可执行的是 v${String(current.version)}。`;
+      }
+    } else if (verdict.planIntent === 'discuss') {
+      issue = '这句话是在讨论或修订计划，不是确认执行；请明确说“按第 X 版开始做”，或另起实施请求。';
+    } else if (verdict.planIntent === null || verdict.planIntent === 'none') {
+      if (current && this.looksLikePlanConfirmation(input.text)) {
+        issue = `这句话可能在确认会话计划 v${String(current.version)}，但没有明确版本；请确认要执行的版本，或说明这是新的实施请求。`;
+      }
+    }
+    if (issue) {
+      return {
+        ...routed,
+        taskKind: 'clarify',
+        engineeringKind: 'clarify',
+        needsClarification: true,
+        reason: `模型判定：${issue}`,
+        planIssue: issue
+      };
+    }
+    if (planRef) {
+      return { ...routed, planRef, planIntent: 'confirm', planVersion: planRef.version };
+    }
     return routed;
+  }
+
+  /**
+   * 只在模型没给 plan_intent 时用于「是否要问清楚」的兜底。
+   *
+   * 它不是分流判据：分流仍只看模型；这里只防止「按第二版开始做」这类
+   * 明显指向计划的句子被当成无计划的新请求直接执行。
+   */
+  private looksLikePlanConfirmation(text: string): boolean {
+    return /(第\s*[一二三四五六七八九十\d]+\s*版|按.{0,8}计划|就按这个|按这个做|开始实施|执行.{0,6}计划)/.test(text);
   }
 
   /**
@@ -1704,7 +1792,9 @@ export class ConversationRunner {
           ...(followConfig.selectedCliAgents ? { selectedCliAgents: followConfig.selectedCliAgents } : {}),
           ...(followConfig.selectedCloudModels
             ? { selectedCloudModels: followConfig.selectedCloudModels }
-            : {})
+            : {}),
+          plan: conversation.plan,
+          planHistory: conversation.planHistory
         });
       } catch (error) {
         this.fail(conversation, error);
@@ -1735,14 +1825,19 @@ export class ConversationRunner {
         return this.awaitUser(conversation, '这一轮要实施，但会话没有绑定项目目录。请先选择项目，再明确继续；不会拿旧研究链代替工程执行。');
       }
       if (wantsExecution && conversation.workspaceRoot) {
+        const modelConfirmed = routing.planRef
+          && conversation.plan?.status === 'ready'
+          && conversation.plan.planId === routing.planRef.planId;
         const acceptedPlan = taskKindOverride === 'execution' && conversation.plan?.status === 'ready'
           ? conversation.plan
-          : undefined;
+          : modelConfirmed
+            ? conversation.plan
+            : undefined;
         try {
           this.addMessage(conversation, {
             role: 'system',
             text: acceptedPlan
-              ? `正在按会话计划 v${acceptedPlan.version} 转交实施。`
+              ? `本轮由${routing.source === 'model' ? `模型判定（${routing.reason}）` : '你的明确选择'}确认会话计划 v${String(acceptedPlan.version)}，正在转交实施。`
               : '正在创建工程任务。'
           });
           this.save(conversation);

@@ -56,7 +56,26 @@ export interface TaskRouting {
    * 没判（网页主导 / 超时 / 没接线），由 `needsProjectEvidence()` 按规则兜底。
    */
   readsProject?: boolean;
+  /**
+   * 用户这句话与会话计划的关系（只在模型判定时由模型给出，应用再校验）：
+   * - confirm：确认执行某一版计划；
+   * - new：提出与旧计划无关的新实施请求；
+   * - discuss：继续讨论、修订或只分析计划；
+   * - none：没有计划语境或无法判断。
+   */
+  planIntent?: ConversationPlanIntent;
+  /** 模型指出的计划版本；confirm 时用于和会话里的真实版本核对。 */
+  planVersion?: number;
+  /**
+   * 应用核对通过、真正要绑定的计划。模型只能给版本，身份由应用按会话里的
+   * 真实计划填入；没有核对通过时不得出现。
+   */
+  planRef?: { planId: string; version: number };
+  /** 计划引用不成立时的原因；有它时 taskKind 会被收敛成 clarify。 */
+  planIssue?: string;
 }
+
+export type ConversationPlanIntent = 'confirm' | 'new' | 'discuss' | 'none';
 
 export const DEFAULT_WORKSPACE_MODE: WorkspaceMode = 'knowledge';
 export const DEFAULT_DEBATE_MODE: DebateMode = 'on';

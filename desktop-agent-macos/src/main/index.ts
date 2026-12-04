@@ -137,6 +137,7 @@ import {
   ROUTING_SYSTEM,
   ROUTING_TIMEOUT_MS,
   CLOUD_ROUTING_TIMEOUT_MS,
+  type RoutingPlanContext,
   type RoutingVerdict
 } from './research/routing-classifier';
 import { CloudConfigStore } from './providers/cloud-config';
@@ -1191,6 +1192,7 @@ async function routeEngineeringWithModel(input: {
   selectedCliAgents?: string[];
   selectedLocalModels?: string[];
   onDelta?: (chunk: { text?: string; reasoning?: string; reset?: boolean }) => void;
+  plans?: RoutingPlanContext;
 }): Promise<RoutingVerdict | null> {
   const question = buildRoutingQuestion(input);
   const request = { question, system: [ROUTING_SYSTEM] };
