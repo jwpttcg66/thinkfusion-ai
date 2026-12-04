@@ -69,11 +69,17 @@ test('单实例锁必须落在隔离后的 userData 上', () => {
   assert.ok(setPathAt >= 0 && lockAt > setPathAt, 'setPath(userData) 必须在单实例锁之前');
 });
 
-test('完全权限下验证闸门不再停下问人', () => {
+test('完全权限只给执行权：验证缺口仍由用户明确接受（FV-01）', () => {
   const orchestrator = readFileSync(new URL('../src/main/orchestrator.ts', import.meta.url), 'utf8');
+  // 原来的错误：把 autoApprovePlan（计划审批）直接当成「风险已接受」，
+  // 完全权限下失败测试也会自动收成完成。现在风险接受只看用户登记。
+  assert.doesNotMatch(orchestrator, /risksAccepted:\s*autoApprove/);
+  assert.match(orchestrator, /risksAccepted:\s*riskAccepted/);
+  assert.match(orchestrator, /acceptedBy:\s*'user'/);
   const app = readFileSync(new URL('../src/renderer/src/App.tsx', import.meta.url), 'utf8');
-  assert.match(orchestrator, /完全权限：不再询问，按接受未验证收尾/);
-  assert.match(app, /activeTask\.permissionPreset !== 'danger-full-access'/);
+  // 完全权限下也必须有「接受未验证 / 继续修复」出口，不能再把按钮藏掉。
+  assert.doesNotMatch(app, /isDeliveryCloseAllowed\(activeTask\.status\)\s*&&\s*activeTask\.permissionPreset/);
+  assert.match(app, /isDeliveryCloseAllowed\(activeTask\.status\)/);
 });
 
 test('三档的界面说明各不相同，且完全权限明确说「不再询问」', () => {

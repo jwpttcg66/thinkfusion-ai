@@ -3117,7 +3117,8 @@ export default function App() {
               <div className="chat-note is-focus verify-pending-actions" role="group" aria-label="验证待你决定">
                 <span className="chat-stream-badge">重点</span>
                 <span className="chat-note-text">{continueExit.headline}</span>
-                {isDeliveryCloseAllowed(activeTask.status) && activeTask.permissionPreset !== 'danger-full-access' && (
+                {/* FV-01：完全权限只给执行权，验证缺口仍要用户明确选择收尾方式。 */}
+                {isDeliveryCloseAllowed(activeTask.status) && (
                   <div className="row" style={{ marginTop: 6 }}>
                     <button className="btn" type="button" onClick={() => void resumeRepair()}>
                       继续修复（重新执行验证）
@@ -3203,6 +3204,16 @@ export default function App() {
                 <p>
                   <b>最终结论：</b>
                   {finalConclusion?.text ?? activeTask.summary ?? '任务尚未给出最终结论。'}
+                </p>
+                <p>
+                  <b>验收结论：</b>
+                  {finalConclusion?.acceptanceText ?? '没有记录验收结论'}
+                  {finalConclusion?.acceptance && finalConclusion.acceptance.unmet.length > 0 && (
+                    <span className="muted">
+                      {' '}· 缺口：
+                      {finalConclusion.acceptance.unmet.map(item => item.label).join('、')}
+                    </span>
+                  )}
                 </p>
                 <h5>目标物（{finalConclusion?.deliverables.length ?? 0}）</h5>
                 {finalConclusion && finalConclusion.deliverables.length > 0 ? (

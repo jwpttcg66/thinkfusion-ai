@@ -210,7 +210,10 @@ test('结论带真实事实：步数、验证、评审', () => {
   );
   const conclusion = entries.at(-1);
   assert.equal(conclusion.kind, 'conclusion');
-  assert.equal(conclusion.tone, 'ok');
+  // FV-01：这份事件里没有验收结论；completed 只表示执行结束，所以是「未知」而非绿色通过。
+  assert.equal(conclusion.tone, 'muted');
+  assert.equal(conclusion.acceptanceText, '历史任务，验收状态未知');
+  assert.equal(conclusion.acceptance, undefined);
   assert.match(conclusion.facts.join(' / '), /执行 2 步，完成 2 步/);
   assert.match(conclusion.facts.join(' / '), /验证通过/);
   assert.match(conclusion.facts.join(' / '), /改动 1 个文件/);

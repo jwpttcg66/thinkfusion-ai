@@ -28,6 +28,7 @@ import { buildTimeline, type StepCard } from './execution-timeline';
 import { contextEventView } from './context';
 import { artifactPaths, diagnosticsOfReport, verificationIsComplete, type TaskView } from './task-view';
 import { continueExitText } from './task-continue';
+import { ACCEPTANCE_VERDICT_TEXT, acceptanceSentence, type AcceptanceConclusion } from './acceptance';
 
 export type ConversationTone = 'info' | 'ok' | 'warn' | 'error' | 'muted';
 
@@ -249,6 +250,10 @@ export type ConversationEntry =
       executionResults?: string[];
       /** 目标物：改动文件与工程产物路径；老投影没有。 */
       deliverables?: string[];
+      /** FV-01：执行结束时的验收结论；老任务没有＝验收状态未知。 */
+      acceptance?: AcceptanceConclusion;
+      /** 与 acceptance 同源的一句话；老任务/无数据时也是固定文案，界面不另造措辞。 */
+      acceptanceText?: string;
       tone: ConversationTone;
     });
 
@@ -1639,6 +1644,8 @@ export function buildTaskConversation(
         : {}),
       // 始终带上目标物字段（可为空）：结论卡必须画出「目标物」栏，空也如实写。
       deliverables: conclusion.deliverables,
+      ...(conclusion.acceptance ? { acceptance: conclusion.acceptance } : {}),
+      acceptanceText: conclusion.acceptanceText,
       tone: conclusion.tone
     });
   }
@@ -1807,6 +1814,10 @@ export function buildConclusion(
   executionResults: string[];
   /** 目标物路径：写出的文件 + 编译/运行产物（全轮次并集）。 */
   deliverables: string[];
+  /** FV-01：当前验收结论；老任务没有＝未知，不从 completed 反推通过。 */
+  acceptance: AcceptanceConclusion | null;
+  /** 与 acceptance 同源的一句话，界面直接展示，不重复推导。 */
+  acceptanceText: string;
   tone: ConversationTone;
 } | null {
   const ordered = [...events].sort((a, b) => a.at - b.at);
@@ -1821,6 +1832,10 @@ export function buildConclusion(
   const lastAnswer = [...ordered].reverse().find(event => event.type === 'round.answer');
   const lastTaskUpdate = [...ordered].reverse().find(event => event.type === 'task.updated');
   const updatedTask = lastTaskUpdate?.type === 'task.updated' ? lastTaskUpdate.task : null;
+  // 验收结论单独取：`completed` 只是执行结束，老事件/老任务没有结论时保持未知。
+  const acceptance = completed?.type === 'task.completed' && completed.acceptance
+    ? completed.acceptance
+    : updatedTask?.acceptance ?? null;
 
   const status = options.status
     ?? updatedTask?.status
@@ -1830,6 +1845,12 @@ export function buildConclusion(
   if (!['completed', 'failed', 'cancelled', 'blocked', 'interrupted', 'budget_exhausted'].includes(status)) {
     return null;
   }
+  // 验收结论只有两种来源：本任务写下的结论，或明确「不知道」。`completed` 不是通过。
+  const acceptanceText = acceptance
+    ? acceptanceSentence(acceptance)
+    : status === 'completed'
+      ? ACCEPTANCE_VERDICT_TEXT.unknown
+      : '没有验收结论';
   const stoppedError = (options.error ?? (updatedTask?.status === status ? updatedTask.error : undefined) ?? '').trim();
 
   const candidates = [
@@ -1920,6 +1941,7 @@ export function buildConclusion(
   } else {
     facts.push('没有记录到交付文件');
   }
+  facts.push(`验收结论：${acceptanceText}`);
   if (review?.type === 'review.ready') {
     const modelReviewSkipped = review.modelReview?.model === false;
     const needsFixText = review.needsFix ? `需修复（${String(review.issues.length)} 项）` : '未发现问题';
@@ -1935,9 +1957,13 @@ export function buildConclusion(
     }
   }
 
+  // completed 的颜色也跟着验收结论走：执行结束但验收未通过/待补证不能是绿色。
   const tone: ConversationTone =
     status === 'failed' ? 'error' :
-    status === 'completed' ? 'ok' : 'warn';
+    acceptance?.verdict === 'passed' ? 'ok' :
+    acceptance?.verdict === 'failed' ? 'error' :
+    status === 'completed' && !acceptance ? 'muted' :
+    'warn';
   // 结论文本不拿修轮/最近命令 stdout 顶替；执行明细进 executionResults，目标物进 deliverables。
   return {
     text: text
@@ -1958,6 +1984,8 @@ export function buildConclusion(
     executionGoal,
     executionResults,
     deliverables,
+    acceptance,
+    acceptanceText,
     tone
   };
 }

@@ -1,0 +1,384 @@
+/**
+ * FV-01：执行结束与验收通过分开说。
+ *
+ * 这里只做一件事：把报告里已有的执行/验证事实，连同目标符合度和评审，
+ * 归并成一份可回查的验收结论。它不执行命令、不改报告，也不替用户接受缺口。
+ *
+ * 两条底线：
+ * 1. `task.status === 'completed'` 不能反推「验收通过」；没有验收结论的老记录
+ *    一律是 `unknown`，界面必须写「历史任务，验收状态未知」。
+ * 2. 风险接受只能由用户针对**当前这一版证据**明确登记；新报告出现后旧登记失效，
+ *    不能拿上一次的「接受未验证」覆盖新风险。
+ */
+
+import type { ExecutionReport, StepResult } from './contracts';
+import type { GoalContractFit } from './goal-contract';
+import { verificationIsComplete } from './task-view';
+
+export type AcceptanceVerdict =
+  /** 必要条件都有当前有效证据。 */
+  | 'passed'
+  /** 存在明确失败的检查/评审/执行。 */
+  | 'failed'
+  /** 还有未验证的缺口，但用户没有接受。 */
+  | 'needs_evidence'
+  /** 用户针对当前缺口明确接受风险后收尾；失败/未验证事实仍保留。 */
+  | 'risk_accepted'
+  | 'cancelled'
+  /** 老任务没有验收数据；completed 不等于通过。 */
+  | 'unknown';
+
+export const ACCEPTANCE_VERDICT_TEXT: Record<AcceptanceVerdict, string> = {
+  passed: '验收通过',
+  failed: '验收未通过',
+  needs_evidence: '待补证/待确认',
+  risk_accepted: '已接受风险',
+  cancelled: '已取消',
+  unknown: '历史任务，验收状态未知'
+};
+
+export type AcceptanceConditionStatus = 'passed' | 'failed' | 'unverified' | 'not_applicable';
+
+export interface AcceptanceCondition {
+  /** 稳定标识，供风险接受记录逐条绑定。 */
+  id: string;
+  label: string;
+  status: AcceptanceConditionStatus;
+  detail?: string;
+  /** 真实事件/报告的引用；没有证据就不写。 */
+  evidenceRefs: string[];
+}
+
+export interface AcceptanceUnmet {
+  id: string;
+  label: string;
+  status: 'failed' | 'unverified';
+}
+
+/**
+ * 用户对当前缺口的风险接受。
+ *
+ * `evidenceVersion` 必须与最新报告一致；`conditionIds` 必须覆盖当前全部缺口，
+ * 任何一项变化都让旧接受失效。
+ */
+export interface AcceptanceRiskAcceptance {
+  acceptedAt: number;
+  acceptedBy: 'user';
+  conditionIds: string[];
+  evidenceVersion: string;
+  note?: string;
+}
+
+export interface AcceptanceConclusion {
+  verdict: AcceptanceVerdict;
+  conditions: AcceptanceCondition[];
+  unmet: AcceptanceUnmet[];
+  stopReason?: string;
+  riskAcceptance?: AcceptanceRiskAcceptance;
+  evidenceVersion: string;
+  evaluatedAt: number;
+  /** `legacy` 表示没有当前验收数据，按未知展示，不从 completed 反推通过。 */
+  source: 'current' | 'legacy';
+}
+
+export interface AcceptanceInput {
+  /** 任务当前状态；`running` 只用于中途投影。 */
+  status?: string;
+  /** 按发生顺序排列的执行报告；最后一份是当前证据。 */
+  reports?: readonly ExecutionReport[];
+  goalFit?: GoalContractFit | null;
+  review?: {
+    needsFix: boolean;
+    blockingIssues?: number;
+    unresolved?: number;
+  } | null;
+  deliveryUnconfirmed?: boolean;
+  riskAcceptance?: AcceptanceRiskAcceptance | null;
+  stopReason?: string;
+  now?: number;
+  /** 显式覆盖证据版本（恢复/重判定场景）；缺省取最新报告。 */
+  evidenceVersion?: string;
+}
+
+/** 当前证据版本：最后一份报告的轮次与生成时间。 */
+export function acceptanceEvidenceVersion(
+  report: ExecutionReport | null | undefined
+): string {
+  return report ? `${report.roundId}:${String(report.createdAt)}` : 'none';
+}
+
+function reportRef(report: ExecutionReport): string {
+  return `report:${report.roundId}`;
+}
+
+function writeSteps(report: ExecutionReport): StepResult[] {
+  return report.results.filter(step =>
+    step.status === 'completed' && (
+      step.tool === 'fs.writeFile' ||
+      step.tool === 'fs.edit' ||
+      step.tool === 'fs.applyPatch' ||
+      step.tool === 'fs.copy' ||
+      step.tool === 'fs.move' ||
+      step.tool === 'shell.run'
+    )
+  );
+}
+
+function checkCondition(
+  id: string,
+  label: string,
+  check: { status?: 'passed' | 'failed' | 'skipped' },
+  evidenceRefs: string[]
+): AcceptanceCondition {
+  if (check.status === 'passed') {
+    return { id, label, status: 'passed', evidenceRefs };
+  }
+  if (check.status === 'failed') {
+    return { id, label, status: 'failed', detail: '检查真实退出/诊断为失败', evidenceRefs };
+  }
+  // 没执行就是没发生：单项不判缺口，缺不缺由本轮的完成口径（verification）
+  // 统一判定——计划没要求的诊断不该被当成失败，代码改动后要求过的检查也不会被放过。
+  return {
+    id,
+    label,
+    status: 'not_applicable',
+    detail: '本轮未执行这一项',
+    evidenceRefs
+  };
+}
+
+function conditionsFor(input: AcceptanceInput): AcceptanceCondition[] {
+  const reports = input.reports ?? [];
+  const report = reports.length > 0 ? reports[reports.length - 1] : null;
+  const conditions: AcceptanceCondition[] = [];
+  if (!report) {
+    // 老任务（已完成/已取消）没有报告＝验收数据未知；但用户明确登记过风险接受时，
+    // 这是对「没有证据」这一缺口的当次确认，要按缺口记录，不能吞成 unknown。
+    const legacy = (input.status === 'completed' || input.status === 'cancelled') && !input.riskAcceptance;
+    if (legacy) return conditions;
+    return [{
+      id: 'report',
+      label: '执行报告',
+      status: 'unverified',
+      detail: '没有执行报告，不能当作通过',
+      evidenceRefs: []
+    }];
+  }
+
+  const refs = [reportRef(report)];
+
+  conditions.push({
+    id: 'execution',
+    label: '执行',
+    status: report.status === 'completed'
+      ? 'passed'
+      : report.status === 'cancelled' ? 'failed' : 'unverified',
+    ...(report.status === 'completed'
+      ? {}
+      : { detail: `报告状态：${report.status}` }),
+    evidenceRefs: refs
+  });
+
+  if (report.verification) {
+    const verification = report.verification;
+    const passed = verificationIsComplete(verification);
+    conditions.push({
+      id: 'verification',
+      label: '本轮验证结论',
+      status: passed ? 'passed' : 'unverified',
+      ...(passed
+        ? {}
+        : {
+            detail: verification.reasons.length > 0
+              ? verification.reasons.join('；')
+              : '报告没有给出可核对的通过结论'
+          }),
+      evidenceRefs: refs
+    });
+
+    const checks = verification.checks;
+    if (checks) {
+      conditions.push(
+        checkCondition('check:compile', '编译', checks.compile, refs),
+        checkCondition('check:run', '运行', checks.run ?? { status: 'skipped' }, refs),
+        checkCondition('check:tests', '测试', checks.tests, refs),
+        checkCondition('check:diagnostics', '诊断', checks.diagnostics, refs)
+      );
+    }
+  } else {
+    conditions.push({
+      id: 'verification',
+      label: '本轮验证结论',
+      status: 'unverified',
+      detail: '报告没有验证记录，不能当作通过',
+      evidenceRefs: refs
+    });
+  }
+
+  if (input.goalFit) {
+    const status: AcceptanceConditionStatus =
+      input.goalFit === 'MET'
+        ? 'passed'
+        : input.goalFit === 'GAP' ? 'failed' : 'unverified';
+    conditions.push({
+      id: 'goal',
+      label: '目标标准',
+      status,
+      ...(status === 'passed'
+        ? {}
+        : { detail: `目标符合度：${input.goalFit}` }),
+      evidenceRefs: refs
+    });
+  }
+
+  if (input.review) {
+    const failing = input.review.needsFix ||
+      (input.review.blockingIssues ?? 0) > 0 ||
+      (input.review.unresolved ?? 0) > 0;
+    conditions.push({
+      id: 'review',
+      label: '评审结论',
+      status: failing ? 'failed' : 'passed',
+      ...(failing ? { detail: '仍有待修或未解决的评审问题' } : {}),
+      evidenceRefs: refs
+    });
+  } else {
+    conditions.push({
+      id: 'review',
+      label: '评审结论',
+      status: 'not_applicable',
+      detail: '本轮没有模型评审；这不是「评审通过」',
+      evidenceRefs: []
+    });
+  }
+
+  if (input.deliveryUnconfirmed) {
+    conditions.push({
+      id: 'delivery',
+      label: '交付证据',
+      status: 'failed',
+      detail: '报告声明完成，但计划中的检查没有落到可核对的验证结论',
+      evidenceRefs: refs
+    });
+  } else if (writeSteps(report).length > 0) {
+    conditions.push({
+      id: 'delivery',
+      label: '交付证据',
+      status: 'passed',
+      evidenceRefs: refs
+    });
+  }
+
+  return conditions;
+}
+
+function unmetOf(conditions: readonly AcceptanceCondition[]): AcceptanceUnmet[] {
+  return conditions
+    .filter((item): item is AcceptanceCondition & { status: 'failed' | 'unverified' } =>
+      item.status === 'failed' || item.status === 'unverified'
+    )
+    .map(item => ({ id: item.id, label: item.label, status: item.status }));
+}
+
+/**
+ * 风险接受是否仍然有效。
+ *
+ * 只认「同一版证据 + 覆盖当前所有缺口」。少覆盖一条、报告换了一轮、
+ * 或者出现新的失败条件，都不算接受。
+ */
+export function isRiskAcceptanceCurrent(
+  record: AcceptanceRiskAcceptance | null | undefined,
+  evidenceVersion: string,
+  unmet: readonly AcceptanceUnmet[]
+): boolean {
+  if (!record) return false;
+  if (record.evidenceVersion !== evidenceVersion) return false;
+  if (unmet.length === 0) return false;
+  const accepted = new Set(record.conditionIds);
+  return unmet.every(item => accepted.has(item.id));
+}
+
+/**
+ * 生成验收结论。纯函数：不写事件、不改任务。
+ */
+export function evaluateAcceptance(input: AcceptanceInput): AcceptanceConclusion {
+  const now = input.now ?? Date.now();
+  const reports = input.reports ?? [];
+  const report = reports.length > 0 ? reports[reports.length - 1] : null;
+  const evidenceVersion = input.evidenceVersion ?? acceptanceEvidenceVersion(report);
+  const conditions = conditionsFor(input);
+  const unmet = unmetOf(conditions);
+
+  if (input.status === 'cancelled') {
+    return {
+      verdict: 'cancelled',
+      conditions,
+      unmet,
+      ...(input.stopReason ? { stopReason: input.stopReason } : {}),
+      evidenceVersion,
+      evaluatedAt: now,
+      source: report ? 'current' : 'legacy'
+    };
+  }
+
+  // 风险接受先于「没有报告」：没有证据同样可以被用户明确接受，只是结论里要写清
+  // 「保留缺口」；只有老任务（没有登记）才沿用 unknown。
+  const risk = input.riskAcceptance ?? null;
+  if (isRiskAcceptanceCurrent(risk, evidenceVersion, unmet)) {
+    return {
+      verdict: 'risk_accepted',
+      conditions,
+      unmet,
+      ...(input.stopReason ? { stopReason: input.stopReason } : {}),
+      riskAcceptance: risk ?? undefined,
+      evidenceVersion,
+      evaluatedAt: now,
+      source: 'current'
+    };
+  }
+
+  if (!report) {
+    // 已结束却没有任何报告＝老记录；不能因为 status 是 completed 就说通过。
+    const legacy = input.status === 'completed';
+    return {
+      verdict: legacy ? 'unknown' : 'needs_evidence',
+      conditions,
+      unmet,
+      ...(input.stopReason
+        ? { stopReason: input.stopReason }
+        : legacy ? { stopReason: '没有验收数据：历史任务，验收状态未知' } : {}),
+      evidenceVersion,
+      evaluatedAt: now,
+      source: legacy ? 'legacy' : 'current'
+    };
+  }
+
+  const verdict: AcceptanceVerdict = unmet.some(item => item.status === 'failed')
+    ? 'failed'
+    : unmet.length > 0
+      ? 'needs_evidence'
+      : 'passed';
+
+  return {
+    verdict,
+    conditions,
+    unmet,
+    ...(input.stopReason ? { stopReason: input.stopReason } : {}),
+    evidenceVersion,
+    evaluatedAt: now,
+    source: 'current'
+  };
+}
+
+/** 给摘要/界面用的一句话；不替代逐条条件。 */
+export function acceptanceSentence(conclusion: AcceptanceConclusion): string {
+  const head = ACCEPTANCE_VERDICT_TEXT[conclusion.verdict];
+  if (conclusion.verdict === 'risk_accepted') {
+    const gaps = conclusion.unmet.map(item => item.label).join('、');
+    return gaps ? `${head}（保留缺口：${gaps}）` : head;
+  }
+  if (conclusion.verdict === 'needs_evidence' && conclusion.unmet.length > 0) {
+    return `${head}（${conclusion.unmet.map(item => item.label).join('、')}）`;
+  }
+  return head;
+}

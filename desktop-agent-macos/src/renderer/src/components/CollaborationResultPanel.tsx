@@ -65,7 +65,8 @@ export function CollaborationResultPanel(props: {
   const completionTone = completionToneClass(
     conversationScene ? undefined : workbench?.cycle.conclusionType,
     Boolean(result.conclusion),
-    result.progress.summary
+    result.progress.summary,
+    conversationScene ? null : result.conclusion?.acceptance?.verdict ?? null
   );
   // 最近一次周期判定：决策事件的判定理由与落点是同一处产出，这里只做展示。
   const shownCycleDecision = latestCycleDecision(workbench?.decisions ?? []);
@@ -488,6 +489,10 @@ export function CollaborationResultPanel(props: {
         {result.conclusion ? (
           <div className="collab-result-conclusion">
             <MarkdownBody text={result.conclusion.text} />
+            <p className="muted" aria-label="验收结论">
+              验收结论：
+              {result.conclusion.acceptanceText ?? '没有记录验收结论'}
+            </p>
           </div>
         ) : (
           <p className="muted">还没有可展示的结果文本。</p>
@@ -744,10 +749,18 @@ function conclusionLabel(type: string): string {
 function completionToneClass(
   conclusionType: string | undefined,
   hasConclusion: boolean,
-  progressSummary: string
+  progressSummary: string,
+  acceptanceVerdict?: string | null
 ): string {
   const type = conclusionType ?? (hasConclusion ? 'accepted' : 'in_progress');
-  if (type === 'accepted' || type === 'accepted_with_risks') return ' is-ok';
+  if (type === 'accepted' || type === 'accepted_with_risks') {
+    // FV-01：有验收结论时以它为准——执行结束但验收未通过/未知不能涂成绿色。
+    if (acceptanceVerdict && acceptanceVerdict !== 'passed') {
+      return acceptanceVerdict === 'failed' ? ' is-bad' : ' is-warn';
+    }
+    if (!acceptanceVerdict && hasConclusion) return ' is-pending';
+    return ' is-ok';
+  }
   if (type === 'needs_fix' || type === 'needs_review' || type === 'needs_redesign' || type === 'needs_analysis') {
     return ' is-warn';
   }

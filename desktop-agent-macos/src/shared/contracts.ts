@@ -1581,6 +1581,13 @@ export interface AgentTask {
   timeoutMs: number;
   error?: string;
   summary?: string;
+  /**
+   * FV-01：当前验收结论。`status` 只表示执行/流程状态；是否验收通过只看这里。
+   * 老任务没有该字段＝验收状态未知，不从 completed 反推通过。
+   */
+  acceptance?: import('./acceptance').AcceptanceConclusion;
+  /** 用户针对当前缺口明确登记的风险接受；新证据出现后由证据版本判为失效。 */
+  riskAcceptance?: import('./acceptance').AcceptanceRiskAcceptance;
 }
 
 export interface AgentRound {
@@ -2294,7 +2301,13 @@ export type AgentEvent = AgentEventBase &
         }>;
       }
     | { type: 'report.sent'; taskId: string; roundId: string }
-    | { type: 'task.completed'; taskId: string; summary?: string }
+    | {
+        type: 'task.completed';
+        taskId: string;
+        summary?: string;
+        /** FV-01：执行结束时的验收结论；老事件没有该字段。 */
+        acceptance?: import('./acceptance').AcceptanceConclusion;
+      }
     | { type: 'task.failed'; taskId: string; error: string }
     | { type: 'task.cancelled'; taskId: string }
     /**
