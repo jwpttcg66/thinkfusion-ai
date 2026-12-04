@@ -19,6 +19,8 @@ export type FaultKind =
   | 'channel_timeout'
   | 'channel_context_full'
   | 'plan_unusable'
+  /** 执行模式已锁定为源端（或应用桥），但当前条件不允许继续走那条路。 */
+  | 'execution_mode_locked'
   | 'task_fault';
 
 export interface FaultVerdict {
@@ -73,6 +75,21 @@ export class PlanUnusableError extends Error {
 }
 
 /**
+ * 执行模式已在第一轮锁定，但现在这条路不可用。
+ *
+ * 不能悄悄改走另一条路：源端会话与 MCP 桥会话互不承认，换路等于把旧会话 id
+ * 交给另一条链路；也不能把「能力记录失效」当成任务失败。停成 `interrupted`，
+ * 由用户选择新尝试或恢复能力后再继续。
+ */
+export class ExecutionModeLockedError extends Error {
+  readonly faultKind = 'execution_mode_locked' as const;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ExecutionModeLockedError';
+  }
+}
+
+/**
  * 这条异常该把任务停在哪里。
  *
  * 判定顺序有意先通道后计划：同一次执行轮里两种故障不会同时到，但错误文本
@@ -88,6 +105,15 @@ export function classifyFault(error: unknown): FaultVerdict {
     };
   }
   const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof ExecutionModeLockedError) {
+    return {
+      kind: 'execution_mode_locked',
+      status: 'interrupted',
+      headline: '这一轮的执行方式已锁定，但现在走不了',
+      howBack:
+        '不会自动换到另一条执行路径（两边的会话不能互认）。按提示补齐能力或重新验证后点「继续任务」；也可以选择新尝试。'
+    };
+  }
   if (SOURCE_CLOSED.test(message)) {
     return {
       kind: 'source_disabled',

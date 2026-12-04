@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { verifyExecution, hasGenuineDelivery } from '../out-test/agent/verification.js';
+import { verifyExecution, hasGenuineDelivery, blockingReasons } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
 import { maskedExitCode, planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
 import { changedPathsBetween, removedPathsBetween, snapshotWorkspace } from '../out-test/agent/tools/workspace-snapshot.js';
@@ -622,6 +622,64 @@ test('回读内容指纹与写入版本不一致：不算验证', () => {
     step('fs.readFile', 'completed', { path: '/tmp/a.txt', content: 'hello', sha256: 'old-hash' }, { path: 'a.txt' })
   ]);
   assert.equal(outcome.verified, false);
+});
+
+// 2026-12-04 真机：CLI 只写 note.txt 就退出，不会回读自己的文件，于是每轮都被
+// 判「改了文件但没有独立检查」，白开一个修复轮。应用在进程结束后自己读过一遍
+// （带内容指纹），这对纯文档/数据交付就是交付证据。
+test('外部 Agent 只改文档：应用侧回读算交付证据，不再判未验证', () => {
+  const outcome = verifyExecution([
+    // 进程级汇总步骤排在最前，带整轮 diff 与内容指纹（与 cli-evidence 同序）
+    step('agent.exec', 'completed',
+      { exitCode: 0, changedPaths: ['note.txt'], changedSha256: { 'note.txt': 'hash-note' } },
+      { cli: 'qoder' }),
+    step('agent.exec', 'completed', { output: '已创建 note.txt' }, { tool: 'Write', file_path: '/tmp/x/note.txt' })
+  ]);
+  assert.equal(outcome.changedFiles, 1);
+  assert.equal(outcome.verified, true, '应用回读过写入后的内容，就该算交付');
+  assert.equal(outcome.fullyVerified, true);
+  assert.doesNotMatch(outcome.reasons.join('；'), /不能算已验证/);
+});
+
+test('外部 Agent 改了源码：应用侧回读过也仍然不算验证', () => {
+  const outcome = verifyExecution([
+    step('agent.exec', 'completed',
+      { exitCode: 0, changedPaths: ['utils.js'], changedSha256: { 'utils.js': 'h' } },
+      { cli: 'qoder' }),
+    step('agent.exec', 'completed', { output: '改好了' }, { tool: 'Edit', file_path: '/tmp/x/utils.js' })
+  ]);
+  assert.equal(outcome.verified, false, '回读源码不等于它能编译或运行');
+  assert.equal(outcome.fullyVerified, false);
+});
+
+test('应用侧回读发生在最后一次写入之前：不算', () => {
+  const outcome = verifyExecution([
+    step('shell.run', 'completed',
+      { exitCode: 0, changedPaths: ['a.txt'], changedSha256: { 'a.txt': 'old' } },
+      { command: 'echo hi > a.txt' }),
+    step('fs.writeFile', 'completed', { path: 'a.txt' }, { path: 'a.txt', content: 'new' })
+  ]);
+  assert.equal(outcome.verified, false, '写完之后又改了一次，旧回读过期');
+});
+
+test('应用侧指纹与写入内容对不上：不算', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'written' }, { path: 'a.txt', content: 'hello' }),
+    step('agent.exec', 'completed', { changedSha256: { 'a.txt': 'something-else' } }, { cli: 'qoder' })
+  ]);
+  assert.equal(outcome.verified, false);
+});
+
+test('事实说明不进入待修理由：git 差集来源与「无需验证」都不是阻断项', () => {
+  const outcome = verifyExecution([
+    step('agent.exec', 'completed', { exitCode: 0, changedPaths: ['note.txt'] }, { cli: 'qoder' })
+  ]);
+  assert.equal(outcome.verified, false, '没有回读也没有检查，仍应判未验证');
+  const blocking = blockingReasons(outcome).join('；');
+  assert.doesNotMatch(blocking, /差集/, '改动路径怎么算出来的，不是待修项');
+  assert.match(blocking, /不能算已验证/);
+  const noWrites = verifyExecution([]);
+  assert.deepEqual(blockingReasons(noWrites), [], '「无需验证」不是待修项');
 });
 
 test('HTML 要求交互行为：只有回读不等于行为验证', () => {

@@ -1,8 +1,8 @@
 # CLI 软件源独立执行与任务委派实施计划书
 
-日期：2026-12-04。状态：**CLI-00～CLI-02 / CLI-05 已实现，CLI-06 完成 CLI 层与应用内
-真机（含多步任务回归），CLI-03 未开放、CLI-04 仅执行器侧**。本书记录选定方向、生产启用门禁、工作包和验收办法；
-逐项状态只写 [STATUS](../../STATUS.md)。
+日期：2026-12-04。状态：**CLI-00～CLI-02 / CLI-05 已实现，CLI-04 已补齐产品入口，CLI-06 完成
+CLI 层与应用内真机（含多步任务）；CLI-03 Claude 仍未开放**。本书记录选定方向、生产启用门禁、
+工作包和验收办法；逐项状态只写 [STATUS](../../STATUS.md)。
 
 设计依据：[工具循环架构 §8.2](../../../architecture/TOOL-LOOP-FINAL-ARCHITECTURE.md#82-cli-软件源)、
 [ADR 0021](../../../adr/0021-cli-source-native-execution.md)、
@@ -227,7 +227,7 @@ interface CliExecutionResult {
 | CLI-01 | `IMPLEMENTED / TESTED` | 能力记录多维化；`check-cli-native-execution.mjs` 21 项进 `verify` |
 | CLI-02 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli-native-executor.ts` + `native-task-runner` 分流；真实 Qoder 1.1.105 写文件与 diff 通过；应用内真实任务也走源端（argv 无 `--mcp-config`） |
 | CLI-03 | `NOT OPENED` | 参数已按 `claude --help` 核对；无真机记录，启动前拒绝 |
-| CLI-04 | `PARTIAL` | 执行器支持父任务权限上限与取消传播并有单测；产品侧委派入口不存在，未伪造 |
+| CLI-04 | `IMPLEMENTED / TESTED` | 执行器支持父任务权限上限与取消传播；产品侧有「派 CLI 子任务」入口（`task:delegate-cli`），结果回父任务并按真实证据验收 |
 | CLI-05 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli.*` 事件进时间线与对话页；设置页「验证源端执行」；清单已建 |
 | CLI-06 | `LIVE_TESTED` | [能力证据](../../verification/evidence/cli-native-execution-20261204/qoder-SUMMARY.md)：四项能力真实通过；[界面证据](../../verification/evidence/cli-native-execution-20261204/ui-SUMMARY.md)：真实应用内任务跑通（含 `--resume` 续跑与界面可见性）；[多步任务](../../verification/evidence/cli-native-execution-20261204/real-task/ui-SUMMARY.md)：修复 9 轮空转后 **1 轮**、`completed` |
 
@@ -243,6 +243,53 @@ FV-02 的「检查证据必须晚于最后一次相关修改」把整轮 diff（
 `report_pending`。改为按命令原文折 `shell.run`（带退出码与 `source='cli-tool'`）、
 工具调用型 `agent.exec` 不再产生命令证据，同一任务降到 1 轮。详见
 [STATUS](../../STATUS.md) 的「本次顺带修正的三个缺陷」。
+
+### 复核缺口补齐（2026-12-04 下午）
+
+复核指出三点，均已落地并有守卫或真机记录：
+
+1. **隔离按权限档验证。** 受限档源端执行需要生产启动器实际施加宿主隔离。历史
+   CLI 权限模式探针仅作为行为证据。越界写入的拒绝必须来自命中该目标的同一次工具调用。
+   Codex 工作区沙箱内的最小 `sandbox-exec` 探针被拒，同机在该环境外的最小探针通过。
+   当前启动器尚未施加宿主隔离，受限档继续走应用执行；已绑定源端模式的受限任务进入中断。
+   `danger-full-access` 按用户裁决继续直接运行，界面与事件明示工作区外资源可访问。
+2. **执行模式随会话锁定。** `AgentTask.nativeExecutionMode` 第一轮确定后沿用；源端能力失效时抛
+   `ExecutionModeLockedError` 进 `interrupted`，不改走 MCP 桥。检查点增加
+   `cliId / mode / cwd / permissionPreset / version / fingerprint`，恢复前逐项核对，
+   不符就不沿用原 session，并留日志说明不自动重放。
+3. **子任务委派产品闭环。** 任务头「派 CLI 子任务」→ `task:delegate-cli` → 共用执行器
+   （独立 taskId/会话、权限上限、父取消传播）→ 结果回父任务，由 `verifyExecution` 给结论；
+   子任务自报「完成」不改变验收。真机样本：既有 Node 小仓库里修 `add` 的 bug、运行既有
+   `node test.js`、写 `result.md`，父任务验收通过。证据见 `qoder-delegation-SUMMARY.md`。
+
+**真机结论（2026-12-04 下午）**：同一子任务在 `workspace-write` 下改完代码后 `node test.js`
+被拒绝（`accept_edits` 只批文件编辑，Bash 无审批面即自动拒绝），验收因此不通过；改用
+`danger-full-access` 后测试真实跑通、验收通过。两者都不是模型自报，而是工具事件与退出码。
+
+### 多轮验证排查（2026-12-04 晚）
+
+用户指出同一任务跑了 2 轮，逐事件核对如下：
+
+- 第 1 轮：CLI `Write` 写 `note.txt` → `cli.workspace.changed`（git 差集）→
+  `verification.verified=false`，理由「外部 Agent 改了 1 个文件，但没有独立的构建 / 测试 /
+  运行断言或诊断」→ `review.ready needsFix=true` → `REPAIR`；
+- 第 2 轮：CLI 只 `Read` 了一遍 `note.txt`，本轮无写操作 → 验证按「无需验证」通过 →
+  `COMPLETE`。
+
+根因：非代码交付的验收证据只认「模型自己回读」，而 CLI 源端写完即退出、不会回读自己的文件；
+应用侧虽然有 `git status` 差集与内容指纹，却没把它当证据交给 `verifyExecution`。于是纯文档
+交付永远凑不出「独立检查」，每轮都被判未验证。
+
+修复：`cli-native-executor` 在进程结束后对改动路径算内容指纹（`changedSha256`），随
+`cli.evidence`/报告进验证层；`verifyExecution` 把它当作**应用侧回读**，只对非代码交付作证
+（源码回读仍不算验证）。另外把「改动路径来自 git 差集」「本轮无写操作」「回读通过」这类
+事实说明从待修理由里摘出来（`blockingReasons`），不再拿它开修复轮。
+
+真机复验：同一提示词 **1 轮**、`needsFix=false`、`COMPLETE`，报告里写明「应用已在执行结束后
+回读 1 个文件（内容与写入一致）」。证据见 [界面证据](../../verification/evidence/cli-native-execution-20261204/ui-SUMMARY.md)
+的 `single-round-doc-delivery`。遗留：如果某轮改动确实无法被验证（如只删文件），修复轮若没有
+产生新证据，收尾仍会按「无写操作、无需验证」通过——这一步的处置（停住问用户还是标记未验证
+交付）需要产品裁决，本轮不动。
 
 ### CLI-00 文档、索引与授权裁决
 

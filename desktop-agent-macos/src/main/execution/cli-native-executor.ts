@@ -28,7 +28,7 @@ import type { CliNativeEvidence, CliPermissionPreset, CliToolCallCapture } from 
 import { classifyCliError } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
 import { redactSecrets } from '../../shared/redact';
-import { changedPathsBetween, removedPathsBetween, snapshotWorkspace } from '../../agent/tools/workspace-snapshot';
+import { changedPathsBetween, fingerprintChanged, removedPathsBetween, snapshotWorkspace } from '../../agent/tools/workspace-snapshot';
 import { resolveNativeCapability } from '../cli-capabilities';
 import { configDirArgs, prepareCliSessionConfig } from './cli-session-isolation';
 
@@ -167,9 +167,24 @@ export function prepareCliNativeArgs(
   }
   const nativeReady = options.skipCapabilityGate
     ? { verified: true }
-    : resolveNativeCapability(config, config.version ?? null, 'native-execution');
+    : resolveNativeCapability(config, config.version ?? null, 'native-execution', input.permissionPreset);
   if (!nativeReady.verified) {
     throw new Error(`${config.label} 源端执行未验证：${nativeReady.reason ?? '缺少实测记录'}`);
+  }
+  /**
+   * 隔离按权限档核对：read-only / workspace-write 必须有该档的隔离实测记录
+   * （允许的动作生效、越界写入被拒）。`danger-full-access` 按用户裁决可以直接
+   * 运行，但它没有文件系统边界——界面与事件必须明示「CLI 能访问工作区外资源」，
+   * 不能把「没有边界」写成「已验证隔离」。
+   */
+  const needsIsolation = input.permissionPreset !== 'danger-full-access';
+  const isolationReady = options.skipCapabilityGate || !needsIsolation
+    ? { verified: true }
+    : resolveNativeCapability(config, config.version ?? null, 'isolation', input.permissionPreset);
+  if (!isolationReady.verified) {
+    throw new Error(
+      `${config.label} 的「${input.permissionPreset}」档没有宿主隔离实测记录，拒绝启动：${isolationReady.reason ?? '缺少实测记录'}`
+    );
   }
   if (native.eventFormat !== 'text' && !options.skipCapabilityGate) {
     const eventsReady = resolveNativeCapability(config, config.version ?? null, 'events');
@@ -298,6 +313,18 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
     cwd: input.rootDir,
     permissionPreset: input.permissionPreset
   });
+  if (input.permissionPreset === 'danger-full-access') {
+    // 完全权限没有文件系统边界：这件事必须写在用户能看到的事件里，
+    // 不能只藏在配置注释里，也不能被当成「已验证隔离」。
+    emit({
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      ...(input.roundId ? { roundId: input.roundId } : {}),
+      level: 'warn',
+      message: 'CLI 以「完全权限」运行：可读写工作区外的文件并执行任意命令；本次不是沙箱。'
+    });
+  }
 
   let child: ChildProcess;
   try {
@@ -525,6 +552,11 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
       const after = snapshotWorkspace(input.rootDir);
       const changedPaths = changedPathsBetween(before, after, input.rootDir);
       const removedPaths = removedPathsBetween(before, after);
+      // 进程退出后应用自己读一遍改动文件：这是「交付物到底在盘上是什么」的
+      // 唯一一手事实。纯文档 / 数据交付没有可跑的检查，这份指纹就是回读证据。
+      const changedSha256 = changedPaths.length > 0
+        ? fingerprintChanged(input.rootDir, changedPaths)
+        : {};
       const finalText = redactSecrets((text || assistantText).trim());
       const stdoutTail = redactSecrets(trimTail(stdout).slice(-8000));
       const stderrTail = redactSecrets(trimTail(stderr).slice(-8000));
@@ -581,6 +613,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         cwd: input.rootDir,
         changedPaths,
         removedPaths,
+        ...(Object.keys(changedSha256).length > 0 ? { changedSha256 } : {}),
         toolCalls: [...toolCalls.values()],
         usage: { modelCalls: null, toolCalls: toolCalls.size, tokens: usageTokens },
         stdoutTail,

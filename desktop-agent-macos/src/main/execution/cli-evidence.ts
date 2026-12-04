@@ -18,7 +18,8 @@
  * 3. 进程级汇总排在最前，带整轮的 `changedPaths`——`verifyExecution` 用它识别
  *    「外部 CLI 改过文件」；排在最前是因为它的 diff 是整轮跑完才算出来的，
  *    排在后面会被当成「跑完之后又写了代码」，同轮证据全部作废。没有退出码的
- *    命令不会被算作通过（宁可漏认）。
+ *    命令不会被算作通过（宁可漏认）。它同时带 `changedSha256`：进程退出后应用
+ *    亲自读过的内容指纹，纯文档/数据交付靠它作证（写的人不回读，应用回读）。
  */
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -145,6 +146,9 @@ export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
       changedPaths: evidence.changedPaths,
       ...(evidence.removedPaths && evidence.removedPaths.length > 0
         ? { removedPaths: evidence.removedPaths }
+        : {}),
+      ...(evidence.changedSha256 && Object.keys(evidence.changedSha256).length > 0
+        ? { changedSha256: evidence.changedSha256 }
         : {}),
       stdout: evidence.stdoutTail,
       stderr: evidence.stderrTail,

@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type { CliAgentConfig, CliCapabilityName, CliHeadlessSupport } from '../shared/cli-agents';
+import type { CliNativeCapabilityName, CliPermissionPreset } from '../shared/cli-events';
 
 export type { CliCapabilityName } from '../shared/cli-agents';
 
@@ -38,6 +39,14 @@ export interface CapabilityRecord {
   os: string;
   /** 启动参数指纹；改参数就换指纹。 */
   fingerprint: string;
+  /**
+   * 源端执行能力绑定的权限档。
+   *
+   * `native-execution` 与 `isolation` 必须按档记录：在 `workspace-write` 下能
+   * 写文件，不能证明 `read-only` 真的挡住写入，也不能证明 `danger-full-access`
+   * 有边界。缺这个字段的记录只对「与权限档无关」的能力（事件/取消/续跑）有效。
+   */
+  preset?: CliPermissionPreset;
   verifiedAt: number;
   result: 'pass';
   /** 实测方式/说明，给审计看。 */
@@ -86,14 +95,17 @@ export function capabilityFingerprint(config: Pick<CliAgentConfig, 'command' | '
  * 覆盖启动参数、事件格式、每个权限档的参数、续会话参数与配置隔离的
  * 配置根参数：任何一项改动都意味着「这一版没被这样测过」，能力自动降级。
  * 不覆盖 `note` 与 `network` 文案，它们不影响启动行为。
+ *
+ * 传入 `preset` 时把权限档也折进指纹：同一条执行记录不再跨档复用。
  */
-export function nativeCapabilityFingerprint(config: CliAgentConfig): string {
+export function nativeCapabilityFingerprint(config: CliAgentConfig, preset?: CliPermissionPreset): string {
   const native = config.nativeExecution;
   const payload = JSON.stringify({
     command: path.basename(config.command),
     args: native?.args ?? [],
     eventFormat: native?.eventFormat ?? 'text',
     permissionArgs: native?.permissionArgs ?? {},
+    preset: preset ?? null,
     resumeArgs: config.resumeArgs ?? [],
     newSessionArgs: config.newSessionArgs ?? [],
     configDirArgs: config.sessionIsolation?.configDirArgs ?? [],
@@ -161,11 +173,14 @@ export function findCapabilityRecord(input: {
   capability: CliCapabilityName;
   version: string | null;
   fingerprint: string;
+  /** 不传表示「与权限档无关」的能力；传了就必须命中同档记录。 */
+  preset?: CliPermissionPreset;
   now?: number;
 }): CapabilityRecord | null {
   const version = normalizeVersion(input.version);
   if (!version) return null;
   const tag = systemTag();
+  const preset = input.preset ?? null;
   return (
     records.find(
       item =>
@@ -174,6 +189,7 @@ export function findCapabilityRecord(input: {
         item.version === version &&
         item.os === tag &&
         item.fingerprint === input.fingerprint &&
+        (item.preset ?? null) === preset &&
         item.result === 'pass'
     ) ?? null
   );
@@ -186,6 +202,7 @@ export function recordCapability(input: {
   version: string;
   fingerprint: string;
   note: string;
+  preset?: CliPermissionPreset;
 }): CapabilityRecord {
   const next: CapabilityRecord = {
     cliId: input.cliId,
@@ -193,6 +210,7 @@ export function recordCapability(input: {
     version: normalizeVersion(input.version),
     os: systemTag(),
     fingerprint: input.fingerprint,
+    ...(input.preset ? { preset: input.preset } : {}),
     verifiedAt: Date.now(),
     result: 'pass',
     note: input.note
@@ -204,7 +222,8 @@ export function recordCapability(input: {
         item.capability === next.capability &&
         item.version === next.version &&
         item.os === next.os &&
-        item.fingerprint === next.fingerprint
+        item.fingerprint === next.fingerprint &&
+        (item.preset ?? null) === (next.preset ?? null)
       )
   );
   records.push(next);
@@ -243,7 +262,12 @@ export function listCapabilityRecords(): CapabilityRecord[] {
 export function resolveNativeCapability(
   config: CliAgentConfig,
   rawVersion: string | null,
-  capability: 'native-execution' | 'events' | 'cancel' | 'session-resume'
+  capability: CliNativeCapabilityName,
+  /**
+   * `native-execution` 与 `isolation` 必须传权限档：一个档的实测结论不能
+   * 当作另一个档的通行证。事件/取消/续跑与权限档无关，不传。
+   */
+  preset?: CliPermissionPreset
 ): { verified: boolean; reason?: string } {
   if (!config.nativeExecution) {
     return { verified: false, reason: '没有源端执行配置' };
@@ -251,29 +275,47 @@ export function resolveNativeCapability(
   if (!config.nativeExecution.capabilities.includes(capability)) {
     return { verified: false, reason: `配置未声明 ${capability} 能力` };
   }
+  // The production launcher uses plain spawn. Older CLI permission-mode
+  // probes do not establish a host-enforced boundary for that process.
+  if (capability === 'isolation') {
+    return { verified: false, reason: '源端启动器尚未施加宿主隔离' };
+  }
+  const perPreset = capability === 'native-execution';
+  if (perPreset && !preset) {
+    return { verified: false, reason: `${capability} 必须按权限档核对，缺少权限档` };
+  }
   const record = findCapabilityRecord({
     cliId: config.id,
     capability,
     version: rawVersion,
-    fingerprint: nativeCapabilityFingerprint(config)
+    fingerprint: nativeCapabilityFingerprint(config, perPreset ? preset : undefined),
+    ...(perPreset && preset ? { preset } : {})
   });
   return record
     ? { verified: true }
-    : { verified: false, reason: `当前版本/参数没有 ${capability} 实测记录` };
+    : {
+        verified: false,
+        reason: perPreset
+          ? `当前版本/参数在「${preset}」档没有 ${capability} 实测记录`
+          : `当前版本/参数没有 ${capability} 实测记录`
+      };
 }
 
 /** 写一条源端能力记录；多维能力各自一行，便于逐项降级。 */
 export function recordNativeCapability(input: {
   config: CliAgentConfig;
-  capability: 'native-execution' | 'events' | 'cancel' | 'session-resume';
+  capability: CliNativeCapabilityName;
   version: string;
   note: string;
+  preset?: CliPermissionPreset;
 }): CapabilityRecord {
+  const perPreset = input.capability === 'native-execution' || input.capability === 'isolation';
   return recordCapability({
     cliId: input.config.id,
     capability: input.capability,
     version: input.version,
-    fingerprint: nativeCapabilityFingerprint(input.config),
-    note: input.note
+    fingerprint: nativeCapabilityFingerprint(input.config, perPreset ? input.preset : undefined),
+    note: input.note,
+    ...(perPreset && input.preset ? { preset: input.preset } : {})
   });
 }

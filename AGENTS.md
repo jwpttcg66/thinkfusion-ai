@@ -123,10 +123,13 @@ git worktree list
 
 1. **执行前一次性授权。** 用户批准任务范围、权限档、工作树、期限与预算，应用据此生成
    `CliDelegation`；执行中不再逐次询问。授权只能由应用创建，模型不能申请、续期或扩大范围。
-2. **可验证的宿主隔离。** 启动前按 `(cliId, capability, version, os, fingerprint)` 核对
-   `native-execution` / `session-resume` / `cancel` / `events` 的实测记录；执行期由 CLI 实际进程
-   环境的权限模式约束，进程及其子进程不得越出工作树与授权目录。无法证明隔离成立的组合启动前
-   拒绝，不换源，不用 `accept_edits`、全权限或其他模式替代。
+2. **可验证的宿主隔离（按权限档）。** 启动前按 `(cliId, capability, version, os, preset, fingerprint)`
+   核对 `native-execution` / `isolation` / `session-resume` / `cancel` / `events` 的实测记录。
+   `read-only` 与 `workspace-write` 必须证明「允许的动作生效、工作区外写入被拒」，一个档的记录
+   不能给另一个档当通行证；无法证明的组合启动前拒绝，不换源、不换档。
+   **`danger-full-access` 例外（2026-12-04 用户裁决）**：该档可以直接运行，但它没有文件系统边界，
+   界面、事件与文档必须明示「CLI 可读写工作区外的文件、访问任意外部资源」，不得写成「已隔离」，
+   也不得用它顶替其他档的隔离要求。
 3. **可验证的取消。** 取消杀进程组并等待真实收敛；超时与正常退出分开记录；无法确认收敛时
    显示未知，不宣告已停止。
 4. **可验证的证据回收。** 退出码、stdout/stderr、可得的原生事件、工作区 diff、测试与交付路径

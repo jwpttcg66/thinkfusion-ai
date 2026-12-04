@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AgentTask } from '../../../../shared/contracts';
+import { CliDelegationLauncher } from './CliDelegationDialog';
 
 /**
  * 工程工作台的四页骨架（V2.1 §16.6）。
@@ -74,6 +75,10 @@ export function EngineeringWorkbenchBar(props: {
           </span>
         )}
         <button className="btn ghost" type="button" onClick={props.onExport}>导出诊断</button>
+        {/* 子任务委派：同一工作目录已有 CLI 在跑时，执行器会明确拒绝并发写入。 */}
+        {!['cancelled', 'cancel_requested', 'cancelling'].includes(props.task.status) && (
+          <CliDelegationLauncher task={props.task} />
+        )}
         {/* 取消是整任务的动作，放任务头；审批按钮只在各自卡片上出现一次，
             不再另起一条悬浮栏，避免同一个「确认并执行」出现两遍。 */}
         {['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(props.task.status) && (
