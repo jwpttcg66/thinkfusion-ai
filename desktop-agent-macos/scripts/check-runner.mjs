@@ -2443,4 +2443,9 @@ test('知识空间独立计划：计划提示词带页面材料，evidenceRefs �
   assert.equal(planned.plan?.status, 'ready');
   assert.ok(planned.plan?.evidenceRefs.includes(`page:${url}`), '计划来源要能回到页面');
   assert.equal(planned.taskId, undefined, '知识计划不得创建工程任务');
+  assert.equal(planned.turnDecisions?.length, 2, '首问与计划追问各一条决定');
+  assert.equal(planned.turnDecisions?.[1]?.taskKind, 'plan');
+  assert.equal(planned.turnDecisions?.[1]?.source, 'user_selected');
+  assert.equal(planned.turnDecisions?.[1]?.planId, planned.plan?.planId);
+  assert.equal(planned.turnDecisions?.[1]?.planVersion, planned.plan?.version);
 });

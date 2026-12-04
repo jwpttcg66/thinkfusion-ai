@@ -527,6 +527,13 @@ test('自动档确认 v2：模型判定 confirm，应用核对后把 v2 快照�
   assert.equal(sawPlans?.history?.[0]?.version, 1);
   assert.equal(result.taskId, 'task-1');
   assert.deepEqual(submitted[0].acceptedConversationPlan, v2);
+  const stored = store.getConversation('conversation-plan-handoff');
+  const lastDecision = stored.turnDecisions?.at(-1);
+  assert.equal(lastDecision?.taskKind, 'engineering_execution');
+  assert.equal(lastDecision?.source, 'model');
+  assert.equal(lastDecision?.planId, v2.planId);
+  assert.equal(lastDecision?.planVersion, 2);
+  assert.equal(lastDecision?.taskId, 'task-1');
   const texts = runner.messages('conversation-plan-handoff').map(message => message.text).join('\n');
   assert.match(texts, /模型判定.*确认会话计划 v2/);
   assert.match(texts, /会话计划 v2 已转交工程任务/);

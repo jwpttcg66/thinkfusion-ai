@@ -1,0 +1,118 @@
+{
+  "startedAt": "2026-12-04T15:57:05.256Z",
+  "checks": {
+    "source": {
+      "ok": true,
+      "detail": "opencode-go:deepseek-v4.1-flash",
+      "at": "2026-12-04T15:57:12.749Z"
+    },
+    "general-two-decisions": {
+      "ok": true,
+      "detail": "[{\"at\":1796399833053,\"userText\":\"用一句话解释什么是二分查找。\",\"workspaceMode\":\"knowledge\",\"taskKind\":\"answer\",\"source\":\"rule\",\"reason\":\"默认按问答处理\"},{\"at\":1796399837676,\"userText\":\"换个问题：给我一个 Python 的二分查找函数示例，只要代码。\",\"workspaceMode\":\"knowledge\",\"taskKind\":\"answer\",\"source\":\"rule\",\"reason\":\"默认按问答处理\"}]",
+      "at": "2026-12-04T15:57:21.847Z"
+    },
+    "general-decisions-rule-source": {
+      "ok": true,
+      "detail": "[\"rule\",\"rule\"]",
+      "at": "2026-12-04T15:57:21.847Z"
+    },
+    "general-ui-decisions": {
+      "ok": true,
+      "detail": "用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 二分查找是在有序序列中每次比较中间元素并排除一半区间，从而快速定位目标值的查找算法。 | 换个问题：给我一个 Python 的二分查找函数示例，只要代码。 | 问答 · answered · 结果在下方 | 用一句话解释什么是二分查找。 | 结果已展示 · answered | 本轮决定（2） | 追问《用一句话解释什么是二分查找。》",
+      "at": "2026-12-04T15:57:23.470Z"
+    },
+    "knowledge-plan-decision": {
+      "ok": true,
+      "detail": "{\"at\":1796399844014,\"userText\":\"制定一个三步计划：整理房间。只做计划，不执行。\",\"workspaceMode\":\"knowledge\",\"taskKind\":\"plan\",\"source\":\"user_selected\",\"reason\":\"用户本轮明确只做计划\",\"planId\":\"2578cc85-fb51-4f0e-bf51-c0f4f8c235a9\",\"planVersion\":1}",
+      "at": "2026-12-04T15:57:38.311Z"
+    },
+    "knowledge-no-task": {
+      "ok": true,
+      "detail": null,
+      "at": "2026-12-04T15:57:38.311Z"
+    },
+    "engineering-decision-task": {
+      "ok": true,
+      "detail": "{\"at\":1796399858752,\"userText\":\"在工作区新建 turn-decision.txt，内容写 ok。\",\"workspaceMode\":\"engineering\",\"taskKind\":\"engineering_execution\",\"source\":\"user_selected\",\"reason\":\"用户本轮明确指定\",\"taskId\":\"0525bd62-a36f-42f5-ae09-564abe08fa9e\"}",
+      "at": "2026-12-04T15:57:40.637Z"
+    }
+  },
+  "cases": {
+    "general": {
+      "conversationId": "935f8f10-337b-42bd-94cf-20d25de3d30f",
+      "status": "answered",
+      "turnDecisions": [
+        {
+          "at": 1796399833053,
+          "userText": "用一句话解释什么是二分查找。",
+          "workspaceMode": "knowledge",
+          "taskKind": "answer",
+          "source": "rule",
+          "reason": "默认按问答处理"
+        },
+        {
+          "at": 1796399837676,
+          "userText": "换个问题：给我一个 Python 的二分查找函数示例，只要代码。",
+          "workspaceMode": "knowledge",
+          "taskKind": "answer",
+          "source": "rule",
+          "reason": "默认按问答处理"
+        }
+      ],
+      "ui": {
+        "opened": true,
+        "snippet": [
+          "用一句话解释什么是二分查找。",
+          "用一句话解释什么是二分查找。",
+          "用一句话解释什么是二分查找。",
+          "用一句话解释什么是二分查找。",
+          "用一句话解释什么是二分查找。",
+          "用一句话解释什么是二分查找。",
+          "用一句话解释什么是二分查找。",
+          "二分查找是在有序序列中每次比较中间元素并排除一半区间，从而快速定位目标值的查找算法。",
+          "换个问题：给我一个 Python 的二分查找函数示例，只要代码。",
+          "问答 · answered · 结果在下方",
+          "用一句话解释什么是二分查找。",
+          "结果已展示 · answered",
+          "本轮决定（2）",
+          "追问《用一句话解释什么是二分查找。》"
+        ]
+      }
+    },
+    "knowledge": {
+      "conversationId": "9740ddf8-54e4-4e77-ac19-de798a9eaccf",
+      "status": "answered",
+      "plan": {
+        "planId": "2578cc85-fb51-4f0e-bf51-c0f4f8c235a9",
+        "version": 1
+      },
+      "turnDecisions": [
+        {
+          "at": 1796399844014,
+          "userText": "制定一个三步计划：整理房间。只做计划，不执行。",
+          "workspaceMode": "knowledge",
+          "taskKind": "plan",
+          "source": "user_selected",
+          "reason": "用户本轮明确只做计划",
+          "planId": "2578cc85-fb51-4f0e-bf51-c0f4f8c235a9",
+          "planVersion": 1
+        }
+      ]
+    },
+    "engineering": {
+      "conversationId": "8fcaa589-d584-4136-bd3f-095327904a9f",
+      "taskId": "0525bd62-a36f-42f5-ae09-564abe08fa9e",
+      "turnDecisions": [
+        {
+          "at": 1796399858752,
+          "userText": "在工作区新建 turn-decision.txt，内容写 ok。",
+          "workspaceMode": "engineering",
+          "taskKind": "engineering_execution",
+          "source": "user_selected",
+          "reason": "用户本轮明确指定",
+          "taskId": "0525bd62-a36f-42f5-ae09-564abe08fa9e"
+        }
+      ]
+    }
+  }
+}

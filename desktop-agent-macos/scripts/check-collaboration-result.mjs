@@ -716,3 +716,23 @@ test('追问改变意图：结论只取最后一轮回答，来源也只列最�
   assert.equal(view.conclusion?.sourceRefs.length, 1, '旧轮回答不能混进本轮来源');
   assert.equal(view.conclusion?.sourceRefs[0]?.eventAt, undefined);
 });
+
+test('逐轮决定：投影带出用户原话、来源、计划与任务，面板可展开核对', () => {
+  const conversation = {
+    conversationId: 'c-decisions', title: '决定记录', status: 'answered', channels: ['a'],
+    workspaceMode: 'knowledge',
+    turnDecisions: [
+      { at: 1, userText: '先分析', workspaceMode: 'knowledge', taskKind: 'answer', source: 'rule', reason: '默认问答' },
+      { at: 2, userText: '按第二版开始做', workspaceMode: 'engineering', taskKind: 'engineering_execution', source: 'model', reason: '确认 v2', planId: 'p2', planVersion: 2, taskId: 'task-12345678' }
+    ]
+  };
+  const view = projectConversationCollaborationResult({ conversation, messages: [{ role: 'channel', channelId: 'a', text: '回答', at: 3 }] });
+  assert.equal(view.turnDecisions?.length, 2);
+  assert.equal(view.turnDecisions?.[1]?.planVersion, 2);
+  assert.equal(view.turnDecisions?.[1]?.taskId, 'task-12345678');
+  const panel = readFileSync(new URL('../src/renderer/src/components/CollaborationResultPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /本轮决定/);
+  assert.match(panel, /decision\.source/);
+  assert.match(panel, /decision\.planVersion/);
+  assert.match(panel, /decision\.taskId/);
+});
