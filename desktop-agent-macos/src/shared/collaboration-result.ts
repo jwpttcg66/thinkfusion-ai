@@ -213,6 +213,8 @@ export interface CollaborationResultView {
   conclusion?: ConclusionView;
   /** 分析阶段的移交建议；普通问答没有这个字段，不占 UI 空间。 */
   handoff?: AnalysisHandoffView | null;
+  /** 每轮决定：用户原话、判定来源/理由、计划版本与任务。老会话为空。 */
+  turnDecisions?: import('./conversation').ConversationTurnDecision[];
   keyOpinions: OpinionView[];
   disputes: DisputeView[];
   reviews: ReviewView[];
@@ -998,6 +1000,7 @@ export function projectConversationCollaborationResult(input: {
     scene,
     conclusion,
     handoff: analysisHandoffOf(conversation.analysis),
+    turnDecisions: conversation.turnDecisions ?? [],
     keyOpinions,
     disputes,
     reviews: [],

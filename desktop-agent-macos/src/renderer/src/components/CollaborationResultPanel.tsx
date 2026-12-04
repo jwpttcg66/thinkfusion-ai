@@ -56,7 +56,13 @@ export function CollaborationResultPanel(props: {
     ? orderedOpinions
     : orderedOpinions.slice(0, OPINION_PREVIEW);
   const hiddenOpinionCount = Math.max(0, orderedOpinions.length - OPINION_PREVIEW);
-  const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.deliverables.length > 0)
+  const DECISION_SOURCE_TEXT: Record<string, string> = {
+  model: '模型判定',
+  rule: '规则判定',
+  user_selected: '用户选择'
+};
+
+const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.deliverables.length > 0)
     ? result.conclusion.deliverables
     : result.deliverables.map(item => item.path ?? item.label).filter(Boolean);
   // 会话（通用/知识）只有结果展示，没有工程 cycle 的「通过/评审结论」语义。
@@ -614,6 +620,24 @@ export function CollaborationResultPanel(props: {
         )}
         {result.conclusion && result.conclusion.openItems.length > 0 && (
           <p className="collab-result-open">待处理：{result.conclusion.openItems.join('；')}</p>
+        )}
+        {result.turnDecisions && result.turnDecisions.length > 0 && (
+          <details className="collab-result-decisions">
+            <summary>本轮决定（{result.turnDecisions.length}）</summary>
+            <ul className="collab-result-facts">
+              {result.turnDecisions.map((decision, index) => (
+                <li key={`${String(decision.at)}:${String(index)}`}>
+                  <b>{new Date(decision.at).toLocaleTimeString()}</b>
+                  {' · '}{DECISION_SOURCE_TEXT[decision.source] ?? decision.source}
+                  {' · '}{decision.taskKind}
+                  {decision.reason ? ` · ${decision.reason}` : ''}
+                  {decision.planVersion ? ` · 计划 v${String(decision.planVersion)}` : ''}
+                  {decision.taskId ? ` · 任务 ${decision.taskId.slice(0, 8)}` : ''}
+                  <div className="muted">{decision.userText.slice(0, 120)}</div>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {result.conclusion && <SourceRefList refs={result.conclusion.sourceRefs} />}
       </section>

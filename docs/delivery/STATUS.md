@@ -601,17 +601,18 @@ live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡
 7. **深层 Java 分析**：AST/类型绑定/调用图不属于当前已交付能力。
 8. **发布门禁**：签名、公证、干净机器安装和发布回滚仍需完成。
 9. **关闭通道的上游门禁**：P1-03「关闭通道不得被上游门禁绕开」尚未闭合（P1-02 Token 记账已关闭，不等于本项关闭）。
-10. **统一工作入口**：分析与计划已有独立产物（`conversation.plan` 与 `plan.artifact.*`），
-    `deliverable` 已在工程路由模型返回后更新；仍缺**跨场景统一的逐轮决定记录**
-    （每轮用户消息、判定来源、分流结果、绑定的计划/任务）。General/Knowledge 最新基线已重跑，
-    见 [报告](verification/reports/general-knowledge-20261204/README.md)。设计与任务拆分见
-    [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md)，逐轮记录仍为待做。
 
 这些缺口按计划排序见 [plans/README.md](plans/README.md)。某项代码变动关闭缺口时，应同步补测试、状态和对应验收证据。
 
 ## 已关闭的缺口（保留证据，不是当前缺口）
 
 以下曾经是缺口，现已关闭。保留原始缺陷、修复方式与真机证据供追溯，不再计入上面的"当前"列表。
+
+- **统一工作入口的逐轮决定记录**（2026-12-05 已关闭）：会话新增 `turnDecisions`
+  （最多 30 条），记录每轮用户原话、空间、taskKind、判定来源/理由、计划版本与任务 id；
+  首问、追问、计划、直接 handoff 共用同一份记录，计划 ready 补版本、任务创建补 taskId。
+  结果面板显示「本轮决定」。真机 General 两轮、Knowledge 计划、Engineering 显式实施均通过，
+  `verify` 1221/1221。报告：[逐轮决定记录](verification/reports/turn-decisions-20261204/README.md)。
 
 - **执行档切不动**（2026-12-04 已关闭）：`normalizeExecutionConfig()` 会按「勾了哪类来源」改写档位——
   勾了 CLI 或云端模型时，传进来的 `local` 被改成 `cloud`。表现是用户点「本地主导」，

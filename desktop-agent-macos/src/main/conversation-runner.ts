@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildAttachmentMaterial, describeAttachments, composeQuestionWithAttachments, dedupeAttachments, type AttachmentText, type ConversationAttachment } from '../shared/attachments';
 import type { AgentTask } from '../shared/contracts';
-import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ExecutionMode, Synthesis } from '../shared/conversation';
+import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ConversationTurnDecision, ExecutionMode, Synthesis } from '../shared/conversation';
 import { describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
 import { isSingleModelProfile } from '../shared/execution-policy';
 import {
@@ -954,6 +954,7 @@ export class ConversationRunner {
         // 界面只剩一句空的「思考中」，用户以为卡住且看不到任何内容。
         conversation.status = 'answered';
         conversation.updatedAt = Date.now();
+        this.recordTurnDecision(conversation, { text, routing, intent });
         this.addMessage(conversation, {
           role: 'system',
           text: '已判定为工程任务，正在生成执行计划；计划生成后会停下来等你确认，确认前不会改动任何文件。'
@@ -997,6 +998,7 @@ export class ConversationRunner {
             : normalizeExecutionConfig(conversation.executionConfig).debateMode ?? 'auto'
         });
         conversation.taskId = task.taskId;
+        this.updateLastTurnDecision(conversation, { taskId: task.taskId });
         conversation.status = 'answered';
         conversation.updatedAt = Date.now();
         this.save(conversation);
@@ -1119,6 +1121,8 @@ export class ConversationRunner {
       }
     }
 
+    this.recordTurnDecision(conversation, { text, routing, intent });
+    this.save(conversation);
     // Returned immediately: a web answer can take a minute, and an IPC call
     // that blocks for a minute is indistinguishable from a hung app. Progress
     // arrives as events.
@@ -1134,6 +1138,42 @@ export class ConversationRunner {
       this.fail(conversation, error)
     );
     return conversation;
+  }
+
+  /**
+   * 记录一轮用户提问的判定。
+   *
+   * 只记应用实际拿到的路由/意图事实：知识/通用没有模型分流时 source 为 rule，
+   * 工程自动分流为 model，用户显式选择为 user_selected。模型后填计划/任务时由
+   * updateLastTurnDecision 补，不另起一条。
+   */
+  private recordTurnDecision(
+    conversation: Conversation,
+    input: { text: string; routing?: TaskRouting; intent?: Intent }
+  ): void {
+    const routing = input.routing;
+    const intent = input.intent;
+    const decision: ConversationTurnDecision = {
+      at: Date.now(),
+      userText: input.text.slice(0, 2000),
+      workspaceMode: conversation.workspaceMode ?? 'knowledge',
+      taskKind: routing?.taskKind ?? intent?.kind ?? 'answer',
+      source: routing?.source ?? 'rule',
+      reason: routing?.reason ?? intent?.reason ?? '',
+      ...(routing?.readsProject === undefined ? {} : { readsProject: routing.readsProject })
+    };
+    conversation.turnDecisions = [...(conversation.turnDecisions ?? []), decision].slice(-30);
+  }
+
+  /** 把这一轮产出的计划版本/任务 id 补到最后一条决定上。 */
+  private updateLastTurnDecision(
+    conversation: Conversation,
+    patch: Partial<Pick<ConversationTurnDecision, 'planId' | 'planVersion' | 'taskId'>>
+  ): void {
+    const list = conversation.turnDecisions;
+    if (!list || list.length === 0) return;
+    const last = { ...list[list.length - 1], ...patch };
+    conversation.turnDecisions = [...list.slice(0, -1), last];
   }
 
   private applyEngineeringRouting(conversation: Conversation, routing: TaskRouting, text: string): void {
@@ -1797,6 +1837,8 @@ export class ConversationRunner {
 
     // V2.1：工程会话的追问沿用创建时的空间与项目，不允许临时换目录。
     // 与首问相同：必须先做预判分流（云端/本地问模型；网页走规则），再决定是否转交。
+    let decisionRouting: TaskRouting | undefined;
+    let decisionRecorded = false;
     if (conversation.workspaceMode === 'engineering') {
       const followConfig = normalizeExecutionConfig(conversation.executionConfig);
       let routing: TaskRouting;
@@ -1821,6 +1863,10 @@ export class ConversationRunner {
         return conversation;
       }
       this.applyEngineeringRouting(conversation, routing, question);
+      decisionRouting = routing;
+      this.recordTurnDecision(conversation, { text: question, routing });
+      decisionRecorded = true;
+      this.save(conversation);
       if (routing.needsProject && routing.taskKind === 'engineering_analysis') {
         return this.awaitUser(conversation, '模型判定这次需要读取工程目录。请先选择项目，再重新提问。');
       }
@@ -1879,6 +1925,10 @@ export class ConversationRunner {
               : {})
           });
           conversation.taskId = task.taskId;
+          this.updateLastTurnDecision(conversation, {
+            taskId: task.taskId,
+            ...(acceptedPlan ? { planId: acceptedPlan.planId, planVersion: acceptedPlan.version } : {})
+          });
           conversation.status = 'answered';
           this.save(conversation);
           this.addMessage(conversation, {
@@ -1979,6 +2029,10 @@ export class ConversationRunner {
         attachmentCount: attachments.length
       });
       conversation.routing = routing;
+      decisionRouting = routing;
+      this.recordTurnDecision(conversation, { text: question, routing });
+      decisionRecorded = true;
+      this.save(conversation);
       conversation.deliverable = routing.taskKind === 'plan' ? 'plan' : conversation.deliverable;
       // 基于网页/材料做的计划要保留 extract 意图，否则下一页的「只做计划」
       // 追问会把页面正文丢掉，计划只能凭空写。
@@ -2020,6 +2074,13 @@ export class ConversationRunner {
       });
     }
 
+    if (!decisionRecorded) {
+      this.recordTurnDecision(conversation, {
+        text: question,
+        ...(decisionRouting ? { routing: decisionRouting } : { intent: { kind: conversation.intent, reason: conversation.intentReason } as Intent })
+      });
+      this.save(conversation);
+    }
     void this.run(conversation, outgoing, {
       followup: true,
       ...(conversation.workspaceMode === 'engineering' || taskKindOverride === 'plan'
@@ -2952,6 +3013,9 @@ export class ConversationRunner {
           };
 
       conversation.plan = next;
+      if (next.status === 'ready') {
+        this.updateLastTurnDecision(conversation, { planId: next.planId, planVersion: next.version });
+      }
       sink.phase(
         target.agentId,
         next.status === 'ready' ? 'answered' : 'failed',

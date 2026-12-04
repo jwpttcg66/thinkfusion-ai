@@ -132,6 +132,28 @@ export interface TeamTaskEvidence {
   detail: string;
 }
 
+/**
+ * 一轮用户提问的判定记录。
+ *
+ * 跨场景统一：知识/通用/工程都把「用户原话 → 判定来源与理由 → 计划/任务」记在
+ * 同一个数组里，重新打开会话后能核对这一轮为什么这样处理。
+ */
+export interface ConversationTurnDecision {
+  at: number;
+  /** 用户原话；只截断存储，不改写。 */
+  userText: string;
+  workspaceMode: 'knowledge' | 'engineering';
+  taskKind: string;
+  source: 'user_selected' | 'rule' | 'model';
+  reason: string;
+  readsProject?: boolean;
+  /** 这一轮产出/确认的会话计划版本。 */
+  planId?: string;
+  planVersion?: number;
+  /** 这一轮进入的工程任务。 */
+  taskId?: string;
+}
+
 export interface ConversationTeamTask {
   id: string;
   title: string;
@@ -216,6 +238,8 @@ export interface Conversation {
    */
   plan?: ConversationPlanArtifact;
   planHistory?: ConversationPlanArtifact[];
+  /** 每轮判定记录（最多 30 条）；老会话没有，读取方按空数组处理。 */
+  turnDecisions?: ConversationTurnDecision[];
   /**
    * 这条会话是「直接辩论」建出来的：没有第一轮问答，五段进度条不适用。
    * 老会话没有这个字段，按普通问答处理。
