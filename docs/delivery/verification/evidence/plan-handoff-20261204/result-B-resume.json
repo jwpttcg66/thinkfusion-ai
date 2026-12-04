@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2026-12-04T09:30:07.438Z",
+  "task": {
+    "taskId": "3ffb0053-271e-4686-bb33-bf6595f27c76",
+    "status": "completed",
+    "acceptance": "passed",
+    "acceptedPlan": null
+  },
+  "delta": {
+    "exists": true,
+    "content": "delta-ok\n"
+  }
+}

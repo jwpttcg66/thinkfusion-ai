@@ -1,0 +1,57 @@
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 319 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/context/checkpoint/commit.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/index.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/context/checkpoint/pause.ts, /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/context/recovery/task-recovery.ts, /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/index.ts, dynamic import will not move module into another chunk.
+
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/agent-manager.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/orchestrator.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/execution/native-task-runner.ts, /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/index.ts, /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/src/main/orchestrator.ts, dynamic import will not move module into another chunk.
+
+out/main/chunks/native-provider-session-DJoSGl0t.js      2.29 kB
+out/main/chunks/docx-Dv_FRnB1.js                        12.83 kB
+out/main/index.js                                    2,083.22 kB
+out/main/chunks/typescript-LbYuHs6G.js               9,962.13 kB
+✓ built in 4.16s
+
+build the electron main process successfully
+
+-----
+
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/preload/detached.js       0.29 kB
+out/preload/detachedSave.js   0.37 kB
+out/preload/terminal.js       0.84 kB
+out/preload/index.js         18.15 kB
+✓ built in 19ms
+
+build the electron preload files successfully
+
+-----
+
+dev server running for the electron renderer process at:
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+
+start electron app...
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/060b1da8-c26e-45c8-be6b-981d5f38e9f6
+(electron) 'safeStorage.isEncryptionAvailable' is deprecated and will be removed. Please use 'safeStorage.isAsyncEncryptionAvailable' instead.
+(electron) 'safeStorage.decryptString' is deprecated and will be removed. Please use 'safeStorage.decryptStringAsync' instead.
+5:21:30 PM [vite] (client) hmr update /src/components/TaskInput.tsx
+5:21:30 PM [vite] (client) hmr invalidate /src/components/TaskInput.tsx Could not Fast Refresh ("PERMISSIONS" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+5:21:30 PM [vite] (client) hmr update /src/App.tsx, /src/components/SettingsPanel.tsx
+5:21:34 PM [vite] (client) hmr update /src/components/TaskInput.tsx
+5:21:34 PM [vite] (client) hmr invalidate /src/components/TaskInput.tsx Could not Fast Refresh ("PERMISSIONS" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+5:21:34 PM [vite] (client) hmr update /src/App.tsx, /src/components/SettingsPanel.tsx
+5:21:37 PM [vite] (client) hmr update /src/components/TaskInput.tsx
+5:21:37 PM [vite] (client) hmr invalidate /src/components/TaskInput.tsx Could not Fast Refresh ("PERMISSIONS" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+5:21:37 PM [vite] (client) hmr update /src/App.tsx, /src/components/SettingsPanel.tsx
+5:22:00 PM [vite] (client) hmr update /src/components/ResearchPanel.tsx
+5:22:03 PM [vite] (client) hmr update /src/components/ResearchPanel.tsx
+5:22:09 PM [vite] (client) hmr update /src/components/ResearchPanel.tsx
