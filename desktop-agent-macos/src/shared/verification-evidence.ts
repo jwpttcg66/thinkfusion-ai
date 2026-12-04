@@ -57,7 +57,15 @@ function escapeRegExp(value: string): string {
 interface ExitEcho { label: string | null; index: number }
 
 /**
- * 命令里所有回显 `$?` 的 echo/printf。
+ * 真实退出码的取值形式：`$?`、`${PIPESTATUS[0]}`、`$pipestatus[1]`。
+ *
+ * 管道里 `npm test | tee log` 之后外壳退出码是 tee 的 0，真实测试结果只在
+ * `PIPESTATUS` 里；模型再用 echo 回显它，和 `$?` 是同一类遮蔽。
+ */
+const EXIT_MARKER = /\$(?:\?|\{?PIPESTATUS(?:\[[^\]]+\])?\}?|\{?pipestatus(?:\[[^\]]+\])?\}?)/;
+
+/**
+ * 命令里所有回显退出码的 echo/printf。
  *
  * 不再只认「最后一句」：`npm test > log 2>&1; echo "exit=$?"; wc -c log`
  * 把回显夹在中间，外壳退出码仍会被后面的命令冲成 0。只要出现过回显，
@@ -68,14 +76,15 @@ function exitEchoes(command: string): ExitEcho[] {
   const echo = /(?:;|&&|\|\|)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))/g;
   for (const match of command.matchAll(echo)) {
     const text = match[2] ?? match[3] ?? '';
-    if (!text.includes('$?')) continue;
-    found.push({ label: text.slice(0, text.indexOf('$?')).trim() || null, index: match.index ?? 0 });
+    const marker = text.match(EXIT_MARKER);
+    if (!marker) continue;
+    found.push({ label: text.slice(0, marker.index).trim() || null, index: match.index ?? 0 });
   }
   const printf = /(?:;|&&|\|\|)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?/g;
   for (const match of command.matchAll(printf)) {
     const format = match[2] ?? match[3] ?? '';
     const arg = match[5] ?? match[6] ?? '';
-    if (!arg.includes('$?')) continue;
+    if (!EXIT_MARKER.test(arg)) continue;
     const placeholders = format.match(/%[-+ 0-9.#]*[a-zA-Z]/g) ?? [];
     if (placeholders.length !== 1) {
       found.push({ label: null, index: match.index ?? 0 });

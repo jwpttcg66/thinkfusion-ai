@@ -665,3 +665,16 @@ test('退出码回显夹在中间（后面还有命令）：仍读回真实值�
   assert.equal(outcome.checks.tests.status, 'failed');
   assert.equal(outcome.checks.tests.exitCode, 1);
 });
+
+test('管道后回显 PIPESTATUS：读回真实测试退出码，不按 tee/echo 的 0 通过', () => {
+  const command = 'npm test 2>&1 | tee /tmp/log; echo "EXIT=${PIPESTATUS[0]}"';
+  assert.equal(maskedExitCode(command, 'EXIT=1', ''), 1);
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'EXIT=1' }, { command })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.equal(outcome.checks.tests.exitCode, 1);
+  // 真实值没出现在输出里时按未验证处理，不退回外壳 0。
+  assert.equal(maskedExitCode(command, '', ''), null);
+});
