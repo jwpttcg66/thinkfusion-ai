@@ -2365,3 +2365,82 @@ test('存疑段可解析成下一步核查项', () => {
   assert.match(doubts[1], /交叉核对/);
   assert.deepEqual(parseTopics(summary), []);
 });
+
+test('知识空间网页提取：第一手问题也带页面正文，不能只说「我没有网页工具」', async () => {
+  const url = 'https://example.com/knowledge';
+  const asked = [];
+  const { runner } = makeRunner([
+    fakeChannel('a', input => { asked.push(input.question); return answer('基于页面正文的回答'); })
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
+      fetchPage: async target => ({
+        url: target,
+        title: '知识页面',
+        text: '页面正文里的材料事实',
+        chars: 10,
+        sha256: 'pagehash',
+        fetchedAt: Date.now(),
+        status: 200,
+        notes: []
+      })
+    }
+  });
+  const started = await runner.start({
+    text: `总结这个网页 ${url} 的三个要点`,
+    workspaceMode: 'knowledge',
+    executionConfig: { executionMode: 'cloud', selectedCliAgents: ['a'] }
+  });
+  await settle(runner, started.conversationId);
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].includes(`总结这个网页 ${url}`), '用户原话保留');
+  assert.ok(asked[0].includes('【网页正文】知识页面'), '第一手必须拿到页面正文');
+  assert.ok(asked[0].includes('页面正文里的材料事实'));
+});
+
+test('知识空间独立计划：计划提示词带页面材料，evidenceRefs 能回到页面', async () => {
+  const url = 'https://example.com/plan';
+  const asked = [];
+  const plan = {
+    goal: '基于页面生成计划',
+    scope: '只规划',
+    steps: [{ id: '1', title: '核对页面材料', changeTargets: [], verification: ['对照页面原文'] }],
+    risks: [], acceptance: [], rollback: []
+  };
+  const { runner } = makeRunner([
+    fakeChannel('a', input => {
+      asked.push(input.question);
+      return answer(asked.length === 1 ? '页面分析回答' : JSON.stringify(plan));
+    })
+  ], {
+    deps: {
+      modelMembers: async () => [{ agentId: 'a', label: 'A', kind: 'cloud', available: true }],
+      fetchPage: async target => ({
+        url: target,
+        title: '计划页面',
+        text: '计划页面里的原文事实',
+        chars: 10,
+        sha256: 'planhash',
+        fetchedAt: Date.now(),
+        status: 200,
+        notes: []
+      })
+    }
+  });
+  const started = await runner.start({
+    text: `总结这个网页 ${url} 的要点`,
+    workspaceMode: 'knowledge',
+    executionConfig: { executionMode: 'cloud', selectedCliAgents: ['a'] }
+  });
+  await settle(runner, started.conversationId);
+  const conversation = runner.get(started.conversationId);
+  await runner.followup(started.conversationId, '基于这个页面制定独立计划，只规划', undefined, 'plan');
+  await settle(runner, started.conversationId);
+  assert.equal(asked.length, 2);
+  assert.ok(asked[1].includes('【网页正文】计划页面'), '计划提示词必须带页面正文');
+  assert.ok(asked[1].includes('计划页面里的原文事实'));
+  const planned = runner.get(started.conversationId);
+  assert.equal(planned.plan?.status, 'ready');
+  assert.ok(planned.plan?.evidenceRefs.includes(`page:${url}`), '计划来源要能回到页面');
+  assert.equal(planned.taskId, undefined, '知识计划不得创建工程任务');
+});

@@ -924,9 +924,19 @@ export function projectConversationCollaborationResult(input: {
   const synthesisText = synthesis?.finalOpinion?.trim() || synthesis?.recommendation?.trim() || '';
   // 任何已收口会话都要有结论。没有综合消息时，结论只能取真实回答原文或真实停法，
   // 不能编「已通过 / 核心结论」这种看似完成、实际没有证据的空话（AGENTS.md §8.2/§8.3）。
-  const answers = messages.filter(message =>
+  // 会话结论只取**最后一轮用户提问之后**的回答：追问改变了目标时，
+  // 把上一轮的旧解释和新回答拼成一段，用户读到的是「这一轮到底答了什么」
+  // 之外的旧内容。没有时间戳的老消息才退回全部回答。
+  const lastUserAt = [...messages]
+    .reverse()
+    .find(message => message.role === 'user' && typeof message.at === 'number')
+    ?.at;
+  const allAnswers = messages.filter(message =>
     message.role === 'channel' && message.channelId !== '__routing__' && message.text.trim()
   );
+  const answers = typeof lastUserAt === 'number' && allAnswers.some(message => typeof message.at === 'number')
+    ? allAnswers.filter(message => typeof message.at !== 'number' || message.at >= lastUserAt)
+    : allAnswers;
   const fallback = ((): { text: string; tone: 'ok' | 'warn'; facts: string[]; sourceRefs: SourceReference[] } | null => {
     if (conversation.status === 'failed') {
       return {
@@ -938,10 +948,11 @@ export function projectConversationCollaborationResult(input: {
       return { text: '会话已取消', tone: 'warn', facts: [], sourceRefs: [] };
     }
     if (answers.length === 0) return null;
+    const responders = new Set(answers.map(message => message.channelId).filter(Boolean));
     return {
       text: answers.map(message => message.text.trim()).join('\n\n'),
       tone: 'ok',
-      facts: [`回答者 ${String(answers.length)} 位`],
+      facts: [`回答者 ${String(responders.size || answers.length)} 位`],
       sourceRefs: answers.map(message => ref({
         subjectId,
         kind: 'message',

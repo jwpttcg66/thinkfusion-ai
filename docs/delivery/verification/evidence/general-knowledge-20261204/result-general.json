@@ -1,0 +1,87 @@
+{
+  "startedAt": "2026-12-04T15:33:15.340Z",
+  "checks": {
+    "general-created": {
+      "ok": true,
+      "detail": "07480ae8-42fa-4989-8b09-91f7afe96a30",
+      "at": "2026-12-04T15:33:26.997Z"
+    },
+    "general-no-task": {
+      "ok": true,
+      "detail": null,
+      "at": "2026-12-04T15:33:37.950Z"
+    },
+    "general-final-answer-code": {
+      "ok": true,
+      "detail": "def binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid]",
+      "at": "2026-12-04T15:33:37.950Z"
+    },
+    "general-conclusion-latest-only": {
+      "ok": true,
+      "detail": "def binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n  ",
+      "at": "2026-12-04T15:33:37.950Z"
+    },
+    "general-conclusion-facts": {
+      "ok": true,
+      "detail": "[\"回答者 1 位\"]",
+      "at": "2026-12-04T15:33:37.950Z"
+    },
+    "general-conclusion-source": {
+      "ok": true,
+      "detail": "{\"expected\":\"opencode-go:deepseek-v4.1-flash\",\"actual\":[{\"subjectId\":\"07480ae8-42fa-4989-8b09-91f7afe96a30\",\"kind\":\"message\",\"messageId\":\"078887ec-04f1-402c-aa53-c47c08d31323\",\"participantId\":\"opencode-go:deepseek-v4.1-flash\",\"label\":\"回答原文\"}]}",
+      "at": "2026-12-04T15:33:37.950Z"
+    },
+    "general-ui-final": {
+      "ok": true,
+      "detail": "用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 用一句话解释什么是二分查找。 | 这条用「云端主导」模式跑 · 路由依据：默认按问答处理 · 同时问 opencode-go:deepseek-v4.1-flash · 路由：1 个回答者 / 云端主导 | 用一句话解释什么是二分查找。 | 二分查找是在已排序序列中通过每次将查找范围缩小一半来快速定位目标元素的算法。 | 换个问题：给我一个 Python 的二分查找函数示例，只要代码。 | def binary_search(arr, target): | 用一句话解释什么是二分查找。 | def binary_search(arr, target): | 回答者 1 位 | 来源：回答原文 | 追问《用一句话解释什么是二分查找。》",
+      "at": "2026-12-04T15:33:39.571Z"
+    }
+  },
+  "case": {
+    "conversationId": "07480ae8-42fa-4989-8b09-91f7afe96a30",
+    "status": "answered",
+    "taskId": null,
+    "channels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "answered": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "source": "opencode-go:deepseek-v4.1-flash",
+    "lastAnswer": "def binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1",
+    "conclusion": {
+      "text": "def binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1",
+      "facts": [
+        "回答者 1 位"
+      ],
+      "sourceRefs": [
+        {
+          "subjectId": "07480ae8-42fa-4989-8b09-91f7afe96a30",
+          "kind": "message",
+          "messageId": "078887ec-04f1-402c-aa53-c47c08d31323",
+          "participantId": "opencode-go:deepseek-v4.1-flash",
+          "label": "回答原文"
+        }
+      ]
+    },
+    "ui": {
+      "opened": true,
+      "snippet": [
+        "用一句话解释什么是二分查找。",
+        "用一句话解释什么是二分查找。",
+        "用一句话解释什么是二分查找。",
+        "用一句话解释什么是二分查找。",
+        "这条用「云端主导」模式跑 · 路由依据：默认按问答处理 · 同时问 opencode-go:deepseek-v4.1-flash · 路由：1 个回答者 / 云端主导",
+        "用一句话解释什么是二分查找。",
+        "二分查找是在已排序序列中通过每次将查找范围缩小一半来快速定位目标元素的算法。",
+        "换个问题：给我一个 Python 的二分查找函数示例，只要代码。",
+        "def binary_search(arr, target):",
+        "用一句话解释什么是二分查找。",
+        "def binary_search(arr, target):",
+        "回答者 1 位",
+        "来源：回答原文",
+        "追问《用一句话解释什么是二分查找。》"
+      ]
+    }
+  }
+}

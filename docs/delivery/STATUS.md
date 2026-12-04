@@ -575,7 +575,7 @@ live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡
 | 兼容层 | `IMPLEMENTED / TESTED` | 新增 `shared/goal-compat.ts`：GoalContract→EngineeringGoalView 单向派生、状态/Fit 映射、`goal.fit` 扩展；`test:goal-compat`（4） |
 | 目标分解/参与门禁 | `IMPLEMENTED / TESTED` | `shared/goal-decomposition.ts` + 计划门禁：Criterion 保守映射到 L2/L3；MUST 无承接时加入计划警告且不自动批准；`test:goal-decomposition`（4）、`test:tdl-decomposition`（8） |
 | Cycle Decision | `IMPLEMENTED / TESTED / VERIFIED（事件链路）` | `shared/cycle-decision.ts`：完整决策类型、诊断分层、无进展检测；Orchestrator 已发真实 `cycle.stage.*` / `cycle.decision.created`；旧四出口仍是执行选择器 |
-| UI / 真机验收 | `IMPLEMENTED / TESTED（PARTIAL）` | 工程目标卡与协作结果面板显示 GCE Fit、逐条 Criterion、证据数；目标修订 IPC 真机验证（补充不抬版本、删除确认后 v1→v2），目标卡鼠标交互已点验；应用重启后 `goal.contract.stale` 清空旧 Criterion 并显示原因；General/Knowledge/Engineering 三场景已跑但未在最新基线统一重跑 |
+| UI / 真机验收 | `IMPLEMENTED / TESTED（PARTIAL）` | 工程目标卡与协作结果面板显示 GCE Fit、逐条 Criterion、证据数；目标修订 IPC 真机验证（补充不抬版本、删除确认后 v1→v2），目标卡鼠标交互已点验；应用重启后 `goal.contract.stale` 清空旧 Criterion 并显示原因；General/Knowledge/Engineering 三场景已跑；General/Knowledge 于 2026-12-04 在用户更换后的实际源上重跑，结果卡只取当轮结论、来源与实际源一致 |
 
 > GCE 是设计冻结后的实施轨道，不改变现有代码事实；“已设计”不等于“已实现”。## 已验证的专项证据
 
@@ -586,7 +586,9 @@ live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡
 
 ## 当前已知缺口
 
-1. **主活动区 U7**：工程场景有验收记录；General/Knowledge 的完整真实场景验收仍未闭合。
+1. **主活动区 U7**：工程、General、Knowledge 均已有真机场景；General/Knowledge 于
+   2026-12-04 在用户更换后的实际源上重跑，见
+   [报告](verification/reports/general-knowledge-20261204/README.md)。跨会话索引复用与知识地图仍见第 2 项。
 2. **Knowledge**：跨会话索引复用、时效与知识地图的产品化仍有缺口；不能把 Memory 召回等同于 Knowledge 完成。
 3. **长任务默认策略**：运行时功能可用但默认关闭；扩大真实场景覆盖后再决定是否改变默认值。
 4. **ECO 恢复兼容性**：`Orchestrator.resume` 已用不兼容结果改判 `needs_context_refresh` / `needs_replan`
@@ -599,10 +601,11 @@ live/reasoning 按逻辑调用收口，修复/报告/补充回答轮保持单卡
 7. **深层 Java 分析**：AST/类型绑定/调用图不属于当前已交付能力。
 8. **发布门禁**：签名、公证、干净机器安装和发布回滚仍需完成。
 9. **关闭通道的上游门禁**：P1-03「关闭通道不得被上游门禁绕开」尚未闭合（P1-02 Token 记账已关闭，不等于本项关闭）。
-10. **统一工作入口**：分析与计划尚无独立交付产物；`deliverable` 仍按提交时规则先写、
-    未在工程路由模型返回后更新；追问没有逐轮决定记录。设计与任务拆分见
-    [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md)，
-    当前状态 `PLANNED`，不能据文档宣称已实现。
+10. **统一工作入口**：分析与计划已有独立产物（`conversation.plan` 与 `plan.artifact.*`），
+    `deliverable` 已在工程路由模型返回后更新；仍缺**跨场景统一的逐轮决定记录**
+    （每轮用户消息、判定来源、分流结果、绑定的计划/任务）。General/Knowledge 最新基线已重跑，
+    见 [报告](verification/reports/general-knowledge-20261204/README.md)。设计与任务拆分见
+    [任务书](plans/active/V4-UNIFIED-WORK-ENTRY-TASK-BOOK.md)，逐轮记录仍为待做。
 
 这些缺口按计划排序见 [plans/README.md](plans/README.md)。某项代码变动关闭缺口时，应同步补测试、状态和对应验收证据。
 
