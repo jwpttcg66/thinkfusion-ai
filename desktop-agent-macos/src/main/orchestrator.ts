@@ -79,7 +79,16 @@ import {
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
 import { isContinueRoundAllowed, isDeliveryCloseAllowed, autoContinueOf, meansOfRound, decideRecheckClose } from '../shared/task-continue';
 import { classifyFault, stopIntent, PlanUnusableError, describeIgnoredAnnotations } from '../shared/task-fault';
-import { deliveryFromReport, evidenceFacts, repeatedCommands, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
+import { deliveryFromReport, evidenceFacts, repeatedCommands, reportGaps, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
+import {
+  acceptanceEvidenceVersion,
+  acceptanceSentence,
+  evaluateAcceptance,
+  isRiskAcceptanceCurrent,
+  type AcceptanceConclusion,
+  type AcceptanceInput,
+  type AcceptanceRiskAcceptance
+} from '../shared/acceptance';
 import {
   applyEcoGateToDecision,
   assertDecisionSnapshotIntegrity,
@@ -738,7 +747,13 @@ export class AgentOrchestrator {
     const verification = verifyExecution(stepResults, {
       plannedKinds: requestedEvidenceKinds(task.userPrompt)
     });
-    const completion = assessExecutionCompletion(stepResults, verification);
+    const completion = assessExecutionCompletion(stepResults, verification, {
+      // 用户明确要截图时，截图失败是交付缺口，不能因为「已有写文件+测试」被当成辅助失败忽略。
+      // 原生截图有两个真实工具：screen.capture 与 computer.screenshot，二者都算。
+      requiredTools: /截图|截屏|屏幕截图|screenshot/i.test(task.userPrompt)
+        ? new Set(['screen.capture', 'computer.screenshot'])
+        : undefined
+    });
     const report: ExecutionReport = {
       protocol: PROTOCOL,
       type: 'execution_report',
@@ -1205,18 +1220,96 @@ export class AgentOrchestrator {
     answerStepQuestion(input);
   }
 
+  /**
+   * 按当前报告/目标/评审事实生成验收结论。
+   *
+   * `status` 只用于区分取消与老记录；完成与否只看条件是否都有当前有效证据。
+   */
+  private acceptanceForTask(
+    taskId: string,
+    input: {
+      status?: AgentTask['status'];
+      report?: ExecutionReport;
+      stopReason?: string;
+      riskAcceptance?: AcceptanceRiskAcceptance | null;
+    } = {}
+  ): AcceptanceConclusion {
+    const task = this.tasks.get(taskId);
+    const stored = this.deps.store.allReportsFor(taskId);
+    const reports = input.report && !stored.some(item => item.roundId === input.report?.roundId)
+      ? [...stored, input.report]
+      : stored;
+    const latest = reports.length > 0 ? reports[reports.length - 1] : null;
+    const contract = task.goalContract ?? null;
+    const assessment = contract && reports.length > 0
+      ? assessReportsAgainstGoal({ contract, reports, at: Date.now() })
+      : null;
+    const reviewEvent = [...this.deps.store.listEvents(taskId)].reverse()
+      .find((event): event is Extract<AgentEvent, { type: 'review.ready' }> =>
+        event.type === 'review.ready' && (!latest || event.roundId === latest.roundId));
+    const review = reviewEvent
+      ? reviewDecisionInput(reviewEvent.issueDetails, reviewEvent.needsFix)
+      : null;
+    const evidenceVersion = acceptanceEvidenceVersion(latest);
+    const shared = {
+      status: input.status ?? task.status,
+      reports,
+      goalFit: assessment?.fit.fit ?? null,
+      review,
+      deliveryUnconfirmed: !hasGenuineDelivery(reports),
+      ...(input.stopReason ? { stopReason: input.stopReason } : {}),
+      evidenceVersion
+    } satisfies AcceptanceInput;
+    const base = evaluateAcceptance(shared);
+    const risk = input.riskAcceptance === undefined
+      ? task.riskAcceptance ?? null
+      : input.riskAcceptance;
+    return evaluateAcceptance({
+      ...shared,
+      riskAcceptance: isRiskAcceptanceCurrent(risk, evidenceVersion, base.unmet) ? risk : null
+    });
+  }
+
+  /**
+   * FV-01：用户明确接受当前缺口。
+   *
+   * 与「完全权限」区分开：执行授权不等于接受失败测试或未知交付风险。
+   * 接受记录绑定当前证据版本和逐条缺口；下一轮报告一来就失效。
+   */
   async acceptUnverified(taskId: string): Promise<void> {
     const task = this.tasks.get(taskId);
     if (!isDeliveryCloseAllowed(task.status)) {
       throw new Error(`任务当前状态为 ${task.status}，没有待确认的交付`);
     }
     this.assertNoRequiredReviewGap(taskId, '接受未验证');
-    this.tasks.transition(taskId, 'completed', { summary: '执行完成（未验证，已确认接受）', error: undefined });
+    const current = this.acceptanceForTask(taskId, { status: task.status });
+    if (current.unmet.length === 0) {
+      throw new Error('当前没有待接受的验收缺口；请用「重新判定」按已有证据收尾');
+    }
+    const record: AcceptanceRiskAcceptance = {
+      acceptedAt: Date.now(),
+      acceptedBy: 'user',
+      conditionIds: current.unmet.map(item => item.id),
+      evidenceVersion: current.evidenceVersion,
+      note: '用户确认接受当前缺口'
+    };
+    const acceptance = this.acceptanceForTask(taskId, {
+      status: 'completed',
+      riskAcceptance: record,
+      stopReason: '用户已接受当前缺口'
+    });
+    const summary = `执行完成（${acceptanceSentence(acceptance)}）`;
+    this.tasks.transition(taskId, 'completed', {
+      summary,
+      error: undefined,
+      acceptance,
+      riskAcceptance: record
+    });
     this.deps.emit({
       type: 'log', at: Date.now(), taskId, level: 'warn',
-      message: '你确认接受「未验证」：任务按完成收尾。验证缺口保留在报告里，不会被当成已验证。'
+      message: `你确认接受「${current.unmet.map(item => item.label).join('、')}」：任务按完成收尾。验证缺口保留在报告里，不会被当成已验证。`
     });
-    this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary: '执行完成（未验证，已确认接受）' });
+    this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary, acceptance });
   }
 
   /**
@@ -1524,10 +1617,22 @@ export class AgentOrchestrator {
           }
         : null
     });
+    const acceptance = this.acceptanceForTask(taskId, {
+      status: 'completed',
+      report: updated,
+      stopReason: close.message
+    });
     this.deps.emit({ type: 'log', at: Date.now(), taskId, level: close.level, message: close.message });
-    if (!close.canClose) return { verified: false, reasons: [close.message] };
-    this.tasks.transition(taskId, 'completed', { summary: close.summary, error: undefined });
-    this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary: close.summary });
+    // 「重新判定」只重算证据，不替用户接受缺口；还有未验证/失败条件时必须走
+    // 「接受未验证」，否则 completed 会再次被误读成验收通过。
+    if (!close.canClose || acceptance.verdict !== 'passed') {
+      const why = acceptance.verdict === 'passed'
+        ? ''
+        : `验收结论：${acceptanceSentence(acceptance)}；要收尾请「接受未验证」明确记录缺口。`;
+      return { verified: false, reasons: [close.message, why].filter(Boolean) };
+    }
+    this.tasks.transition(taskId, 'completed', { summary: close.summary, error: undefined, acceptance });
+    this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary: close.summary, acceptance });
     return { verified: true, reasons: verification.reasons };
   }
 
@@ -2084,7 +2189,10 @@ export class AgentOrchestrator {
 
     this.tasks.transition(taskId, 'cancelling', { resumeStatus: originalStatus });
     await this.commitPauseCheckpoint(taskId, 'cancel');
-    this.tasks.transition(taskId, 'cancelled', { error: '用户取消任务' });
+    this.tasks.transition(taskId, 'cancelled', {
+      error: '用户取消任务',
+      acceptance: this.acceptanceForTask(taskId, { status: 'cancelled', stopReason: '用户取消任务' })
+    });
     this.deps.emit({ type: 'task.cancelled', at: Date.now(), taskId });
   }  async answerClarification(input: { taskId: string; answer: string }): Promise<void> {
     const task = this.tasks.get(input.taskId);
@@ -2317,12 +2425,14 @@ export class AgentOrchestrator {
       previous: {
         facts: evidenceFacts(previous),
         issues: previousReview?.type === 'review.ready' ? previousReview.issues : [],
-        verification: deliveryFromReport(previous).verification
+        verification: deliveryFromReport(previous).verification,
+        gaps: reportGaps(previous)
       },
       current: {
         facts: evidenceFacts(report),
         issues: review.issues,
-        verification: deliveryFromReport(report).verification
+        verification: deliveryFromReport(report).verification,
+        gaps: reportGaps(report)
       }
     });
   }
@@ -2719,7 +2829,23 @@ export class AgentOrchestrator {
     // 桌面收口没有、修复闸门停没停、这一轮比上一轮多了什么——结论与实际落点都出自
     // `decideCycleAction`。以前这里先让执行层判一遍四出口、再按标签映射一遍行为，
     // 两处判定不在同一个条件上，事件里的标签和实际发生的事可以各说各话。
-    const autoApprove = approvalPolicyFor(this.tasks.get(taskId).permissionPreset).autoApprovePlan;
+    // FV-01：完全权限只给执行权，不等于用户接受失败测试或未知交付风险。
+    // 风险接受必须是用户针对当前证据版本明确登记过的那一条。
+    const currentTask = this.tasks.get(taskId);
+    const evidenceVersion = acceptanceEvidenceVersion(report);
+    const acceptanceBase = evaluateAcceptance({
+      status: currentTask.status,
+      reports,
+      goalFit: goalAssessment?.fit.fit ?? null,
+      review: reviewDecision,
+      deliveryUnconfirmed: !genuineDelivery,
+      evidenceVersion
+    });
+    const riskAccepted = isRiskAcceptanceCurrent(
+      currentTask.riskAcceptance,
+      evidenceVersion,
+      acceptanceBase.unmet
+    );
     const repairGate = this.guardRepairRound(report, review, priorEvents);
     // 逐条判定后的契约才是这一轮的判据；任务记录上的那份可能还是上一轮的。
     const liveContract = goalAssessment?.contract ?? goalContract ?? null;
@@ -2783,7 +2909,7 @@ export class AgentOrchestrator {
           ...(repairGate
             ? { repairBlocked: !repairGate.open, repairBlockedReason: repairGate.reason }
             : {}),
-          risksAccepted: autoApprove
+          risksAccepted: riskAccepted
         }
       },
       [
@@ -2799,11 +2925,26 @@ export class AgentOrchestrator {
     );
     const nextAction = cycleDecision.nextAction;
     const finished = nextAction === 'finish_completed';
+    // 验收结论与决策同源：条件全部有当前有效证据才 passed；用户接受当前缺口才
+    // risk_accepted；失败/未验证事实不会因为任务被标成 completed 而消失。
+    const acceptance = evaluateAcceptance({
+      status: currentTask.status,
+      reports,
+      goalFit: goalAssessment?.fit.fit ?? null,
+      review: reviewDecision,
+      deliveryUnconfirmed: !genuineDelivery,
+      evidenceVersion,
+      riskAcceptance: riskAccepted ? currentTask.riskAcceptance : null,
+      stopReason: cycleDecision.reason
+    });
     // snapshot 的阶段/结论/下一步全部取自同一条决策：以前这里按本地 `decision`
     // 再拼一遍，和事件里的标签是两处判定，改一处忘一处就会对不上。
     const snapshotStage = finished ? 'done' : workbench.cycle.currentStage;
     const snapshotConclusion = finished
-      ? (actionableReview ? 'accepted_with_risks' : 'accepted')
+      ? (acceptance.verdict === 'risk_accepted' ? 'accepted_with_risks'
+        : acceptance.verdict === 'passed' ? 'accepted'
+        : acceptance.verdict === 'failed' ? 'needs_fix'
+        : 'unresolved')
       : nextAction === 'stop_and_wait' || nextAction === 'pause_budget'
         ? 'blocked'
         : workbench.cycle.conclusionType;
@@ -2848,20 +2989,26 @@ export class AgentOrchestrator {
       this.emitCycleStage(taskId, 'NEXT_DECISION', 'started');
       this.emitCycleStage(taskId, 'NEXT_DECISION', 'completed', '等待用户决定继续修复或接受缺口');
       this.tasks.patch(taskId, {
+        acceptance,
         error: `${cycleDecision.reason}。可以「接受未验证」收尾，或改清楚需求后重新开始。`
       });
       return;
     }
 
     if (nextAction === 'abort') {
-      this.tasks.transition(taskId, 'cancelled', { error: cycleDecision.reason });
+      const cancelled = this.acceptanceForTask(taskId, {
+        status: 'cancelled',
+        stopReason: cycleDecision.reason
+      });
+      this.tasks.transition(taskId, 'cancelled', {
+        error: cycleDecision.reason,
+        acceptance: cancelled
+      });
       this.deps.emit({ type: 'task.cancelled', at: Date.now(), taskId });
       return;
     }
 
     if (finished) {
-      // 完全权限下的「修复闸门已停」等于风险已接受：摘要必须写明还有未验证缺口，
-      // 不能和正常完成共用一句「执行完成，验证通过」。
       const repairStopped = Boolean(repairGate && !repairGate.open);
       this.emitCycleStage(taskId, 'CONCLUSION', 'completed', '已形成交付结论');
       this.emitCycleStage(taskId, 'GOAL_FIT', 'started');
@@ -2869,26 +3016,26 @@ export class AgentOrchestrator {
       this.emitCycleStage(taskId, 'NEXT_DECISION', 'started');
       this.emitCycleStage(taskId, 'NEXT_DECISION', 'completed', '任务收尾，无需下一轮');
       const gceFit = goalAssessment?.fit.fit;
-      const summary = repairStopped
-        ? '执行完成（存在未验证缺口；完全权限按风险接受，未再开修复轮）'
-        : gceFit === 'MET'
-          ? (report.errors.length === 0 ? '执行完成，验证通过，目标标准已满足' : '执行完成，目标标准已满足')
-          : gceFit === 'WITH_RISKS'
-            ? '执行完成（目标带风险达成：存在未验证或豁免项）'
-            : gceFit
-              ? '执行完成（目标尚未完全验证，不以执行完成冒充达成）'
-              : (report.errors.length === 0 ? '执行完成，验证通过' : '执行完成');
+      // 验收结论是唯一收口口径；只有 `passed` 才能写「验证通过」，
+      // 「已接受风险」必须点名保留的缺口，其余按实际结论写。
+      const summary = acceptance.verdict === 'passed'
+        ? (gceFit === 'MET'
+            ? (report.errors.length === 0 ? '执行完成，验证通过，目标标准已满足' : '执行完成，目标标准已满足')
+            : (report.errors.length === 0 ? '执行完成，验证通过' : '执行完成'))
+        : acceptance.verdict === 'risk_accepted'
+          ? `执行完成（${acceptanceSentence(acceptance)}）`
+          : `执行结束（${acceptanceSentence(acceptance)}）`;
       if (repairStopped) {
         this.deps.emit({
           type: 'log',
           at: Date.now(),
           taskId,
           level: 'warn',
-          message: `GDC 停止自动修复：${repairGate?.reason ?? '两轮之间没有新证据'}；完全权限：不再询问，按接受未验证收尾。`
+          message: `GDC 停止自动修复：${repairGate?.reason ?? '两轮之间没有新证据'}；按已登记的风险接受收尾。`
         });
       }
-      this.tasks.transition(taskId, 'completed', { summary });
-      this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary });
+      this.tasks.transition(taskId, 'completed', { summary, acceptance });
+      this.deps.emit({ type: 'task.completed', at: Date.now(), taskId, summary, acceptance });
       return;
     }
 
@@ -2899,7 +3046,14 @@ export class AgentOrchestrator {
         type: 'log', at: Date.now(), taskId, level: 'warn',
         message: `GDC：${cycleDecision.reason}；拒绝标记完成`
       });
-      this.tasks.transition(taskId, 'failed', { error: '任务尚未确认交付：计划中的检查未完成或不成立' });
+      const failedAcceptance = this.acceptanceForTask(taskId, {
+        status: 'failed',
+        stopReason: cycleDecision.reason
+      });
+      this.tasks.transition(taskId, 'failed', {
+        error: '任务尚未确认交付：计划中的检查未完成或不成立',
+        acceptance: failedAcceptance
+      });
       this.deps.emit({ type: 'task.failed', at: Date.now(), taskId, error: '任务尚未确认交付' });
       return;
     }
@@ -2910,6 +3064,12 @@ export class AgentOrchestrator {
       // 与恢复路径同一个落点：状态、事件、理由都由 pauseOnBudget 一处产出，
       // 不再在这里 transition 到 `failed`（终态，加完预算接不回去）。
       this.pauseOnBudget(taskId, this.tasks.budgetView(taskId).gate.reason);
+      this.tasks.patch(taskId, {
+        acceptance: this.acceptanceForTask(taskId, {
+          status: 'budget_exhausted',
+          stopReason: cycleDecision.reason
+        })
+      });
       return;
     }
 
@@ -3042,7 +3202,16 @@ export class AgentOrchestrator {
       }
       const intent = stopIntent(task.status);
       const landed: AgentTask['status'] = intent ?? fault.status;
-      this.tasks.transition(taskId, landed, { error: message });
+      // FV-01：失败/取消也是「执行结束」，同样要留下验收结论，别让界面只剩状态。
+      const terminalAcceptance = landed === 'failed'
+        ? this.acceptanceForTask(taskId, { status: 'failed', stopReason: message })
+        : landed === 'cancelled'
+          ? this.acceptanceForTask(taskId, { status: 'cancelled', stopReason: message })
+          : null;
+      this.tasks.transition(taskId, landed, {
+        error: message,
+        ...(terminalAcceptance ? { acceptance: terminalAcceptance } : {})
+      });
       if (landed === 'failed') {
         this.deps.emit({ type: 'task.failed', at: Date.now(), taskId, error: message });
         return;
@@ -3078,7 +3247,10 @@ export class AgentOrchestrator {
       try {
         const now = this.tasks.get(taskId);
         if (TERMINAL.includes(now.status)) return;
-        this.tasks.transition(taskId, 'failed', { error: message });
+        this.tasks.transition(taskId, 'failed', {
+          error: message,
+          acceptance: this.acceptanceForTask(taskId, { status: 'failed', stopReason: message })
+        });
         this.deps.emit({ type: 'task.failed', at: Date.now(), taskId, error: message });
       } catch {
         this.deps.emit({

@@ -210,7 +210,10 @@ test('结论带真实事实：步数、验证、评审', () => {
   );
   const conclusion = entries.at(-1);
   assert.equal(conclusion.kind, 'conclusion');
-  assert.equal(conclusion.tone, 'ok');
+  // FV-01：这份事件里没有验收结论；completed 只表示执行结束，所以是「未知」而非绿色通过。
+  assert.equal(conclusion.tone, 'muted');
+  assert.equal(conclusion.acceptanceText, '历史任务，验收状态未知');
+  assert.equal(conclusion.acceptance, undefined);
   assert.match(conclusion.facts.join(' / '), /执行 2 步，完成 2 步/);
   assert.match(conclusion.facts.join(' / '), /验证通过/);
   assert.match(conclusion.facts.join(' / '), /改动 1 个文件/);
@@ -2065,4 +2068,23 @@ test('停住时先给可执行选项：现成计划是推荐项，自由输入�
   assert.match(budget.options[0].description, /追加/);
 
   assert.equal(buildTaskStopDecision({ status: 'executing' }), null);
+});
+
+// FV-04：模型调用结束、应用进入验证时，不再显示模型思考。
+test('模型调用结束后 live 清空：验证阶段不继续显示「思考中」', async () => {
+  const { reduceTaskStream, EMPTY_TASK_STREAM, isLive } = await import('../out-test/shared/task-stream.js');
+  let state = reduceTaskStream(EMPTY_TASK_STREAM, {
+    type: 'round.started', at: 1, taskId: task, roundId: 'r1'
+  });
+  state = reduceTaskStream(state, {
+    type: 'round.delta', at: 2, taskId: task, roundId: 'r1', streamId: 'c1',
+    reasoning: '正在分析需求', text: '', mode: 'delta'
+  });
+  assert.equal(isLive(state), true);
+  state = reduceTaskStream(state, {
+    type: 'task.model.call.finished', at: 3, taskId: task, roundId: 'r1', callId: 'c1'
+  });
+  assert.equal(state.reasoning, '');
+  assert.equal(state.text, '');
+  assert.equal(isLive(state), false, '模型已结束，应用核对期间不能继续显示模型思考');
 });

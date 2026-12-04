@@ -4,7 +4,7 @@ import type { GoalDrivenWorkbenchView } from './goal-driven-cycle';
 import { CYCLE_NEXT_ACTION_TEXT } from './cycle-decision';
 import { fromAgentEvent, type ObservabilityEvent } from './observability';
 import { sessionStatus } from './session-progress';
-import { deliverablesOfReport } from './task-conversation';
+import { buildConclusion, deliverablesOfReport } from './task-conversation';
 
 export const FLOW_STAGE_LABEL: Record<string, string> = {
   GOAL_REASONING: '目标分析', ANALYSIS: '工程分析', DESIGN: '方案设计', DESIGN_DEBATE: '方案辩论',
@@ -79,6 +79,13 @@ export function projectFlowObservation(task: AgentTask, input: readonly AgentEve
   const currentStage = [...openStages.values()].at(-1);
   const latestStage = stages.at(-1);
   const currentRoundDecision = decision && (!task.currentRoundId || decision.event.roundId === task.currentRoundId) ? decision : null;
+  // 结论/验收/目标物与主会话、协作面板共用同一个投影（FV-04）。
+  // 不在这里重新评估验收，也不另造一套「通过」措辞。
+  const conclusion = buildConclusion(input, {
+    summary: task.summary,
+    status: task.status,
+    error: task.error
+  });
   return {
     taskId: task.taskId, status: sessionStatus(task.status, '').label, stopped, waitingReason,
     currentStage: currentStage && !stopped ? FLOW_STAGE_LABEL[String(currentStage.payload.stage)] ?? String(currentStage.payload.stage) : null,
@@ -86,6 +93,11 @@ export function projectFlowObservation(task: AgentTask, input: readonly AgentEve
     decision, next: currentRoundDecision ? CYCLE_NEXT_ACTION_TEXT[currentRoundDecision.value.nextAction] : null,
     criteria: criterionEvent && workbench?.workId === task.taskId ? workbench.goal.criteria ?? [] : [], criterionEvent,
     files: [...files].map(([path, event]) => ({ path, event })),
+    conclusion,
+    acceptance: conclusion?.acceptance ?? null,
+    gaps: conclusion?.acceptance?.unmet ?? [],
+    deliverables: conclusion ? conclusion.deliverables : [...files.keys()],
+    stopReason: conclusion?.acceptance?.stopReason ?? (stopped ? task.error ?? null : null),
     counts: { models: modelStarts.size, tools: toolStarts.size, events: records.length },
     latestEvent: records.at(-1)?.event ?? null,
     events: records.map(record => record.event)

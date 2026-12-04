@@ -239,3 +239,31 @@ test('shell.run 的工作区内绝对 cwd 归一化，根目录外拒绝', async
   assert.equal(outside.errorCode, 'PATH_DENIED');
   assert.equal(calls.length, 1);
 });
+
+// FV-05：暂停/取消后迟到的工具调用不能执行。
+test('任务已暂停或取消：迟到工具调用只登记拒绝，执行器不被调用，也不落盘', async () => {
+  const events = [];
+  const { root, gateway, calls } = await fixture({
+    isStopped: () => true,
+    emit: event => events.push(event)
+  });
+  const result = await gateway.call({
+    nativeName: 'fs.writeFile',
+    args: { path: 'late.txt', content: '不该写进去' }
+  });
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.errorCode, 'TASK_STOPPED');
+  assert.equal(calls.length, 0, '被叫停后不得再派发真实工具');
+  await assert.rejects(() => fs.readFile(path.join(root, 'late.txt'), 'utf8'));
+  assert.ok(events.some(event => event.type === 'step.failed' && /暂停或取消/.test(event.error)));
+});
+
+test('没有暂停/取消时同一个网关照常执行', async () => {
+  const { gateway, calls } = await fixture({ isStopped: () => false });
+  const result = await gateway.call({
+    nativeName: 'fs.writeFile',
+    args: { path: 'ok.txt', content: 'ok' }
+  });
+  assert.equal(result.status, 'completed');
+  assert.equal(calls.length, 1);
+});

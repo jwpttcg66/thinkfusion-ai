@@ -300,7 +300,12 @@ export class TaskManager {
       createdAt: Date.now()
     };
     this.store.insertRound(round);
-    this.patch(input.taskId, { currentRoundId: round.roundId });
+    // FV-01：新一轮会改变证据版本，上一轮的验收结论与风险接受都不能沿用。
+    this.patch(input.taskId, {
+      currentRoundId: round.roundId,
+      acceptance: undefined,
+      riskAcceptance: undefined
+    });
     this.emit({
       type: 'round.started',
       at: Date.now(),

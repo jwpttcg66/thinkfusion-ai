@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commandOutcomes, evidenceFacts, repeatedCommands, shouldOpenRepairRound } from '../out-test/shared/repair-loop.js';
+import { commandOutcomes, evidenceFacts, repeatedCommands, reportGaps, shouldOpenRepairRound } from '../out-test/shared/repair-loop.js';
 import {
   assessExecutionCompletion,
   recoveredFailureSteps,
@@ -403,6 +403,30 @@ test('同一条失败命令换壳（2>&1 / 末尾 echo 退出码）不算新证�
   assert.equal(gate.open, false);
 });
 
+test('printf 回显退出码的包装同样不算换了做法', () => {
+  const base = report({
+    results: [
+      { stepId: 's1', tool: 'shell.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 1, stdout: '> test', stderr: '' } }
+    ],
+    verification: undefined
+  });
+  const wrapped = report({
+    roundId: 'round-2',
+    results: [
+      {
+        stepId: 's2',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: `npm test 2>&1; printf '\\n__EXIT__=%s\\n' "$?"` },
+        result: { exitCode: 0, stdout: '> test\n__EXIT__=1\n', stderr: '' }
+      }
+    ],
+    verification: undefined
+  });
+  assert.deepEqual(evidenceFacts(wrapped), evidenceFacts(base));
+  assert.deepEqual(commandOutcomes(wrapped), ['npm test#1']);
+});
+
 test('只是失败输出变了、结论没变，不算修复有进展', () => {
   const next = report({
     roundId: 'round-2',
@@ -574,4 +598,94 @@ test('重复命令：同命令同退出码才算，改了参数或结果都不�
     evidence: { refs: [{ kind: 'command', command: 'npm test', exitCode: 0, at: 1 }] }
   });
   assert.deepEqual(repeatedCommands(first, fixed), []);
+});
+
+test('用户明确要求截图时，截图失败是交付缺口，不能按辅助失败忽略', () => {
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: 'page.html', content: '<h1>x</h1>' }, {
+      result: { path: 'page.html', sha256: 'h' }
+    }),
+    execStep('shell.run', 'completed', { command: 'npm test' }, { result: { exitCode: 0 } }),
+    execStep('screen.capture', 'failed', {}, { error: '没有屏幕录制权限' })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.verified, true);
+  const auxiliary = assessExecutionCompletion(results, verification);
+  assert.equal(auxiliary.status, 'completed', '没要求截图时，辅助失败不该阻塞');
+  const required = assessExecutionCompletion(results, verification, {
+    requiredTools: new Set(['screen.capture'])
+  });
+  assert.equal(required.status, 'partial');
+  assert.equal(required.blockingFailures.length, 1);
+});
+
+// FV-03：三个失败减少到一个是真实进展；同一缺口换壳/重写不是。
+test('未满足条件从 3 个减少到 1 个：总状态仍失败也允许在预算内继续修复', () => {
+  const previous = report({
+    roundId: 'round-1',
+    status: 'partial',
+    results: [
+      { stepId: 's1', tool: 'shell.run', status: 'failed', args: { command: 'npm test' }, result: { exitCode: 1 } },
+      { stepId: 's2', tool: 'shell.run', status: 'failed', args: { command: 'npm run build' }, result: { exitCode: 1 } },
+      { stepId: 's3', tool: 'shell.run', status: 'failed', args: { command: 'npm run lint' }, result: { exitCode: 1 } }
+    ],
+    verification: {
+      verified: false, reasons: [], changedFiles: 0,
+      checks: {
+        compile: { status: 'failed' }, run: { status: 'skipped' },
+        tests: { status: 'failed' }, diagnostics: { status: 'failed', errors: 1, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  });
+  const current = report({
+    roundId: 'round-2',
+    status: 'partial',
+    results: [
+      { stepId: 's4', tool: 'shell.run', status: 'failed', args: { command: 'npm test' }, result: { exitCode: 1 } }
+    ],
+    verification: {
+      verified: false, reasons: [], changedFiles: 0,
+      checks: {
+        compile: { status: 'passed' }, run: { status: 'skipped' },
+        tests: { status: 'failed' }, diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  });
+  assert.ok(reportGaps(previous).length > reportGaps(current).length);
+  const gate = shouldOpenRepairRound({
+    previous: { facts: evidenceFacts(previous), issues: ['测试失败'], verification: 'FAILED', gaps: reportGaps(previous) },
+    current: { facts: evidenceFacts(current), issues: ['测试失败'], verification: 'FAILED', gaps: reportGaps(current) }
+  });
+  assert.equal(gate.open, true);
+  assert.match(gate.reason, /从 3 项减少到 1 项|条件从 \d+ 项减少到 \d+ 项/);
+});
+
+test('未满足条件一模一样：即使又写了文件，也不继续开修复轮', () => {
+  const gapReport = (roundId, hash) => report({
+    roundId,
+    status: 'partial',
+    results: [
+      { stepId: 's1', tool: 'fs.writeFile', status: 'completed', args: { path: 'a.ts', content: hash }, result: { path: 'a.ts', sha256: hash } },
+      { stepId: 's2', tool: 'shell.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 1 } }
+    ],
+    verification: {
+      verified: false, reasons: [], changedFiles: 1, changedPaths: ['a.ts'],
+      checks: {
+        compile: { status: 'passed' }, run: { status: 'skipped' },
+        tests: { status: 'failed' }, diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['a.ts']
+      }
+    }
+  });
+  const previous = gapReport('round-1', 'aaaa');
+  const current = gapReport('round-2', 'bbbb');
+  assert.deepEqual(reportGaps(previous), reportGaps(current));
+  const gate = shouldOpenRepairRound({
+    previous: { facts: evidenceFacts(previous), issues: [], verification: 'FAILED', gaps: reportGaps(previous) },
+    current: { facts: evidenceFacts(current), issues: [], verification: 'FAILED', gaps: reportGaps(current) }
+  });
+  assert.equal(gate.open, false, '重写同一个文件不是进展');
+  assert.equal(gate.newFacts, 1, '内容哈希确实变了，但不足以续轮');
 });

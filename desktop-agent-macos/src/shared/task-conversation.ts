@@ -28,6 +28,7 @@ import { buildTimeline, type StepCard } from './execution-timeline';
 import { contextEventView } from './context';
 import { artifactPaths, diagnosticsOfReport, verificationIsComplete, type TaskView } from './task-view';
 import { continueExitText } from './task-continue';
+import { ACCEPTANCE_VERDICT_TEXT, acceptanceSentence, type AcceptanceConclusion } from './acceptance';
 
 export type ConversationTone = 'info' | 'ok' | 'warn' | 'error' | 'muted';
 
@@ -249,6 +250,10 @@ export type ConversationEntry =
       executionResults?: string[];
       /** 目标物：改动文件与工程产物路径；老投影没有。 */
       deliverables?: string[];
+      /** FV-01：执行结束时的验收结论；老任务没有＝验收状态未知。 */
+      acceptance?: AcceptanceConclusion;
+      /** 与 acceptance 同源的一句话；老任务/无数据时也是固定文案，界面不另造措辞。 */
+      acceptanceText?: string;
       tone: ConversationTone;
     });
 
@@ -1659,6 +1664,8 @@ export function buildTaskConversation(
         : {}),
       // 始终带上目标物字段（可为空）：结论卡必须画出「目标物」栏，空也如实写。
       deliverables: conclusion.deliverables,
+      ...(conclusion.acceptance ? { acceptance: conclusion.acceptance } : {}),
+      acceptanceText: conclusion.acceptanceText,
       tone: conclusion.tone
     });
   }
@@ -1827,6 +1834,10 @@ export function buildConclusion(
   executionResults: string[];
   /** 目标物路径：写出的文件 + 编译/运行产物（全轮次并集）。 */
   deliverables: string[];
+  /** FV-01：当前验收结论；老任务没有＝未知，不从 completed 反推通过。 */
+  acceptance: AcceptanceConclusion | null;
+  /** 与 acceptance 同源的一句话，界面直接展示，不重复推导。 */
+  acceptanceText: string;
   tone: ConversationTone;
 } | null {
   const ordered = [...events].sort((a, b) => a.at - b.at);
@@ -1841,6 +1852,10 @@ export function buildConclusion(
   const lastAnswer = [...ordered].reverse().find(event => event.type === 'round.answer');
   const lastTaskUpdate = [...ordered].reverse().find(event => event.type === 'task.updated');
   const updatedTask = lastTaskUpdate?.type === 'task.updated' ? lastTaskUpdate.task : null;
+  // 验收结论单独取：`completed` 只是执行结束，老事件/老任务没有结论时保持未知。
+  const acceptance = completed?.type === 'task.completed' && completed.acceptance
+    ? completed.acceptance
+    : updatedTask?.acceptance ?? null;
 
   const status = options.status
     ?? updatedTask?.status
@@ -1850,6 +1865,12 @@ export function buildConclusion(
   if (!['completed', 'failed', 'cancelled', 'blocked', 'interrupted', 'budget_exhausted'].includes(status)) {
     return null;
   }
+  // 验收结论只有两种来源：本任务写下的结论，或明确「不知道」。`completed` 不是通过。
+  const acceptanceText = acceptance
+    ? acceptanceSentence(acceptance)
+    : status === 'completed'
+      ? ACCEPTANCE_VERDICT_TEXT.unknown
+      : '没有验收结论';
   const stoppedError = (options.error ?? (updatedTask?.status === status ? updatedTask.error : undefined) ?? '').trim();
 
   const candidates = [
@@ -1875,35 +1896,68 @@ export function buildConclusion(
   const executionGoal = executionGoalFromEvents(ordered);
   // 执行结果仍取最近一份报告（最近一轮在干什么）；目标物取全轮并集（AGENTS §8.2）。
   const executionResults = report ? reportDeliveryFacts(report.report) : [];
+  const sameDeliverablePath = (left: string, right: string): boolean =>
+    left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
   const deliverables: string[] = [];
   const seenDeliverable = new Set<string>();
   const addDeliverable = (path: string) => {
     const trimmed = path.trim();
     if (!trimmed || seenDeliverable.has(trimmed)) return;
-    const duplicate = [...seenDeliverable].some(existing =>
-      existing === trimmed || existing.endsWith(`/${trimmed}`) || trimmed.endsWith(`/${existing}`)
-    );
+    const duplicate = [...seenDeliverable].some(existing => sameDeliverablePath(existing, trimmed));
     if (duplicate) return;
     seenDeliverable.add(trimmed);
     deliverables.push(trimmed);
   };
   const changedPaths = new Set<string>();
+  // 目标物取全轮并集（AGENTS §8.2），但删除/移动必须先撤销旧路径：
+  // 前一轮写出、后一轮删掉的文件，不能继续出现在最终交付里（V15）。
+  const lastWriteOrder = new Map<string, number>();
+  const deleteEvents: Array<{ path: string; order: number }> = [];
+  let reportOrder = 0;
   for (const item of reports) {
-    for (const path of deliverablesOfReport(item.report)) addDeliverable(path);
+    reportOrder += 1;
+    // 同一份报告里被删除/移走的路径，不能因为 changedPaths 也列了它就被重新当成「写出」。
+    const removedNow: string[] = [];
+    for (const step of item.report.results ?? []) {
+      if (step.status !== 'completed' || (step.tool !== 'fs.remove' && step.tool !== 'fs.move')) continue;
+      const result = step.result as { path?: unknown; from?: unknown } | null;
+      const removed = step.tool === 'fs.move'
+        ? (typeof result?.from === 'string' ? result.from : '')
+        : (argPath(step) || (typeof result?.path === 'string' ? result.path : ''));
+      if (removed.trim()) removedNow.push(removed.trim());
+    }
+    for (const removed of removedNow) deleteEvents.push({ path: removed, order: reportOrder });
+    for (const path of deliverablesOfReport(item.report)) {
+      const trimmed = path.trim();
+      if (!trimmed) continue;
+      if (removedNow.some(removed => sameDeliverablePath(removed, trimmed))) continue;
+      addDeliverable(trimmed);
+      const key = [...lastWriteOrder.keys()].find(existing => sameDeliverablePath(existing, trimmed)) ?? trimmed;
+      lastWriteOrder.set(key, reportOrder);
+    }
     for (const path of item.report.verification?.changedPaths ?? []) {
       if (path.trim()) changedPaths.add(path.trim());
     }
     for (const step of item.report.results ?? []) {
+      const result = step.result as { path?: unknown; to?: unknown } | null;
       if (!(
         step.tool === 'fs.writeFile' || step.tool === 'fs.edit' || step.tool === 'fs.mkdir' ||
         step.tool === 'fs.copy' || step.tool === 'fs.move'
       )) continue;
-      const path = argPath(step) || (typeof (step.result as { path?: unknown } | undefined)?.path === 'string'
-        ? (step.result as { path: string }).path
-        : '');
+      const path = argPath(step)
+        || (typeof result?.to === 'string' ? result.to : '')
+        || (typeof result?.path === 'string' ? result.path : '');
       if (path.trim()) changedPaths.add(path.trim());
     }
   }
+  const removedDeliverables = deliverables.filter(path => {
+    const written = [...lastWriteOrder.entries()].find(([key]) => sameDeliverablePath(key, path))?.[1] ?? 0;
+    const deleted = deleteEvents
+      .filter(event => sameDeliverablePath(event.path, path))
+      .reduce((max, event) => Math.max(max, event.order), -1);
+    return deleted > written;
+  });
+  const keptDeliverables = deliverables.filter(path => !removedDeliverables.includes(path));
 
   const facts: string[] = [];
   // facts 仍带上执行结果，兼容旧面板；同时单独字段保证界面能分栏完整展示。
@@ -1935,11 +1989,15 @@ export function buildConclusion(
       if (counted > 0) facts.push(`改动 ${String(counted)} 个文件`);
     }
   }
-  if (deliverables.length > 0) {
-    facts.push(`目标物 ${String(deliverables.length)} 个`);
+  if (removedDeliverables.length > 0) {
+    facts.push(`删除 ${String(removedDeliverables.length)} 个文件（不计入当前目标物）`);
+  }
+  if (keptDeliverables.length > 0) {
+    facts.push(`目标物 ${String(keptDeliverables.length)} 个`);
   } else {
     facts.push('没有记录到交付文件');
   }
+  facts.push(`验收结论：${acceptanceText}`);
   if (review?.type === 'review.ready') {
     const modelReviewSkipped = review.modelReview?.model === false;
     const needsFixText = review.needsFix ? `需修复（${String(review.issues.length)} 项）` : '未发现问题';
@@ -1955,9 +2013,13 @@ export function buildConclusion(
     }
   }
 
+  // completed 的颜色也跟着验收结论走：执行结束但验收未通过/待补证不能是绿色。
   const tone: ConversationTone =
     status === 'failed' ? 'error' :
-    status === 'completed' ? 'ok' : 'warn';
+    acceptance?.verdict === 'passed' ? 'ok' :
+    acceptance?.verdict === 'failed' ? 'error' :
+    status === 'completed' && !acceptance ? 'muted' :
+    'warn';
   // 结论文本不拿修轮/最近命令 stdout 顶替；执行明细进 executionResults，目标物进 deliverables。
   return {
     text: text
@@ -1971,13 +2033,15 @@ export function buildConclusion(
               ? '任务已中断：已产生的证据保留，没有记录到交付文件。'
               : status === 'budget_exhausted'
                 ? '任务因预算耗尽停下：已产生的证据保留，没有记录到交付文件。'
-                : deliverables.length > 0
-                  ? `${statusText(status)}。目标物 ${String(deliverables.length)} 项见下方。`
+                : keptDeliverables.length > 0
+                  ? `${statusText(status)}。目标物 ${String(keptDeliverables.length)} 项见下方。`
                   : `${statusText(status)}，模型没有给出结论文本；执行结果与目标物见下方。`),
     facts,
     executionGoal,
     executionResults,
-    deliverables,
+    deliverables: keptDeliverables,
+    acceptance,
+    acceptanceText,
     tone
   };
 }

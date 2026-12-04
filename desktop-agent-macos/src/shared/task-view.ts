@@ -45,11 +45,11 @@ export interface TaskView {
     changedFiles: number;
     changedPaths?: string[];
     checks?: {
-      compile: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string };
+      compile: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string; stale?: boolean };
       /** 程序真的跑起来了吗（V1.3）。老报告没有这一项。 */
-      run?: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string };
-      tests: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string };
-      diagnostics: { status: 'passed' | 'failed' | 'skipped'; errors: number; warnings: number; source?: string; detail?: string };
+      run?: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string; stale?: boolean };
+      tests: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string; stale?: boolean };
+      diagnostics: { status: 'passed' | 'failed' | 'skipped'; errors: number; warnings: number; source?: string; detail?: string; stale?: boolean };
     };
   } | null;
   /** 按逻辑调用保存模型思考/输出历史；同一轮的目标理解与计划生成各自一条。 */
@@ -347,6 +347,17 @@ export function diagnosticsOfReport(report: unknown): TaskView['diagnostics'] {
  */
 export function verificationIsComplete(verification: TaskView['verification']): boolean {
   if (!verification) return false;
+  const staleChecks = verification.checks;
+  // 证据过期（先跑检查、后改源代码）不能算通过：状态可能还是 passed，
+  // 但它验的不是最终这一版（FV-02）。必须在读取 fullyVerified 之前判断。
+  if (staleChecks && (
+    staleChecks.compile?.stale ||
+    staleChecks.run?.stale ||
+    staleChecks.tests?.stale ||
+    staleChecks.diagnostics?.stale
+  )) {
+    return false;
+  }
   if (typeof verification.fullyVerified === 'boolean') return verification.fullyVerified;
   if (!verification.verified) return false;
   const codeChanged = verification.changedPaths && verification.changedPaths.length > 0

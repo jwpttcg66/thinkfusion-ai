@@ -16,6 +16,11 @@ import { WORKSPACE_WRITE_TOOLS } from '../shared/workspace-write-tools';
 
 const WRITE_TOOLS = WORKSPACE_WRITE_TOOLS;
 
+/** 源码扩展名：决定「改了它之后，先前的编译/测试证据是否还覆盖最终代码」。 */
+export function isCodePath(path: string): boolean {
+  return /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rs|rb|php|cs|swift|c|cc|cpp|h|hpp)$/i.test(path);
+}
+
 function canonicalValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalValue);
   if (value && typeof value === 'object') {
@@ -106,6 +111,11 @@ export interface CommandCheck {
   detail?: string;
   /** 这一步打在控制台上的第一行输出：`hello everybody` 就是验收证据。 */
   output?: string;
+  /**
+   * 证据已过期：命令跑在最后一次相关修改之前。FV-02 起 stale 的检查不能再算通过，
+   * 但也不能改写成「测试失败」——事实是没在最终代码上验过。
+   */
+  stale?: boolean;
 }
 
 export interface DiagnosticsCheck {
@@ -117,6 +127,7 @@ export interface DiagnosticsCheck {
   command?: string;
   exitCode?: number;
   detail?: string;
+  stale?: boolean;
 }
 
 export interface VerificationChecks {
@@ -184,7 +195,7 @@ function commandResult(step: StepResult): { status: CheckStatus; exitCode?: numb
       ...(rawExitCode === undefined ? {} : { exitCode: rawExitCode }),
       ...(command === undefined ? {} : { command }),
       ...(output === undefined ? {} : { output }),
-      detail: '命令用 echo 回显退出码，但没有读到真实值：不能按外壳的退出码判通过'
+      detail: '命令退出码被 echo/printf 回显或管道遮蔽，但没有读到真实值：不能按外壳的退出码判通过'
     };
   }
   if (exitCode === undefined) {
@@ -215,16 +226,26 @@ function commandResult(step: StepResult): { status: CheckStatus; exitCode?: numb
  * 「最后一处」优先，是因为同一轮里模型可能先跑失败、再跑成功；以最后的状态
  * 为准，前面失败过的痕迹已经由 reasons 里的事实记录。
  */
-function lastCommand(results: readonly StepResult[], kind: EvidenceKind): CommandCheck {
+interface CommandEntry {
+  check: CommandCheck;
+  /** 命令发生在结果数组里的位置；-1 表示没有这类证据。 */
+  index: number;
+}
+
+function lastCommandEntry(results: readonly StepResult[], kind: EvidenceKind): CommandEntry {
   for (let index = results.length - 1; index >= 0; index -= 1) {
     const step = results[index];
     if (!stepEvidenceKinds({ tool: step.tool, args: step.args }).includes(kind)) continue;
     const outcome = commandResult(step);
     // 没执行过的步骤不构成证据，也不要把它写成「跳过但失败」。
     if (outcome.status === 'skipped') continue;
-    return outcome;
+    return { check: outcome, index };
   }
-  return { status: 'skipped' };
+  return { check: { status: 'skipped' }, index: -1 };
+}
+
+function lastCommand(results: readonly StepResult[], kind: EvidenceKind): CommandCheck {
+  return lastCommandEntry(results, kind).check;
 }
 
 /**
@@ -268,7 +289,7 @@ function sameArtifactPath(opened: string, changed: string): boolean {
 function openedArtifactCheck(
   results: readonly StepResult[],
   changedPaths: readonly string[]
-): CommandCheck | null {
+): CommandEntry | null {
   if (changedPaths.length === 0) return null;
   for (let index = results.length - 1; index >= 0; index -= 1) {
     const step = results[index];
@@ -281,9 +302,12 @@ function openedArtifactCheck(
       const opened = step.result as { opened?: unknown; exitCode?: unknown } | null;
       if (opened?.opened !== true && opened?.exitCode !== 0) continue;
       return {
-        status: 'passed',
-        command: `app.open ${openedPath}`,
-        detail: `应用已打开本轮交付的文件：${openedPath}`
+        check: {
+          status: 'passed',
+          command: `app.open ${openedPath}`,
+          detail: `应用已打开本轮交付的文件：${openedPath}`
+        },
+        index
       };
     }
     if (step.tool !== 'shell.run') continue;
@@ -293,7 +317,7 @@ function openedArtifactCheck(
     if (!target || !changedPaths.some(path => sameArtifactPath(target, path))) continue;
     const outcome = commandResult(step);
     if (outcome.status === 'skipped') continue;
-    return { ...outcome, detail: `系统已打开本轮交付的文件：${target}` };
+    return { check: { ...outcome, detail: `系统已打开本轮交付的文件：${target}` }, index };
   }
   return null;
 }
@@ -306,40 +330,56 @@ function openedArtifactCheck(
  * 静态交付物用 `open <本轮写出的文件>` 打开并返回 0，与运行程序是同一类证据，
  * 否则「写网页 → 用浏览器打开 → 截图」这种正常验收永远被判未验证。
  */
-function runCheck(results: readonly StepResult[], changedPaths: readonly string[]): CommandCheck {
-  const outcome = lastCommand(results, 'run');
-  const background = outcome.status === 'passed' && outcome.exitCode === undefined;
-  if (outcome.status !== 'skipped' && !background) return outcome;
+function runCheck(results: readonly StepResult[], changedPaths: readonly string[]): CommandEntry {
+  const entry = lastCommandEntry(results, 'run');
+  const background = entry.check.status === 'passed' && entry.check.exitCode === undefined;
+  if (entry.check.status !== 'skipped' && !background) return entry;
   const opened = openedArtifactCheck(results, changedPaths);
   if (opened) return opened;
   if (background) {
     return {
-      status: 'skipped',
-      ...(outcome.command === undefined ? {} : { command: outcome.command }),
-      detail: '程序在后台启动，没有退出码：不算跑完'
+      check: {
+        status: 'skipped',
+        ...(entry.check.command === undefined ? {} : { command: entry.check.command }),
+        detail: '程序在后台启动，没有退出码：不算跑完'
+      },
+      index: entry.index
     };
   }
-  return outcome;
+  return entry;
 }
 
-function diagnosticsCheck(results: readonly StepResult[]): DiagnosticsCheck {
-  const steps = results.filter(step => step.tool === 'code.diagnostics');
-  const step = steps[steps.length - 1];
-  if (!step) {
+interface DiagnosticsEntry {
+  check: DiagnosticsCheck;
+  index: number;
+}
+
+function diagnosticsCheck(results: readonly StepResult[]): DiagnosticsEntry {
+  const steps = results
+    .map((step, index) => ({ step, index }))
+    .filter(item => item.step.tool === 'code.diagnostics');
+  const last = steps[steps.length - 1];
+  if (!last) {
     // 没有 code.diagnostics 时，`go vet` / `eslint` / `ruff` 这类静态检查
     // 同样是诊断证据；否则 Go/Java 任务永远凑不齐四项。
-    const shell = lastCommand(results, 'diagnostics');
-    if (shell.status === 'skipped') return { status: 'skipped', errors: 0, warnings: 0 };
+    const shell = lastCommandEntry(results, 'diagnostics');
+    if (shell.check.status === 'skipped') {
+      return { check: { status: 'skipped', errors: 0, warnings: 0 }, index: -1 };
+    }
     return {
-      status: shell.status,
-      errors: shell.status === 'passed' ? 0 : 1,
-      warnings: 0,
-      source: 'shell',
-      ...(shell.command ? { command: shell.command } : {}),
-      ...(shell.exitCode !== undefined ? { exitCode: shell.exitCode } : {}),
-      detail: shell.detail ?? shell.command
+      check: {
+        status: shell.check.status,
+        errors: shell.check.status === 'passed' ? 0 : 1,
+        warnings: 0,
+        source: 'shell',
+        ...(shell.check.command ? { command: shell.check.command } : {}),
+        ...(shell.check.exitCode !== undefined ? { exitCode: shell.check.exitCode } : {}),
+        detail: shell.check.detail ?? shell.check.command
+      },
+      index: shell.index
     };
   }
+  const step = last.step;
   const result = step.result as {
     counts?: { errors?: unknown; warnings?: unknown };
     source?: unknown;
@@ -354,12 +394,12 @@ function diagnosticsCheck(results: readonly StepResult[]): DiagnosticsCheck {
     ...(typeof result?.path === 'string' ? { path: result.path } : {})
   };
   if (step.status === 'failed') {
-    return { ...base, status: 'failed', detail: step.error ?? '诊断执行失败' };
+    return { check: { ...base, status: 'failed', detail: step.error ?? '诊断执行失败' }, index: last.index };
   }
   if (step.status !== 'completed') {
-    return { ...base, status: 'skipped', detail: '没有执行' };
+    return { check: { ...base, status: 'skipped', detail: '没有执行' }, index: last.index };
   }
-  return { ...base, status: errors === 0 ? 'passed' : 'failed' };
+  return { check: { ...base, status: errors === 0 ? 'passed' : 'failed' }, index: last.index };
 }
 
 export function verifyExecution(
@@ -395,42 +435,146 @@ export function verifyExecution(
     ...externalChanged
   ])].sort();
 
+  // 本轮真实写事件（含 shell / CLI 的外部写入）及其内容指纹。
+  // 时序决定「旧检查是否还覆盖最终代码」；指纹决定「同一路径再写一次到底变没变」。
+  interface WriteEvent { index: number; path: string; sha256?: string }
+  const writeEvents: WriteEvent[] = [];
+  results.forEach((item, index) => {
+    if (item.status !== 'completed') return;
+    const result = item.result as {
+      path?: unknown;
+      sha256?: unknown;
+      changedPaths?: unknown;
+      changedSha256?: unknown;
+    } | null;
+    if (WRITE_TOOLS.has(item.tool)) {
+      const written = typeof result?.path === 'string'
+        ? result.path
+        : (item.args as { path?: unknown } | undefined)?.path;
+      if (typeof written === 'string' && written.length > 0) {
+        writeEvents.push({
+          index,
+          path: written,
+          ...(typeof result?.sha256 === 'string' ? { sha256: result.sha256 } : {})
+        });
+      }
+    }
+    const fingerprints = result?.changedSha256 && typeof result.changedSha256 === 'object'
+      ? result.changedSha256 as Record<string, unknown>
+      : {};
+    if (Array.isArray(result?.changedPaths)) {
+      for (const changed of result.changedPaths) {
+        if (typeof changed !== 'string' || changed.length === 0) continue;
+        writeEvents.push({
+          index,
+          path: changed,
+          ...(typeof fingerprints[changed] === 'string' ? { sha256: String(fingerprints[changed]) } : {})
+        });
+      }
+    }
+  });
+  const removedPaths = new Set(
+    results
+      .filter(item => item.tool === 'fs.remove' && item.status === 'completed')
+      .flatMap(item => {
+        const result = item.result as { path?: unknown } | null;
+        const removed = typeof result?.path === 'string'
+          ? result.path
+          : (item.args as { path?: unknown } | undefined)?.path;
+        return typeof removed === 'string' ? [removed] : [];
+      })
+  );
+  const pathsMatch = (left: string, right: string): boolean =>
+    left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
+  const eventsForPath = (path: string): WriteEvent[] =>
+    writeEvents.filter(event => pathsMatch(event.path, path));
+  // 检查之后是否真的有内容变化：同路径、同 sha256 的重写不算变更（幂等重发），
+  // 读不到指纹时按变更处理，宁可要求补证也不放过旧绿灯。
+  const hasRealWriteAfter = (index: number, scope: 'code' | 'all'): boolean => {
+    const byPath = new Map<string, WriteEvent[]>();
+    for (const event of writeEvents) {
+      if (event.index <= index) continue;
+      if (scope === 'code' && !isCodePath(event.path)) continue;
+      const list = byPath.get(event.path) ?? [];
+      list.push(event);
+      byPath.set(event.path, list);
+    }
+    for (const [path, later] of byPath) {
+      const before = writeEvents
+        .filter(event => event.index <= index && pathsMatch(event.path, path))
+        .sort((a, b) => a.index - b.index)
+        .at(-1);
+      const last = later.sort((a, b) => a.index - b.index).at(-1);
+      if (!last) continue;
+      if (before?.sha256 && last.sha256 && before.sha256 === last.sha256) continue;
+      return true;
+    }
+    return false;
+  };
+  const staleOf = (entry: CommandEntry, label: string, scope: 'code' | 'all'): CommandCheck => {
+    if (entry.index < 0) return entry.check;
+    if (!hasRealWriteAfter(entry.index, scope)) return entry.check;
+    return {
+      ...entry.check,
+      status: 'skipped',
+      stale: true,
+      detail: `证据已过期：${label}命令跑在最后一次${scope === 'code' ? '源码' : ''}修改之前`
+    };
+  };
+  const diagnosticsStale = (entry: DiagnosticsEntry): DiagnosticsCheck => {
+    if (entry.index < 0) return entry.check;
+    if (!hasRealWriteAfter(entry.index, 'code')) return entry.check;
+    return {
+      ...entry.check,
+      status: 'skipped',
+      stale: true,
+      detail: '证据已过期：诊断跑在最后一次源码修改之前'
+    };
+  };
+
   const checks: VerificationChecks = {
-    compile: lastCommand(results, 'compile'),
-    run: runCheck(results, changedPaths),
-    tests: lastCommand(results, 'tests'),
-    diagnostics: diagnosticsCheck(results),
+    compile: staleOf(lastCommandEntry(results, 'compile'), '编译', 'code'),
+    run: staleOf(runCheck(results, changedPaths), '运行', 'all'),
+    tests: staleOf(lastCommandEntry(results, 'tests'), '测试', 'code'),
+    diagnostics: diagnosticsStale(diagnosticsCheck(results)),
     changedFiles: []
   };
   checks.changedFiles = changedPaths;
 
   const wroteAnything = completedWrites.length > 0 || externalChanged.length > 0;
-  const changesCode = changedPaths.some(path => /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rs)$/i.test(path));
+  const changesCode = changedPaths.some(isCodePath);
 
-  // 非代码改动（txt/md/html/json 这类）没有编译/测试可跑。写完再回读同一路径，
-  // 就是「改动效果看得见」的证据；否则改一行文本也会被判未验证、反复开修复轮
-  // （2026-11-27 真机：改一个 note.txt 跑了 5 轮）。
-  // `fs.stat` 对小文本文件同样返回 sha256：它已经读过文件内容才能算出指纹，
-  // 与 `fs.readFile` 的指纹是同一种证据。2026-12-03 真机里模型正是用
-  // `fs.stat` 拿到 sha256/lines，却仍被判「没有任何成功验证」，于是同一缺口
-  // 连开三轮；这里按实际读了什么判定，而不是按工具名字判定。
-  // 代码改动不适用：回读源码不等于它能编译或运行。
-  const writeIndexByPath = new Map<string, number>();
-  results.forEach((item, index) => {
-    if (!WRITE_TOOLS.has(item.tool) || item.status !== 'completed') return;
-    const written = (item.result as { path?: unknown } | null)?.path;
-    if (typeof written === 'string') writeIndexByPath.set(written, index);
-  });
-  const readbackPassed = !changesCode && results.some((item, index) => {
-    if (item.status !== 'completed') return false;
-    if (item.tool !== 'fs.readFile' && item.tool !== 'fs.stat') return false;
-    const read = item.result as { path?: unknown; content?: unknown; sha256?: unknown } | null;
-    const readPath = typeof read?.path === 'string' ? read.path : undefined;
-    const writeIndex = readPath ? writeIndexByPath.get(readPath) : undefined;
-    if (writeIndex === undefined || index <= writeIndex) return false;
-    return (typeof read?.content === 'string' && read.content.length > 0)
-      || typeof read?.sha256 === 'string';
-  });
+  // 非代码改动（txt/md/html/json 这类）没有编译/测试可跑。每个目标路径都要在
+  // 最后一次写入之后被真正读过，才算「改动效果看得见」：
+  // - 只回读另一个文件不能替这个文件作证（FV-02 反例）；
+  // - 写后又被改掉时，旧回读过期；
+  // - 写入与回读都带 sha256 时，内容指纹必须一致。
+  // `fs.stat` 对一个刚写入的小文件同样返回 sha256：它已经读过内容，和
+  // `fs.readFile` 是同一种证据（2026-12-03 真机）。代码改动不适用：回读源码
+  // 不等于它能编译或运行。
+  const readbackPassed = !changesCode && changedPaths.length > 0 && changedPaths
+    .filter(path => ![...removedPaths].some(removed => pathsMatch(path, removed)))
+    .every(path => {
+      const writes = eventsForPath(path);
+      const lastWrite = writes.sort((a, b) => a.index - b.index).at(-1);
+      if (!lastWrite) return false;
+      const reads = results
+        .map((item, index) => ({ item, index }))
+        .filter(({ item, index }) => {
+          if (index <= lastWrite.index || item.status !== 'completed') return false;
+          if (item.tool !== 'fs.readFile' && item.tool !== 'fs.stat') return false;
+          const read = item.result as { path?: unknown } | null;
+          return typeof read?.path === 'string' && pathsMatch(read.path, path);
+        });
+      const lastRead = reads.at(-1);
+      if (!lastRead) return false;
+      const read = lastRead.item.result as { content?: unknown; sha256?: unknown } | null;
+      if (typeof read?.content !== 'string' && typeof read?.sha256 !== 'string') return false;
+      if (lastWrite.sha256 && typeof read?.sha256 === 'string' && read.sha256 !== lastWrite.sha256) {
+        return false;
+      }
+      return true;
+    });
 
   const anyCheckPassed =
     checks.compile.status === 'passed' ||
@@ -459,6 +603,14 @@ export function verifyExecution(
   }
   if (recoveredWrites.length > 0) {
     reasons.push(`${String(recoveredWrites.length)} 个写操作失败后已由相同调用成功重试`);
+  }
+  const staleLabels: string[] = [];
+  if (checks.compile.stale) staleLabels.push('编译');
+  if (checks.run.stale) staleLabels.push('运行');
+  if (checks.tests.stale) staleLabels.push('测试');
+  if (checks.diagnostics.stale) staleLabels.push('诊断');
+  if (staleLabels.length > 0) {
+    reasons.push(`${staleLabels.join('、')}证据发生在最后一次相关修改之前，已过期：需要重新验证`);
   }
   if (externalChanged.length > 0 && !anyCheckPassed) {
     reasons.push(
@@ -505,9 +657,13 @@ export function verifyExecution(
     );
   }
 
-  // 代码改动必须通过计划要求（或实际执行过）的检查；非代码改动仍按
-  // 「至少一项检查」的旧口径。
-  const fullyVerified = failedWrites.length === 0 && (!wroteAnything || (changesCode ? allChecksPassed : anyCheckPassed));
+  // 代码改动必须通过计划要求（或实际执行过）的检查；非代码改动默认按
+  // 「至少一项检查」的旧口径。但用户明确要求了某一类检查时（例如「页面要能交互」），
+  // 非代码交付也不能只靠回读糊弄过去（FV-02 V04）。
+  const plannedHasKind = planned !== null && planned.size > 0;
+  const fullyVerified = failedWrites.length === 0 && (
+    !wroteAnything || ((changesCode || plannedHasKind) ? allChecksPassed : anyCheckPassed)
+  );
   return {
     verified: failedWrites.length === 0 && (!wroteAnything || anyCheckPassed),
     fullyVerified,
@@ -541,12 +697,22 @@ export interface ExecutionCompletionAssessment {
  * 3. 非写失败：本轮已有写入/检查交付证据 => 辅助失败，不阻塞；
  * 4. 其余失败（典型是只读任务的读取失败）=> 阻塞，交回用户而不是无限重试。
  */
+export interface CompletionRequirements {
+  /**
+   * 用户明确要求的辅助产物工具（如「截一张图」→ screen.capture）。
+   * 这些工具失败时不能按「已有交付、辅助失败可忽略」放行：用户要的就是它。
+   */
+  requiredTools?: ReadonlySet<string>;
+}
+
 export function assessExecutionCompletion(
   results: readonly StepResult[],
-  verification: CompletionVerificationInput | null | undefined
+  verification: CompletionVerificationInput | null | undefined,
+  requirements: CompletionRequirements = {}
 ): ExecutionCompletionAssessment {
   const recovered = recoveredFailureSteps(results);
   const acceptedDelivery = hasAcceptedDelivery(results, verification);
+  const requiredTools = requirements.requiredTools ?? new Set<string>();
   const blockingFailures: StepResult[] = [];
   const recoveredFailures: StepResult[] = [];
   const auxiliaryFailures: StepResult[] = [];
@@ -556,7 +722,7 @@ export function assessExecutionCompletion(
       recoveredFailures.push(step);
       continue;
     }
-    if (WRITE_TOOLS.has(step.tool)) {
+    if (WRITE_TOOLS.has(step.tool) || requiredTools.has(step.tool)) {
       blockingFailures.push(step);
       continue;
     }

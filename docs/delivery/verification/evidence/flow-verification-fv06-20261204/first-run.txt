@@ -1,0 +1,55 @@
+
+> thinkfusion-ai@0.3.0 build:agent
+> tsc -p tsconfig.agent.json
+
+OK   renderer-ready — cli:qoder
+OK   source-is-fixed-qoder — {"mode":"cloud","lead":"cli:qoder","cli":["cli:qoder"]}
+scenario v01-readonly task 2a630c27-7b8b-44b8-b348-d7195ed62968 -> completed acceptance=passed
+OK   v01-completed — completed
+OK   v01-no-write — [[]]
+OK   v01-file-unchanged
+scenario v02-text task 2366c11e-cabc-484c-8924-a6be75fa5cfd -> completed acceptance=passed
+OK   v02-completed — completed
+OK   v02-content-exact — "fv06-text-ok"
+OK   v02-acceptance-passed — "passed"
+OK   v02-readback-recorded — 2
+scenario v03-code task 987fb90f-69f6-4d7a-865f-196b6f6038bc -> completed acceptance=needs_evidence
+OK   v03-task-completed-or-pending — completed
+OK   v03-code-changed — exports.greet = () => "hello-fv06";
+OK   v03-tests-passed — {"status":"passed","exitCode":0,"command":"npm test; echo \"EXIT_CODE=$?\"","output":"> fv06-code@1.0.0 test"}
+FAIL v03-acceptance-passed — "needs_evidence"
+scenario v10-stale task 4a554662-7b5b-4ba8-bfb3-1cbead5b428c -> report_pending acceptance=failed
+FAIL v10-tests-stale — {"tests":{"status":"failed","exitCode":1,"command":"cd /private/tmp/fv06/stale && npm test; echo \"===EXIT=$?===\"","output":"> fv06-stale@1.0.0 test","detail":"命令真实退出码 1（外壳 echo 返回 0，不能当通过）"},"reasons":["本轮没有写操作，无需验证","测试失败（cd /private/tmp/fv06/stale && npm test; echo \"===EXIT=$?===\"，退出码 1）"]}
+OK   v10-not-auto-passed — "failed"
+scenario v06-fail task 9ea1d77b-9b75-4dbc-9b93-b4d289cf51e4 -> completed acceptance=passed
+FAIL v06-not-auto-passed — completed / "passed"
+FAIL v06-test-condition-failed — {"id":"check:tests","label":"测试","status":"passed","evidenceRefs":["report:8319ae2e-54ab-4fa6-b18d-9a7fd678ef30"]}
+FAIL v09-accept-button-visible — not found
+OK   v09-completed-after-accept — completed
+FAIL v09-risk-accepted — "passed"
+FAIL v09-failure-retained — []
+FAIL v09-user-bound — null
+scenario v08-readonly task 8a974b1b-ac60-4999-9924-fe82b0bb2e44 -> completed acceptance=passed
+OK   v08-no-file — absent
+FAIL v08-rejected-recorded — []
+OK   v12-cancelled — cancelled
+OK   v12-no-late-write — absent
+OK   v12-no-tool-after-cancel — []
+scenario v04-html task 7d5ab4c8-07a3-4308-8e1d-6a5b0b62e493 -> failed acceptance=needs_evidence
+OK   v04-file-exists — /tmp/fv06/html/hello.html
+scenario v11-shot task 41fb57d2-febd-49bc-8d27-092a140c17fa -> completed acceptance=passed
+OK   v11-shot-file — /tmp/fv06/shot/shot.png
+FAIL v11-capture-required-visible — {"capture":0,"verdict":"passed"}
+OK   v14-no-fake-thinking — completed task shows live thinking?
+FAIL v14-acceptance-visible
+FAIL v14-deliverable-visible — note.txt
+FAIL v14-reload-keeps-conclusion
+FAIL v14-reload-keeps-deliverable — note.txt
+FAIL v15-note-removed — 未执行：任务状态 completed
+
+> thinkfusion-ai@0.3.0 build:agent
+> tsc -p tsconfig.agent.json
+
+OK   v13-task-survives-restart — completed
+OK   v13-acceptance-survives-restart — {"before":"needs_evidence","after":"needs_evidence"}
+证据：/Users/yalla/data/localLab/thinkfusion-ai-fv-closure/docs/delivery/verification/evidence/flow-verification-fv06-20261204/result.json

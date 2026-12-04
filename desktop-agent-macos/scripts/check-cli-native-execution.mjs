@@ -517,3 +517,42 @@ test('源端步骤在界面里有可读的名字，不是 agent.exec', () => {
   assert.equal(target('agent.exec', { tool: 'Write', file_path: 'hello.js' }), 'Write · hello.js');
   assert.equal(target('agent.exec', { cli: 'qoder', permission: 'danger-full-access' }), 'qoder 进程');
 });
+
+// FV-02 要求「检查证据必须晚于最后一次相关修改」。进程级汇总里的 diff 是整轮
+// 跑完才算出来的：它若排在同轮工具之后，一条再干净的运行证据也会被判过期，
+// 于是每轮都「不算验证」、任务空转。反过来，真的「跑完又改文件」必须照样判过期，
+// 不然这条规则就被绕过去了。
+test('同轮的运行证据不会被整轮汇总判成过期', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture());
+  assert.equal(steps[0].stepId.startsWith('cli-run-'), true, '进程汇总排在最前，避免被当成「跑完之后又写」');
+  const outcome = verifyExecution(steps, { plannedKinds: ['run'] });
+  assert.equal(outcome.checks.run.status, 'passed');
+  assert.equal(outcome.checks.run.stale, undefined, '运行证据不能是过期状态');
+});
+
+test('跑完之后又写文件，运行证据仍然判过期', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture({
+    toolCalls: [
+      {
+        id: 'call-bash',
+        name: 'Bash',
+        input: { command: 'node hello.js; echo "exit=$?"' },
+        output: 'hello everybody\nexit=0\n',
+        isError: false,
+        startedAt: 1,
+        endedAt: 2
+      },
+      {
+        id: 'call-write-after',
+        name: 'Edit',
+        input: { file_path: 'hello.js', old_string: 'a', new_string: 'b' },
+        output: 'edited',
+        isError: false,
+        startedAt: 3,
+        endedAt: 4
+      }
+    ]
+  }));
+  const outcome = verifyExecution(steps, { plannedKinds: ['run'] });
+  assert.notEqual(outcome.checks.run.status, 'passed', '跑完之后又改了代码，不能拿旧运行当通过');
+});

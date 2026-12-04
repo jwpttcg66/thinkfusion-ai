@@ -1,0 +1,31 @@
+
+> thinkfusion-ai@0.3.0 build:agent
+> tsc -p tsconfig.agent.json
+
+默认数据目录启动：/Users/yalla/Library/Application Support/thinkfusion-ai
+OK   renderer-ready — http://localhost:5173/
+OK   source-is-fixed-qoder — {"mode":"cloud","lead":"cli:qoder","cli":["cli:qoder"]}
+pass task 1273ea08-d0b6-4910-9ab1-7667efa40e61
+OK   pass-task-completed — completed
+OK   pass-acceptance-passed — "passed"
+FAIL pass-summary-matches-verdict — 执行完成
+OK   pass-event-carries-acceptance — "passed"
+OK   pass-ui-shows-acceptance — 已完成 | 最近一次周期判定：COMPLETE · 按完成收尾｜执行与验证均已完成（无目标契约，按交付证据判定） | 已完成 | 验收结论：验收通过 | 已完成
+fail task 5484595e-7a2b-40ca-a0a9-8ad97212e0da
+FAIL fail-task-did-not-auto-pass — 任务在用户接受风险之前就 completed（summary=执行完成）
+FAIL fail-acceptance-not-passed — "passed"
+FAIL fail-test-condition-failed — {"id":"check:tests","label":"测试","status":"passed","evidenceRefs":["report:9b1e128c-2cb3-4858-8142-967225740ae1"]}
+FAIL accept-button-visible — not found
+OK   user-accept-completes — completed
+FAIL acceptance-risk-accepted — "passed"
+OK   accept-summary-not-passed — 执行完成
+FAIL accept-event-carries-risk-acceptance — "passed"
+FAIL risk-record-is-user-bound — null
+FAIL accept-keeps-failed-evidence — []
+FAIL fail-ui-shows-risk — 已完成 | 最近一次周期判定：COMPLETE · 按完成收尾｜执行与验证均已完成（无目标契约，按交付证据判定） | 已完成 | 验收结论：验收通过 | 已完成
+OK   old-task-viewable — 制作一个网页，输出我是天才 姜文平
+OK   old-task-acceptance-unknown — 已完成 | 最近一次周期判定：COMPLETE · 按完成收尾｜执行与验证均已完成（无目标契约，按交付证据判定） | 已完成 | 网页已完成并在浏览器中打开了。 | 验收结论：历史任务，验收状态未知 | 已完成
+OK   disk-persisted-pass — {"status":"completed","acceptance":"passed"}
+FAIL disk-persisted-risk — {"status":"completed","acceptance":"passed","riskAcceptance":null}
+OK   disk-legacy-untouched — {"status":"completed","acceptance":null}
+证据：/tmp/fv01-evidence/result.json

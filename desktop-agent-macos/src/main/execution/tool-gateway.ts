@@ -33,6 +33,13 @@ export interface ToolGatewayOptions {
   maxCalls?: number;
   /** 应用侧拒绝也要进入活动流，不能只回给模型。 */
   emit?: (event: AgentEvent) => void;
+  /**
+   * 暂停/取消后禁止新派发（FV-05）。
+   *
+   * 模型可能在被叫停后仍返回一个已经生成的工具调用；此时若直接执行，
+   * 取消结果就会被迟到副作用改写。返回 true 时这次调用只登记拒绝，不落盘。
+   */
+  isStopped?: () => boolean;
 }
 
 function sha256(buffer: Buffer | string): string {
@@ -291,6 +298,16 @@ export class ToolGateway {
         {},
         `工具调用超过本轮上限（${String(maxCalls)}），未执行`,
         'TOOL_BUDGET_EXCEEDED'
+      );
+    }
+    // 暂停/取消先禁止新派发：在途模型迟到的工具调用只能登记为拒绝，
+    // 不能继续落盘，否则取消结果会被之后的副作用覆盖。
+    if (this.options.isStopped?.()) {
+      return reject(
+        input.nativeName,
+        {},
+        '任务已暂停或取消，这次工具调用没有执行',
+        'TASK_STOPPED'
       );
     }
     if (!canonical) {

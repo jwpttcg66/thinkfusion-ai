@@ -761,6 +761,9 @@ export function TaskConversation(props: {
                 结论 · {timeText(entry.at)}
                 {deliverables.length > 0 ? ` · 目标物 ${String(deliverables.length)} 项` : ''}
               </span>
+              <p className="chat-note-text">
+                验收结论：{entry.acceptanceText ?? '没有记录验收结论'}
+              </p>
               {entry.text && <div className="session-conclusion-body"><MarkdownBody text={entry.text} /></div>}
               {detail ? (
                 <details className="chat-note-detail">

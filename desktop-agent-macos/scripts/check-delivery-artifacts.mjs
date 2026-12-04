@@ -130,3 +130,42 @@ test('blocked 任务也必须给出最终结论与目标物栏，不能把规则
   assert.equal(conclusion.facts.includes('独立评审：通过'), false);
   assert.equal(conclusion.tone, 'warn');
 });
+
+test('多轮里被删除的目标物：保留删除事实，不再算当前交付', () => {
+  const multi = [
+    {
+      type: 'report.ready', at: 1000, taskId: 't-del', roundId: 'r1',
+      report: {
+        status: 'completed',
+        verification: {
+          verified: true, fullyVerified: true, reasons: [], changedFiles: 2,
+          changedPaths: ['src/a.ts', 'tmp/old.log'],
+          checks: {
+            compile: { status: 'passed' }, run: { status: 'passed' },
+            tests: { status: 'passed' }, diagnostics: { status: 'passed', errors: 0, warnings: 0 }
+          }
+        },
+        results: [
+          { tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: '/tmp/p/src/a.ts', sha256: 'h' } },
+          { tool: 'fs.writeFile', status: 'completed', args: { path: 'tmp/old.log' }, result: { path: '/tmp/p/tmp/old.log', sha256: 'g' } }
+        ]
+      }
+    },
+    {
+      type: 'report.ready', at: 2000, taskId: 't-del', roundId: 'r2',
+      report: {
+        status: 'completed',
+        verification: { verified: true, fullyVerified: true, reasons: [], changedFiles: 1, changedPaths: ['tmp/old.log'] },
+        results: [
+          { tool: 'fs.remove', status: 'completed', args: { path: 'tmp/old.log' }, result: { path: '/tmp/p/tmp/old.log' } }
+        ]
+      }
+    }
+  ];
+  const entries = buildTaskConversation(multi, { prompt: '清理旧日志', summary: '清理完成', status: 'completed' });
+  const conclusion = entries.find(entry => entry.kind === 'conclusion');
+  assert.ok(conclusion);
+  assert.ok(conclusion.deliverables.some(path => /src\/a\.ts/.test(path)), '未被删除的交付必须保留');
+  assert.equal(conclusion.deliverables.some(path => /old\.log/.test(path)), false, '删除的文件不能继续冒充当前交付');
+  assert.ok(conclusion.facts.some(fact => /删除 1 个文件/.test(fact)));
+});

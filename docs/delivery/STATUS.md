@@ -39,7 +39,54 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 FV-00 架构书、ADR、实施任务书和验收矩阵已编写并完成文档核对；
 类型检查与 1119 项回归通过，默认窗口仅只读核对已有任务，不代表 FV 新功能真机验收。
 见 [文档核对记录](verification/reports/flow-verification-design-20261204/README.md)。
-FV-01～FV-07：**PLANNED，未在本任务实施**。复用现有执行环，区分验收通过与接受风险，
+
+FV-01 统一结论语义：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机，2026-12-04）**。
+`src/shared/acceptance.ts` 由执行报告、目标符合度与本轮评审事实计算验收结论，
+把「执行结束」「验收通过」「用户接受风险」分开：`completed` 不再反推通过；完全权限只给执行权，
+`riskAcceptance` 只认用户针对当前证据版本登记、覆盖全部缺口的记录；新一轮清空旧结论；
+老任务没有验收数据时显示「历史任务，验收状态未知」，不批量回填。
+新增 `check-acceptance`（含 `AgentStore` 落盘回读与旧记录兼容）并接入 `verify`。
+真机四个场景通过：正常写任务验收 `passed`、确定失败任务停在 `report_pending` 且
+`check:tests=failed`、用户接受后 `risk_accepted` 且失败条件保留、老任务只读显示未知。
+真机同时发现并修复 `printf` 回显退出码把失败测试记成 `passed` 的漏洞（`a2dedfb`；
+`echo` 的同漏洞上一轮已修）。typecheck 与 1135 项回归通过。
+报告：[FV-01 真机验收](verification/reports/flow-verification-fv01-20261204/README.md)。
+
+已知缺口（移交 FV-02，不在 FV-01 修）：回显后再重定向或多占位符时仍可能按外壳 0 判通过；
+「无写操作」时 `verification.verified` 可能与失败的检查项并存（验收条件层已据此判
+`failed`，但字段语义待条件级证据统一）。
+
+FV-02 条件级证据与版本有效性：**IMPLEMENTED / TESTED**。
+`src/agent/verification.ts` 记录每次真实写入的顺序与内容指纹（含 shell/CLI 外部写入），
+检查跑在之后源码修改之前就标 `stale`，`stale` 不再算通过；非代码交付要求每个目标路径在
+最后一次写入后被回读且 sha256 与写入版本一致；用户明确要求运行/交互时只有回读不算完整验证；
+验收新增 `stale` 条件（待补证，不是通过）。多轮目标物保留并集，删除/移走撤销旧路径并留下删除事实。
+新增 `check-verify` / `check-acceptance` / `check-repair-loop` / `check-delivery-artifacts` 反例。
+
+FV-03 统一决策、有进展修复与有界停止：**IMPLEMENTED / TESTED**。
+`reportGaps()` 把失败检查、过期证据、失败执行、失败步骤与错误码收成可跨轮比较的未满足条件；
+条件严格减少＝真实进展，可在预算内续修；条件集合与验证结论都没变时，重写文件/换输出不再续轮。
+`orchestrator` 把上一轮与本轮的 gaps 交给同一个修复闸门。
+
+FV-04 主会话、结论与流程观察一致：**IMPLEMENTED / TESTED**。
+`flow-observation` 直接复用 `buildConclusion`，返回 conclusion/acceptance/gaps/stopReason/deliverables；
+流程观察面板新增「交付结论」并共用同一份目标物（删除不冒充当前交付）。模型调用结束后 live 清空，
+验证阶段不再显示「思考中」。补终态、删除、乱序与无假思考回归。
+
+FV-05 暂停、取消和恢复的证据一致性：**IMPLEMENTED / TESTED**。
+`ToolGateway` 增加 `isStopped` 门禁：任务暂停/取消后迟到的工具调用只登记 `TASK_STOPPED` 拒绝，
+不派发执行器、不落盘；`native-task-runner` 接本轮 `signal.aborted`。补旧引擎恢复拒绝、
+恢复失败不改原权限、迟到写不执行等回归。
+
+FV-06 固定单源定向真机收口：**IMPLEMENTED / TESTED / VERIFIED（固定 `cli:qoder` 真机，2026-12-04）**。
+默认数据目录、任务树最终代码 `0ab1fb1`、单模型、完全权限跑 V01～V15；矩阵全部场景有明确结论。
+真机同时修复 5 组会把失败误判通过的退出码遮蔽写法，以及“运行 npm test”误判 run、
+“不要修改测试”吃掉测试要求、截图工具只认 `screen.capture` 等缺陷。
+V04 使用 Node VM 的 DOM 模拟执行点击，不是真实浏览器；FV-07 需用户授权来源后另做。
+报告：[FV-06 真机收口](verification/reports/flow-verification-fv06-20261204/README.md)。
+FV-07 按授权扩展来源覆盖：**PLANNED**，需用户明确授权具体来源后才能执行，不在本轮自动选源。
+
+FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
 补足证据有效性、修复进展、UI 和恢复矩阵；不启动 ≥2h 终验，不自动换源。
 见 [架构书](../architecture/FLOW-VERIFICATION-CLOSURE.md)、
 [实施任务书](plans/active/FLOW-VERIFICATION-CLOSURE.md)、

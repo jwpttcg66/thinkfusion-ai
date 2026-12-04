@@ -20,6 +20,7 @@ import type {
 } from './conversation';
 import { buildConclusion, buildTaskConversation, protocolDerivation, protocolSummary } from './task-conversation';
 import { projectTaskView } from './task-view';
+import type { AcceptanceConclusion } from './acceptance';
 
 export type CollaborationScene = 'general' | 'knowledge' | 'engineering';
 
@@ -62,6 +63,10 @@ export interface ConclusionView {
   executionResults?: string[];
   /** 目标物路径（改动文件 / 工程产物）；老投影没有。 */
   deliverables?: string[];
+  /** FV-01：验收结论；老任务没有＝未知。 */
+  acceptance?: AcceptanceConclusion;
+  /** 与 acceptance 同源的一句话。 */
+  acceptanceText?: string;
   uncertainties: string[];
   openItems: string[];
   tone: 'info' | 'ok' | 'warn' | 'error' | 'muted';
@@ -676,6 +681,8 @@ export function projectEngineeringCollaborationResult(input: {
           : deliverables.length > 0
             ? { deliverables: deliverables.map(item => item.path ?? item.label).filter(Boolean) as string[] }
             : {}),
+        ...(conclusionRaw.acceptance ? { acceptance: conclusionRaw.acceptance } : {}),
+        acceptanceText: conclusionRaw.acceptanceText,
         uncertainties: verifications.some(item => !item.fullyVerified)
           ? ['存在未完成或未通过的验证项']
           : [],

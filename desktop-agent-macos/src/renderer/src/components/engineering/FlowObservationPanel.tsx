@@ -9,6 +9,7 @@ import { EventInspector } from '../EventInspector';
 const criterionText: Record<string, string> = { MET:'已满足', PARTIAL:'部分满足', UNMET:'未满足', UNVERIFIED:'未验证', WAIVED:'已豁免' };
 const checkText: Record<string, string> = { passed:'通过', failed:'失败', skipped:'已跳过' };
 const checkName: Record<string, string> = { compile:'编译／语法', run:'运行', tests:'测试', diagnostics:'诊断' };
+const gapText: Record<string, string> = { failed:'失败', unverified:'未验证', stale:'证据过期' };
 const time = (at: number) => new Date(at).toLocaleTimeString();
 
 /** 不改变主会话布局和订阅，只有用户主动打开时挂载。 */
@@ -51,6 +52,18 @@ export function FlowObservationPanel(props: {
 
         {view.warnings.length > 0 && <section className="flow-warnings" aria-label="记录待核对"><h3>记录待核对 · {view.warnings.length}</h3><p>这些是记录完整性提示，不代表后台仍在运行。</p><ul>{view.warnings.map((warning,index) => <li key={`${warning.event.eventId}:${index}`}>{warning.text} {inspect(warning.event)}</li>)}</ul></section>}
 
+        <section aria-label="交付结论"><h3>交付结论</h3>
+          {view.conclusion ? <>
+            <p>{view.conclusion.acceptanceText ?? '没有记录验收结论'}</p>
+            {view.stopReason && <p className="muted">停止／收口原因：{view.stopReason}</p>}
+            {view.gaps.length > 0
+              ? <><h4>未满足条件 · {view.gaps.length}</h4><ul className="flow-gaps">{view.gaps.map(gap => <li key={gap.id}><b>{gap.label}</b> · {gapText[gap.status] ?? gap.status}</li>)}</ul></>
+              : <p className="muted">没有记录到未满足条件。</p>}
+            {view.conclusion.facts.length > 0 && <ul className="flow-facts">{view.conclusion.facts.map((fact, index) => <li key={`${String(index)}:${fact}`}>{fact}</li>)}</ul>}
+            <p className="muted">与主会话、结果面板共用同一份结论投影；这里不重新评估。</p>
+          </> : <p>任务尚未结算，不生成结论；已记录的验证证据见下方。</p>}
+        </section>
+
         <section aria-label="阶段记录"><h3>阶段记录</h3><p className="muted">仅列真实记录。未记录的阶段不代表已完成或已跳过。</p>
           {view.stages.length ? <ol className="flow-stage-list">{view.stages.map(stage => <li key={stage.event.eventId} data-stage-state={stage.event.phase}><div><b>{stage.label}</b><span>{stage.state}</span><time>{time(stage.event.occurredAt)}</time>{inspect(stage.event)}</div>{stage.reason && <p>{stage.reason}</p>}{stage.roundNumber !== undefined && <small>第 {stage.roundNumber} 轮</small>}</li>)}</ol> : <p>尚未记录阶段事件；旧任务不补造阶段。</p>}
         </section>
@@ -68,7 +81,7 @@ export function FlowObservationPanel(props: {
 
         <section aria-label="循环决策"><h3>最近循环决策</h3>{view.decision ? <><p>{view.decision.value.decisionType} · {view.decision.value.reason}</p><p>{view.decision.value.requiresUser ? '需要用户处理' : '无需用户介入'} · {time(view.decision.event.occurredAt)}</p>{props.task.currentRoundId && view.decision.event.roundId !== props.task.currentRoundId && <p className="muted">这是历史轮次决策，不作为当前轮下一步。</p>}{inspect(view.decision.event, '查看决策与输入证据')}</> : <p>尚未记录循环决策。</p>}</section>
 
-        <section aria-label="交付文件"><h3>交付文件</h3>{view.files.length ? <ul>{view.files.map(file => <li key={file.path}><code>{file.path}</code> {inspect(file.event, '来源报告')}</li>)}</ul> : <p>没有记录到交付文件。</p>}</section>
+        <section aria-label="交付文件"><h3>当前目标物 · {view.deliverables.length}</h3>{view.deliverables.length ? <ul>{view.deliverables.map(path => { const source = view.files.find(file => file.path === path); return <li key={path}><code>{path}</code>{source ? <> {inspect(source.event, '来源报告')}</> : null}</li>; })}</ul> : <p>没有记录到交付文件。</p>}</section>
 
         <details className="flow-raw-events" onToggle={event => setRawOpen(event.currentTarget.open)}><summary>全部原始事件 · {view.counts.events}</summary>{rawOpen && <ol>{view.events.map(event => <li key={event.eventId}><time>{time(event.occurredAt)}</time> {event.actor.label} · {inspect(event, String(event.payload.type))}</li>)}</ol>}</details>
       </div>

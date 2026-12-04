@@ -344,13 +344,13 @@ test('渲染层与 IPC：入口、preload、IPC 三层都接上', () => {
   assert.ok(app.includes('换手段再来一轮'), '界面上没有这条出口，等于仍然无处可点');
   assert.ok(app.includes('window.agentAPI.continueWithUserInstruction'), '按钮没接 IPC');
   // 完全权限档里 GDC 照样可能停在 report_pending，那一档恰恰是无人值守跑的那一档：
-  // 旧代码把整行动作按权限档藏掉，新出口不能跟着一起被藏。
+  // 旧代码把整行动作按权限档藏掉；FV-01 起完全权限也要能明确接受缺口，不能再藏。
   const rowStart = app.indexOf('verify-pending-actions');
   const row = app.slice(rowStart, rowStart + 2600);
-  const gatingIdx = row.indexOf("permissionPreset !== 'danger-full-access'");
   const continueIdx = row.indexOf('void continueRound()');
   assert.ok(row.includes('换手段再来一轮'), '动作行里没有这颗按钮');
-  assert.ok(gatingIdx >= 0 && continueIdx > gatingIdx, '「换手段再来一轮」被完全权限档的隐藏条件挡掉了');
+  assert.ok(continueIdx > 0, '「换手段再来一轮」的按钮没接处理函数');
+  assert.ok(!row.includes("permissionPreset !== 'danger-full-access'"), '验证收口动作被完全权限档藏掉了');
   assert.ok(app.includes('async function continueRound()'), '按钮要有对应的事件处理，不能是个死标签');
   // 动作行按「停在哪」出，不再写死 report_pending：关掉无人值守后的落点也要有出口。
   assert.ok(app.includes('continueExitText(activeTask.status)'), '动作行的措辞没走唯一出处');
