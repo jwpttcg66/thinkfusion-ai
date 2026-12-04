@@ -4,10 +4,14 @@
  * Run with: npm run test:verify
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { verifyExecution, hasGenuineDelivery, blockingReasons } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
 import { maskedExitCode, planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
+import { changedPathsBetween, removedPathsBetween, snapshotWorkspace } from '../out-test/agent/tools/workspace-snapshot.js';
 
 const report = (verification) => ({ verification });
 const checks = (over = {}) => ({
@@ -756,4 +760,41 @@ test('测试接进管道但没有可见退出码：不信任外壳 0；纯重定
     step('shell.run', 'completed', { exitCode: 0 }, { command: 'npm test | tee /tmp/log' })
   ]);
   assert.equal(piped.checks.tests.status, 'failed');
+});
+
+test('非 git 工作区也能算出改动路径：源端 CLI 的交付不能因为没 .git 就丢', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-snapshot-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'keep.txt'), 'keep');
+    const before = snapshotWorkspace(dir);
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'new');
+    fs.writeFileSync(path.join(dir, 'keep.txt'), 'keep changed');
+    const after = snapshotWorkspace(dir);
+    const changed = changedPathsBetween(before, after, dir);
+    assert.ok(changed.includes('new.txt'), JSON.stringify(changed));
+    assert.ok(changed.includes('keep.txt'), JSON.stringify(changed));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('非 git 工作区删除文件：removedPathsBetween 能识别，验证不要求回读已删除文件', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-snapshot-del-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'keep.txt'), 'keep');
+    fs.writeFileSync(path.join(dir, 'old.txt'), 'old');
+    const before = snapshotWorkspace(dir);
+    fs.rmSync(path.join(dir, 'old.txt'));
+    const after = snapshotWorkspace(dir);
+    assert.deepEqual(removedPathsBetween(before, after), ['old.txt']);
+    const outcome = verifyExecution([
+      step('fs.writeFile', 'completed', { path: 'keep.txt', sha256: 'k' }, { path: 'keep.txt', content: 'keep' }),
+      step('shell.run', 'completed', { exitCode: 0, changedPaths: ['keep.txt', 'old.txt'], removedPaths: ['old.txt'] }, { command: 'rm old.txt' }),
+      step('fs.readFile', 'completed', { path: 'keep.txt', content: 'keep', sha256: 'k' }, { path: 'keep.txt' })
+    ]);
+    assert.equal(outcome.verified, true, outcome.reasons.join('；'));
+    assert.equal(outcome.checks.changedFiles.includes('old.txt'), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

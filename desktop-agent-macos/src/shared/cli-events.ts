@@ -60,6 +60,8 @@ export interface CliNativeEvidence {
   cwd: string;
   /** 运行前后工作区差集；由应用快照计算，不抄 CLI 自报。 */
   changedPaths: string[];
+  /** 运行前后被删除的路径；没有这个字段时结论只能按 fs.remove 判删除。 */
+  removedPaths?: string[];
   /**
    * 改动路径的内容指纹：进程退出后由应用自己读盘算出，不是 CLI 自报。
    *

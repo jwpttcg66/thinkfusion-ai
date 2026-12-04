@@ -1,0 +1,45 @@
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 317 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/checkpoint/commit.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/checkpoint/pause.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/recovery/task-recovery.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts, dynamic import will not move module into another chunk.
+
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/agent-manager.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/orchestrator.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/execution/native-task-runner.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/orchestrator.ts, dynamic import will not move module into another chunk.
+
+out/main/chunks/native-provider-session-DJoSGl0t.js      2.29 kB
+out/main/chunks/docx-Dv_FRnB1.js                        12.83 kB
+out/main/index.js                                    2,049.24 kB
+out/main/chunks/typescript-LbYuHs6G.js               9,962.13 kB
+✓ built in 5.38s
+
+build the electron main process successfully
+
+-----
+
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/preload/detached.js       0.29 kB
+out/preload/detachedSave.js   0.37 kB
+out/preload/terminal.js       0.84 kB
+out/preload/index.js         18.06 kB
+✓ built in 23ms
+
+build the electron preload files successfully
+
+-----
+
+dev server running for the electron renderer process at:
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+
+start electron app...
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/ad5fff87-48de-4e14-a13f-b3d464ad4ec1
+(electron) 'safeStorage.isEncryptionAvailable' is deprecated and will be removed. Please use 'safeStorage.isAsyncEncryptionAvailable' instead.
+(electron) 'safeStorage.decryptString' is deprecated and will be removed. Please use 'safeStorage.decryptStringAsync' instead.

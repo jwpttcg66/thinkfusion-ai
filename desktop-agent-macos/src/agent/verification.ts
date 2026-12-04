@@ -475,13 +475,21 @@ export function verifyExecution(
   });
   const removedPaths = new Set(
     results
-      .filter(item => item.tool === 'fs.remove' && item.status === 'completed')
+      .filter(item => item.status === 'completed')
       .flatMap(item => {
-        const result = item.result as { path?: unknown } | null;
-        const removed = typeof result?.path === 'string'
-          ? result.path
-          : (item.args as { path?: unknown } | undefined)?.path;
-        return typeof removed === 'string' ? [removed] : [];
+        const result = item.result as { path?: unknown; removedPaths?: unknown } | null;
+        const removed = item.tool === 'fs.remove'
+          ? (typeof result?.path === 'string'
+            ? result.path
+            : (item.args as { path?: unknown } | undefined)?.path)
+          : null;
+        const batch = Array.isArray(result?.removedPaths)
+          ? result.removedPaths.filter((value): value is string => typeof value === 'string')
+          : [];
+        return [
+          ...(typeof removed === 'string' ? [removed] : []),
+          ...batch
+        ];
       })
   );
   const pathsMatch = (left: string, right: string): boolean =>

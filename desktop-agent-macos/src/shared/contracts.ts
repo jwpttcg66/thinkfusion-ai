@@ -2788,6 +2788,7 @@ export type AgentEvent = AgentEventBase &
         roundId?: string;
         attemptId: string;
         paths: string[];
+        removedPaths?: string[];
       }
     | {
         type: 'cli.evidence';
@@ -2799,6 +2800,7 @@ export type AgentEvent = AgentEventBase &
         timedOut: boolean;
         cancelled: boolean;
         changedPaths: string[];
+        removedPaths?: string[];
         stdoutTail: string;
         stderrTail: string;
       }

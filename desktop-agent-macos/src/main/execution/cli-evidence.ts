@@ -144,6 +144,9 @@ export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
       timedOut: evidence.timedOut,
       cancelled: evidence.cancelled,
       changedPaths: evidence.changedPaths,
+      ...(evidence.removedPaths && evidence.removedPaths.length > 0
+        ? { removedPaths: evidence.removedPaths }
+        : {}),
       ...(evidence.changedSha256 && Object.keys(evidence.changedSha256).length > 0
         ? { changedSha256: evidence.changedSha256 }
         : {}),

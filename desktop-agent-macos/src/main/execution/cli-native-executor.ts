@@ -28,7 +28,7 @@ import type { CliNativeEvidence, CliPermissionPreset, CliToolCallCapture } from 
 import { classifyCliError } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
 import { redactSecrets } from '../../shared/redact';
-import { changedPathsBetween, fingerprintChanged, snapshotWorkspace } from '../../agent/tools/workspace-snapshot';
+import { changedPathsBetween, fingerprintChanged, removedPathsBetween, snapshotWorkspace } from '../../agent/tools/workspace-snapshot';
 import { resolveNativeCapability } from '../cli-capabilities';
 import { configDirArgs, prepareCliSessionConfig } from './cli-session-isolation';
 
@@ -551,6 +551,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
       activeRoots.delete(rootKey);
       const after = snapshotWorkspace(input.rootDir);
       const changedPaths = changedPathsBetween(before, after, input.rootDir);
+      const removedPaths = removedPathsBetween(before, after);
       // 进程退出后应用自己读一遍改动文件：这是「交付物到底在盘上是什么」的
       // 唯一一手事实。纯文档 / 数据交付没有可跑的检查，这份指纹就是回读证据。
       const changedSha256 = changedPaths.length > 0
@@ -566,7 +567,8 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
           taskId: input.taskId,
           ...(input.roundId ? { roundId: input.roundId } : {}),
           attemptId,
-          paths: changedPaths
+          paths: changedPaths,
+          removedPaths
         });
       }
       emit({
@@ -580,6 +582,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         timedOut,
         cancelled,
         changedPaths,
+        removedPaths,
         stdoutTail,
         stderrTail
       });
@@ -609,6 +612,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         ...(sessionId ? { sessionId } : {}),
         cwd: input.rootDir,
         changedPaths,
+        removedPaths,
         ...(Object.keys(changedSha256).length > 0 ? { changedSha256 } : {}),
         toolCalls: [...toolCalls.values()],
         usage: { modelCalls: null, toolCalls: toolCalls.size, tokens: usageTokens },

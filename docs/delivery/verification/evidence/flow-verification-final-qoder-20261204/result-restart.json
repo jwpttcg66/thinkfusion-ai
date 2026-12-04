@@ -1,0 +1,25 @@
+{
+  "checkedAt": "2026-12-04T07:08:33.524Z",
+  "tasks": {
+    "04e087ca-f488-4e8c-a90a-682e6212dabc": {
+      "status": "completed",
+      "acceptance": "passed",
+      "title": "运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过，再运行 npm test 确认。不要…"
+    },
+    "4c71e480-2596-433a-80b9-06841b1a847a": {
+      "status": "completed",
+      "acceptance": "passed",
+      "title": "先用 fs.writeFile 新建 keep.txt（内容 keep）和 old.txt（内容 old）。然后直接运行…"
+    },
+    "a109171e-a39b-46c9-a0b4-03528d369c3e": {
+      "status": "completed",
+      "acceptance": "passed",
+      "title": "在项目根目录创建 tf-cli-parent-check.txt，内容为一行 parent-ok。完成后结束。"
+    },
+    "54ab58a4-dced-453e-a7fe-c5106074ab1c": {
+      "status": "completed",
+      "acceptance": "passed",
+      "title": "先用 fs.writeFile 新建 keep.txt（内容 keep）和 old.txt（内容 old）。然后直接运行…"
+    }
+  }
+}

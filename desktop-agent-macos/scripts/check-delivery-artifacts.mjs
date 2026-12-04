@@ -169,3 +169,35 @@ test('多轮里被删除的目标物：保留删除事实，不再算当前交�
   assert.equal(conclusion.deliverables.some(path => /old\.log/.test(path)), false, '删除的文件不能继续冒充当前交付');
   assert.ok(conclusion.facts.some(fact => /删除 1 个文件/.test(fact)));
 });
+
+// FV 最终矩阵：CLI 源端执行用 rm 删除旧文件，结论不能继续把它算当前交付。
+test('CLI 进程级 removedPaths：旧文件移出目标物，删除事实进结论', () => {
+  const events = [
+    {
+      type: 'report.ready', at: 1000, taskId: 't-cli-del', roundId: 'r1',
+      report: {
+        status: 'completed',
+        verification: { verified: true, fullyVerified: true, reasons: [], changedFiles: 2, changedPaths: ['keep.txt', 'old.txt'] },
+        results: [
+          { tool: 'agent.exec', status: 'completed', args: { cli: 'qoder' }, result: { changedPaths: ['keep.txt', 'old.txt'] } }
+        ]
+      }
+    },
+    {
+      type: 'report.ready', at: 2000, taskId: 't-cli-del', roundId: 'r2',
+      report: {
+        status: 'completed',
+        verification: { verified: true, fullyVerified: true, reasons: [], changedFiles: 1, changedPaths: ['old.txt'] },
+        results: [
+          { tool: 'agent.exec', status: 'completed', args: { cli: 'qoder' }, result: { changedPaths: ['old.txt'], removedPaths: ['old.txt'] } }
+        ]
+      }
+    }
+  ];
+  const entries = buildTaskConversation(events, { prompt: '删除 old.txt', summary: '删除完成', status: 'completed' });
+  const conclusion = entries.find(entry => entry.kind === 'conclusion');
+  assert.ok(conclusion);
+  assert.ok(conclusion.deliverables.includes('keep.txt'), '未删除的文件必须保留');
+  assert.equal(conclusion.deliverables.includes('old.txt'), false, 'CLI 删除的文件不能继续冒充当前交付');
+  assert.ok(conclusion.facts.some(fact => /删除 1 个文件/.test(fact)));
+});
