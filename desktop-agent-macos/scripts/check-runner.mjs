@@ -27,29 +27,58 @@ import { executionModeForSelection, normalizeExecutionConfig } from '../out-test
 
 const RUNNER_SRC = join(dirname(fileURLToPath(import.meta.url)), '../src/main/conversation-runner.ts');
 
-test('显式勾选来源会把不可能调用它的执行档切过去', () => {
+test('勾选来源只给建议，不得改写用户选定的执行档', () => {
+  // 建议函数保留：界面问「要调用它最低得切到哪档」时用，不参与保存与读取。
   assert.equal(executionModeForSelection('local', { selectedCliAgents: ['cli:qoder'] }), 'cloud');
   assert.equal(executionModeForSelection('local', { selectedCloudModels: ['user:model'] }), 'cloud');
   assert.equal(executionModeForSelection('web', { selectedCloudModels: ['user:model'] }), 'hybrid');
   assert.equal(executionModeForSelection('web', { selectedCliAgents: ['cli:qoder'] }), 'web');
   assert.equal(executionModeForSelection('hybrid', { selectedCliAgents: ['cli:qoder'] }), 'hybrid');
   assert.equal(executionModeForSelection('local', { selectedCliAgents: [], selectedCloudModels: [] }), 'local');
+
+  // 归一化只认档位本身：勾了 CLI / 云端模型也不能把 local 改走，
+  // 否则用户点「本地主导」会被静默改回「云端主导」，看起来切不动。
   assert.equal(
     normalizeExecutionConfig({ executionMode: 'local', selectedCliAgents: ['cli:qoder'] }).executionMode,
-    'cloud'
+    'local'
   );
   assert.equal(
     normalizeExecutionConfig({ executionMode: 'local', selectedCloudModels: ['user:model'] }).executionMode,
-    'cloud'
+    'local'
   );
+  // 不再凭空把唯一勾选的 CLI 钉成主导人：档位没变，它也不会被调用。
   assert.equal(
     normalizeExecutionConfig({ executionMode: 'local', selectedCliAgents: ['cli:qoder'] }).leadAgentId,
+    undefined
+  );
+  // 用户自己点名的主导人照旧保留。
+  assert.equal(
+    normalizeExecutionConfig({ executionMode: 'local', leadAgentId: 'cli:qoder' }).leadAgentId,
     'cli:qoder'
   );
   assert.equal(
     normalizeExecutionConfig({ executionMode: 'local', selectedCloudModels: [], selectedCliAgents: [] }).executionMode,
     'local'
   );
+});
+
+test('四档在任何勾选组合下都能原样切回', () => {
+  const picks = [
+    {},
+    { selectedCliAgents: ['cli:qoder'] },
+    { selectedCloudModels: ['openai:gpt-x'] },
+    { selectedCliAgents: ['cli:qoder'], selectedCloudModels: ['openai:gpt-x'] },
+    { selectedCliAgents: [], selectedCloudModels: [] }
+  ];
+  for (const mode of ['web', 'local', 'cloud', 'hybrid']) {
+    for (const pick of picks) {
+      assert.equal(
+        normalizeExecutionConfig({ executionMode: mode, ...pick }).executionMode,
+        mode,
+        `${mode} + ${JSON.stringify(pick)} 不能被改成别的档`
+      );
+    }
+  }
 });
 
 function fakeStore() {
