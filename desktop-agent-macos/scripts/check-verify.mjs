@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifyExecution, hasGenuineDelivery } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
-import { planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
+import { maskedExitCode, planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
 
 const report = (verification) => ({ verification });
 const checks = (over = {}) => ({
@@ -112,6 +112,9 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
     requestedEvidenceKinds('编译并运行程序，再跑单元测试').sort(),
     ['compile', 'run', 'tests']
   );
+  assert.deepEqual(requestedEvidenceKinds('运行 npm test，把退出码报告给我'), ['tests']);
+  assert.deepEqual(requestedEvidenceKinds('运行程序确认它启动，再跑一遍测试').sort(), ['run', 'tests']);
+  assert.deepEqual(requestedEvidenceKinds('跑测试并运行 npm test'), ['tests']);
   assert.deepEqual(requestedEvidenceKinds('只改文本，不用测试'), []);
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'value.js' }),
@@ -620,4 +623,29 @@ test('HTML 要求交互行为：只有回读不等于行为验证', () => {
   assert.equal(outcome.verified, true, '文件存在且可读仍是真事实');
   assert.equal(outcome.fullyVerified, false, '但用户要的交互行为没有跑过');
   assert.equal(verificationIsComplete(outcome), false);
+});
+
+// FV-06 真机暴露：把测试输出与退出码都重定向进文件时，外壳 0 不能当通过。
+test('退出码回显被重定向进文件：读不到真实值就按失败，不拿外壳 0 判通过', () => {
+  assert.equal(
+    maskedExitCode('npm test > /tmp/log 2>&1; echo "npm-test-exit-code=$?" > /tmp/exit', '', ''),
+    null
+  );
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.js' }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: '' }, {
+      command: 'npm test > /tmp/log 2>&1; echo "npm-test-exit-code=$?" > /tmp/exit'
+    })
+  ]);
+  assert.equal(outcome.checks.tests.status, 'failed');
+  assert.match(outcome.checks.tests.detail ?? '', /没有读到真实值/);
+});
+
+test('退出码回显没有标签且写进文件：同样不能按外壳 0 通过', () => {
+  assert.equal(maskedExitCode('npm test > /tmp/log 2>&1; echo $? > /tmp/exit', '', ''), null);
+});
+
+test('正常的 echo 回显仍读回真实退出码', () => {
+  assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', ''), 1);
+  assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=0', ''), 0);
 });

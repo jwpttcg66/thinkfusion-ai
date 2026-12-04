@@ -55,7 +55,9 @@ function escapeRegExp(value: string): string {
 }
 
 function echoExitLabel(command: string): string | null {
-  const echo = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))\s*$/);
+  // 末尾可能把回显写进文件：`echo "npm-test-exit-code=$?" > /tmp/x.exit`。
+  // 这种写法外壳退出码仍是 echo 的 0，但真实值不在 stdout 里，必须按「读不到」处理。
+  const echo = command.match(/(?:;|&&)\s*echo\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s*>>?\s*\S+)?\s*$/);
   if (echo) {
     const text = echo[2] ?? echo[3] ?? '';
     if (!text.includes('$?')) return null;
@@ -65,7 +67,7 @@ function echoExitLabel(command: string): string | null {
   // 真实结果只留在输出里。真机 FV-01 就踩到过——测试明明失败，末尾加一句 printf
   // 回显退出码，`checks.tests` 就被读成 passed。这里按同一口径读回被回显的值。
   const printf = command.match(
-    /(?:;|&&)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?\s*$/
+    /(?:;|&&)\s*printf\s+(?:(['"])(.*?)\1|([^\s;]+))(?:\s+(?:(['"])(.*?)\4|([^\s;]+)))?(?:\s*>>?\s*\S+)?\s*$/
   );
   if (!printf) return null;
   const format = printf[2] ?? printf[3] ?? '';
@@ -77,6 +79,16 @@ function echoExitLabel(command: string): string | null {
   if (placeholders.length !== 1) return null;
   const label = format.slice(0, format.indexOf(placeholders[0])).replace(/\\[ntr]/g, ' ').trim();
   return label || null;
+}
+
+/**
+ * 命令末尾是否用 echo/printf 回显了 `$?`（含把回显写进文件）。
+ *
+ * 和 `echoExitLabel` 分开：这里只回答「外壳退出码是否被遮蔽」。一旦遮蔽，
+ * 就不能拿外壳的 0 当通过；读不到真实值就按未验证处理。
+ */
+function hasTrailingExitEcho(command: string): boolean {
+  return /(?:;|&&)\s*(?:echo|printf)\b[^;|&\n]*\$\?[^;|&\n]*(?:\s*>>?\s*\S+)?\s*$/.test(command);
 }
 
 /**
@@ -92,8 +104,11 @@ export function maskedExitCode(
   stderr: unknown
 ): number | null | undefined {
   if (!command) return undefined;
+  if (!hasTrailingExitEcho(command)) return undefined;
   const label = echoExitLabel(command);
-  if (!label) return undefined;
+  // 回显了 `$?` 但看不出标签，或值被重定向进文件：真实结果不在 stdout/stderr，
+  // 不能退回外壳的 0。
+  if (!label) return null;
   const text = `${textOf(stdout)}\n${textOf(stderr)}`;
   const matches = [...text.matchAll(new RegExp(`${escapeRegExp(label)}\\s*(-?\\d+)`, 'g'))];
   const last = matches[matches.length - 1];
@@ -182,6 +197,13 @@ const PROMPT_TEST_NEGATED = /(不用|无需|不要|跳过|不跑|别跑)[^，。
 const PROMPT_COMPILE = /(编译|\btypecheck\b|\bcompile\b|\bbuild\b|\btsc\b|\bjavac\b|\bmvn\s+(?:package|install)\b|\bgo\s+build\b)/i;
 const PROMPT_RUN = /(运行|跑起来|启动程序|\brun\s+(?:the\s+)?(?:program|app|it)\b)/i;
 const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\bgo\s+vet\b|\btsc\s+--noEmit\b)/i;
+/**
+ * 「运行 npm test / 跑测试」里的动词不是「运行程序」。
+ *
+ * 之前 PROMPT_RUN 直接匹配「运行」，于是「运行 npm test」同时被记成 run 与 tests；
+ * 真实任务里只跑了测试、没有单独运行程序，完成检查就永远缺 run，验收被判待补证。
+ */
+const TEST_PHRASE = /(?:运行|执行|跑|再跑|重跑|re-?run)\s*(?:一下|一次|一遍)?\s*(?:npm\s+(?:run\s+)?test|pnpm\s+test|yarn\s+test|pytest|go\s+test|node\s+--test|测试)/gi;
 
 /**
  * 用户原话里明确要求的检查类别。
@@ -193,7 +215,8 @@ export function requestedEvidenceKinds(text: string): EvidenceKind[] {
   const kinds: EvidenceKind[] = [];
   if (PROMPT_TEST.test(text) && !PROMPT_TEST_NEGATED.test(text)) kinds.push('tests');
   if (PROMPT_COMPILE.test(text)) kinds.push('compile');
-  if (PROMPT_RUN.test(text)) kinds.push('run');
+  // 先去掉「运行 npm test」「跑一遍测试」这类测试短语，剩下的「运行」才是程序运行。
+  if (PROMPT_RUN.test(text.replace(TEST_PHRASE, ' '))) kinds.push('run');
   if (PROMPT_DIAGNOSTICS.test(text)) kinds.push('diagnostics');
   return kinds;
 }
