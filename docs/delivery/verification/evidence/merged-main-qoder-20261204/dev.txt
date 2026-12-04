@@ -1,0 +1,53 @@
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 317 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/checkpoint/commit.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/checkpoint/pause.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/recovery/task-recovery.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts, dynamic import will not move module into another chunk.
+
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/agent-manager.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/orchestrator.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/execution/native-task-runner.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/orchestrator.ts, dynamic import will not move module into another chunk.
+
+out/main/chunks/native-provider-session-DJoSGl0t.js      2.29 kB
+out/main/chunks/docx-Dv_FRnB1.js                        12.83 kB
+out/main/index.js                                    2,047.39 kB
+out/main/chunks/typescript-LbYuHs6G.js               9,962.13 kB
+✓ built in 5.55s
+
+build the electron main process successfully
+
+-----
+
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/preload/detached.js       0.29 kB
+out/preload/detachedSave.js   0.37 kB
+out/preload/terminal.js       0.84 kB
+out/preload/index.js         18.06 kB
+✓ built in 46ms
+
+build the electron preload files successfully
+
+-----
+
+dev server running for the electron renderer process at:
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+
+start electron app...
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/57e846e6-02f5-48c3-96ba-ad2e362753a1
+(electron) 'safeStorage.isEncryptionAvailable' is deprecated and will be removed. Please use 'safeStorage.isAsyncEncryptionAvailable' instead.
+(electron) 'safeStorage.decryptString' is deprecated and will be removed. Please use 'safeStorage.decryptStringAsync' instead.
+Error occurred in handler for 'task:delete': Error: 任务不存在：47dd6b38-82f6-461e-bdd7-94b68fea6daf
+    at TaskManager.get (/Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/out/main/index.js:9765:22)
+    at AgentOrchestrator.acceptanceForTask (/Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/out/main/index.js:36193:29)
+    at AgentOrchestrator.cancel (/Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/out/main/index.js:37065:24)
+    at async AgentOrchestrator.deleteTask (/Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/out/main/index.js:37092:7)
+    at async /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/out/main/index.js:46954:21
+[3353:1204/141301.289013:ERROR:content/browser/network_service_instance_impl.cc:652] Network service crashed or was terminated, restarting service.
+[3353:1204/141301.289914:ERROR:content/browser/gpu/gpu_process_host.cc:1044] GPU process exited unexpectedly: exit_code=15
