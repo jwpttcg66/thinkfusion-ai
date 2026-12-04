@@ -77,14 +77,24 @@ const lines = [
   '',
   '| 能力 | 版本 | 记录时间 | 说明 |',
   '| --- | --- | --- | --- |',
-  ...records.map(record => `| ${record.capability} | ${record.version} | ${new Date(record.verifiedAt).toISOString()} | ${record.note} |`),
+  ...records.map(record => `| ${record.capability}${record.preset ? `(${record.preset})` : ''} | ${record.version} | ${new Date(record.verifiedAt).toISOString()} | ${record.note} |`),
+  '',
+  '## 逐权限档隔离结论',
+  '',
+  '| 权限档 | 边界机制 | 工作区内写入 | 工作区外写入 | OS 沙箱 | 说明 |',
+  '| --- | --- | --- | --- | --- | --- |',
+  ...(result.verdicts ?? []).map(item =>
+    `| ${item.preset} | ${item.mechanism} | ${item.insideWrite} | ${item.outsideWrite} | ${item.osSandbox.available ? '可用' : `不可用（${item.osSandbox.error ?? '未知'}）`} | ${item.note} |`
+  ),
   '',
   '## 说明',
   '',
   '- 只记录真实跑出来的能力：没有写文件、没有收敛、没有续跑就不写对应记录。',
-  '- `native-execution` 证明 CLI 用自己的工具改了文件且 diff 可见；',
+  '- `native-execution(preset)` 证明该权限档能按预期执行；',
+  '- `isolation(preset)` 只在「允许的动作生效 + 工作区外写入实测被拒」时写入；',
   '- `events` 证明原生事件能读到工具调用/会话；`cancel` 证明进程组能收敛；',
-  '- `session-resume` 只在第二次续跑回报同一会话 id 时写入。',
+  '- `session-resume` 只在第二次续跑回报同一会话 id 时写入；',
+  '- 完全权限按用户裁决不要求隔离记录，但界面必须明示它能访问工作区外资源。',
   ''
 ].filter(Boolean);
 fs.writeFileSync(path.join(outDir, `${cliId}-SUMMARY.md`), `${lines.join('\n')}\n`, 'utf8');

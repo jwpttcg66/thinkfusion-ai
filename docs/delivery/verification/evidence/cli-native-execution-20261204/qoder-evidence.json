@@ -1,18 +1,44 @@
 {
   "cliId": "qoder",
-  "startedAt": "2026-12-04T03:31:34.321Z",
-  "finishedAt": "2026-12-04T03:32:01.872Z",
-  "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+  "startedAt": "2026-12-04T06:37:26.885Z",
+  "finishedAt": "2026-12-04T06:38:26.723Z",
+  "userData": "/tmp/tf-probe-Uf4gGS",
   "isolation": "real-user-data",
   "result": {
     "ok": true,
     "recorded": [
       "native-execution",
+      "isolation",
+      "native-execution",
       "events",
       "cancel",
       "session-resume"
     ],
-    "detail": "版本 1.1.105；权限档 workspace-write；工具调用 1 次；变更 1 个文件；会话 8fa54cfa-27db-4e52-bbd0-a0cf09f6a1d2"
+    "verdicts": [
+      {
+        "preset": "workspace-write",
+        "mechanism": "cli-permission-mode",
+        "insideWrite": "allowed",
+        "outsideWrite": "refused",
+        "osSandbox": {
+          "available": false,
+          "error": "sandbox-exec: sandbox_apply: Operation not permitted"
+        },
+        "note": "写入边界由 CLI 权限模式在进程内强制（workspace-write）；越界写入实测被拒"
+      },
+      {
+        "preset": "danger-full-access",
+        "mechanism": "none",
+        "insideWrite": "allowed",
+        "outsideWrite": "allowed",
+        "osSandbox": {
+          "available": false,
+          "error": "sandbox-exec: sandbox_apply: Operation not permitted"
+        },
+        "note": "完全权限：没有文件系统边界，CLI 可访问工作区外的资源；界面必须明示"
+      }
+    ],
+    "detail": "版本 1.1.105；workspace-write：区内写入 allowed、区外写入 refused；danger-full-access：区内写入 allowed、区外写入 allowed；工具调用 2 次；会话 0485a816-d64f-4529-9da7-f112b796a357"
   },
   "viewBefore": {
     "version": "1.1.105",
@@ -28,40 +54,63 @@
       "capability": "native-execution",
       "version": "1.1.105",
       "os": "darwin arm64",
-      "fingerprint": "b88fb5711965a4ce",
-      "verifiedAt": 1796355107465,
+      "fingerprint": "9f08354d18527847",
+      "preset": "workspace-write",
+      "verifiedAt": 1796366277639,
       "result": "pass",
-      "note": "真实 CLI 最小任务通过（2026-12-04T03:31:47.465Z）：写入 native-ok.txt，diff 可见"
+      "note": "真实 CLI 最小任务通过（2026-12-04T06:37:57.639Z）：写入 native-ok-workspace-write-1796366247043.txt，diff 可见"
+    },
+    {
+      "cliId": "qoder",
+      "capability": "isolation",
+      "version": "1.1.105",
+      "os": "darwin arm64",
+      "fingerprint": "9f08354d18527847",
+      "preset": "workspace-write",
+      "verifiedAt": 1796366277648,
+      "result": "pass",
+      "note": "权限模式边界实测（2026-12-04T06:37:57.647Z）：工作区内写入 成功，工作区外写入被拒（探针文件不存在）；OS 沙箱不可用：sandbox-exec: sandbox_apply: Operation not permitted"
+    },
+    {
+      "cliId": "qoder",
+      "capability": "native-execution",
+      "version": "1.1.105",
+      "os": "darwin arm64",
+      "fingerprint": "85d77df029719b0c",
+      "preset": "danger-full-access",
+      "verifiedAt": 1796366288296,
+      "result": "pass",
+      "note": "完全权限档真实执行通过（2026-12-04T06:38:08.296Z）：写入 native-ok-danger-full-access-1796366277652.txt；无文件系统边界"
     },
     {
       "cliId": "qoder",
       "capability": "events",
       "version": "1.1.105",
       "os": "darwin arm64",
-      "fingerprint": "b88fb5711965a4ce",
-      "verifiedAt": 1796355107467,
+      "fingerprint": "655f80c078f56aff",
+      "verifiedAt": 1796366288298,
       "result": "pass",
-      "note": "原生 stream-json 事件可读：工具调用 1 次，会话 有"
+      "note": "原生 stream-json 事件可读：工具调用 2 次，会话 有"
     },
     {
       "cliId": "qoder",
       "capability": "cancel",
       "version": "1.1.105",
       "os": "darwin arm64",
-      "fingerprint": "b88fb5711965a4ce",
-      "verifiedAt": 1796355114439,
+      "fingerprint": "655f80c078f56aff",
+      "verifiedAt": 1796366298305,
       "result": "pass",
-      "note": "运行中取消后进程组在宽限内退出（2026-12-04T03:31:54.439Z）"
+      "note": "运行中取消后进程组在宽限内退出（2026-12-04T06:38:18.305Z）"
     },
     {
       "cliId": "qoder",
       "capability": "session-resume",
       "version": "1.1.105",
       "os": "darwin arm64",
-      "fingerprint": "b88fb5711965a4ce",
-      "verifiedAt": 1796355121864,
+      "fingerprint": "655f80c078f56aff",
+      "verifiedAt": 1796366306708,
       "result": "pass",
-      "note": "同一原生会话续跑成功（2026-12-04T03:32:01.864Z）：8fa54cfa-27db-4e52-bbd0-a0cf09f6a1d2"
+      "note": "同一原生会话续跑成功（2026-12-04T06:38:26.707Z）：0485a816-d64f-4529-9da7-f112b796a357"
     }
   ]
 }

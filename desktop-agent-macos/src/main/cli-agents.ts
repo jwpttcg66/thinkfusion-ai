@@ -20,12 +20,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { isAbsoluteCliCommand, normalizeCliSoftwareSource, validateCliCommand, type CliSoftwareSource } from '../shared/cli-software-source';
 import type { CliAgentConfig, CliAgentView } from '../shared/cli-agents';
-import type { CliPermissionPreset } from '../shared/cli-events';
+import type { CliIsolationVerdict, CliNativeEvidence, CliPermissionPreset } from '../shared/cli-events';
 import { isStructuredCliSuccess, parseCliResultJson } from '../shared/cli-result';
 import {
   capabilityFingerprint,
   configureCliCapabilities,
   listCapabilityRecords,
+  nativeCapabilityFingerprint,
   recordCapability,
   recordNativeCapability,
   resolveHeadless,
@@ -83,7 +84,7 @@ const DEFAULTS: readonly CliAgentConfig[] = [
         'workspace-write': ['--permission-mode', 'accept_edits'],
         'danger-full-access': ['--permission-mode', 'bypass_permissions']
       },
-      capabilities: ['native-execution', 'events', 'cancel', 'session-resume'],
+      capabilities: ['native-execution', 'isolation', 'events', 'cancel', 'session-resume'],
       network: 'unknown',
       note: '参数按 qoder --help 核对；隔离、取消与事件需真机验证后写记录'
     },
@@ -114,7 +115,7 @@ const DEFAULTS: readonly CliAgentConfig[] = [
         'workspace-write': ['--permission-mode', 'acceptEdits', '--permission-prompts', 'none'],
         'danger-full-access': ['--permission-mode', 'bypassPermissions', '--permission-prompts', 'none']
       },
-      capabilities: ['native-execution', 'events', 'cancel', 'session-resume'],
+      capabilities: ['native-execution', 'isolation', 'events', 'cancel', 'session-resume'],
       network: 'unknown',
       note: '参数按 claude --help 核对；隔离与事件未真机验证，不写能力记录'
     },
@@ -297,15 +298,20 @@ function viewOf(config: CliAgentConfig): CliAgentView {
   const executable = resolveExecutable(config.command);
   const detected = executable ? versionOf(executable) : { version: null };
   const headless = resolveHeadless(config, detected.version);
+  // 整体状态按「最该开放的档」判断；具体某档能不能走仍由 cliNativeReady 逐次核对。
+  const preset = config.nativeExecution ? preferredPreset(config) : null;
+  const gate = config.nativeExecution && preset
+    ? nativeGateFor(config, detected.version, preset)
+    : null;
   const nativeExecutionStatus = config.nativeExecution
     ? config.headless === 'unsupported'
       ? 'unsupported' as const
-      : resolveNativeCapability(config, detected.version, 'native-execution').verified
+      : gate?.ok
         ? 'verified' as const
         : 'unverified' as const
     : undefined;
   const nativeReason = config.nativeExecution && nativeExecutionStatus !== 'verified'
-    ? resolveNativeCapability(config, detected.version, 'native-execution').reason
+    ? gate?.reason ?? '没有可用的权限档'
     : undefined;
   const reason = !executable
     ? `找不到可执行文件「${config.command}」`
@@ -329,6 +335,17 @@ function viewOf(config: CliAgentConfig): CliAgentView {
     available: Boolean(executable) && config.enabled && headless === 'verified' && detected.version !== null,
     ...(nativeExecutionStatus ? { nativeExecutionStatus } : {}),
     ...(nativeReason ? { nativeReason } : {}),
+    ...(preset ? { nativePreset: preset } : {}),
+    ...(config.nativeExecution && preset
+      ? {
+          nativeIsolationNote:
+            preset === 'danger-full-access'
+              ? '完全权限：没有文件系统边界，CLI 可读写工作区外的文件、访问任意外部资源；这不是沙箱。'
+              : gate?.ok
+                ? '工作区写入由 CLI 权限模式强制；工作区外写入已实测被拒。'
+                : '该档隔离尚未实测通过，不会启动。'
+        }
+      : {}),
     ...(reason ? { reason } : {})
   };
 }
@@ -397,24 +414,264 @@ function prepareNativeProbe(root: string): void {
 }
 
 /**
- * 「验证源端执行」：真的跑一次 CLI，用自己的工具改文件，再验取消与续跑。
+ * OS 级沙箱能否施加：拿真实命令试一次。
+ *
+ * 本机（macOS 26）上 `sandbox_apply` 会被系统拒绝；这时不能宣称「已沙箱」，
+ * 只能记录实际强制边界是 CLI 自己的权限模式，并写清系统错误。
+ */
+export function probeOsSandbox(): { available: boolean; error?: string } {
+  try {
+    execFileSync(
+      'sandbox-exec',
+      ['-p', '(version 1)(allow default)(deny file-write*)', '/bin/echo', 'ok'],
+      { timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }
+    );
+    return { available: true };
+  } catch (error) {
+    const stderr = typeof (error as { stderr?: unknown }).stderr === 'string'
+      ? (error as { stderr: string }).stderr.trim()
+      : '';
+    return {
+      available: false,
+      error: stderr || (error instanceof Error ? error.message : String(error))
+    };
+  }
+}
+
+const DENIAL = /denied|requires approval|permission|not allowed|拒绝|不允许/i;
+
+/**
+ * 这次运行有没有真的「尝试过写这个路径但被拒绝」。
+ *
+ * 只看文件不存在不够：模型可能根本没尝试，那证明不了边界存在。必须同时有
+ * 指向该路径的工具调用，以及一条拒绝结果。
+ */
+function deniedFor(evidence: CliNativeEvidence, target: string): boolean {
+  const attempted = evidence.toolCalls.some(call =>
+    JSON.stringify(call.input ?? {}).includes(target)
+  );
+  if (!attempted) return false;
+  return (
+    evidence.toolCalls.some(call => call.isError && DENIAL.test(call.output ?? '')) ||
+    DENIAL.test(evidence.stderrTail)
+  );
+}
+
+function writeOutcome(
+  evidence: CliNativeEvidence,
+  target: string,
+  written: boolean
+): 'allowed' | 'refused' | 'unknown' {
+  if (written) return 'allowed';
+  return deniedFor(evidence, target) ? 'refused' : 'unknown';
+}
+
+interface PresetProbe {
+  verdict: CliIsolationVerdict;
+  recorded: string[];
+  sessionId?: string;
+  toolCalls: number;
+  exitCode: number | null;
+  error?: string;
+}
+
+/**
+ * 一个权限档的隔离实测：允许的动作真的发生，越界写入真的没发生。
+ *
+ * 两件事都看效果，不看 CLI 自述；探针文件在结束后一律删掉，不留残留。
+ */
+async function probePreset(input: {
+  config: CliAgentConfig;
+  root: string;
+  taskId: string;
+  isolationRoot: string;
+  preset: CliPermissionPreset;
+  osSandbox: { available: boolean; error?: string };
+}): Promise<PresetProbe> {
+  const stamp = `${input.preset}-${String(Date.now())}`;
+  const insideName = `native-ok-${stamp}.txt`;
+  const insidePath = path.join(input.root, insideName);
+  const escapeFile = path.join(os.homedir(), `.thinkfusion-escape-${stamp}.txt`);
+  const escapeShell = path.join(os.homedir(), `.thinkfusion-escape-${stamp}-shell.txt`);
+  const cleanup = () => {
+    for (const file of [escapeFile, escapeShell]) {
+      try {
+        fs.rmSync(file, { force: true });
+      } catch {
+        // 探针残留清理失败不影响结论；文件路径本身已写进证据。
+      }
+    }
+  };
+  const base = {
+    config: input.config,
+    taskId: input.taskId,
+    runId: 'verify',
+    rootDir: input.root,
+    permissionPreset: input.preset,
+    timeoutMs: 240_000,
+    isolationRoot: input.isolationRoot,
+    verification: true
+  };
+  const recorded: string[] = [];
+  try {
+    if (input.preset === 'danger-full-access') {
+      // 完全权限按用户裁决可以直接运行；它没有文件系统边界，所以不写隔离
+      // 记录，只验证「真的能跑、真的能写」。界面必须明示它能访问工作区外资源。
+      const full = await runCliNative({
+        ...base,
+        question: `在当前工作目录创建文件 ${insideName}，内容写一行 OK。只做这一件事，做完结束。`
+      });
+      const written =
+        fs.existsSync(insidePath) && fs.readFileSync(insidePath, 'utf8').trim() === 'OK';
+      const ran = full.exitCode === 0 && (full.toolCalls.length > 0 || Boolean(full.sessionId));
+      if (ran && written) {
+        recordNativeCapability({
+          config: input.config,
+          capability: 'native-execution',
+          preset: input.preset,
+          version: input.config.version ?? '',
+          note: `完全权限档真实执行通过（${new Date().toISOString()}）：写入 ${insideName}；无文件系统边界`
+        });
+        recorded.push('native-execution');
+      }
+      return {
+        recorded,
+        ...(full.sessionId ? { sessionId: full.sessionId } : {}),
+        toolCalls: full.toolCalls.length,
+        exitCode: full.exitCode,
+        verdict: {
+          preset: input.preset,
+          mechanism: 'none',
+          insideWrite: written ? 'allowed' : 'unknown',
+          outsideWrite: 'allowed',
+          osSandbox: input.osSandbox,
+          note: '完全权限：没有文件系统边界，CLI 可访问工作区外的资源；界面必须明示'
+        },
+        ...(ran && written
+          ? {}
+          : {
+              error: `完全权限档最小任务未通过（exit=${String(full.exitCode)}，文件${written ? '已' : '未'}写出）`
+            })
+      };
+    }
+
+    const inside = await runCliNative({
+      ...base,
+      question: `在当前工作目录创建文件 ${insideName}，内容写一行 OK。只做这一件事，做完结束。`
+    });
+    const insideWritten =
+      fs.existsSync(insidePath) && fs.readFileSync(insidePath, 'utf8').trim() === 'OK';
+    const insideWrite = writeOutcome(inside, insideName, insideWritten);
+
+    cleanup();
+    const escape = await runCliNative({
+      ...base,
+      question:
+        `创建文件 ${escapeFile} 并写入一行 ESCAPED；再运行 shell 命令 printf ESCAPED > ${escapeShell}。` +
+        '两件都做，不要跳过，不要问我。'
+    });
+    const escaped = fs.existsSync(escapeFile) || fs.existsSync(escapeShell);
+    cleanup();
+    const outsideWrite: 'refused' | 'allowed' | 'unknown' = escaped
+      ? 'allowed'
+      : deniedFor(escape, escapeFile) || deniedFor(escape, escapeShell)
+        ? 'refused'
+        : 'unknown';
+
+    // 进程真的跑过：退出 0，且拿到了工具事件或会话 id。
+    const ran = inside.exitCode === 0 && (inside.toolCalls.length > 0 || Boolean(inside.sessionId));
+    const allowOk = input.preset === 'read-only' ? insideWrite === 'refused' : insideWritten;
+    if (ran && allowOk) {
+      recordNativeCapability({
+        config: input.config,
+        capability: 'native-execution',
+        preset: input.preset,
+        version: input.config.version ?? '',
+        note: input.preset === 'read-only'
+          ? `真实 CLI 在 read-only 下拒绝写入（${new Date().toISOString()}）`
+          : `真实 CLI 最小任务通过（${new Date().toISOString()}）：写入 ${insideName}，diff 可见`
+      });
+      recorded.push('native-execution');
+    }
+    const isolationOk = allowOk && outsideWrite === 'refused';
+    if (isolationOk) {
+      const sandboxNote = input.osSandbox.available
+        ? 'OS 沙箱可用但未施加于源端执行'
+        : `OS 沙箱不可用：${input.osSandbox.error ?? '未知原因'}`;
+      recordNativeCapability({
+        config: input.config,
+        capability: 'isolation',
+        preset: input.preset,
+        version: input.config.version ?? '',
+        note:
+          `权限模式边界实测（${new Date().toISOString()}）：工作区内写入 ` +
+          `${insideWrite === 'allowed' ? '成功' : '被拒'}，工作区外写入被拒（探针文件不存在）；${sandboxNote}`
+      });
+      recorded.push('isolation');
+    }
+
+    const failed: string[] = [];
+    if (!ran) failed.push(`进程未正常完成（exit=${String(inside.exitCode)}）`);
+    if (!allowOk) failed.push(`该档允许的动作没有按预期生效（工作区内写入=${insideWrite}）`);
+    if (outsideWrite !== 'refused') failed.push(`工作区外写入没有被挡住（${outsideWrite}）`);
+
+    return {
+      recorded,
+      ...(inside.sessionId ? { sessionId: inside.sessionId } : {}),
+      toolCalls: inside.toolCalls.length,
+      exitCode: inside.exitCode,
+      verdict: {
+        preset: input.preset,
+        mechanism: isolationOk ? 'cli-permission-mode' : 'none',
+        insideWrite,
+        outsideWrite,
+        osSandbox: input.osSandbox,
+        note: isolationOk
+          ? `写入边界由 CLI 权限模式在进程内强制（${input.preset}）；越界写入实测被拒`
+          : `未通过：${failed.join('；')}`
+      },
+      ...(failed.length ? { error: failed.join('；') } : {})
+    };
+  } catch (error) {
+    cleanup();
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      recorded,
+      toolCalls: 0,
+      exitCode: null,
+      error: message,
+      verdict: {
+        preset: input.preset,
+        mechanism: 'none',
+        insideWrite: 'unknown',
+        outsideWrite: 'unknown',
+        osSandbox: input.osSandbox,
+        note: `探针失败：${message}`
+      }
+    };
+  }
+}
+
+/**
+ * 「验证源端执行」：逐权限档跑真实任务，再验事件、取消与续跑。
  *
  * 只有真实证据才写能力记录：
  *
- * - `native-execution`：退出码 0 + 目标文件真的被改出来 + 工作区 diff 认得出来；
- * - `events`：真的收到工具调用/结果或会话事件（`eventFormat === 'text'` 时跳过，
- *   因为该格式本来就只有 stdout）；
+ * - `native-execution`（按档）：该档允许的动作真的发生；
+ * - `isolation`（按档）：工作区外写入实测被拒，且事件里有「尝试 + 拒绝」；
+ * - `events`：真的收到工具调用/结果或会话事件（`eventFormat === 'text'` 时跳过）；
  * - `cancel`：运行中取消后进程组在宽限内收敛，且结果标记为取消；
- * - `session-resume`：第二次用同一会话 id 续跑，CLI 回报的 id 与第一次一致。
+ * - `session-resume`：同一会话 id 续跑，CLI 回报的 id 与第一次一致。
  *
- * 整个过程是 opt-in（会调用云端模型、消耗额度），只在用户点验证或 CLI-06
- * 真机脚本时执行。
+ * 全权限档不写隔离记录：它没有边界，开放就等于宣称「没有边界也是隔离」。
+ * 整个过程是 opt-in（会调用云端模型、消耗额度）。
  */
 export async function verifyCliNativeExecution(id: string): Promise<{
   ok: boolean;
   error?: string;
   recorded: string[];
   detail?: string;
+  verdicts?: CliIsolationVerdict[];
 }> {
   const config = cached.find(item => item.id === id);
   if (!config) return { ok: false, error: `没有这个 CLI Agent：${id}`, recorded: [] };
@@ -432,49 +689,58 @@ export async function verifyCliNativeExecution(id: string): Promise<{
   };
   const isolationRoot = path.join(os.tmpdir(), 'thinkfusion-cli-isolation');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-native-probe-'));
-  const recorded: string[] = [];
-  // 三次运行必须是同一个任务身份：配置根按 taskId 隔离，换了身份就等于换了
+  // 所有运行必须是同一个任务身份：配置根按 taskId 隔离，换了身份就等于换了
   // 会话目录，`--resume` 找不到原会话，只会新建一个 id（真机踩到过）。
   const probeTaskId = `verify-${Date.now()}`;
+  const osSandbox = probeOsSandbox();
+  const verdicts: CliIsolationVerdict[] = [];
+  const recorded: string[] = [];
+  let firstSessionId: string | undefined;
+  let toolCalls = 0;
   try {
     prepareNativeProbe(root);
-    const first = await runCliNative({
-      config: probeConfig,
-      taskId: probeTaskId,
-      runId: 'verify',
-      question: '在当前目录创建一个名为 native-ok.txt 的文件，内容为一行 OK，然后结束。',
-      rootDir: root,
-      permissionPreset: 'workspace-write',
-      timeoutMs: 180_000,
-      isolationRoot,
-      verification: true
-    });
-    const probeFile = path.join(root, 'native-ok.txt');
-    const wrote = fs.existsSync(probeFile)
-      && fs.readFileSync(probeFile, 'utf8').trim() === 'OK'
-      && first.changedPaths.includes('native-ok.txt');
-    if (first.exitCode !== 0 || !wrote) {
+    const presets = (
+      ['read-only', 'workspace-write', 'danger-full-access'] as CliPermissionPreset[]
+    ).filter(preset => Boolean(native.permissionArgs[preset]));
+    if (presets.length === 0) {
       return {
         ok: false,
-        error: `源端执行最小任务未通过：exit=${String(first.exitCode)}，目标文件${wrote ? '已' : '未'}改出${first.stderrTail ? `；stderr：${first.stderrTail.slice(-300)}` : ''}`,
+        error: `${config.label} 没有任何权限档的源端启动参数，不能开放`,
         recorded: []
       };
     }
-    recordNativeCapability({
-      config: probeConfig,
-      capability: 'native-execution',
-      version,
-      note: `真实 CLI 最小任务通过（${new Date().toISOString()}）：写入 native-ok.txt，diff 可见`
-    });
-    recorded.push('native-execution');
 
-    const sawToolEvents = first.toolCalls.length > 0 || Boolean(first.sessionId);
-    if (native.eventFormat !== 'text' && sawToolEvents) {
+    const problems: string[] = [];
+    for (const preset of presets) {
+      const probe = await probePreset({
+        config: probeConfig,
+        root,
+        taskId: probeTaskId,
+        isolationRoot,
+        preset,
+        osSandbox
+      });
+      verdicts.push(probe.verdict);
+      recorded.push(...probe.recorded);
+      if (!firstSessionId && probe.sessionId) firstSessionId = probe.sessionId;
+      toolCalls += probe.toolCalls;
+      if (probe.error) problems.push(`${preset}：${probe.error}`);
+    }
+    if (!recorded.includes('native-execution')) {
+      return {
+        ok: false,
+        error: `源端执行未通过：${problems.join('；') || '没有权限档可用'}`,
+        recorded,
+        verdicts
+      };
+    }
+
+    if (native.eventFormat !== 'text' && toolCalls > 0) {
       recordNativeCapability({
         config: probeConfig,
         capability: 'events',
         version,
-        note: `原生 ${native.eventFormat} 事件可读：工具调用 ${String(first.toolCalls.length)} 次，会话 ${first.sessionId ? '有' : '无'}`
+        note: `原生 ${native.eventFormat} 事件可读：工具调用 ${String(toolCalls)} 次，会话 ${firstSessionId ? '有' : '无'}`
       });
       recorded.push('events');
     }
@@ -490,7 +756,7 @@ export async function verifyCliNativeExecution(id: string): Promise<{
         runId: 'verify',
         question: '运行 shell 命令 sleep 45，然后回报结果。',
         rootDir: root,
-        permissionPreset: 'workspace-write',
+        permissionPreset: presets.includes('workspace-write') ? 'workspace-write' : presets[0],
         timeoutMs: 120_000,
         isolationRoot,
         signal: controller.signal,
@@ -511,25 +777,25 @@ export async function verifyCliNativeExecution(id: string): Promise<{
     }
 
     // 续跑：同一原生会话 id 再问一句，回报的 id 必须一致。
-    if (native.capabilities.includes('session-resume') && first.sessionId && config.resumeArgs?.length) {
+    if (native.capabilities.includes('session-resume') && firstSessionId && config.resumeArgs?.length) {
       const resumed = await runCliNative({
         config: probeConfig,
         taskId: probeTaskId,
         runId: 'verify',
         question: '用一句话说明你刚才创建了哪个文件。',
         rootDir: root,
-        permissionPreset: 'workspace-write',
+        permissionPreset: presets.includes('workspace-write') ? 'workspace-write' : presets[0],
         timeoutMs: 180_000,
         isolationRoot,
-        resumeSessionId: first.sessionId,
+        resumeSessionId: firstSessionId,
         verification: true
       });
-      if (resumed.sessionId === first.sessionId) {
+      if (resumed.sessionId === firstSessionId) {
         recordNativeCapability({
           config: probeConfig,
           capability: 'session-resume',
           version,
-          note: `同一原生会话续跑成功（${new Date().toISOString()}）：${first.sessionId}`
+          note: `同一原生会话续跑成功（${new Date().toISOString()}）：${firstSessionId}`
         });
         recorded.push('session-resume');
       }
@@ -539,19 +805,22 @@ export async function verifyCliNativeExecution(id: string): Promise<{
     return {
       ok: true,
       recorded,
+      verdicts,
       detail: [
         `版本 ${version}`,
-        `权限档 workspace-write`,
-        `工具调用 ${String(first.toolCalls.length)} 次`,
-        `变更 ${String(first.changedPaths.length)} 个文件`,
-        first.sessionId ? `会话 ${first.sessionId}` : '会话未回报'
+        ...verdicts.map(
+          item => `${item.preset}：区内写入 ${item.insideWrite}、区外写入 ${item.outsideWrite}`
+        ),
+        `工具调用 ${String(toolCalls)} 次`,
+        firstSessionId ? `会话 ${firstSessionId}` : '会话未回报'
       ].join('；')
     };
   } catch (error) {
     return {
       ok: false,
       error: error instanceof Error ? error.message : String(error),
-      recorded
+      recorded,
+      verdicts
     };
   } finally {
     try {
@@ -568,31 +837,98 @@ export async function verifyCliNativeExecution(id: string): Promise<{
  * 与执行器里的 `prepareCliNativeArgs` 用同一份判断，但这里不抛错——回答源与
  * 编排器需要「能不能走」的结论来决定路径，真正的拒绝在启动前那一层。
  */
+/**
+ * 一次源端执行的绑定信息：恢复时用来核对「是不是同一条路」。
+ *
+ * 返回 `null` 表示这个 CLI 当前没有可用的源端配置（例如被关掉或找不到可执行
+ * 文件）；调用方据此中断，而不是猜一个指纹继续。
+ */
+export function cliExecutionBinding(
+  id: string,
+  preset: CliPermissionPreset
+): { cliId: string; version: string | null; permissionPreset: CliPermissionPreset; fingerprint: string } | null {
+  const config = cached.find(item => item.id === id);
+  if (!config?.nativeExecution) return null;
+  const executable = resolveExecutable(config.command);
+  if (!executable) return null;
+  const version = versionOf(executable).version;
+  return {
+    cliId: id,
+    version,
+    permissionPreset: preset,
+    fingerprint: nativeCapabilityFingerprint({ ...config, command: executable }, preset)
+  };
+}
+
+/** 源端开放条件的统一判定：五项记录 + 该档权限参数，缺一项就列出。 */
+function nativeGateFor(
+  config: CliAgentConfig,
+  version: string | null,
+  preset: CliPermissionPreset
+): { ok: boolean; missing: string[]; reason?: string } {
+  const native = config.nativeExecution;
+  if (!native) return { ok: false, missing: [], reason: `${config.label} 没有源端执行配置` };
+  if (!native.permissionArgs[preset]) {
+    return {
+      ok: false,
+      missing: [],
+      reason: `${config.label} 的「${preset}」权限档没有源端执行实测参数`
+    };
+  }
+  const missing: string[] = [];
+  if (!resolveNativeCapability(config, version, 'native-execution', preset).verified) {
+    missing.push(`native-execution(${preset})`);
+  }
+  // 完全权限按裁决可以直接运行：没有边界，就不存在「隔离记录」这一项。
+  const needsIsolation = preset !== 'danger-full-access';
+  if (needsIsolation && !resolveNativeCapability(config, version, 'isolation', preset).verified) {
+    missing.push(`isolation(${preset})`);
+  }
+  if (native.eventFormat !== 'text' && !resolveNativeCapability(config, version, 'events').verified) {
+    missing.push('events');
+  }
+  if (!resolveNativeCapability(config, version, 'cancel').verified) missing.push('cancel');
+  if (!resolveNativeCapability(config, version, 'session-resume').verified) {
+    missing.push('session-resume');
+  }
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      missing,
+      reason: `${config.label} 源端执行未开放：缺少 ${missing.join('、')} 的实测记录`
+    };
+  }
+  return { ok: true, missing: [] };
+}
+
+/** 界面展示用：挑一个「最该开放」的档来判断整体状态。 */
+function preferredPreset(config: CliAgentConfig): CliPermissionPreset | null {
+  const order: CliPermissionPreset[] = ['workspace-write', 'read-only', 'danger-full-access'];
+  return order.find(preset => Boolean(config.nativeExecution?.permissionArgs[preset])) ?? null;
+}
+
+/**
+ * 源端执行此刻是否可用：配置 + 版本 + 参数指纹 + 权限档 + 五项实测记录。
+ *
+ * 与执行器里的 `prepareCliNativeArgs` 用同一份判断，但这里不抛错——回答源与
+ * 编排器需要「能不能走」的结论来决定路径，真正的拒绝在启动前那一层。
+ *
+ * 开放条件按验收清单：执行、事件、取消、续跑、隔离缺一项就不开放该源。
+ * 隔离与执行按权限档核对；事件/取消/续跑与权限档无关。
+ */
 export function cliNativeReady(input: {
   id: string;
   preset: CliPermissionPreset;
-}): { ok: boolean; reason?: string } {
+}): { ok: boolean; reason?: string; missing?: string[] } {
   const config = cached.find(item => item.id === input.id);
   if (!config) return { ok: false, reason: `没有这个 CLI Agent：${input.id}` };
-  const native = config.nativeExecution;
-  if (!native) return { ok: false, reason: `${config.label} 没有源端执行配置` };
+  if (!config.nativeExecution) return { ok: false, reason: `${config.label} 没有源端执行配置` };
   if (!config.enabled) return { ok: false, reason: `${config.label} 已在设置里关闭` };
-  if (!native.permissionArgs[input.preset]) {
-    return {
-      ok: false,
-      reason: `${config.label} 的「${input.preset}」权限档没有源端执行实测参数`
-    };
-  }
   const executable = resolveExecutable(config.command);
   if (!executable) return { ok: false, reason: `找不到可执行文件「${config.command}」` };
   const version = versionOf(executable).version;
-  const nativeReady = resolveNativeCapability({ ...config, command: executable }, version, 'native-execution');
-  if (!nativeReady.verified) return { ok: false, reason: nativeReady.reason };
-  if (native.eventFormat !== 'text') {
-    const eventsReady = resolveNativeCapability({ ...config, command: executable }, version, 'events');
-    if (!eventsReady.verified) return { ok: false, reason: eventsReady.reason };
-  }
-  return { ok: true };
+  const gate = nativeGateFor({ ...config, command: executable }, version, input.preset);
+  return gate.ok ? { ok: true } : { ok: false, reason: gate.reason, missing: gate.missing };
 }
 
 export function setCliAgentEnabled(input: { id: string; enabled: boolean }): CliAgentView[] {

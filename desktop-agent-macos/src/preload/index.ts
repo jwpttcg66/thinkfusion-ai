@@ -43,6 +43,7 @@ import type {
   TerminalWindowState
 } from '../shared/cli-agents';
 import type { CliSoftwareSource } from '../shared/cli-software-source';
+import type { CliDelegationRequest, CliDelegationView } from '../shared/cli-delegation';
 import type {
   TaskWorktreeCommitInput,
   TaskWorktreeDiff,
@@ -205,8 +206,16 @@ const api: AgentApi = {
     ipcRenderer.invoke('cli:set-enabled', input),
   getCliCapabilities: (): Promise<CliCapabilityRecordView[]> => ipcRenderer.invoke('cli:capabilities'),
   verifyCliAgent: (id: string): Promise<CliVerifyResult> => ipcRenderer.invoke('cli:verify', id),
-  verifyCliNative: (id: string): Promise<{ ok: boolean; error?: string; recorded: string[]; detail?: string }> =>
+  verifyCliNative: (id: string): Promise<{
+    ok: boolean;
+    error?: string;
+    recorded: string[];
+    detail?: string;
+    verdicts?: import('../shared/cli-events').CliIsolationVerdict[];
+  }> =>
     ipcRenderer.invoke('cli:verify-native', id),
+  delegateCliSubtask: (input: CliDelegationRequest): Promise<CliDelegationView> =>
+    ipcRenderer.invoke('task:delegate-cli', input),
   pickCliExecutable: (): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke('cli:pick-executable'),
   setCliSoftwareSource: (input: { id: string; command?: string; softwareSource: CliSoftwareSource }): Promise<CliAgentView[]> =>
     ipcRenderer.invoke('cli:set-software-source', input),
