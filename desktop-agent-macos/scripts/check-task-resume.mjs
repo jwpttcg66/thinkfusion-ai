@@ -114,6 +114,37 @@ test('检查点 stale：继续失败，任务保持 interrupted', async () => {
   ));
 });
 
+test('旧执行引擎任务只能查看：继续被明确拒绝，不重放旧计划', async () => {
+  const task = tasks.create({
+    prompt: '旧引擎任务',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace
+  });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'interrupted');
+  const orch = orchestrator();
+  await assert.rejects(() => orch.resume(task.taskId), /旧执行引擎.*只能查看/);
+  assert.equal(tasks.get(task.taskId).status, 'interrupted', '拒绝恢复不能改变任务状态');
+});
+
+test('恢复失败不改原权限：只读任务继续被挡后仍是只读，不自动加权', async () => {
+  const task = tasks.create({
+    prompt: '只读暂停任务',
+    permissionPreset: 'read-only',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'interrupted');
+  const orch = orchestrator({
+    contextRecovery: async () => ({ status: 'stale', reason: '检查点 hash 不匹配' })
+  });
+  await assert.rejects(() => orch.resume(task.taskId), /检查点不可用/);
+  const after = tasks.get(task.taskId);
+  assert.equal(after.permissionPreset, 'read-only', '恢复不得自动提升权限');
+  assert.equal(after.status, 'interrupted');
+});
+
 test('并发恢复保护：同一任务第二次继续被拒绝', async () => {
   const task = tasks.create({
     prompt: '并发恢复',

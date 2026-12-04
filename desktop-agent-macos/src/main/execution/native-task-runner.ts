@@ -74,6 +74,8 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
     }),
     {
       maxCalls: input.grant.maxSteps,
+      // 任务被暂停/取消时，signal 先中止；迟到的工具调用只能登记拒绝，不能执行。
+      isStopped: () => input.signal.aborted,
       emit: event => input.emit(event)
     }
   );
