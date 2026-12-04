@@ -193,6 +193,7 @@ export interface ConversationDeps {
     conversationId?: string;
     /** 前序会话事实（用户原话、回答、工程证据路径），只作为规划数据。 */
     sourceFacts?: readonly string[];
+    acceptedConversationPlan?: AgentTask['acceptedConversationPlan'];
   }) => Promise<AgentTask>;
   /**
    * V2.1 Model Router（产品定义第 8 节）：这一轮用哪些模型、为什么。
@@ -1006,7 +1007,7 @@ export class ConversationRunner {
           group: 'execute',
           status: 'ok',
           reason: label,
-          refs: [{ kind: 'message', id: task.taskId, label: '执行计划' }],
+          refs: [{ kind: 'message', id: task.taskId, label: '工程任务' }],
           meta: { code: 'handoff' }
         });
       } catch (error) {
@@ -1728,18 +1729,21 @@ export class ConversationRunner {
         reason: routing.reason,
         meta: { code: routing.taskKind, ...(routing.readsProject === undefined ? {} : { readsProject: routing.readsProject }) }
       });
-      // 用户显式「按实施」，或模型/规则分流为实施 → 转交 Planner。
+      // 用户显式「按实施」，或模型/规则分流为实施 → 转交工程任务。
       const wantsExecution = taskKindOverride === 'execution' || routing.taskKind === 'engineering_execution';
       if (wantsExecution && !conversation.workspaceRoot) {
         return this.awaitUser(conversation, '这一轮要实施，但会话没有绑定项目目录。请先选择项目，再明确继续；不会拿旧研究链代替工程执行。');
       }
       if (wantsExecution && conversation.workspaceRoot) {
+        const acceptedPlan = taskKindOverride === 'execution' && conversation.plan?.status === 'ready'
+          ? conversation.plan
+          : undefined;
         try {
-          conversation.status = 'answered';
-          conversation.updatedAt = Date.now();
           this.addMessage(conversation, {
             role: 'system',
-            text: '正在准备执行计划，进度会继续显示在本对话中。'
+            text: acceptedPlan
+              ? `正在按会话计划 v${acceptedPlan.version} 转交实施。`
+              : '正在创建工程任务。'
           });
           this.save(conversation);
           const task = await this.deps.submitWorkspace({
@@ -1748,6 +1752,7 @@ export class ConversationRunner {
             workspaceRoot: conversation.workspaceRoot,
             conversationId,
             sourceFacts,
+            ...(acceptedPlan ? { acceptedConversationPlan: acceptedPlan } : {}),
             planDebate: isSingleModelProfile(followConfig.collaborationProfile)
               ? 'off'
               : followConfig.debateMode ?? 'auto',
@@ -1763,14 +1768,16 @@ export class ConversationRunner {
           this.save(conversation);
           this.addMessage(conversation, {
             role: 'system',
-            text: `已进入工程规划（任务 ${task.taskId.slice(0, 8)}）。当前还没有执行计划；计划生成后会停下来等你确认，确认前不会改动任何文件。`
+            text: acceptedPlan
+              ? `会话计划 v${acceptedPlan.version} 已转交工程任务 ${task.taskId.slice(0, 8)}，可在本对话查看进度。`
+              : `已进入工程任务 ${task.taskId.slice(0, 8)}，可在本对话查看进度。`
           });
           trace?.event({
             stage: 'execute',
             group: 'execute',
             status: 'ok',
-            reason: '追问转交执行计划',
-            refs: [{ kind: 'message', id: task.taskId, label: '执行计划' }],
+            reason: '追问转交工程任务',
+            refs: [{ kind: 'message', id: task.taskId, label: '工程任务' }],
             meta: { code: 'handoff' }
           });
         } catch (error) {
@@ -1778,7 +1785,7 @@ export class ConversationRunner {
         }
         trace?.endTurn({
           status: conversation.status === 'answered' ? 'ok' : 'failed',
-          reason: '追问转交执行计划',
+          reason: '追问转交工程任务',
           ...(conversation.error
             ? { error: { code: 'unknown' as const, detail: conversation.error } }
             : {})

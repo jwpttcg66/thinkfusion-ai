@@ -6360,35 +6360,22 @@ button:disabled {
   z-index: 20;
 }
 
-.wb-bar-task { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.wb-bar-title {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1 1 12rem;
-  min-width: 0;
-  max-width: none;
+.wb-bar-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 8px;
 }
-.wb-bar-root { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; flex: 0 1 auto; }
-
-.wb-bar-parallel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
-.wb-bar-parallel .btn { padding: 2px 8px; }
-.wb-bar-parallel .dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  margin-right: 5px;
-  background: var(--text-3);
-}
-.wb-bar-parallel .dot.s-executing,
-.wb-bar-parallel .dot.s-planning,
-.wb-bar-parallel .dot.s-verifying { background: var(--accent); }
-.wb-bar-parallel .dot.s-report_pending,
-.wb-bar-parallel .dot.s-awaiting_approval { background: var(--warn); }
-.wb-bar-parallel .dot.s-failed { background: var(--danger); }
-.wb-bar-parallel .dot.s-completed { background: var(--ok); }
+.wb-bar-identity { flex: 1 1 14rem; min-width: 0; }
+.wb-bar-heading, .wb-bar-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wb-bar-heading .pill, .wb-bar-meta > span:not(.wb-bar-root) { flex-shrink: 0; white-space: nowrap; }
+.wb-bar-title, .wb-bar-root { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-bar-title { font-weight: 600; }
+.wb-bar-meta { margin-top: 3px; font-size: 12px; }
+.wb-bar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.wb-bar-actions .btn { white-space: nowrap; }
 
 .wb-tabs { display: flex; gap: 2px; }
 .wb-tabs button {

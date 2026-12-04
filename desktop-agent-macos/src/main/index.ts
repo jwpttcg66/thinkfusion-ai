@@ -7717,6 +7717,7 @@ app.whenReady().then(async () => {
         workspaceRoot: input.workspaceRoot,
         ...(input.conversationId ? { conversationId: input.conversationId } : {}),
         ...(input.sourceFacts ? { sourceFacts: [...input.sourceFacts] } : {}),
+        ...(input.acceptedConversationPlan ? { acceptedConversationPlan: input.acceptedConversationPlan } : {}),
         planDebate: input.planDebate,
         expertise: input.expertise,
         collaborationPlan: input.collaborationPlan,

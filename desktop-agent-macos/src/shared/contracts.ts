@@ -1565,6 +1565,8 @@ export interface AgentTask {
   conversationId?: string;
   /** 会话转交时带来的前序事实（回答、证据路径），只作为规划数据。 */
   sourceFacts?: string[];
+  /** 用户显式转交实施时冻结的会话计划版本。 */
+  acceptedConversationPlan?: import('./conversation-plan').ConversationPlanArtifact;
   currentRoundId?: string;
   currentPlanId?: string;
   /**

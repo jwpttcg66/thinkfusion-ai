@@ -81,6 +81,7 @@ export class TaskManager {
     workspaceRoot?: string;
     conversationId?: string;
     sourceFacts?: readonly string[];
+    acceptedConversationPlan?: AgentTask['acceptedConversationPlan'];
     /** V2.1 D-03：默认 auto——小计划不辩，带写/测的多步计划才辩。 */
     planDebate?: 'auto' | 'on' | 'off';
     debateAgentIds?: string[];
@@ -108,6 +109,7 @@ export class TaskManager {
       workspaceRoot: input.workspaceRoot,
       ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       ...(input.sourceFacts && input.sourceFacts.length > 0 ? { sourceFacts: [...input.sourceFacts] } : {}),
+      ...(input.acceptedConversationPlan ? { acceptedConversationPlan: structuredClone(input.acceptedConversationPlan) } : {}),
       goalId: input.goalId ?? `goal:${taskId}`,
       goalVersion: input.goalVersion ?? 1,
       ...(input.goalCriteria && input.goalCriteria.length > 0

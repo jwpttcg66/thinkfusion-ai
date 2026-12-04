@@ -96,6 +96,7 @@ export function ConversationView(props: {
    * U7：上方已有 CollaborationResultPanel 时，综合卡只保留交锋原文与过程，
    * 不再重复结论 / 结构化分歧 / 辩后裁决条。
    */
+  acceptedPlanId?: string;
   suppressStructuredResult?: boolean;
 }) {
   const { conversation, messages } = props;
@@ -277,7 +278,10 @@ export function ConversationView(props: {
       {lifecycleCard}
 
       <div className="conversation-body">
-        <ConversationPlanCard plan={conversation.plan} />
+        <ConversationPlanCard
+          plan={conversation.plan}
+          handedOff={Boolean(conversation.plan && conversation.plan.planId === props.acceptedPlanId)}
+        />
         {/* V2.1 工程证据卡：路径、行号、指纹都是本机真实读盘的结果。
             放在最上面，读者能先核对「这轮到底看了哪些文件」，再读模型结论。 */}
         {conversation.engineeringEvidence && conversation.engineeringEvidence.length > 0 && (
