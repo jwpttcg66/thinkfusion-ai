@@ -28,7 +28,7 @@ import type { CliNativeEvidence, CliPermissionPreset, CliToolCallCapture } from 
 import { classifyCliError } from '../../shared/cli-errors';
 import { parseCliResultJson } from '../../shared/cli-result';
 import { redactSecrets } from '../../shared/redact';
-import { changedPathsBetween, snapshotWorkspace } from '../../agent/tools/workspace-snapshot';
+import { changedPathsBetween, removedPathsBetween, snapshotWorkspace } from '../../agent/tools/workspace-snapshot';
 import { resolveNativeCapability } from '../cli-capabilities';
 import { configDirArgs, prepareCliSessionConfig } from './cli-session-isolation';
 
@@ -524,6 +524,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
       activeRoots.delete(rootKey);
       const after = snapshotWorkspace(input.rootDir);
       const changedPaths = changedPathsBetween(before, after, input.rootDir);
+      const removedPaths = removedPathsBetween(before, after);
       const finalText = redactSecrets((text || assistantText).trim());
       const stdoutTail = redactSecrets(trimTail(stdout).slice(-8000));
       const stderrTail = redactSecrets(trimTail(stderr).slice(-8000));
@@ -534,7 +535,8 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
           taskId: input.taskId,
           ...(input.roundId ? { roundId: input.roundId } : {}),
           attemptId,
-          paths: changedPaths
+          paths: changedPaths,
+          removedPaths
         });
       }
       emit({
@@ -548,6 +550,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         timedOut,
         cancelled,
         changedPaths,
+        removedPaths,
         stdoutTail,
         stderrTail
       });
@@ -577,6 +580,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         ...(sessionId ? { sessionId } : {}),
         cwd: input.rootDir,
         changedPaths,
+        removedPaths,
         toolCalls: [...toolCalls.values()],
         usage: { modelCalls: null, toolCalls: toolCalls.size, tokens: usageTokens },
         stdoutTail,

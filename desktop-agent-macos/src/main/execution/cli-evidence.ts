@@ -143,6 +143,9 @@ export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
       timedOut: evidence.timedOut,
       cancelled: evidence.cancelled,
       changedPaths: evidence.changedPaths,
+      ...(evidence.removedPaths && evidence.removedPaths.length > 0
+        ? { removedPaths: evidence.removedPaths }
+        : {}),
       stdout: evidence.stdoutTail,
       stderr: evidence.stderrTail,
       ...(evidence.sessionId ? { sessionId: evidence.sessionId } : {})

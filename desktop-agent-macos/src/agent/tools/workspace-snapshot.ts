@@ -26,9 +26,47 @@ function runGit(cwd: string, args: string[]): string | null {
   return run.status === 0 ? String(run.stdout) : null;
 }
 
+const FALLBACK_SKIP_DIRS = new Set([
+  '.git', 'node_modules', 'dist', 'out', 'build', 'coverage', '.next', '.cache',
+  '.turbo', 'target', '.venv', 'venv', '__pycache__'
+]);
+const FALLBACK_MAX_ENTRIES = 4000;
+
+/**
+ * 非 git 工作区的兜底快照。
+ *
+ * 源端 CLI 执行没有逐工具结果，改动路径只能靠运行前后快照。以前快照只读
+ * `git status`，临时目录/非 git 项目会得到空 diff，交付路径整个丢失。
+ * 这里按有界遍历记录路径、大小与 mtime；git 仓库仍走原逻辑。
+ */
+function fallbackSnapshot(cwd: string): WorkspaceSnapshot {
+  const entries = new Map<string, string>();
+  const walk = (dir: string, rel: string, depth: number): void => {
+    if (entries.size >= FALLBACK_MAX_ENTRIES || depth > 12) return;
+    let items: fs.Dirent[];
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const item of items) {
+      if (entries.size >= FALLBACK_MAX_ENTRIES) return;
+      if (FALLBACK_SKIP_DIRS.has(item.name)) continue;
+      const full = path.join(dir, item.name);
+      const next = rel ? `${rel}/${item.name}` : item.name;
+      if (item.isDirectory()) { walk(full, next, depth + 1); continue; }
+      if (!item.isFile()) continue;
+      try {
+        const stat = fs.statSync(full);
+        entries.set(next, `??|${stat.size}|${stat.mtimeMs}`);
+      } catch {
+        // 读不到的文件不写进快照，避免把权限问题当成改动。
+      }
+    }
+  };
+  walk(cwd, '', 0);
+  return { git: false, head: null, entries };
+}
+
 export function snapshotWorkspace(cwd: string): WorkspaceSnapshot {
   const raw = runGit(cwd, ['status', '--porcelain=v1', '-z']);
-  if (raw === null) return { git: false, head: null, entries: new Map() };
+  if (raw === null) return fallbackSnapshot(cwd);
   const parts = raw.split('\0').filter(Boolean);
   const entries = new Map<string, string>();
   for (let index = 0; index < parts.length; index += 1) {
@@ -56,7 +94,6 @@ export function snapshotWorkspace(cwd: string): WorkspaceSnapshot {
 }
 
 export function changedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceSnapshot, cwd: string): string[] {
-  if (!before.git || !after.git) return [];
   const changed = new Set<string>();
   for (const [file, signature] of after.entries) {
     if (before.entries.get(file) !== signature) changed.add(file);
@@ -71,6 +108,24 @@ export function changedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceS
     }
   }
   return [...changed].sort();
+}
+
+/**
+ * 运行前后真正被删除的路径。
+ *
+ * 源端 CLI 用 `rm` / 自己的删除工具改文件，不会产生 `fs.remove` 步骤；
+ * 结论只按 `fs.remove` 判删除，会把已经删掉的旧文件继续算成当前交付。
+ * 这里同时覆盖 git 的 D 状态与兜底快照的「前有后无」。
+ */
+export function removedPathsBetween(before: WorkspaceSnapshot, after: WorkspaceSnapshot): string[] {
+  const removed = new Set<string>();
+  for (const file of before.entries.keys()) {
+    if (!after.entries.has(file)) removed.add(file);
+  }
+  for (const [file, signature] of after.entries) {
+    if (signature.startsWith('D') || signature.startsWith(' D')) removed.add(file);
+  }
+  return [...removed].sort();
 }
 
 /**

@@ -60,6 +60,8 @@ export interface CliNativeEvidence {
   cwd: string;
   /** 运行前后工作区差集；由应用快照计算，不抄 CLI 自报。 */
   changedPaths: string[];
+  /** 运行前后被删除的路径；没有这个字段时结论只能按 fs.remove 判删除。 */
+  removedPaths?: string[];
   toolCalls: CliToolCallCapture[];
   usage: { modelCalls: number | null; toolCalls: number | null; tokens: number | null };
   stdoutTail: string;

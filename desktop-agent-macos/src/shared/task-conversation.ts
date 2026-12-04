@@ -1776,9 +1776,29 @@ export function normalizeEntries(entries: readonly ConversationEntry[]): Convers
 export function deliverablesOfReport(report: ExecutionReport): string[] {
   const deliverables: string[] = [];
   const seen = new Set<string>();
+  const pathsMatch = (left: string, right: string): boolean =>
+    left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
+  // 这一轮真正删除/移走的路径：CLI 源端执行用 rm 或自己的删除工具时，
+  // 不会出现 fs.remove；报告在进程级结果里带 removedPaths。
+  const removed = new Set<string>();
+  for (const item of report.results ?? []) {
+    const result = item.result as { path?: unknown; from?: unknown; removedPaths?: unknown } | null;
+    if (item.status === 'completed' && item.tool === 'fs.remove') {
+      const path = typeof result?.path === 'string' ? result.path : argPath(item);
+      if (path) removed.add(path);
+    }
+    if (item.status === 'completed' && item.tool === 'fs.move' && typeof result?.from === 'string') removed.add(result.from);
+    // 删除是磁盘事实：即便这一轮进程退出码非 0，已经删掉的路径也不能再算交付。
+    if (Array.isArray(result?.removedPaths)) {
+      for (const path of result.removedPaths) {
+        if (typeof path === 'string' && path.trim()) removed.add(path.trim());
+      }
+    }
+  }
   const add = (path: string) => {
     const trimmed = path.trim();
     if (!trimmed || seen.has(trimmed)) return;
+    if ([...removed].some(item => pathsMatch(trimmed, item))) return;
     const duplicate = [...seen].some(existing =>
       existing === trimmed || existing.endsWith(`/${trimmed}`) || trimmed.endsWith(`/${existing}`)
     );
@@ -1919,8 +1939,13 @@ export function buildConclusion(
     // 同一份报告里被删除/移走的路径，不能因为 changedPaths 也列了它就被重新当成「写出」。
     const removedNow: string[] = [];
     for (const step of item.report.results ?? []) {
+      const result = step.result as { path?: unknown; from?: unknown; removedPaths?: unknown } | null;
+      if (Array.isArray(result?.removedPaths)) {
+        for (const path of result.removedPaths) {
+          if (typeof path === 'string' && path.trim()) removedNow.push(path.trim());
+        }
+      }
       if (step.status !== 'completed' || (step.tool !== 'fs.remove' && step.tool !== 'fs.move')) continue;
-      const result = step.result as { path?: unknown; from?: unknown } | null;
       const removed = step.tool === 'fs.move'
         ? (typeof result?.from === 'string' ? result.from : '')
         : (argPath(step) || (typeof result?.path === 'string' ? result.path : ''));
