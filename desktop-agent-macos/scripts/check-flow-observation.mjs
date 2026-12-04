@@ -53,3 +53,65 @@ test('验收标准必须关联本任务当前记录，过期或其他任务不�
  assert.equal(projectFlowObservation(task,[updated],{...wb,workId:'other'}).criteria.length,0);
  assert.equal(projectFlowObservation(task,[updated,e('goal.contract.stale',{eventId:'2',sequence:2})],wb).criteria.length,0);
 });
+
+// FV-04：流程观察与主会话/结果面板共用同一份结论、验收、缺口与目标物。
+const acceptance = {
+  verdict: 'needs_evidence',
+  conditions: [{ id: 'check:tests', label: '测试', status: 'stale', evidenceRefs: ['report:r1'] }],
+  unmet: [{ id: 'check:tests', label: '测试', status: 'stale' }],
+  stopReason: '测试证据发生在最后一次修改之前',
+  evidenceVersion: 'r1:2',
+  evaluatedAt: 4,
+  source: 'current'
+};
+
+test('终态流程观察带出结论投影：验收、缺口、停止原因与目标物同源',()=>{
+ const events=[
+   e('report.ready',{roundId:'r',eventId:'rep',report:{results:[],verification:{verified:false,changedPaths:['a.ts']}}}),
+   e('task.completed',{eventId:'done',roundId:'r',summary:'交付完成',acceptance})
+ ];
+ const v=projectFlowObservation({...task,status:'completed'},events);
+ assert.ok(v.conclusion,'终态必须有结论');
+ assert.equal(v.acceptance.verdict,'needs_evidence');
+ assert.equal(v.conclusion.acceptanceText,'待补证/待确认（测试）');
+ assert.deepEqual(v.gaps.map(g=>g.id),['check:tests']);
+ assert.match(v.stopReason,/最后一次修改之前/);
+ assert.ok(v.deliverables.includes('a.ts'));
+});
+
+test('任务未结算不生成结论，但仍列出已记录的验证报告与文件',()=>{
+ const v=projectFlowObservation({...task,status:'verifying'},[
+   call('task.model.call.started',{eventId:'s'}),call('task.model.call.finished',{eventId:'f'}),
+   e('report.ready',{roundId:'r',eventId:'rep',report:{results:[],verification:{changedPaths:['a.ts']}}})
+ ]);
+ assert.equal(v.conclusion,null);
+ assert.equal(v.status,'正在验证');
+ assert.equal(v.active.length,0,'模型调用已结束，不再显示为正在思考');
+ assert.deepEqual(v.deliverables,['a.ts']);
+});
+
+test('删除的目标物不再出现在当前目标物，删除事实随结论保留',()=>{
+ const mkReport=(roundId,results,paths)=>({results,verification:{verified:true,fullyVerified:true,changedPaths:paths}});
+ const v=projectFlowObservation({...task,status:'completed'},[
+   e('report.ready',{roundId:'r1',eventId:'r1',report:mkReport('r1',[
+     {tool:'fs.writeFile',status:'completed',args:{path:'keep.txt'},result:{path:'keep.txt',sha256:'a'}},
+     {tool:'fs.writeFile',status:'completed',args:{path:'old.txt'},result:{path:'old.txt',sha256:'b'}}
+   ],['keep.txt','old.txt'])}),
+   e('report.ready',{roundId:'r2',eventId:'r2',report:mkReport('r2',[
+     {tool:'fs.remove',status:'completed',args:{path:'old.txt'},result:{path:'old.txt'}}
+   ],['old.txt'])})
+ ]);
+ assert.equal(v.conclusion!==null,true);
+ assert.ok(v.deliverables.includes('keep.txt'));
+ assert.equal(v.deliverables.includes('old.txt'),false,'删除的文件不能冒充当前目标物');
+});
+
+test('流程观察面板真的渲染同一份结论与缺口',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const panel=readFileSync(new URL('../src/renderer/src/components/engineering/FlowObservationPanel.tsx',import.meta.url),'utf8');
+ assert.match(panel,/view\.conclusion/);
+ assert.match(panel,/view\.gaps\.map/);
+ assert.match(panel,/view\.stopReason/);
+ assert.match(panel,/view\.deliverables/);
+ assert.doesNotMatch(panel,/evaluateAcceptance|decideCycleAction/);
+});
