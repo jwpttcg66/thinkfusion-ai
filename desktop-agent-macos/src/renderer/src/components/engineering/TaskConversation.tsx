@@ -656,9 +656,18 @@ export function TaskConversation(props: {
     return () => clearInterval(timer);
   }, [hasLive]);
 
+  // 工具调用数要算上 CLI 源端自己发起的调用：那些调用没有经过应用的 Step
+  // 运行时（执行期不回调），但界面上明明列着「CLI 调用工具：Write」。只数
+  // step 会让这条任务显示「0 次工具调用」，与正下方的步骤自相矛盾。
+  const toolCallCount = useMemo(
+    () => entries.filter(entry => entry.kind === 'step').length
+      + props.events.filter(event => event.type === 'cli.tool.call').length,
+    [entries, props.events]
+  );
+
   return (
     <section className="chat-feed-layout session-timeline" aria-label="任务对话" data-task-id={props.task.taskId}>
-      <header className="session-timeline-heading"><span>执行过程</span><span>{props.events.length} 条原始事件 · {entries.filter(entry => entry.kind === 'step').length} 次工具调用</span></header>
+      <header className="session-timeline-heading"><span>执行过程</span><span>{props.events.length} 条原始事件 · {toolCallCount} 次工具调用</span></header>
       <section className="chat-feed" aria-label="任务对话">
       {entries.length === 0 ? (
         <div className="chat-stream-placeholder" aria-live="polite">

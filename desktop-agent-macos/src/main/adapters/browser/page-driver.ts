@@ -2612,6 +2612,11 @@ export interface PlanningCallMeta {
 
 export interface PlanningAdapter {
   runToolSession?(session: import('../../../shared/tool-session').ToolSession): Promise<string>;
+  /**
+   * CLI 源端执行是否就绪。执行编排在**建 MCP 桥之前**问它：就绪就走源端，
+   * 否则显式记一条日志再走应用执行，不在底层偷偷改道。
+   */
+  nativeExecutionReady?(preset: 'read-only' | 'workspace-write' | 'danger-full-access'): { ok: boolean; reason?: string };
   readonly siteLabel: string;
   /** 真实通道类型；老网页适配器不声明时按 web 记账。 */
   readonly sourceType?: ModelCallSourceType;

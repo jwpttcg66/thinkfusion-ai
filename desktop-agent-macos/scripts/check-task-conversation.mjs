@@ -2001,6 +2001,32 @@ test('复用步骤的交付事实写「复用自上次执行」，普通跳过�
   ]);
 });
 
+test('CLI 源端的工具步骤写出真实工具名，不是「agent.exec：已完成」', () => {
+  const facts = reportDeliveryFacts({
+    results: [
+      {
+        stepId: 'cli-tool-1',
+        tool: 'agent.exec',
+        status: 'completed',
+        verified: false,
+        durationMs: 1,
+        args: { tool: 'Write', file_path: 'hello.js', content: 'x' },
+        result: { output: 'ok' }
+      },
+      {
+        stepId: 'cli-run-1',
+        tool: 'agent.exec',
+        status: 'completed',
+        verified: false,
+        durationMs: 1,
+        args: { cli: 'qoder', permission: 'danger-full-access' },
+        result: { exitCode: 0, changedPaths: [] }
+      }
+    ]
+  });
+  assert.deepEqual(facts, ['CLI 工具 Write：hello.js', 'qoder 源端进程，退出码 0']);
+});
+
 test('对话流里能核对暂停留了哪份检查点、恢复走的是哪条路', () => {
   const entries = buildTaskConversation([
     { type: 'context.checkpoint.paused', at: 100, taskId: task, reason: 'pause', goalVersion: 1, taskRevision: 2, needsReconciliation: 0, contextId: 'pause:r1:100', checkpointId: 'cp_1', activeRunId: 'r1' },

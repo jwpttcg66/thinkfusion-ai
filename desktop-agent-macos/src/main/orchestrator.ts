@@ -139,6 +139,8 @@ import { runNativeTask, type NativeTaskRunResult } from './execution/native-task
 import { ToolGateway } from './execution/tool-gateway';
 import { buildEvidenceLedger } from '../shared/engineering-evidence';
 import type { ToolCallResult } from '../shared/tool-call';
+import type { CliNativeEvidence } from '../shared/cli-events';
+import { cliEvidenceSteps } from './execution/cli-evidence';
 import type { NativeMessage } from '../shared/tool-session';
 
 const GRANT_TTL_MS = 30 * 60 * 1000;
@@ -678,7 +680,7 @@ export class AgentOrchestrator {
         completedAt: Date.now()
       });
       this.persistNativeCheckpoint(input.taskId, outcome);
-      await this.finishNativeExecution(input.taskId, input.roundId, outcome.results);
+      await this.finishNativeExecution(input.taskId, input.roundId, outcome.results, outcome.cli);
     } finally {
       this.busy.delete(input.taskId);
       this.releaseTaskSignal(input.taskId, signal);
@@ -732,10 +734,16 @@ export class AgentOrchestrator {
   private async finishNativeExecution(
     taskId: string,
     roundId: string,
-    results: readonly ToolCallResult[]
+    results: readonly ToolCallResult[],
+    cli?: CliNativeEvidence
   ): Promise<void> {
     const task = this.tasks.get(taskId);
-    const stepResults = results.map(nativeStepResult);
+    // 源端执行没有应用网关结果：事实来自进程、真实工具事件与工作区 diff。
+    // 两条来源都进同一份报告，不因为 CLI 自己跑完就跳过验收。
+    const stepResults = [
+      ...results.map(nativeStepResult),
+      ...(cli ? cliEvidenceSteps(cli) : [])
+    ];
     const verification = verifyExecution(stepResults, {
       plannedKinds: requestedEvidenceKinds(task.userPrompt)
     });

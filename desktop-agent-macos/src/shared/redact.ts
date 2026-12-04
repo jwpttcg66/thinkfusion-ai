@@ -34,9 +34,25 @@ const KEY_LITERALS = [
   /\bAKIA[A-Z0-9]{16}\b/g
 ];
 
-/** `NAME=value` / `"name": "value"` / `name: value`，只遮值不遮名。 */
-const SECRET_ASSIGNMENTS =
-  /((?:ANTHROPIC|OPENAI|OPENCODE|GROQ|QODER|CLAUDE|GEMINI|DEEPSEEK|MOONSHOT|XAI|API|ACCESS|REFRESH|SESSION|TOKEN|AUTH|SECRET|PASSWORD|PRIVATE)[A-Z0-9_]*(?:_KEY|_TOKEN|_SECRET)?\s*["']?\s*[:=]\s*["']?)([^\s"',;}\]\)&\uE000-\uE001]{6,})/gi;
+/**
+ * `NAME=value` / `"name": "value"` / `name: value`，只遮值不遮名。
+ *
+ * 判据是**名字的结尾**，不是开头：早先写成「以 ANTHROPIC/OPENAI/…/SESSION
+ * 开头 + 可选后缀」，`[A-Z0-9_]*` 在 `i` 标志下连小写字母也吃，于是
+ * `"session_id": "03d2…"`、`"qodercli_version": "1.1.105"` 全被当成秘密抹掉。
+ * 那两个字段恰好是源端执行要核对的东西——会话续跑靠 session id，能力记录靠
+ * 版本号——抹掉等于把证据毁掉。现在只有名字以密钥类后缀结尾才遮：
+ * `ANTHROPIC_API_KEY`、`access_token`、`apiKey`、`client_secret`、`password`
+ * 仍然命中；`session_id`、`*_version`、`token_usage`、`tokens` 保持原文。
+ *
+ * 分成两步是性能要求，不是风格：把「任意名字前缀」和「敏感后缀」写在同一个
+ * 正则里（`[A-Za-z0-9_.-]*(?:api_key|token|…)`）会在长行上回溯爆炸——20 万
+ * 个字母的日志实测 52 秒。这里先按**有界长度**找赋值，再单独判断名字。
+ */
+const ASSIGNMENT = /([A-Za-z0-9_.-]{1,64})\s*["']?\s*[:=]\s*["']?([^\s"',;}\]\)&\uE000-\uE001]{6,})/g;
+
+const SECRET_NAME =
+  /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|secret[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?secret|password|passwd|token|secret)$/i;
 
 /** URL query 里的凭据参数；`&` 之后的其他参数必须原样保留。 */
 const SECRET_QUERY = /([?&](?:api_key|access_token|refresh_token|token|key|secret)=)([^&\s"'\uE000-\uE001]{4,})/gi;
@@ -67,7 +83,12 @@ export function redactSecrets(text: string): string {
   for (const pattern of KEY_LITERALS) out = out.replace(pattern, () => mark('KEY'));
   out = out.replace(AUTH_HEADERS, (_all, prefix: string) => `${prefix}${mark('TOKEN')}`);
   out = out.replace(HEADER_VALUES, (_all, prefix: string) => `${prefix}${mark('HEADER')}`);
-  out = out.replace(SECRET_ASSIGNMENTS, (_all, prefix: string) => `${prefix}${mark('SECRET')}`);
+  out = out.replace(ASSIGNMENT, (all, name: string, value: string) => {
+    if (!SECRET_NAME.test(name)) return all;
+    // 只换值，名字、引号、冒号原样留着：看日志的人要能认出是哪个变量被遮了。
+    const at = all.lastIndexOf(value);
+    return `${all.slice(0, at)}${mark('SECRET')}`;
+  });
   out = out.replace(SECRET_QUERY, (_all, prefix: string) => `${prefix}${mark('QUERY')}`);
   if (marks.length === 0) return out;
   return out.replace(/\uE000(\d+)\uE001/g, (_all, index: string) => marks[Number(index)] ?? REDACTED);

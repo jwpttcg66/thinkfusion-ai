@@ -112,6 +112,29 @@ test('argv 里整项就是 Key 时完全替换，不留首尾字符', () => {
   assert.equal(out[3], 'x');
 });
 
+test('源端执行的证据字段不被当成秘密：session_id / 版本 / tokens 用量保留原文', () => {
+  // CLI 的 stream-json 初始化行就是这种形状。会话 id 是「续跑是否同一会话」的
+  // 唯一凭据，版本号要跟能力记录对账——抹掉它们等于把证据毁掉。
+  const input = '{"session_id":"03d2ba36-4084-42c7-ac9b-3bb0c0fad8e8","qodercli_version":"1.1.105","tokens":1234567}';
+  assert.equal(redactSecrets(input), input);
+  assert.equal(redactSecrets('token_usage: 128000'), 'token_usage: 128000');
+});
+
+test('密钥名按结尾判定：api_key / access_token / apiKey / password 仍被遮', () => {
+  for (const line of [
+    'ANTHROPIC_API_KEY=abcdefghijkl',
+    'access_token=abcdefghijkl',
+    'refresh_token=abcdefghijkl',
+    '{"apiKey":"abcdefghijkl"}',
+    'password=abcdefghijkl',
+    'client_secret=abcdefghijkl'
+  ]) {
+    const out = redactSecrets(line);
+    assert.match(out, /\[REDACTED/, `${line} 必须被遮`);
+    assert.doesNotMatch(out, /abcdefghijkl/, `${line} 的值不能留在原文`);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 2. 审批卡：确认的是最终有效参数
 // ---------------------------------------------------------------------------

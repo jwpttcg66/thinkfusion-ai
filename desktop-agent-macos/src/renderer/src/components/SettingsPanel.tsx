@@ -284,8 +284,31 @@ export function SettingsPanel(props: {
     }
   }
 
-  async function toggleCliAgent(id: string, enabled: boolean) {
+  /**
+   * 源端独立执行验证：真的让 CLI 用自己的工具写文件、再验取消与续跑。
+   * 与「重新验证」一样是 opt-in，会在 CLI 侧消耗额度，可能跑一两分钟。
+   */
+  async function verifyCliNativeAgent(id: string) {
     setCliBusy(id);
+    setCliNote('');
+    try {
+      const result = await window.agentAPI.verifyCliNative(id);
+      if (!result.ok) {
+        setCliNote(`源端执行验证未通过：${result.error ?? '未知原因'}`);
+      } else {
+        const items = result.recorded.length > 0 ? result.recorded.join('、') : '无';
+        setCliNote(`源端执行验证完成，已记录能力：${items}${result.detail ? `（${result.detail}）` : ''}`);
+      }
+      setCliAgents(await window.agentAPI.getCliAgents());
+      setCliCapabilities(await window.agentAPI.getCliCapabilities());
+    } catch (error) {
+      setCliNote(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCliBusy(null);
+    }
+  }
+
+  async function toggleCliAgent(id: string, enabled: boolean) {    setCliBusy(id);
     setCliNote('');
     try {
       setCliAgents(await window.agentAPI.setCliAgentEnabled({ id, enabled }));
@@ -1769,6 +1792,18 @@ export function SettingsPanel(props: {
                           >
                             {cliBusy === item.id ? '验证中…（最多 90 秒）' : '重新验证'}
                           </button>
+                          {item.nativeExecution && (
+                            <button
+                              type="button"
+                              className="btn ghost"
+                              disabled={cliBusy !== null || !item.detected}
+                              aria-label={`验证 ${item.label} 的源端独立执行能力`}
+                              title="真实跑一次 CLI 写文件、取消与续跑，逐项记录能力；未通过前不会走源端执行"
+                              onClick={() => void verifyCliNativeAgent(item.id)}
+                            >
+                              {cliBusy === item.id ? '验证中…' : '验证源端执行'}
+                            </button>
+                          )}
                         </div>
 
                         {cliSourceEditing === item.id && (
