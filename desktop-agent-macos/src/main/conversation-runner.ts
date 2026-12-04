@@ -1681,6 +1681,26 @@ export class ConversationRunner {
   }
 
   /**
+   * 会话里已经记下的附件，在后续「只做计划」追问时重新读一遍。
+   *
+   * 计划可以基于上一轮分析的材料独立生成；只把附件放在第一次提问里，
+   * 追问计划时材料就丢了。读不到时返回 null，明确按没有材料处理，
+   * 不拿上一轮模型摘要冒充原文。
+   */
+  private async storedAttachmentMaterialFor(conversation: Conversation): Promise<string | null> {
+    const paths = (conversation.attachments ?? [])
+      .map(item => item.path)
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    if (paths.length === 0) return null;
+    try {
+      const texts = await this.attachmentTexts(paths);
+      return buildAttachmentMaterial(texts) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * 把这一轮带过的文件记到会话上（只记引用，不记正文）。
    *
    * 「＋ · 引用对话中的文件」要靠它列出来；正文在每次发送时重新读盘。
@@ -1960,7 +1980,11 @@ export class ConversationRunner {
       });
       conversation.routing = routing;
       conversation.deliverable = routing.taskKind === 'plan' ? 'plan' : conversation.deliverable;
-      conversation.intent = this.engineeringIntentFor(routing, question).kind;
+      // 基于网页/材料做的计划要保留 extract 意图，否则下一页的「只做计划」
+      // 追问会把页面正文丢掉，计划只能凭空写。
+      conversation.intent = conversation.intent === 'extract' && conversation.pageEvidence
+        ? 'extract'
+        : this.engineeringIntentFor(routing, question).kind;
       conversation.updatedAt = Date.now();
       this.save(conversation);
       trace?.event({
@@ -2857,8 +2881,11 @@ export class ConversationRunner {
     sink.phase(target.agentId, 'asking', '生成计划');
 
     try {
+      const storedAttachmentMaterial = await this.storedAttachmentMaterialFor(conversation);
       const material = [
         this.engineeringMaterialFor(conversation),
+        this.pageMaterialFor(conversation),
+        storedAttachmentMaterial,
         options.attachmentMaterial ?? null,
         previous?.status === 'ready'
           ? `上一版计划（只作为修订依据）：\n${formatConversationPlan(previous)}`
@@ -3034,6 +3061,9 @@ export class ConversationRunner {
     }
     if (conversation.pageEvidence?.url?.trim()) refs.add(`page:${conversation.pageEvidence.url.trim()}`);
     for (const item of conversation.engineeringEvidence ?? []) {
+      if (item.path?.trim()) refs.add(`file:${item.path.trim()}`);
+    }
+    for (const item of conversation.attachments ?? []) {
       if (item.path?.trim()) refs.add(`file:${item.path.trim()}`);
     }
     return [...refs].sort();
@@ -3308,10 +3338,17 @@ export class ConversationRunner {
     // 2026-11-08 用户裁决，覆盖了同一天更早的「一个模型第一意见 + 一个网页
     // 第二意见、两份并列不汇总」。没有可用模型时返回 null，下面照旧走网页
     // 链路并已写过原因。
-    trace?.beginGroup('first', question);
+    // 知识空间的网页正文必须进第一手问题：网页自己会打开链接，模型/CLI
+    // 看不到页面。只在汇总阶段附材料时，第一手回答会说「我没有网页工具」，
+    // 用户看到的正是这句——真机已复现。
+    const firstHandPageMaterial = this.pageMaterialFor(conversation);
+    const firstHandQuestion = firstHandPageMaterial
+      ? `${question}\n\n${firstHandPageMaterial}`
+      : question;
+    trace?.beginGroup('first', firstHandQuestion);
     const engineeringRound =
       conversation.workspaceMode === 'engineering'
-        ? await this.researchEngineering(conversation, question, pool, sink)
+        ? await this.researchEngineering(conversation, firstHandQuestion, pool, sink)
         : null;
     if (this.cancelled.has(conversationId)) return;
 
@@ -3319,7 +3356,7 @@ export class ConversationRunner {
       engineeringRound?.outcome ??
       (await master.research(
         {
-          question,
+          question: firstHandQuestion,
           followup: options.followup,
           // Continuity is per answered channel, not per asked one. A channel that
           // failed last turn is not holding this conversation's thread, so a

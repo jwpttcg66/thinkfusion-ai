@@ -695,3 +695,24 @@ test('Engineering：拒绝/暂缓必须保留原因；未处理不得消失', ()
   // 暂缓与待决定仍算未关闭；拒绝不算未关闭。
   assert.deepEqual(view.conclusion?.openItems, ['B', 'C']);
 });
+
+test('追问改变意图：结论只取最后一轮回答，来源也只列最后一轮', () => {
+  const conversation = {
+    conversationId: 'c-followup',
+    title: '先解释再要代码',
+    status: 'answered',
+    channels: ['cli:qoder'],
+    workspaceMode: 'knowledge'
+  };
+  const messages = [
+    { role: 'user', text: '解释二分查找', at: 1 },
+    { role: 'channel', channelId: 'cli:qoder', text: '旧解释', at: 2 },
+    { role: 'user', text: '改成 Python 代码', at: 3 },
+    { role: 'channel', channelId: 'cli:qoder', text: '新代码', at: 4 }
+  ];
+  const view = projectConversationCollaborationResult({ conversation, messages });
+  assert.equal(view.conclusion?.text, '新代码');
+  assert.equal(view.conclusion?.facts.includes('回答者 1 位'), true);
+  assert.equal(view.conclusion?.sourceRefs.length, 1, '旧轮回答不能混进本轮来源');
+  assert.equal(view.conclusion?.sourceRefs[0]?.eventAt, undefined);
+});
