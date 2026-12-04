@@ -500,6 +500,7 @@ export class AgentOrchestrator {
     conversationId?: string;
     /** 前序会话事实，只作为规划数据交给主导模型。 */
     sourceFacts?: readonly string[];
+    acceptedConversationPlan?: AgentTask['acceptedConversationPlan'];
     /** V2.1 D-03：这份计划要不要先做方案评审辩论（默认 auto）。 */
     planDebate?: 'auto' | 'on' | 'off';
     expertise?: readonly string[];
@@ -567,6 +568,7 @@ export class AgentOrchestrator {
       workspaceRoot: input.workspaceRoot,
       ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       ...(input.sourceFacts ? { sourceFacts: input.sourceFacts } : {}),
+      ...(input.acceptedConversationPlan ? { acceptedConversationPlan: input.acceptedConversationPlan } : {}),
       planDebate: input.planDebate,
       ...(singleModel
         ? { debateAgentIds: [members[0]?.id ?? input.executionPolicy!.selectedSourceId] }
@@ -691,7 +693,13 @@ export class AgentOrchestrator {
           runId,
           roundId: input.roundId,
           ...(participantId ? { participantId } : {}),
-          question: input.question,
+          question: task.acceptedConversationPlan
+            ? [
+                input.question,
+                `会话计划 v${task.acceptedConversationPlan.version}（用户已确认）`,
+                JSON.stringify(task.acceptedConversationPlan)
+              ].join('\n\n')
+            : input.question,
           rootDir,
           grant,
           planner: input.planner,

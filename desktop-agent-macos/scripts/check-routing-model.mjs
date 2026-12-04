@@ -419,3 +419,31 @@ test('云端工程未选目录：先由模型判断是否需要工程', async ()
     /选择项目/
   );
 });
+
+test('明确实施追问把当前会话计划版本交给工程任务', async () => {
+  const store = fakeStore();
+  const { runner, submitted } = makePlannerRunner({ store });
+  const conversationId = 'conversation-plan-handoff';
+  const plan = {
+    planId: 'plan-v2',
+    version: 2,
+    conversationId,
+    turnId: 'plan-turn',
+    status: 'ready',
+    goal: '写入 beta.txt',
+    scope: '项目目录',
+    steps: [{ id: 'write', title: '写入 beta.txt', changeTargets: ['beta.txt'], verification: [] }],
+    risks: [], acceptance: ['内容为 beta'], rollback: [], evidenceRefs: [],
+    createdAt: 1
+  };
+  store.upsertConversation({
+    conversationId, title: '修订计划', status: 'answered', intent: 'engineering',
+    workspaceMode: 'engineering', workspaceRoot: '/tmp/project', permissionPreset: 'read-only',
+    executionConfig: { executionMode: 'cloud' },
+    channels: [], threads: {}, plan
+  });
+  const result = await runner.followup(conversationId, '按刚确认的计划开始实施', undefined, 'execution');
+  assert.equal(result.taskId, 'task-1');
+  assert.deepEqual(submitted[0].acceptedConversationPlan, plan);
+  assert.equal(submitted[0].prompt, '按刚确认的计划开始实施');
+});

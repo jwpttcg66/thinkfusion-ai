@@ -1363,7 +1363,7 @@ export default function App() {
      * 只清 `activeConversationId` 的话，主区域还在渲染上一条任务的进度卡，
      * 而输入框的 disabled 是按 `activeTask` 算的——只要那条任务还在跑（或还在
      * 等审批），用户就永远点不下去。「新对话」在用户眼里就是「我要问下一件
-     * 事」，它必须是可用的：旧任务继续在后台跑，在「同时在跑」里看着。
+     * 事」，它必须是可用的：旧任务继续在后台跑，可以从侧栏返回。
      */
     setActiveId(null);
     setEvents([]);
@@ -1476,7 +1476,7 @@ export default function App() {
           // 追问沿用会话里那份配置，只有把当前设置带上，用户刚改成「本地主导」
           // 的下一条提问才会真的按本地主导跑。
           executionConfig,
-          // 「先分析再修改」的第二阶段：用户明确选了「本次按实施」才交去出计划。
+          // 「先分析再修改」的第二阶段：用户明确选了「本次按实施」时可确认会话计划版本。
           ...(taskKindOverride ? { taskKindOverride } : {}),
           // 附件是这一问的：发送成功就清空，不带进下一句。
           ...(attachmentPaths.length > 0 ? { attachments: attachmentPaths } : {})
@@ -2448,8 +2448,6 @@ export default function App() {
       hideTabs={linkedTask}
       tab={workbenchTab}
       onTab={setWorkbenchTab}
-      activeTasks={tasks}
-      onSelectTask={taskId => void openTask(taskId)}
       onExport={async () => {
         try {
           const file = await window.agentAPI.exportTaskDiagnostics(activeTask.taskId);
@@ -2707,6 +2705,7 @@ export default function App() {
                 deltas={answerDeltas}
                 debate={debateLive}
                 busy={conversationBusy}
+                acceptedPlanId={linkedTask ? activeTask?.acceptedConversationPlan?.planId : undefined}
                 suppressStructuredResult={Boolean(conversationResult)}
               />
             )}

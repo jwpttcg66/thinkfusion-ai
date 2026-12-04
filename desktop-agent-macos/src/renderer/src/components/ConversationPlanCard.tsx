@@ -8,13 +8,13 @@ const STATUS_LABEL: Record<ConversationPlanArtifact['status'], string> = {
   cancelled: '计划已取消'
 };
 
-export function ConversationPlanCard({ plan }: { plan?: ConversationPlanArtifact }) {
+export function ConversationPlanCard({ plan, handedOff }: { plan?: ConversationPlanArtifact; handedOff?: boolean }) {
   if (!plan) return null;
   return (
     <section className="card conversation-plan" aria-label="会话计划">
       <div className="card-head">
         <h2>计划 v{plan.version}</h2>
-        <span className={`plan-status is-${plan.status}`}>{STATUS_LABEL[plan.status]}</span>
+        <span className={`plan-status is-${plan.status}`}>{handedOff ? '已转交实施' : STATUS_LABEL[plan.status]}</span>
       </div>
       <p className="plan-goal">{plan.goal}</p>
       <p className="muted">范围：{plan.scope}</p>

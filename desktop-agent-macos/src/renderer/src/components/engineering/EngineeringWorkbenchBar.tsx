@@ -43,9 +43,6 @@ const STATUS_LABEL: Record<AgentTask['status'], string> = {
   cancelled: '已取消'
 };
 
-const ACTIVE = new Set<AgentTask['status']>(['planning', 'awaiting_clarification', 'awaiting_approval', 'executing', 'verifying', 'report_pending', 'pause_requested', 'pausing', 'cancel_requested', 'cancelling']);
-/** 半小时没有更新的「运行中」任务不再算同时在跑：那是上次异常退出留下的。 */
-const FRESH_MS = 30 * 60 * 1000;
 const TERMINAL = new Set<AgentTask['status']>(['completed', 'failed', 'cancelled']);
 
 export function EngineeringWorkbenchBar(props: {
@@ -53,55 +50,53 @@ export function EngineeringWorkbenchBar(props: {
   hideTabs?: boolean;
   tab: WorkbenchTab;
   onTab: (tab: WorkbenchTab) => void;
-  activeTasks: readonly AgentTask[];
-  onSelectTask: (taskId: string) => void;
   onExport: () => void;
   onCancel: () => void;
   onPause: () => void;
   onResume: () => void;
 }) {
-  const now = Date.now();
-  const parallel = props.activeTasks.filter(item =>
-    item.taskId !== props.task.taskId && ACTIVE.has(item.status) && now - item.updatedAt < FRESH_MS
-  );
   return (
     <div className="wb-bar">
       <div className="wb-bar-task">
-        <span className="wb-bar-title" title={props.task.title}>{props.task.title}</span>
-        <span className={`pill s-${props.task.status}`}>{STATUS_LABEL[props.task.status]}</span>
-        {props.task.workspaceRoot && (
-          <span className="muted wb-bar-root" title={props.task.workspaceRoot}>
-            {props.task.workspaceRoot}
-          </span>
-        )}
-        <button className="btn ghost" type="button" onClick={props.onExport}>导出诊断</button>
-        {/* 子任务委派：同一工作目录已有 CLI 在跑时，执行器会明确拒绝并发写入。 */}
-        {!['cancelled', 'cancel_requested', 'cancelling'].includes(props.task.status) && (
-          <CliDelegationLauncher task={props.task} />
-        )}
-        {/* 取消是整任务的动作，放任务头；审批按钮只在各自卡片上出现一次，
-            不再另起一条悬浮栏，避免同一个「确认并执行」出现两遍。 */}
-        {['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(props.task.status) && (
-          <button className="btn" type="button" onClick={props.onResume}>继续任务</button>
-        )}
-        {!TERMINAL.has(props.task.status) && props.task.status !== 'paused' && (
-          <button className="btn ghost" type="button" onClick={props.onPause}>暂停</button>
-        )}
-        {!TERMINAL.has(props.task.status) && (
-          <button className="btn ghost" type="button" onClick={props.onCancel}>取消任务</button>
-        )}
-      </div>
-      {parallel.length > 0 && (
-        <div className="wb-bar-parallel">
-          <span className="muted">同时在跑</span>
-          {parallel.map(item => (
-            <button key={item.taskId} className="btn ghost" type="button" onClick={() => props.onSelectTask(item.taskId)}>
-              <span className={`dot s-${item.status}`} />
-              {item.title}
-            </button>
-          ))}
+        <div className="wb-bar-identity">
+          <div className="wb-bar-heading">
+            <span className="wb-bar-title" title={props.task.title}>{props.task.title}</span>
+            <span className={`pill s-${props.task.status}`}>{STATUS_LABEL[props.task.status]}</span>
+          </div>
+          {(props.task.workspaceRoot || props.task.acceptedConversationPlan) && (
+            <div className="wb-bar-meta muted">
+              {props.task.acceptedConversationPlan && (
+                <span title={props.task.acceptedConversationPlan.goal}>
+                  会话计划 v{props.task.acceptedConversationPlan.version}
+                </span>
+              )}
+              {props.task.workspaceRoot && (
+                <span className="wb-bar-root" title={props.task.workspaceRoot}>
+                  {props.task.workspaceRoot}
+                </span>
+              )}
+            </div>
+          )}
         </div>
-      )}
+        <div className="wb-bar-actions">
+          <button className="btn ghost" type="button" onClick={props.onExport}>导出诊断</button>
+          {/* 子任务委派：同一工作目录已有 CLI 在跑时，执行器会明确拒绝并发写入。 */}
+          {!['cancelled', 'cancel_requested', 'cancelling'].includes(props.task.status) && (
+            <CliDelegationLauncher task={props.task} />
+          )}
+          {/* 取消是整任务的动作，放任务头；审批按钮只在各自卡片上出现一次，
+              不再另起一条悬浮栏，避免同一个「确认并执行」出现两遍。 */}
+          {['paused', 'interrupted', 'budget_exhausted', 'blocked'].includes(props.task.status) && (
+            <button className="btn" type="button" onClick={props.onResume}>继续任务</button>
+          )}
+          {!TERMINAL.has(props.task.status) && props.task.status !== 'paused' && (
+            <button className="btn ghost" type="button" onClick={props.onPause}>暂停</button>
+          )}
+          {!TERMINAL.has(props.task.status) && (
+            <button className="btn ghost" type="button" onClick={props.onCancel}>取消任务</button>
+          )}
+        </div>
+      </div>
       {!props.hideTabs && <nav className="wb-tabs" role="tablist" aria-label="工程工作台">
         {WORKBENCH_TABS.map(item => (
           <button
