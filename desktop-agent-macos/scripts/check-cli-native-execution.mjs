@@ -430,6 +430,7 @@ function cliEvidenceFixture(overrides = {}) {
     durationMs: 1200,
     text: 'done',
     sessionId: 'session-1',
+    cwd: '/repo',
     changedPaths: ['hello.js', 'result.md'],
     stdoutTail: 'hello everybody',
     stderrTail: '',
@@ -555,4 +556,54 @@ test('跑完之后又写文件，运行证据仍然判过期', () => {
   }));
   const outcome = verifyExecution(steps, { plannedKinds: ['run'] });
   assert.notEqual(outcome.checks.run.status, 'passed', '跑完之后又改了代码，不能拿旧运行当通过');
+});
+
+test('跑完之后写文档不否定同轮的运行证据', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture({
+    toolCalls: [
+      {
+        id: 'call-bash',
+        name: 'Bash',
+        input: { command: 'node hello.js; echo "exit=$?"' },
+        output: 'hello everybody\nexit=0\n',
+        isError: false,
+        startedAt: 1,
+        endedAt: 2
+      },
+      {
+        id: 'call-report',
+        name: 'Write',
+        input: { file_path: '/repo/result.md', content: '# 结果' },
+        output: 'ok',
+        isError: false,
+        startedAt: 3,
+        endedAt: 4
+      }
+    ]
+  }));
+  const outcome = verifyExecution(steps, { plannedKinds: ['run'] });
+  assert.equal(outcome.checks.run.status, 'passed', outcome.checks.run.detail ?? '');
+  // 文件证据仍要如实包含这份文档，只是它不否定运行。
+  const ledger = buildEvidenceLedger(steps);
+  assert.ok(ledger.refs.some(ref => ref.kind === 'file' && ref.path === 'result.md'));
+});
+
+test('工具调用里的绝对路径折回仓库相对路径，同一处改动不重复计数', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture({
+    cwd: '/var/folders/x/project',
+    toolCalls: [
+      {
+        id: 'call-write',
+        name: 'Write',
+        input: { file_path: '/private/var/folders/x/project/hello.js', content: 'x' },
+        output: 'ok',
+        isError: false,
+        startedAt: 1,
+        endedAt: 2
+      }
+    ],
+    changedPaths: ['hello.js']
+  }));
+  const write = steps.find(step => step.stepId === 'cli-tool-call-write');
+  assert.deepEqual(write.result.changedPaths, ['hello.js']);
 });

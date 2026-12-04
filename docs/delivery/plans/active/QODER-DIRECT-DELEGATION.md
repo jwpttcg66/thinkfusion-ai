@@ -224,12 +224,17 @@ interface CliExecutionResult {
 | 工作包 | 状态 | 依据 |
 | --- | --- | --- |
 | CLI-00 | `DONE` | 文档与授权规则一致，链接检查通过 |
-| CLI-01 | `IMPLEMENTED / TESTED` | 能力记录多维化；`check-cli-native-execution.mjs` 17 项进 `verify` |
+| CLI-01 | `IMPLEMENTED / TESTED` | 能力记录多维化；`check-cli-native-execution.mjs` 21 项进 `verify` |
 | CLI-02 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli-native-executor.ts` + `native-task-runner` 分流；真实 Qoder 1.1.105 写文件与 diff 通过；应用内真实任务也走源端（argv 无 `--mcp-config`） |
 | CLI-03 | `NOT OPENED` | 参数已按 `claude --help` 核对；无真机记录，启动前拒绝 |
 | CLI-04 | `PARTIAL` | 执行器支持父任务权限上限与取消传播并有单测；产品侧委派入口不存在，未伪造 |
 | CLI-05 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli.*` 事件进时间线与对话页；设置页「验证源端执行」；清单已建 |
 | CLI-06 | `LIVE_TESTED` | [能力证据](../../verification/evidence/cli-native-execution-20261204/qoder-SUMMARY.md)：四项能力真实通过；[界面证据](../../verification/evidence/cli-native-execution-20261204/ui-SUMMARY.md)：真实应用内任务跑通（含 `--resume` 续跑与界面可见性）；[多步任务](../../verification/evidence/cli-native-execution-20261204/real-task/ui-SUMMARY.md)：修复 9 轮空转后 **1 轮**、`completed` |
+
+**合并 main 后的复验（2026-12-04）**：合并 FV-01～FV-06 后同一任务从 1 轮涨回 3 轮。
+FV-02 的「检查证据必须晚于最后一次相关修改」把整轮 diff（跑完才算出来）当成了一次
+新的写入，同轮运行证据一律判过期；加上跑完之后写 `result.md` 也会让运行作废。
+修复后整轮汇总排最前、只有源码写入否定同轮运行，复验 **1 轮**、`needsFix=false`。
 
 **已修复的缺陷（2026-12-04，真机暴露）**：CLI 的 shell 调用被折成 `agent.exec`，
 证据口径读不出 `run`，`node hello.js` 不算验证过；同时每个工具步骤都在账本里留

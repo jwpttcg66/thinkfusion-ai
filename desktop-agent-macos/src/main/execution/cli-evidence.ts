@@ -20,8 +20,11 @@
  *    排在后面会被当成「跑完之后又写了代码」，同轮证据全部作废。没有退出码的
  *    命令不会被算作通过（宁可漏认）。
  */
+import path from 'node:path';
+import { realpathSync } from 'node:fs';
 import type { StepResult } from '../../shared/contracts';
 import type { CliNativeEvidence } from '../../shared/cli-events';
+import { isCodePath } from '../../agent/verification';
 
 const CLI_SHELL_TOOL = /^(?:bash|shell|sh|zsh|run_command|runcommand|execute|execute_command|exec_command|terminal)$/i;
 /** CLI 自己的写文件工具名（Qoder/Claude 一族），用来把「这次调用写了哪个文件」按真实顺序记下。 */
@@ -34,6 +37,42 @@ function writtenPathOf(input: Record<string, unknown> | null | undefined): strin
     if (typeof value === 'string' && value.length > 0) return value;
   }
   return null;
+}
+
+function realOrSelf(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+
+/**
+ * 工具调用里的路径折回**仓库相对路径**。
+ *
+ * CLI 报的是绝对路径（`/private/var/…/hello.js`），工作区差集是相对路径
+ * （`hello.js`）；不折回来，同一处改动会算成两个文件，评审就会读到「改了 4 个
+ * 文件」而实际只改了 2 个。cwd 与实际路径可能差一层软链（macOS `/var` →
+ * `/private/var`），所以两种 cwd 都试。
+ */
+function relativeTo(rootDir: string, target: string): string {
+  if (!path.isAbsolute(target)) return target.replace(/^\.\//, '');
+  // macOS 的 `/var` 是 `/private/var` 的软链：CLI 报的路径和应用拿到的 cwd 常常
+  // 各站一边，只看字面量永远对不上。这里把两种写法都列出来比一遍。
+  const alias = (value: string): string[] => {
+    const list = [value];
+    if (value.startsWith('/var/')) list.push(`/private${value}`);
+    if (value.startsWith('/private/var/')) list.push(value.slice('/private'.length));
+    return list;
+  };
+  for (const base of [...alias(rootDir), realOrSelf(rootDir)]) {
+    if (!base) continue;
+    for (const candidate of alias(target)) {
+      const rel = path.relative(base, candidate);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel;
+    }
+  }
+  return target;
 }
 
 export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
@@ -63,14 +102,21 @@ export function cliEvidenceSteps(evidence: CliNativeEvidence): StepResult[] {
     // 写文件的调用把目标路径记在这一步上：验证层要靠**步骤顺序**判断「检查之后
     // 代码又变了没有」（FV-02）。只记在整轮末尾的 diff 上，等于告诉它「所有工具
     // 都在检查之后才写」，同轮的运行证据会一律判过期。
+    //
+    // 只记源码路径：`run` 的过期判定范围是「全部改动」，于是跑完之后写一份
+    // `result.md` 也会把刚才的运行判成过期——真机上任务因此连开 3 轮，评审每轮
+    // 都写「运行证据已过期」。文档/产物类改动仍进整轮汇总（文件证据不丢），
+    // 但不再否定同轮运行；源码改动照样会让学生证据作废。
     const written = CLI_WRITE_TOOL.test(call.name) ? writtenPathOf(call.input) : null;
+    const writtenRelative = written ? relativeTo(evidence.cwd, written) : null;
+    const attributed = writtenRelative && isCodePath(writtenRelative) ? writtenRelative : null;
     return {
       ...base,
       tool: 'agent.exec' as StepResult['tool'],
       args: { tool: call.name, ...(call.input ?? {}) },
       result: {
         ...(call.output !== undefined ? { output: call.output } : {}),
-        ...(written ? { changedPaths: [written] } : {})
+        ...(attributed ? { changedPaths: [attributed] } : {})
       },
       ...(call.isError ? { error: `${call.name} 返回错误` } : {})
     };

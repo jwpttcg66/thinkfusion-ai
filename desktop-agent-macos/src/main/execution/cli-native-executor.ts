@@ -575,6 +575,7 @@ export async function runCliNative(input: CliNativeRunInput): Promise<CliNativeE
         durationMs: Date.now() - started,
         text: finalText,
         ...(sessionId ? { sessionId } : {}),
+        cwd: input.rootDir,
         changedPaths,
         toolCalls: [...toolCalls.values()],
         usage: { modelCalls: null, toolCalls: toolCalls.size, tokens: usageTokens },

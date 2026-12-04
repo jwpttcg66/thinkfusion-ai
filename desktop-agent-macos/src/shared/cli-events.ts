@@ -56,6 +56,8 @@ export interface CliNativeEvidence {
   /** 已脱敏的最终正文（result 或 assistant 文本）。 */
   text: string;
   sessionId?: string;
+  /** 源端进程的工作目录；工具调用里的绝对路径要靠它折回仓库相对路径。 */
+  cwd: string;
   /** 运行前后工作区差集；由应用快照计算，不抄 CLI 自报。 */
   changedPaths: string[];
   toolCalls: CliToolCallCapture[];

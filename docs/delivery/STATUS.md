@@ -106,7 +106,7 @@ FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
 | 工作包 | 状态 | 事实 |
 | --- | --- | --- |
 | CLI-00 文档与授权 | `DONE` | ADR 0021、计划书、索引、STATUS、§6.3、强制标准、架构书表述一致 |
-| CLI-01 契约/能力/守卫 | `IMPLEMENTED / TESTED` | 能力维度扩为 `text-answer`/`native-execution`/`session-resume`/`cancel`/`events`，指纹覆盖启动参数、事件格式、各权限档参数、配置根；`scripts/check-cli-native-execution.mjs` 17 项进 `verify` |
+| CLI-01 契约/能力/守卫 | `IMPLEMENTED / TESTED` | 能力维度扩为 `text-answer`/`native-execution`/`session-resume`/`cancel`/`events`，指纹覆盖启动参数、事件格式、各权限档参数、配置根；`scripts/check-cli-native-execution.mjs` 21 项进 `verify` |
 | CLI-02 Qoder 源端执行 | `IMPLEMENTED / TESTED / LIVE_TESTED` | 共用执行器 `execution/cli-native-executor.ts`：进程组、超时、取消、事件归一化、工作区快照、并发写拒绝；`native-task-runner` 先问能力再决定建不建桥，`usedCliBridge=false` |
 | CLI-05 观测与入口 | `IMPLEMENTED / TESTED / LIVE_TESTED` | `cli.*` 事件进入事件契约与时间线；设置页新增「验证源端执行」；对话页显示进程、真实工具、diff、退出；缺失事件标未知 |
 | CLI-06 Qoder 四项能力 | `LIVE_TESTED` | 真实 Qoder 1.1.105：写文件 + diff、工具事件、取消收敛、同源续跑全部通过，见 [证据](verification/evidence/cli-native-execution-20261204/qoder-SUMMARY.md) |
@@ -141,7 +141,7 @@ FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
   一条 `agent.exec / exitCode: null` 的假命令，评审每轮都据此报「命令没有退出码」。
 - 全部改动在 `task/cli-native-execution` 工作树，未合并、未推送。
 
-### 本次顺带修正的四个缺陷
+### 本次顺带修正的五个缺陷
 
 - **脱敏规则误伤证据字段**：旧规则按「名字以 SESSION/TOKEN/品牌名开头」判敏感，
   连 `session_id`、`qodercli_version`、`token_usage` 都被抹成 `[REDACTED:SECRET]`，
@@ -163,6 +163,14 @@ FV-02～FV-07 复用现有执行环，区分验收通过与接受风险，
 - **源端步骤在界面上叫 `agent.exec`**：对话流对这类步骤只打印「agent.exec：已完成」，
   用户看不出那是 `Write` 还是 `Read`。现在显示「CLI 工具 Write：hello.js」，
   进程那一步显示「qoder 源端进程，退出码 0」；时间线标题同样按真实工具名。
+- **合并 FV-02 后轮数又回到 3 轮**（2026-12-04 合并 main 后复验）：FV-02 要求「检查
+  证据必须晚于最后一次相关修改」，而源端执行的整轮 diff 是跑完才算出来的，排在任何
+  工具之后都等于「跑完之后又写了代码」，同轮运行证据一律判过期。修复：整轮汇总排到
+  最前（它只是这一轮的汇总，不是一次新写入），单次写入的先后由 `Write`/`Edit` 步骤
+  自己承担，且只有**源码路径**的写入否定同轮运行——跑完之后写 `result.md` 不该把
+  刚才的运行判成过期（真机上正是它把 1 轮拖成 3 轮）。工具调用里的绝对路径同时折回
+  仓库相对路径，避免同一处改动被算成两个文件。复验 **3 轮 → 1 轮**、`needsFix=false`、
+  `COMPLETE`。守卫补 2 条（同轮运行不得被判过期、跑完之后又改源码仍须判过期）。
 
 ## 当前能力
 
