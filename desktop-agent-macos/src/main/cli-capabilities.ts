@@ -23,9 +23,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import type { CliAgentConfig, CliHeadlessSupport } from '../shared/cli-agents';
+import type { CliAgentConfig, CliCapabilityName, CliHeadlessSupport } from '../shared/cli-agents';
 
-export type CliCapabilityName = 'headless';
+export type { CliCapabilityName } from '../shared/cli-agents';
+
+export type { CliCapabilityName as CapabilityName };
 
 export interface CapabilityRecord {
   cliId: string;
@@ -76,6 +78,35 @@ export function capabilityFingerprint(config: Pick<CliAgentConfig, 'command' | '
     interactiveArgs: config.interactiveArgs ?? []
   });
   return createHash('sha256').update(payload).digest('hex').slice(0, 16);
+}
+
+/**
+ * 源端执行的参数指纹。
+ *
+ * 覆盖启动参数、事件格式、每个权限档的参数、续会话参数与配置隔离的
+ * 配置根参数：任何一项改动都意味着「这一版没被这样测过」，能力自动降级。
+ * 不覆盖 `note` 与 `network` 文案，它们不影响启动行为。
+ */
+export function nativeCapabilityFingerprint(config: CliAgentConfig): string {
+  const native = config.nativeExecution;
+  const payload = JSON.stringify({
+    command: path.basename(config.command),
+    args: native?.args ?? [],
+    eventFormat: native?.eventFormat ?? 'text',
+    permissionArgs: native?.permissionArgs ?? {},
+    resumeArgs: config.resumeArgs ?? [],
+    newSessionArgs: config.newSessionArgs ?? [],
+    configDirArgs: config.sessionIsolation?.configDirArgs ?? [],
+    envAllowlist: config.envAllowlist ?? []
+  });
+  return createHash('sha256').update(payload).digest('hex').slice(0, 16);
+}
+
+/** 某一项源端能力在当前配置下用的指纹；全部绑同一份参数集合。 */
+export function fingerprintFor(config: CliAgentConfig, capability: CliCapabilityName): string {
+  return capability === 'headless' || capability === 'text-answer'
+    ? capabilityFingerprint(config)
+    : nativeCapabilityFingerprint(config);
 }
 
 function load(): CapabilityRecord[] {
@@ -200,4 +231,49 @@ export function resolveHeadless(config: CliAgentConfig, rawVersion: string | nul
 
 export function listCapabilityRecords(): CapabilityRecord[] {
   return records.map(item => ({ ...item }));
+}
+
+/**
+ * 源端执行能力此刻的结论。
+ *
+ * 不种种子、不默认通过：`native-execution` / `events` / `cancel` /
+ * `session-resume` 必须由真实 CLI 验证脚本写记录。少一条就返回未验证，
+ * 执行器启动前拒绝。
+ */
+export function resolveNativeCapability(
+  config: CliAgentConfig,
+  rawVersion: string | null,
+  capability: 'native-execution' | 'events' | 'cancel' | 'session-resume'
+): { verified: boolean; reason?: string } {
+  if (!config.nativeExecution) {
+    return { verified: false, reason: '没有源端执行配置' };
+  }
+  if (!config.nativeExecution.capabilities.includes(capability)) {
+    return { verified: false, reason: `配置未声明 ${capability} 能力` };
+  }
+  const record = findCapabilityRecord({
+    cliId: config.id,
+    capability,
+    version: rawVersion,
+    fingerprint: nativeCapabilityFingerprint(config)
+  });
+  return record
+    ? { verified: true }
+    : { verified: false, reason: `当前版本/参数没有 ${capability} 实测记录` };
+}
+
+/** 写一条源端能力记录；多维能力各自一行，便于逐项降级。 */
+export function recordNativeCapability(input: {
+  config: CliAgentConfig;
+  capability: 'native-execution' | 'events' | 'cancel' | 'session-resume';
+  version: string;
+  note: string;
+}): CapabilityRecord {
+  return recordCapability({
+    cliId: input.config.id,
+    capability: input.capability,
+    version: input.version,
+    fingerprint: nativeCapabilityFingerprint(input.config),
+    note: input.note
+  });
 }

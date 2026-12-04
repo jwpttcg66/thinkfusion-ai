@@ -112,14 +112,18 @@ function evidenceKey(ref: EvidenceRef): string {
  */
 export function evidenceFromStepMany(step: EvidenceStep, at = Date.now()): EvidenceRef[] {
   const refs: EvidenceRef[] = [];
-  if (step.tool !== 'agent.exec') {
+  const args = record(step.args);
+  const result = record(step.result);
+  // 工具调用型 `agent.exec`（`args.tool` 是真实工具名）自己没有命令：以前照样
+  // 记一条 `agent.exec / exitCode: null`，于是评审每轮凭空多一条「命令没有退出
+  // 码」——2026-12-04 真机里同一个任务因此连开 9 轮修复。这里的判据是「有没有
+  // 真的命令」，不是工具名。
+  const toolCallShaped = step.tool === 'agent.exec' && str(args?.tool) !== undefined;
+  const hasCommand = str(result?.command) !== undefined || str(args?.command) !== undefined;
+  if (!toolCallShaped || hasCommand) {
     const one = evidenceFromStep(step, at);
     if (one) refs.push(one);
-  } else {
-    const command = evidenceFromStep(step, at);
-    if (command) refs.push(command);
   }
-  const result = record(step.result);
   const changed = result?.changedPaths;
   if (Array.isArray(changed)) {
     for (const path of changed) {

@@ -1,0 +1,519 @@
+/**
+ * CLI 源端独立执行的契约与守卫（CLI-01/CLI-02）。
+ *
+ * 钉住的是「能不能启动」和「事实从哪来」，不依赖真实 CLI：
+ *
+ * - 未验证能力、缺权限档参数、相对工作目录、子任务越权 → 启动前拒绝；
+ * - 未建 MCP 桥、不要求 mcpConfig，源端结果里 `usedCliBridge === false`；
+ * - 事件只来自真实观测：没有回报 tool_result 就不伪造结果；
+ * - 取消杀进程组并等真实退出；同一目录不允许并发写；
+ * - `verification` 门槛只允许验证流程使用，生产调用不得带。
+ *
+ * Run with: npm run test:cli-native
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import {
+  cancelCliNative,
+  cliNativeBusyAt,
+  prepareCliNativeArgs,
+  runCliNative
+} from '../out-test/main/execution/cli-native-executor.js';
+import {
+  configureCliCapabilities,
+  nativeCapabilityFingerprint,
+  recordCapability
+} from '../out-test/main/cli-capabilities.js';
+import { runNativeTask } from '../out-test/main/execution/native-task-runner.js';
+import { cliEvidenceSteps } from '../out-test/main/execution/cli-evidence.js';
+import { verifyExecution } from '../out-test/agent/verification.js';
+import { buildEvidenceLedger } from '../out-test/shared/engineering-evidence.js';
+import { target, toolLabel } from '../out-test/shared/execution-timeline.js';
+
+const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function readSource(relative) {
+  return fs.readFileSync(path.join(repoRoot, relative), 'utf8');
+}
+
+function tempDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+/** 假 CLI：按问题里的关键字决定行为，输出真实形状的 stream-json。 */
+const FAKE_CLI = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const question = args.join(' ');
+const emit = value => process.stdout.write(JSON.stringify(value) + '\\n');
+if (question.includes('sleep')) {
+  setTimeout(() => { emit({ type: 'result', result: 'slept' }); }, 60000);
+} else if (question.includes('two-tools')) {
+  emit({ type: 'system', session_id: 'fake-session-2' });
+  emit({ type: 'assistant', message: { content: [
+    { type: 'text', text: 'step one' },
+    { type: 'tool_use', id: 't1', name: 'Write', input: { path: 'one.txt' } },
+    { type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'echo hi' } }
+  ] } });
+  emit({ type: 'user', message: { content: [
+    { type: 'tool_result', tool_use_id: 't1', content: 'written' }
+  ] } });
+  fs.writeFileSync('one.txt', 'one\\n');
+  emit({ type: 'result', result: 'two tools done', session_id: 'fake-session-2' });
+} else {
+  emit({ type: 'system', session_id: 'fake-session-1' });
+  emit({ type: 'assistant', message: { content: [
+    { type: 'text', text: 'working' },
+    { type: 'tool_use', id: 'call-1', name: 'Write', input: { file_path: 'a.txt' } }
+  ] } });
+  emit({ type: 'user', message: { content: [
+    { type: 'tool_result', tool_use_id: 'call-1', content: 'ok' }
+  ] } });
+  fs.writeFileSync('a.txt', 'hello\\n');
+  emit({ type: 'result', result: 'done', session_id: 'fake-session-1' });
+}
+`;
+
+function makeFakeCli() {
+  const file = path.join(tempDir('tf-fake-cli-'), 'fake-cli');
+  fs.writeFileSync(file, FAKE_CLI, { mode: 0o755 });
+  return file;
+}
+
+function gitRepo() {
+  const root = tempDir('tf-native-root-');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: root });
+  execFileSync('git', ['config', 'user.name', 'T'], { cwd: root });
+  fs.writeFileSync(path.join(root, 'README.md'), '# base\n');
+  execFileSync('git', ['add', '.'], { cwd: root });
+  execFileSync('git', ['commit', '-qm', 'base'], { cwd: root });
+  return root;
+}
+
+function configOf({ command, id = 'fake', version = '9.9.9', permissionArgs } = {}) {
+  return {
+    id,
+    label: 'Fake CLI',
+    command,
+    args: ['-p', '{task}'],
+    headless: 'verified',
+    enabled: true,
+    version,
+    envAllowlist: [],
+    nativeExecution: {
+      args: ['-p', '--output-format', 'stream-json'],
+      eventFormat: 'stream-json',
+      permissionArgs: permissionArgs ?? {
+        'workspace-write': ['--permission-mode', 'accept_edits'],
+        'danger-full-access': ['--permission-mode', 'bypass_permissions']
+      },
+      capabilities: ['native-execution', 'events', 'cancel', 'session-resume'],
+      network: 'unknown'
+    }
+  };
+}
+
+/** 每个用例独立的 userData：能力记录互不影响。 */
+function prepareCapabilities(config, { verify = true } = {}) {
+  const userData = tempDir('tf-native-userdata-');
+  configureCliCapabilities({ userDataDir: userData, defaults: [config] });
+  if (!verify) return userData;
+  for (const capability of ['native-execution', 'events']) {
+    recordCapability({
+      cliId: config.id,
+      capability,
+      version: config.version,
+      fingerprint: nativeCapabilityFingerprint(config),
+      note: 'test'
+    });
+  }
+  return userData;
+}
+
+test('没有源端配置的 CLI 拒绝直接执行', () => {
+  const config = { ...configOf({ command: '/bin/echo' }), nativeExecution: undefined };
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 't',
+      question: 'q',
+      permissionPreset: 'workspace-write',
+      rootDir: os.tmpdir()
+    }),
+    /没有源端执行配置/
+  );
+});
+
+test('能力未验证时启动前拒绝，不换源也不降级', () => {
+  const config = configOf({ command: '/bin/echo' });
+  prepareCapabilities(config, { verify: false });
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 't',
+      question: 'q',
+      permissionPreset: 'workspace-write',
+      rootDir: os.tmpdir()
+    }),
+    /源端执行未验证/
+  );
+});
+
+test('权限档没有实测参数时拒绝，不拿更宽的档替代', () => {
+  const config = configOf({ command: '/bin/echo' });
+  prepareCapabilities(config);
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 't',
+      question: 'q',
+      permissionPreset: 'read-only',
+      rootDir: os.tmpdir()
+    }),
+    /没有源端执行实测参数/
+  );
+});
+
+test('子任务不能超过父任务权限上限', () => {
+  const config = configOf({ command: '/bin/echo' });
+  prepareCapabilities(config);
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 'child',
+      question: 'q',
+      permissionPreset: 'danger-full-access',
+      rootDir: os.tmpdir(),
+      parentTaskId: 'parent',
+      permissionCeiling: 'workspace-write'
+    }),
+    /超过父任务上限/
+  );
+});
+
+test('工作目录必须是绝对路径', () => {
+  const config = configOf({ command: '/bin/echo' });
+  prepareCapabilities(config);
+  assert.throws(
+    () => prepareCliNativeArgs(config, {
+      taskId: 't',
+      question: 'q',
+      permissionPreset: 'workspace-write',
+      rootDir: 'relative/dir'
+    }),
+    /绝对工作目录/
+  );
+});
+
+test('源端执行产生真实事件、正文与 diff，工具结果缺失时不补造', async () => {
+  const command = makeFakeCli();
+  const config = configOf({ command });
+  prepareCapabilities(config);
+  const root = gitRepo();
+  const events = [];
+  const first = await runCliNative({
+    config,
+    taskId: 'task-1',
+    runId: 'run-1',
+    question: 'write a.txt',
+    rootDir: root,
+    permissionPreset: 'workspace-write',
+    timeoutMs: 20000,
+    emit: event => events.push(event)
+  });
+  assert.equal(first.exitCode, 0);
+  assert.equal(first.text, 'done');
+  assert.equal(first.sessionId, 'fake-session-1');
+  assert.deepEqual(first.changedPaths, ['a.txt']);
+  assert.equal(first.toolCalls.length, 1);
+  assert.equal(first.toolCalls[0].output, 'ok');
+  assert.ok(events.some(event => event.type === 'cli.process.start'));
+  assert.ok(events.some(event => event.type === 'cli.tool.call' && event.name === 'Write'));
+  assert.ok(events.some(event => event.type === 'cli.tool.result' && event.toolCallId === 'call-1'));
+  assert.ok(events.some(event => event.type === 'cli.session' && event.sessionId === 'fake-session-1'));
+  assert.ok(events.some(event => event.type === 'cli.workspace.changed'));
+  assert.ok(events.some(event => event.type === 'cli.process.exit' && event.exitCode === 0));
+  assert.ok(!fs.existsSync(path.join(root, 'fake-session-1')));
+
+  const second = await runCliNative({
+    config,
+    taskId: 'task-2',
+    runId: 'run-2',
+    question: 'two-tools',
+    rootDir: root,
+    permissionPreset: 'workspace-write',
+    timeoutMs: 20000
+  });
+  const t2 = second.toolCalls.find(call => call.id === 't2');
+  assert.ok(t2, '第二个工具调用要被记录');
+  assert.equal(t2.output, undefined, '没有 tool_result 时不能编造输出');
+});
+
+test('同一工作目录不允许并发源端执行', async () => {
+  const command = makeFakeCli();
+  const config = configOf({ command });
+  prepareCapabilities(config);
+  const root = gitRepo();
+  const running = runCliNative({
+    config,
+    taskId: 'task-a',
+    runId: 'run-a',
+    attemptId: 'busy-attempt',
+    question: 'sleep here',
+    rootDir: root,
+    permissionPreset: 'workspace-write',
+    timeoutMs: 30000
+  });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(cliNativeBusyAt(root), true);
+  await assert.rejects(
+    runCliNative({
+      config,
+      taskId: 'task-b',
+      runId: 'run-b',
+      question: 'write a.txt',
+      rootDir: root,
+      permissionPreset: 'workspace-write',
+      timeoutMs: 5000
+    }),
+    /拒绝并发写入/
+  );
+  // 收尾：取消在跑的那个，等它真的退出，别让测试挂着。
+  assert.equal(cancelCliNative('busy-attempt'), true);
+  const evidence = await running;
+  assert.equal(evidence.cancelled, true);
+  assert.equal(cliNativeBusyAt(root), false);
+});
+
+test('取消回收进程组，结果标记为取消', async () => {
+  const command = makeFakeCli();
+  const config = configOf({ command });
+  prepareCapabilities(config);
+  const root = gitRepo();
+  const controller = new AbortController();
+  const started = Date.now();
+  setTimeout(() => controller.abort(), 800);
+  const evidence = await runCliNative({
+    config,
+    taskId: 'task-cancel',
+    runId: 'run-cancel',
+    question: 'sleep here',
+    rootDir: root,
+    permissionPreset: 'workspace-write',
+    timeoutMs: 60000,
+    signal: controller.signal
+  });
+  assert.equal(evidence.cancelled, true);
+  assert.ok(Date.now() - started < 15000, '取消必须在宽限内收敛，不能等满超时');
+  assert.equal(cliNativeBusyAt(root), false, '取消后必须释放目录占用');
+});
+
+test('超时按进程事实记录，不算完成', async () => {
+  const command = makeFakeCli();
+  const config = configOf({ command });
+  prepareCapabilities(config);
+  const root = gitRepo();
+  const evidence = await runCliNative({
+    config,
+    taskId: 'task-timeout',
+    runId: 'run-timeout',
+    question: 'sleep here',
+    rootDir: root,
+    permissionPreset: 'workspace-write',
+    timeoutMs: 1200
+  });
+  assert.equal(evidence.timedOut, true);
+  assert.equal(evidence.cancelled, false);
+});
+
+test('取消未知 attempt 返回 false，不假装成功', () => {
+  assert.equal(cancelCliNative('no-such-attempt'), false);
+});
+
+test('源端路径不建 MCP 桥，usedCliBridge 为 false', async () => {
+  const command = makeFakeCli();
+  const config = configOf({ command });
+  prepareCapabilities(config);
+  const root = gitRepo();
+  const planner = {
+    siteLabel: 'Fake CLI',
+    sourceType: 'cli',
+    nativeExecutionReady: () => ({ ok: true }),
+    runToolSession: async session => {
+      const evidence = await runCliNative({
+        config,
+        taskId: session.taskId,
+        runId: session.taskId,
+        question: session.question,
+        rootDir: session.rootDir,
+        permissionPreset: session.permissionPreset,
+        timeoutMs: 20000,
+        signal: session.signal,
+        emit: () => undefined
+      });
+      session.cliEvidence?.(evidence);
+      return evidence.text;
+    },
+    getStatus: async () => ({ url: '', pageReady: true, loggedIn: true, hasInput: true, hasSendButton: true, generating: false, messageCount: 0 }),
+    sendMessage: async () => ({ submitted: true, snapshotBefore: { messageCount: 0, lastText: '', url: '', capturedAt: Date.now(), conversationText: '', composerText: '' }, method: 'subagent', signals: [], waitedMs: 0 }),
+    waitForAnswer: async () => '',
+    newConversation: async () => ({ ok: true, method: 'subagent' }),
+    cancelWait: () => undefined
+  };
+  const outcome = await runNativeTask({
+    taskId: 'task-native',
+    runId: 'run-native',
+    roundId: 'round-native',
+    question: 'write a.txt',
+    rootDir: root,
+    grant: {
+      taskId: 'task-native',
+      permissionPreset: 'workspace-write',
+      approvalPolicy: 'off',
+      rootDir: root,
+      allowedTools: ['fs.writeFile'],
+      expiresAt: Date.now() + 60000,
+      maxSteps: 5,
+      grantVersion: 1,
+      stepApproval: 'off'
+    },
+    planner,
+    dbPath: path.join(root, '.db'),
+    emit: () => undefined,
+    signal: new AbortController().signal
+  });
+  assert.equal(outcome.executionPath, 'native');
+  assert.equal(outcome.usedCliBridge, false);
+  assert.equal(outcome.cli?.text, 'done');
+  assert.equal(outcome.results.length, 0, '源端执行没有应用网关结果');
+});
+
+test('验证开关只允许验证流程使用', () => {
+  const executor = readSource('src/main/execution/cli-native-executor.ts');
+  const agents = readSource('src/main/cli-agents.ts');
+  const users = [...fs.readdirSync(path.join(repoRoot, 'src/main'), { recursive: true })]
+    .filter(file => String(file).endsWith('.ts'))
+    .map(file => String(file))
+    .filter(file => readSource(path.join('src/main', file)).includes('verification: true'));
+  assert.deepEqual(users, ['cli-agents.ts'], 'verification 开关只能出现在验证流程里');
+  assert.match(executor, /skipCapabilityGate/);
+  assert.match(agents, /verification: true/);
+});
+
+test('IPC 与设置面板都暴露源端验证入口', () => {
+  const main = readSource('src/main/index.ts');
+  const preload = readSource('src/preload/index.ts');
+  const panel = readSource('src/renderer/src/components/SettingsPanel.tsx');
+  assert.match(main, /cli:verify-native/);
+  assert.match(preload, /cli:verify-native/);
+  assert.match(panel, /验证源端执行/);
+});
+
+// —— 2026-12-04 真机：一个三步任务连开 9 轮，每轮评审都写「外部 Agent 改了
+// 文件但没有运行断言」「命令没有退出码」。根因是两处口径，不是模型不听话：
+// 1) CLI 的 Bash 调用被折成 agent.exec，证据口径读不出 run；
+// 2) 没有命令的 agent.exec 也被记成一条 exitCode=null 的「命令」。
+// 下面把这两条钉住，再让完整的验收链跑一遍。
+function cliEvidenceFixture(overrides = {}) {
+  return {
+    cliId: 'qoder',
+    attemptId: 'attempt-1',
+    version: '1.1.105',
+    permissionPreset: 'danger-full-access',
+    exitCode: 0,
+    signal: null,
+    timedOut: false,
+    cancelled: false,
+    durationMs: 1200,
+    text: 'done',
+    sessionId: 'session-1',
+    changedPaths: ['hello.js', 'result.md'],
+    stdoutTail: 'hello everybody',
+    stderrTail: '',
+    errorClassification: 'ok',
+    toolCalls: [
+      {
+        id: 'call-write',
+        name: 'Write',
+        input: { file_path: 'hello.js', content: "console.log('hello everybody');\n" },
+        output: 'ok',
+        isError: false,
+        startedAt: 1,
+        endedAt: 2
+      },
+      {
+        id: 'call-bash',
+        name: 'Bash',
+        input: { command: 'node hello.js; echo "exit=$?"' },
+        output: 'hello everybody\nexit=0\n',
+        isError: false,
+        startedAt: 3,
+        endedAt: 4
+      }
+    ],
+    ...overrides
+  };
+}
+
+test('CLI 的 shell 调用按真实命令折成 shell.run，并成为运行证据', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture());
+  const shell = steps.find(step => step.tool === 'shell.run');
+  assert.ok(shell, 'Bash 调用必须是 shell.run，不能是 agent.exec');
+  assert.equal(shell.args.command, 'node hello.js; echo "exit=$?"');
+  assert.equal(shell.result.exitCode, 0);
+  assert.equal(shell.result.source, 'cli-tool');
+
+  const write = steps.find(step => step.stepId === 'cli-tool-call-write');
+  assert.equal(write.tool, 'agent.exec', '非 shell 工具仍记 agent.exec');
+  assert.equal(write.args.tool, 'Write');
+
+  // 端到端：用户说了「运行」，就必须能从这份步骤里读出运行通过。
+  const outcome = verifyExecution(steps, { plannedKinds: ['run'] });
+  assert.equal(outcome.verified, true, `应当验证通过：${outcome.reasons.join(' / ')}`);
+  assert.equal(outcome.checks.run.status, 'passed');
+  assert.equal(outcome.checks.run.output, 'hello everybody');
+});
+
+test('失败的命令不会被折成通过', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture({
+    toolCalls: [
+      {
+        id: 'call-bash',
+        name: 'Bash',
+        input: { command: 'node hello.js' },
+        output: 'boom',
+        isError: true,
+        startedAt: 1,
+        endedAt: 2
+      }
+    ]
+  }));
+  const shell = steps.find(step => step.tool === 'shell.run');
+  assert.equal(shell.status, 'failed');
+  assert.equal(shell.result.exitCode, 1);
+  const outcome = verifyExecution(steps, { plannedKinds: ['run'] });
+  assert.equal(outcome.verified, false);
+});
+
+test('没有命令的工具调用不产生「命令证据」，不制造「命令没有退出码」', () => {
+  const steps = cliEvidenceSteps(cliEvidenceFixture());
+  const ledger = buildEvidenceLedger(steps);
+  const commands = ledger.refs.filter(ref => ref.kind === 'command');
+  assert.ok(commands.length > 0, '进程级事实仍要记一条命令证据');
+  for (const ref of commands) {
+    assert.notEqual(ref.command, 'agent.exec', '工具调用不能伪装成一条命令');
+    assert.equal(typeof ref.exitCode, 'number', `命令证据必须有退出码：${ref.command}`);
+  }
+  assert.ok(ledger.refs.some(ref => ref.kind === 'command' && ref.command === 'qoder.exec'));
+  assert.ok(ledger.refs.some(ref => ref.kind === 'command' && ref.command.includes('node hello.js')));
+  assert.ok(ledger.refs.some(ref => ref.kind === 'file' && ref.path === 'hello.js'));
+});
+
+test('源端步骤在界面里有可读的名字，不是 agent.exec', () => {
+  assert.notEqual(toolLabel('agent.exec'), 'agent.exec');
+  assert.equal(target('agent.exec', { tool: 'Write', file_path: 'hello.js' }), 'Write · hello.js');
+  assert.equal(target('agent.exec', { cli: 'qoder', permission: 'danger-full-access' }), 'qoder 进程');
+});

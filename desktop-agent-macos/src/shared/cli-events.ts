@@ -1,0 +1,83 @@
+/**
+ * CLI 源端执行的归一化事件与证据形状（应用内部类型，不是模型输出协议）。
+ *
+ * 边界：
+ *
+ * 1. 只描述「进程真的产出了什么」——启动、输出、工具调用/结果、会话 id、
+ *    工作区变更、退出。拿不到的类型不补造，标记未知由上层显示。
+ * 2. 这些类型不出现在提示词里，不要求模型填写；模型只看到用户原话。
+ * 3. 事件字段是应用内部数据，可以持久化、可以投影到界面，但不构成授权：
+ *    任务级授权由 `CliDelegation` 表达，见 AGENTS.md §6.3 裁决段。
+ */
+
+import type { CliErrorClassification } from './cli-errors';
+
+/** 与 `PermissionPreset` 同构；这里单独声明，避免共享层反向依赖契约文件。 */
+export type CliPermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access';
+
+export type CliEventType =
+  | 'cli.process.start'
+  | 'cli.output'
+  | 'cli.tool.call'
+  | 'cli.tool.result'
+  | 'cli.session'
+  | 'cli.workspace.changed'
+  | 'cli.evidence'
+  | 'cli.process.exit';
+
+/** 一次被观测到的原生工具调用；`output` 只有源真的回报结果时才填。 */
+export interface CliToolCallCapture {
+  id: string;
+  name: string;
+  input: Record<string, unknown> | null;
+  output?: string;
+  isError?: boolean;
+  startedAt: number;
+  endedAt?: number;
+}
+
+/**
+ * 一次源端执行的完整事实。
+ *
+ * 与 `CliRunResult` 的区别：那个是「CLI 作为回答/执行者跑完一次」的旧结果，
+ * 这个专给源端工具循环，额外带工具调用捕获与会话 id；`usage` 里拿不到的
+ * 一律 null（未知），不写 0。
+ */
+export interface CliNativeEvidence {
+  cliId: string;
+  attemptId: string;
+  version: string | null;
+  permissionPreset: CliPermissionPreset;
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  cancelled: boolean;
+  durationMs: number;
+  /** 已脱敏的最终正文（result 或 assistant 文本）。 */
+  text: string;
+  sessionId?: string;
+  /** 运行前后工作区差集；由应用快照计算，不抄 CLI 自报。 */
+  changedPaths: string[];
+  toolCalls: CliToolCallCapture[];
+  usage: { modelCalls: number | null; toolCalls: number | null; tokens: number | null };
+  stdoutTail: string;
+  stderrTail: string;
+  errorClassification: CliErrorClassification | null;
+}
+
+/** 源端执行能力：每一项都必须绑定版本与参数实测后才开放。 */
+export type CliNativeCapabilityName =
+  | 'native-execution'
+  | 'events'
+  | 'cancel'
+  | 'session-resume';
+
+/** 供界面/摘要使用的只读概括：不把未知写成 0。 */
+export interface CliEvidenceSummary {
+  toolCalls: number;
+  changedPaths: number;
+  exitCode: number | null;
+  timedOut: boolean;
+  cancelled: boolean;
+  hasSession: boolean;
+}

@@ -10,6 +10,7 @@ import type { MemoryApi } from './memory-api';
 import type { ContextEventPayload, ContextEventType } from './context';
 import type { CodeIntelligenceConfig, CodeIntelligenceManagedAction, CodeIntelligenceManagedResult, CodeIntelligencePatch, CodeIntelligenceStatus } from './code-intelligence';
 import type { PageSource } from './sources';
+import type { CliPermissionPreset } from './cli-events';
 import type { IntentKind } from './intent';
 import type { TaskBudget } from './task-budget';
 import type { BudgetDimension, BudgetState } from './task-budget';
@@ -2691,6 +2692,93 @@ export type AgentEvent = AgentEventBase &
       }
     | { type: 'log'; taskId?: string; level: 'info' | 'warn' | 'error'; message: string }
     /**
+     * CLI 源端执行事件（ADR 0021）。
+     *
+     * CLI 自己跑工具循环，应用不回调、不代理工具；这些事件是应用能观测到的
+     * **全部**事实边界：进程、输出、源真的回报了的工具调用/结果、会话 id、
+     * 工作区 diff、退出。拿不到的类型不生成，界面显示「未提供」。
+     *
+     * 事件不携带授权：任务级授权在 `CliDelegation`；这里不给模型填任何字段。
+     */
+    | {
+        type: 'cli.process.start';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        cliId: string;
+        version: string | null;
+        /** 已脱敏的启动参数；不包含环境变量值。 */
+        argv: string[];
+        cwd: string;
+        permissionPreset: CliPermissionPreset;
+      }
+    | {
+        type: 'cli.output';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        stream: 'stdout' | 'stderr';
+        text: string;
+      }
+    | {
+        type: 'cli.tool.call';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        toolCallId: string;
+        name: string;
+        input?: Record<string, unknown>;
+      }
+    | {
+        type: 'cli.tool.result';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        toolCallId: string;
+        name: string;
+        isError: boolean;
+        output?: string;
+      }
+    | {
+        type: 'cli.session';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        sessionId: string;
+        resumed: boolean;
+      }
+    | {
+        type: 'cli.workspace.changed';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        paths: string[];
+      }
+    | {
+        type: 'cli.evidence';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        exitCode: number | null;
+        signal: string | null;
+        timedOut: boolean;
+        cancelled: boolean;
+        changedPaths: string[];
+        stdoutTail: string;
+        stderrTail: string;
+      }
+    | {
+        type: 'cli.process.exit';
+        taskId: string;
+        roundId?: string;
+        attemptId: string;
+        exitCode: number | null;
+        signal: string | null;
+        timedOut: boolean;
+        cancelled: boolean;
+        durationMs: number;
+      }
+    /**
      * 上下文压缩/恢复事件。owner 可以是 AgentTask，也可以是 Conversation；
      * 事件只带 checkpointId 与预览，完整来源在检查点文件。
      */
@@ -3852,6 +3940,11 @@ export interface AgentApi {
   getCliCapabilities(): Promise<CliCapabilityRecordView[]>;
   /** 主动重新验证：真的跑一次 headless 最小任务，会消耗云端额度。 */
   verifyCliAgent(id: string): Promise<CliVerifyResult>;
+  /**
+   * 验证源端独立执行：真实跑一次 CLI（写文件）、取消与续跑，逐项写能力记录。
+   * 会消耗模型额度；未验证前该源不会走源端执行。
+   */
+  verifyCliNative(id: string): Promise<{ ok: boolean; error?: string; recorded: string[]; detail?: string }>;
   /** 用系统文件对话框亲手挑一个可执行文件；只返回路径，不执行。 */
   pickCliExecutable(): Promise<{ canceled: boolean; path?: string }>;
   /** 登记软件来源 / 改可执行命令；绝对路径必须是上一步挑过的。 */

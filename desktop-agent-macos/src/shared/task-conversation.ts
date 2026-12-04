@@ -577,6 +577,26 @@ export function reportDeliveryFacts(report: ExecutionReport): string[] {
       facts.push(parts.join('\n'));
       continue;
     }
+    // CLI 源端执行的工具步骤：`args.tool` 是 CLI 自己的工具名（Write/Edit/Read…），
+    // 直接落到下面那句 `${step.tool}：已完成` 会显示成「agent.exec：已完成」，
+    // 用户看不出这一步到底动了什么。
+    if (step.tool === 'agent.exec') {
+      const cliTool = typeof step.args?.tool === 'string' ? step.args.tool : '';
+      const cli = typeof step.args?.cli === 'string' ? step.args.cli : '';
+      const target = argPath(step)
+        || (typeof step.args?.file_path === 'string' ? step.args.file_path : '');
+      if (cliTool) {
+        facts.push(`CLI 工具 ${cliTool}${target ? `：${target}` : ''}`);
+        continue;
+      }
+      if (cli) {
+        const exit = result && typeof result === 'object' && typeof (result as { exitCode?: unknown }).exitCode === 'number'
+          ? `退出码 ${String((result as { exitCode: number }).exitCode)}`
+          : '';
+        facts.push(`${cli} 源端进程${exit ? `，${exit}` : ''}`);
+        continue;
+      }
+    }
     if (step.tool === 'screen.capture' || step.tool === 'computer.screenshot') {
       const path = argPath(step);
       const shot = result && typeof result === 'object' && typeof (result as { screenshotRef?: unknown }).screenshotRef === 'string'

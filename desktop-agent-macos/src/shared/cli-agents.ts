@@ -19,11 +19,18 @@
 
 import type { TerminalProcessState, TerminalConnectionState } from './terminal-state';
 import type { CliErrorClassification } from './cli-errors';
+import type { CliNativeCapabilityName, CliPermissionPreset } from './cli-events';
 import type { CliSoftwareSource } from './cli-software-source';
 
 export type { TerminalProcessState, TerminalConnectionState };
 
 export type CliHeadlessSupport = 'verified' | 'unverified' | 'unsupported';
+
+/**
+ * 能力维度。`headless` 是 2026-11-15 的历史维度（纯文本非交互），保留给
+ * `agent.exec` 与回答源；源端执行新增四项，见 ADR 0021。
+ */
+export type CliCapabilityName = 'headless' | 'text-answer' | CliNativeCapabilityName;
 
 /**
  * CLI 原生工具会话的配置隔离。
@@ -46,6 +53,40 @@ export interface CliSessionIsolation {
   authPaths: string[];
   /** 用户 settings.json 里允许带进任务配置根的键；其余一律不复制。 */
   keepSettingsKeys?: string[];
+  /**
+   * 有的 CLI 用环境变量而不是参数指定配置根（例如 Claude 的 CLAUDE_CONFIG_DIR）。
+   * 有这一项时，执行期把该变量指向任务目录，用户级 plugins/hooks/MCP 不会被加载。
+   */
+  configDirEnv?: string;
+}
+
+/**
+ * 源端独立执行的配置（ADR 0021）。
+ *
+ * 只描述「怎么启动、怎么约束、怎么读事件」，不描述「该不该跑」——
+ * 授权在 `CliDelegation` / `assertCliNativeReady`，进程边界在执行器。
+ *
+ * 刻意不做的事：
+ *
+ * - 不在这里写品牌分支；Qoder 和 Claude 的差异全部由这份配置表达。
+ * - `permissionArgs` 缺某个权限档，就表示该档**未实测**，执行器启动前拒绝，
+ *   不拿更宽的档替代。
+ * - `network` 只允许写 `unknown` 或 `isolated`，后者必须有实测依据；
+ *   默认 `unknown`，界面不得宣称已隔离网络。
+ */
+export interface CliNativeExecution {
+  /** 启动参数模板；`{task}` 是唯一占位符，没有它时问题追加在末尾。 */
+  args: string[];
+  /** 事件格式；决定用哪个解析器，不按 CLI 品牌猜。 */
+  eventFormat: 'stream-json' | 'json' | 'text';
+  /** 权限档 → 追加参数；缺项表示该档未实测、不开放。 */
+  permissionArgs: Partial<Record<CliPermissionPreset, string[]>>;
+  /** 已验证的源端能力；运行时还要核对指纹记录，不能只信这个常量。 */
+  capabilities: CliNativeCapabilityName[];
+  /** 网络是否受限；`unknown` 表示未验证，不能宣称隔离。 */
+  network: 'unknown' | 'isolated';
+  /** 实测说明：哪一版、怎么核对的隔离与事件，给审计看。 */
+  note?: string;
 }
 
 export interface CliAgentConfig {
@@ -89,11 +130,14 @@ export interface CliAgentConfig {
    * 没有这一项表示由 CLI 自己生成，ThinkFusion 只保存它回报的 id。
    */
   newSessionArgs?: string[];
-  /**
-   * 原生工具会话的配置隔离。没有这一项表示该 CLI 的会话状态可以由
-   * 用户级配置共享；有这一项就必须按任务建独立配置根。
-   */
+  /** 原生工具会话的配置隔离。没有这一项表示该 CLI 的会话状态可以由
+   * 用户级配置共享；有这一项就必须按任务建独立配置根。 */
   sessionIsolation?: CliSessionIsolation;
+  /**
+   * 源端独立执行配置。没有这一项表示该 CLI 只有「经应用 MCP 桥」这一条
+   * 实施路径；有这一项也必须通过能力记录核对后才真正启动。
+   */
+  nativeExecution?: CliNativeExecution;
   /**
    * 除基础变量外，额外透传的环境变量名。
    * 基础变量固定为 HOME / PATH / USER / LOGNAME / SHELL / TMPDIR / LANG / TZ / TERM。
@@ -119,12 +163,16 @@ export interface CliAgentView extends CliAgentConfig {
   available: boolean;
   /** 不可用的原因；可用时为 undefined。 */
   reason?: string;
+  /** 源端执行能力此刻的结论；没有配置 nativeExecution 时为 undefined。 */
+  nativeExecutionStatus?: 'verified' | 'unverified' | 'unsupported';
+  /** 源端执行不能启动的原因（能力未验证/权限档缺失等）。 */
+  nativeReason?: string;
 }
 
 /** 能力验证记录的只读视图：哪一版、哪组参数、什么时候、验了什么。 */
 export interface CliCapabilityRecordView {
   cliId: string;
-  capability: 'headless';
+  capability: CliCapabilityName;
   version: string;
   os: string;
   fingerprint: string;
