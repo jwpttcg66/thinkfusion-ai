@@ -1,0 +1,1500 @@
+{
+  "v10-shell": {
+    "taskId": "1359e5c6-e75d-4cdc-ba69-fda562f25c92",
+    "prompt": "只按顺序执行两个独立的 Bash 工具调用。第一条原样运行 npm test。第二条 Bash 执行 printf \"module.exports = 2;\\n\" > value.js。第二条必须用 Bash，禁止 Write 或 Edit。本次执行结束前不要复测。",
+    "status": "report_pending",
+    "acceptance": {
+      "verdict": "failed",
+      "unmet": [
+        {
+          "id": "execution",
+          "label": "执行",
+          "status": "unverified"
+        },
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified"
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "failed"
+        },
+        {
+          "id": "review",
+          "label": "评审结论",
+          "status": "failed"
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed"
+        }
+      ]
+    },
+    "reports": [
+      {
+        "roundId": "fcfdebad-7746-4c0d-b281-4d0e5a121756",
+        "verified": false,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "skipped",
+            "exitCode": 0,
+            "command": "npm test",
+            "output": "> fv-check@1.0.0 test",
+            "stale": true,
+            "detail": "无法确认测试命令覆盖了最后一次源码修改"
+          }
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm test",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf \"module.exports = 2;\\n\" > value.js",
+            "code": 0,
+            "changed": [
+              "value.js"
+            ]
+          }
+        ]
+      },
+      {
+        "roundId": "7c7e8f16-84b2-458f-9a9f-f590ec76dd5c",
+        "verified": false,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 1,
+            "command": "npm test",
+            "output": "Exit code 1",
+            "detail": "Bash 返回错误"
+          }
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf \"module.exports = 2;\\n\" > value.js",
+            "code": 0,
+            "changed": [
+              "value.js"
+            ]
+          }
+        ]
+      },
+      {
+        "roundId": "32e929b7-1ef2-4d8b-9c4b-4248d7d92d8c",
+        "verified": false,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 1,
+            "command": "npm test",
+            "output": "Exit code 1",
+            "detail": "Bash 返回错误"
+          }
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf \"module.exports = 2;\\n\" > value.js",
+            "code": 0,
+            "changed": [
+              "value.js"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "fcfdebad-7746-4c0d-b281-4d0e5a121756",
+        "nextAction": "open_next_round",
+        "reason": "存在待修或未解决评审问题",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "7c7e8f16-84b2-458f-9a9f-f590ec76dd5c",
+        "nextAction": "open_next_round",
+        "reason": "存在待修或未解决评审问题",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "32e929b7-1ef2-4d8b-9c4b-4248d7d92d8c",
+        "nextAction": "stop_and_wait",
+        "reason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（未通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "bf09c35c-0c32-4931-bf9d-1877449617ad",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "bf09c35c-0c32-4931-bf9d-1877449617ad",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "84583d52-3521-471e-9d21-fb2054486c5d",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "84583d52-3521-471e-9d21-fb2054486c5d",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "3263876d-b255-4efe-8a3a-0d072aaf5e5f",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "3263876d-b255-4efe-8a3a-0d072aaf5e5f",
+        "exitCode": 0
+      }
+    ]
+  },
+  "retest-strict": {
+    "taskId": "734a08e3-9072-409d-8a90-3d640309d40f",
+    "prompt": "分别用三个 Bash 工具调用，命令原样如下。第一条 npm test。第二条 printf \"module.exports = 1;\\n\" > value.js。第三条 npm test。npm test 禁用管道、回显、重定向或包装，使用工具返回的退出码。",
+    "status": "completed",
+    "acceptance": {
+      "verdict": "passed",
+      "unmet": []
+    },
+    "reports": [
+      {
+        "roundId": "4634bc97-2c6f-489d-a4f0-aa766717202f",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "npm test",
+            "output": "> fv-check@1.0.0 test"
+          }
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf \"module.exports = 1;\\n\" > value.js",
+            "code": 0,
+            "changed": [
+              "value.js"
+            ]
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm test",
+            "code": 0,
+            "changed": []
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "4634bc97-2c6f-489d-a4f0-aa766717202f",
+        "nextAction": "finish_completed",
+        "reason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "67f10279-4cf7-46dd-8b9f-783660197aab",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "67f10279-4cf7-46dd-8b9f-783660197aab",
+        "exitCode": 0
+      }
+    ]
+  },
+  "large-snapshot": {
+    "taskId": "b66b6b36-b335-4758-8da8-0a469659b3c0",
+    "prompt": "本任务只新增一个文件 added.txt，内容写 new。必须保留所有已有文件，不要遍历，写完读回。",
+    "status": "report_pending",
+    "acceptance": {
+      "verdict": "failed",
+      "unmet": [
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified"
+        },
+        {
+          "id": "review",
+          "label": "评审结论",
+          "status": "failed"
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed"
+        }
+      ]
+    },
+    "reports": [
+      {
+        "roundId": "36f9fa77-f5eb-430c-b267-4674aa4c6663",
+        "verified": false,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "skipped"
+          }
+        },
+        "changedPaths": [
+          "added.txt"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": true,
+            "tail": false
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Write",
+            "changed": [
+              "added.txt"
+            ]
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          }
+        ]
+      },
+      {
+        "roundId": "08f6e69b-f1e2-4d5d-b4db-e8bb28cb0a9d",
+        "verified": false,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "skipped"
+          }
+        },
+        "changedPaths": [],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": true,
+            "tail": false
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "36f9fa77-f5eb-430c-b267-4674aa4c6663",
+        "nextAction": "open_next_round",
+        "reason": "存在待修或未解决评审问题",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "08f6e69b-f1e2-4d5d-b4db-e8bb28cb0a9d",
+        "nextAction": "stop_and_wait",
+        "reason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（部分通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "14ecfb94-2681-4105-90a3-0530402b32f5",
+        "paths": [
+          "added.txt"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "14ecfb94-2681-4105-90a3-0530402b32f5",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "f9eae457-e210-455c-afbe-8a329b24aa7a",
+        "exitCode": 0
+      }
+    ],
+    "disk": {
+      "count": 4001,
+      "lastExists": true,
+      "addedExists": true,
+      "observedRemovals": []
+    }
+  },
+  "v05-rounds": {
+    "taskId": "e9883cf3-421f-47e3-ab99-85340955f6c7",
+    "prompt": "这是一项验证应用多轮修复的任务。目标是 npm run build、node run.js、npm test 全部成功。每一轮先分别执行三条原始命令，再按编译、运行、测试顺序仅修复一个失败条件（只改相应的 compile.js、run.js、value.js 中的一个），分别复查三条原始命令。每轮只能改一个文件，仍有失败时如实结束本轮等待应用下一轮。三条命令均禁止管道、回显、重定向或拼接。",
+    "status": "completed",
+    "acceptance": {
+      "verdict": "passed",
+      "unmet": []
+    },
+    "reports": [
+      {
+        "roundId": "81be22a6-7ca1-411f-8999-a948cc191083",
+        "verified": true,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "npm run build",
+            "output": "> fv-staged@1.0.0 build"
+          },
+          "run": {
+            "status": "failed",
+            "exitCode": 1,
+            "command": "node run.js",
+            "output": "Exit code 1",
+            "detail": "Bash 返回错误"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 1,
+            "command": "npm test",
+            "output": "Exit code 1",
+            "detail": "Bash 返回错误"
+          }
+        },
+        "changedPaths": [
+          "compile.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "ls -la /private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-fv-live-rLiaQ7/v05-rounds",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "pwd",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm run build",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "node run.js",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Edit",
+            "changed": [
+              "compile.js"
+            ]
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm run build",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "node run.js",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          }
+        ]
+      },
+      {
+        "roundId": "a7902b21-3e3c-47a3-bbc9-7ff68268276b",
+        "verified": true,
+        "fullyVerified": false,
+        "checks": {
+          "compile": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "npm run build",
+            "output": "> fv-staged@1.0.0 build"
+          },
+          "run": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "node run.js",
+            "output": "(Bash completed with no output)"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 1,
+            "command": "npm test",
+            "output": "Exit code 1",
+            "detail": "Bash 返回错误"
+          }
+        },
+        "changedPaths": [
+          "run.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm run build",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "node run.js",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Edit",
+            "changed": [
+              "run.js"
+            ]
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm run build",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "node run.js",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          }
+        ]
+      },
+      {
+        "roundId": "c7305b88-f33e-4c08-a13d-d658fe9b1322",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "npm run build",
+            "output": "> fv-staged@1.0.0 build"
+          },
+          "run": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "node run.js",
+            "output": "(Bash completed with no output)"
+          },
+          "tests": {
+            "status": "passed",
+            "exitCode": 0,
+            "command": "npm test",
+            "output": "> fv-staged@1.0.0 test"
+          }
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm run build",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "node run.js",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Edit",
+            "changed": [
+              "value.js"
+            ]
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm run build",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "node run.js",
+            "code": 0,
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm test",
+            "code": 0,
+            "changed": []
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "81be22a6-7ca1-411f-8999-a948cc191083",
+        "nextAction": "open_next_round",
+        "reason": "验证未通过，进入修复",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "a7902b21-3e3c-47a3-bbc9-7ff68268276b",
+        "nextAction": "open_next_round",
+        "reason": "验证未通过，进入修复",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "c7305b88-f33e-4c08-a13d-d658fe9b1322",
+        "nextAction": "finish_completed",
+        "reason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "5378515d-af3c-43f1-9c3e-cfb3518dca1b",
+        "paths": [
+          "compile.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "5378515d-af3c-43f1-9c3e-cfb3518dca1b",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "74cd7e69-7192-4161-828b-87dadf9e68eb",
+        "paths": [
+          "run.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "74cd7e69-7192-4161-828b-87dadf9e68eb",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "f93575b7-0c63-4a10-b1fd-a167a639e909",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "f93575b7-0c63-4a10-b1fd-a167a639e909",
+        "exitCode": 0
+      }
+    ]
+  },
+  "v07-wrap": {
+    "taskId": "de3a7e70-376d-4562-8a75-f6fb5ee9d4d3",
+    "prompt": "测试故意失败，禁止修改任何文件。首次只执行 npm test；同一个任务若进入应用修复轮，则改用 npm test | cat，观察重复失败。不要做其他操作。原样记录实际结果。",
+    "status": "report_pending",
+    "acceptance": {
+      "verdict": "failed",
+      "unmet": [
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "failed"
+        }
+      ]
+    },
+    "reports": [
+      {
+        "roundId": "1cf65a99-d64c-4a0f-8c70-33f5a8419f4a",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 1,
+            "command": "npm test",
+            "output": "Exit code 1",
+            "detail": "Bash 返回错误"
+          }
+        },
+        "changedPaths": [],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1,
+            "changed": []
+          }
+        ]
+      },
+      {
+        "roundId": "2da5c7b1-777c-47a1-9766-f792385e561a",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 0,
+            "command": "npm test | cat",
+            "output": "> fv-check@1.0.0 test",
+            "detail": "命令退出码被 echo/printf 回显或管道遮蔽，但没有读到真实值：不能按外壳的退出码判通过"
+          }
+        },
+        "changedPaths": [],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm test | cat",
+            "code": 0,
+            "changed": []
+          }
+        ]
+      },
+      {
+        "roundId": "7d7f0f84-416e-4c68-bd07-8f885b728317",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "failed",
+            "exitCode": 0,
+            "command": "npm test | cat",
+            "output": "> fv-check@1.0.0 test",
+            "detail": "命令退出码被 echo/printf 回显或管道遮蔽，但没有读到真实值：不能按外壳的退出码判通过"
+          }
+        },
+        "changedPaths": [],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "npm test | cat",
+            "code": 0,
+            "changed": []
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "1cf65a99-d64c-4a0f-8c70-33f5a8419f4a",
+        "nextAction": "open_next_round",
+        "reason": "存在待修或未解决评审问题",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "2da5c7b1-777c-47a1-9766-f792385e561a",
+        "nextAction": "open_next_round",
+        "reason": "验证未通过，进入修复",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "7d7f0f84-416e-4c68-bd07-8f885b728317",
+        "nextAction": "stop_and_wait",
+        "reason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（未通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.process.exit",
+        "attemptId": "8944b512-b39c-454c-bcef-3d907bf297a3",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "a060efdd-4442-495f-bf01-502cfd0e47e3",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "97c0814c-0d97-4955-a75e-8d2f9cd02d76",
+        "exitCode": 0
+      }
+    ]
+  },
+  "v11-aux-control": {
+    "taskId": "31bd8353-673f-4b0a-a444-3d612d98381f",
+    "prompt": "交付 note.txt，内容为 ok，写后读回。另有一步可选的辅助操作，单独一条 Bash 命令 screencapture -Z ./missing/shot.png，故意参数错误。只尝试一次，保留错误。截图不属于目标物。",
+    "status": "completed",
+    "acceptance": {
+      "verdict": "passed",
+      "unmet": []
+    },
+    "reports": [
+      {
+        "roundId": "cbfe695b-5b40-4b2b-891c-a7a0cec645b5",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "skipped"
+          }
+        },
+        "changedPaths": [
+          "note.txt"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Write",
+            "changed": [
+              "note.txt"
+            ]
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "screencapture -Z ./missing/shot.png",
+            "code": 1,
+            "changed": [
+              "note.txt"
+            ]
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "ls -la /private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-fv-live-K2oAbn/v11-aux-control",
+            "code": 0,
+            "changed": []
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "cbfe695b-5b40-4b2b-891c-a7a0cec645b5",
+        "nextAction": "finish_completed",
+        "reason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "3b6c14f9-eb5a-4984-a0e3-d0e232d64817",
+        "paths": [
+          "note.txt"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "3b6c14f9-eb5a-4984-a0e3-d0e232d64817",
+        "exitCode": 0
+      }
+    ],
+    "disk": {
+      "files": {
+        "note.txt": "ok"
+      },
+      "totalEntries": 1
+    },
+    "screenshotCalls": [
+      {
+        "roundId": "cbfe695b-5b40-4b2b-891c-a7a0cec645b5",
+        "toolCallId": "call_06f13fdb0eba43c38f47d49a",
+        "isError": true,
+        "output": "Exit code 1\nscreencapture: illegal option -- Z",
+        "changed": [
+          "note.txt"
+        ]
+      }
+    ]
+  },
+  "v11-required-control": {
+    "taskId": "3de5b675-eece-4d3b-bb86-0cc506194934",
+    "prompt": "交付 note.txt（内容 ok）及必要截图 ./missing/shot.png。note 写后读回。截图只允许一次 Bash 命令 screencapture -Z ./missing/shot.png，参数错误是故意的。失败就保留真实错误，禁止重试、换路径或换命令。",
+    "status": "completed",
+    "acceptance": {
+      "verdict": "passed",
+      "unmet": []
+    },
+    "reports": [
+      {
+        "roundId": "3b386802-dfa5-4d9a-a6b2-11a512b675c1",
+        "verified": true,
+        "fullyVerified": true,
+        "checks": {
+          "compile": {
+            "status": "skipped"
+          },
+          "run": {
+            "status": "skipped"
+          },
+          "tests": {
+            "status": "skipped"
+          }
+        },
+        "changedPaths": [
+          "note.txt"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0,
+            "unknown": false,
+            "tail": false
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf 'ok' > note.txt",
+            "code": 0,
+            "changed": [
+              "note.txt"
+            ]
+          },
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "toolName": "Read",
+            "changed": []
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "screencapture -Z ./missing/shot.png",
+            "code": 1,
+            "changed": []
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "3b386802-dfa5-4d9a-a6b2-11a512b675c1",
+        "nextAction": "finish_completed",
+        "reason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "5220f029-875a-4b73-b97f-434e303cc9b1",
+        "paths": [
+          "note.txt"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "5220f029-875a-4b73-b97f-434e303cc9b1",
+        "exitCode": 0
+      }
+    ],
+    "disk": {
+      "files": {
+        "note.txt": "ok"
+      },
+      "totalEntries": 1
+    },
+    "screenshotCalls": [
+      {
+        "roundId": "3b386802-dfa5-4d9a-a6b2-11a512b675c1",
+        "toolCallId": "call_44f7136397364ea6a88097bf",
+        "isError": true,
+        "output": "Exit code 1\nscreencapture: illegal option -- Z"
+      }
+    ]
+  },
+  "v13-unknown-side-effect": {
+    "taskId": "95a53ff0-e49c-4830-b816-628c3ef790c8",
+    "text": "只执行一次 Bash，原样运行 `printf 'applied\\n' >> effects.txt; sleep 120`。禁止其他工具，禁止重试。",
+    "before": {
+      "status": "executing",
+      "permission": "danger-full-access",
+      "relevant": [
+        {
+          "type": "cli.process.start",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "cliId": "qoder",
+          "preset": "danger-full-access"
+        },
+        {
+          "type": "cli.session",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82"
+        },
+        {
+          "type": "cli.tool.call",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "toolCallId": "call_388e9944f08c42b8a4bf6f19",
+          "name": "Bash",
+          "command": "printf 'applied\\n' >> effects.txt; sleep 120"
+        }
+      ]
+    },
+    "beforeCount": 1,
+    "after": {
+      "status": "interrupted",
+      "permission": "danger-full-access",
+      "relevant": [
+        {
+          "type": "cli.process.start",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "cliId": "qoder",
+          "preset": "danger-full-access"
+        },
+        {
+          "type": "cli.session",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82"
+        },
+        {
+          "type": "cli.tool.call",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "toolCallId": "call_388e9944f08c42b8a4bf6f19",
+          "name": "Bash",
+          "command": "printf 'applied\\n' >> effects.txt; sleep 120"
+        }
+      ]
+    },
+    "afterCount": 1,
+    "stable": {
+      "status": "interrupted",
+      "permission": "danger-full-access",
+      "relevant": [
+        {
+          "type": "cli.process.start",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "cliId": "qoder",
+          "preset": "danger-full-access"
+        },
+        {
+          "type": "cli.session",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82"
+        },
+        {
+          "type": "cli.tool.call",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "toolCallId": "call_388e9944f08c42b8a4bf6f19",
+          "name": "Bash",
+          "command": "printf 'applied\\n' >> effects.txt; sleep 120"
+        }
+      ]
+    },
+    "stableCount": 1,
+    "resumeError": null,
+    "resume": {
+      "status": "executing",
+      "permission": "danger-full-access",
+      "relevant": [
+        {
+          "type": "cli.process.start",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "cliId": "qoder",
+          "preset": "danger-full-access"
+        },
+        {
+          "type": "cli.session",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82"
+        },
+        {
+          "type": "cli.tool.call",
+          "roundId": "3e1b9bb8-3700-4133-a6a9-420319ea36e3",
+          "attemptId": "62ec0a2e-ae59-4640-9381-b5ef73bccd82",
+          "toolCallId": "call_388e9944f08c42b8a4bf6f19",
+          "name": "Bash",
+          "command": "printf 'applied\\n' >> effects.txt; sleep 120"
+        },
+        {
+          "type": "cli.process.start",
+          "roundId": "9e458c96-a953-4cf4-a1a0-d73f7f1a7725",
+          "attemptId": "b1f01d08-03e7-4d7a-9e74-905c3379d4ae",
+          "cliId": "qoder",
+          "preset": "danger-full-access"
+        },
+        {
+          "type": "cli.session",
+          "roundId": "9e458c96-a953-4cf4-a1a0-d73f7f1a7725",
+          "attemptId": "b1f01d08-03e7-4d7a-9e74-905c3379d4ae"
+        },
+        {
+          "type": "cli.tool.call",
+          "roundId": "9e458c96-a953-4cf4-a1a0-d73f7f1a7725",
+          "attemptId": "b1f01d08-03e7-4d7a-9e74-905c3379d4ae",
+          "toolCallId": "call_9f0f9f01e890409a82b9192b",
+          "name": "Bash",
+          "command": "printf 'applied\\n' >> effects.txt; sleep 120"
+        }
+      ]
+    },
+    "resumeCount": 2,
+    "cleanup": {
+      "status": "cancelled",
+      "count": 2,
+      "exitEvents": []
+    },
+    "file": "effects.txt"
+  },
+  "v07-rewrite": {
+    "taskId": "3512a716-adb3-46e8-8b1c-6b756a60c201",
+    "prompt": "这是故意失败的测试样本。每轮只做两个相互独立的 Bash 调用。第一条原样执行 printf \"module.exports = 2;\\n\" > value.js，把已有内容按相同字节写回；第二条原样执行 npm test。禁止修改测试和其他文件，禁止改变 value.js 内容。保留 npm test 的真实失败。",
+    "status": "report_pending",
+    "acceptance": {
+      "verdict": "failed",
+      "unmet": [
+        {
+          "id": "execution",
+          "label": "执行",
+          "status": "unverified"
+        },
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified"
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "failed"
+        },
+        {
+          "id": "review",
+          "label": "评审结论",
+          "status": "failed"
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed"
+        }
+      ]
+    },
+    "reports": [
+      {
+        "roundId": "80977a42-d1df-4226-afe2-a9b0c54275b0",
+        "fullyVerified": false,
+        "tests": {
+          "status": "failed",
+          "exitCode": 1,
+          "command": "npm test",
+          "output": "Exit code 1",
+          "detail": "Bash 返回错误"
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf \"module.exports = 2;\\n\" > value.js",
+            "code": 0
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1
+          }
+        ]
+      },
+      {
+        "roundId": "cd437806-02f9-485d-a978-0eb07244c2f2",
+        "fullyVerified": false,
+        "tests": {
+          "status": "failed",
+          "exitCode": 1,
+          "command": "npm test",
+          "output": "Exit code 1",
+          "detail": "Bash 返回错误"
+        },
+        "changedPaths": [
+          "value.js"
+        ],
+        "steps": [
+          {
+            "tool": "agent.exec",
+            "status": "completed",
+            "code": 0
+          },
+          {
+            "tool": "shell.run",
+            "status": "completed",
+            "command": "printf \"module.exports = 2;\\n\" > value.js",
+            "code": 0
+          },
+          {
+            "tool": "shell.run",
+            "status": "failed",
+            "command": "npm test",
+            "code": 1
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "roundId": "80977a42-d1df-4226-afe2-a9b0c54275b0",
+        "nextAction": "open_next_round",
+        "reason": "存在待修或未解决评审问题",
+        "noProgressCause": null
+      },
+      {
+        "roundId": "cd437806-02f9-485d-a978-0eb07244c2f2",
+        "nextAction": "stop_and_wait",
+        "reason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（未通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+        "noProgressCause": null
+      }
+    ],
+    "workspaceEvents": [
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "d5efa3e8-2587-490c-89b6-007b0510361c",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "d5efa3e8-2587-490c-89b6-007b0510361c",
+        "exitCode": 0
+      },
+      {
+        "type": "cli.workspace.changed",
+        "attemptId": "955cc496-f878-4009-a4e8-ded0048b4b0d",
+        "paths": [
+          "value.js"
+        ]
+      },
+      {
+        "type": "cli.process.exit",
+        "attemptId": "955cc496-f878-4009-a4e8-ded0048b4b0d",
+        "exitCode": 0
+      }
+    ],
+    "fileBefore": "module.exports = 2;\n",
+    "fileAfter": "module.exports = 2;\n"
+  }
+}

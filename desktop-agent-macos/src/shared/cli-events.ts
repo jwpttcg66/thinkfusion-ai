@@ -34,6 +34,8 @@ export interface CliToolCallCapture {
   isError?: boolean;
   startedAt: number;
   endedAt?: number;
+  /** 工具事件之间由宿主观察到的工作区变更。 */
+  workspaceChangedPaths?: string[];
 }
 
 /**
@@ -70,6 +72,10 @@ export interface CliNativeEvidence {
    * 这类任务每轮都会被判「改了文件但没有独立检查」，白开一个修复轮。
    */
   changedSha256?: Record<string, string>;
+  /** 最后一个工具结果之后观察到的改动。 */
+  trailingWorkspaceChanges?: string[];
+  /** 快照不完整或工具边界缺失，无法建立可靠的变更顺序。 */
+  workspaceObservationIncomplete?: boolean;
   toolCalls: CliToolCallCapture[];
   usage: { modelCalls: number | null; toolCalls: number | null; tokens: number | null };
   stdoutTail: string;

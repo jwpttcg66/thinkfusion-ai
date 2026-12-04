@@ -236,6 +236,9 @@ function lastCommandEntry(results: readonly StepResult[], kind: EvidenceKind): C
   for (let index = results.length - 1; index >= 0; index -= 1) {
     const step = results[index];
     if (!stepEvidenceKinds({ tool: step.tool, args: step.args }).includes(kind)) continue;
+    // 执行改写源码的脚本本身不能充当程序运行断言。
+    const observation = step.result as { workspaceChangedPaths?: string[] } | null;
+    if (kind === 'run' && observation?.workspaceChangedPaths?.some(isCodePath)) continue;
     const outcome = commandResult(step);
     // 没执行过的步骤不构成证据，也不要把它写成「跳过但失败」。
     if (outcome.status === 'skipped') continue;
@@ -547,24 +550,43 @@ export function verifyExecution(
     }
     return false;
   };
+  const cliObservationIncomplete = results.some(item =>
+    (item.result as { workspaceObservationIncomplete?: boolean } | null)?.workspaceObservationIncomplete === true
+  );
+  const cliWriteOrderUncertain = (index: number): boolean => results.some((item, at) => {
+    const result = item.result as {
+      workspaceChangedPaths?: string[];
+      cliTrailingCodeChanges?: boolean;
+      cliMayHaveWrittenAfterEarlierCheck?: boolean;
+    } | null;
+    return result?.cliTrailingCodeChanges === true ||
+      (at >= index && result?.workspaceChangedPaths?.some(isCodePath) === true) ||
+      (at > index && result?.cliMayHaveWrittenAfterEarlierCheck === true);
+  });
   const staleOf = (entry: CommandEntry, label: string, scope: 'code' | 'all'): CommandCheck => {
-    if (entry.index < 0) return entry.check;
-    if (!hasRealWriteAfter(entry.index, scope)) return entry.check;
+    if (entry.index < 0 || entry.check.status !== 'passed') return entry.check;
+    const uncertain = cliObservationIncomplete || cliWriteOrderUncertain(entry.index);
+    if (!uncertain && !hasRealWriteAfter(entry.index, scope)) return entry.check;
     return {
       ...entry.check,
       status: 'skipped',
       stale: true,
-      detail: `证据已过期：${label}命令跑在最后一次${scope === 'code' ? '源码' : ''}修改之前`
+      detail: uncertain
+        ? `无法确认${label}命令覆盖了最后一次源码修改`
+        : `证据已过期：${label}命令跑在最后一次${scope === 'code' ? '源码' : ''}修改之前`
     };
   };
   const diagnosticsStale = (entry: DiagnosticsEntry): DiagnosticsCheck => {
-    if (entry.index < 0) return entry.check;
-    if (!hasRealWriteAfter(entry.index, 'code')) return entry.check;
+    if (entry.index < 0 || entry.check.status !== 'passed') return entry.check;
+    const uncertain = cliObservationIncomplete || cliWriteOrderUncertain(entry.index);
+    if (!uncertain && !hasRealWriteAfter(entry.index, 'code')) return entry.check;
     return {
       ...entry.check,
       status: 'skipped',
       stale: true,
-      detail: '证据已过期：诊断跑在最后一次源码修改之前'
+      detail: uncertain
+        ? '无法确认诊断覆盖了最后一次源码修改'
+        : '证据已过期：诊断跑在最后一次源码修改之前'
     };
   };
 
@@ -649,6 +671,7 @@ export function verifyExecution(
   const allChecksPassed =
     requiredKinds.length > 0 && requiredKinds.every(([, status]) => status === 'passed');
   const reasons: string[] = [];
+  if (cliObservationIncomplete) reasons.push('CLI 工作区观测不完整，无法确认修改与检查的顺序');
   if (failedWrites.length > 0) {
     reasons.push(`${String(failedWrites.length)} 个写操作失败：本轮不能算已验证`);
   }
@@ -661,7 +684,7 @@ export function verifyExecution(
   if (checks.tests.stale) staleLabels.push('测试');
   if (checks.diagnostics.stale) staleLabels.push('诊断');
   if (staleLabels.length > 0) {
-    reasons.push(`${staleLabels.join('、')}证据发生在最后一次相关修改之前，已过期：需要重新验证`);
+    reasons.push(`${staleLabels.join('、')}证据已过期，无法确认覆盖最后一次相关修改：需要重新验证`);
   }
   if (externalChanged.length > 0 && !anyCheckPassed) {
     reasons.push(
@@ -719,11 +742,11 @@ export function verifyExecution(
   // 「至少一项检查」的旧口径。但用户明确要求了某一类检查时（例如「页面要能交互」），
   // 非代码交付也不能只靠回读糊弄过去（FV-02 V04）。
   const plannedHasKind = planned !== null && planned.size > 0;
-  const fullyVerified = failedWrites.length === 0 && (
+  const fullyVerified = !cliObservationIncomplete && staleLabels.length === 0 && failedWrites.length === 0 && (
     !wroteAnything || ((changesCode || plannedHasKind) ? allChecksPassed : anyCheckPassed)
   );
   return {
-    verified: failedWrites.length === 0 && (!wroteAnything || anyCheckPassed),
+    verified: !cliObservationIncomplete && failedWrites.length === 0 && (!wroteAnything || anyCheckPassed),
     fullyVerified,
     reasons,
     // 兼容旧报告：这是「成功写了几次」；外部 Agent 按改动文件数计。
