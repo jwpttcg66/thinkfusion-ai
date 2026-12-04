@@ -1277,8 +1277,39 @@ export default function App() {
    * 少了第 2 步，关掉应用或点「新对话」就会退回「云端全关 / 没点名主导」，
    * 看起来正是「设了不生效」。
    */
+  /**
+   * 一个成员 id 属于哪一类：网页 / 本地 / 云端（CLI 归云端一类）。
+   * 认不出来（历史 id、已被删掉的来源）返回 null，交给调用方决定不动它。
+   */
+  function leadKindOf(id: string): 'web' | 'local' | 'cloud' | null {
+    const candidates = executionOptions?.debateCandidates ?? [];
+    const hit = candidates.find(item => item.id === id);
+    if (hit) return hit.type;
+    if (id.startsWith('cli:')) return 'cloud';
+    if (executionOptions?.localModels.includes(id)) return 'local';
+    if (executionOptions?.cloudMembers.some(item => item.id === id)) return 'cloud';
+    if (executionOptions?.webChannels.some(item => item.id === id)) return 'web';
+    return null;
+  }
+
   function changeExecutionConfig(patch: Partial<ConversationExecutionConfig>) {
-    const next = normalizeExecutionConfig({ ...executionConfigRef.current, ...patch });
+    const merged: Partial<ConversationExecutionConfig> = {
+      ...executionConfigRef.current,
+      ...patch
+    };
+    /**
+     * 换档时，点名的主导人不属于这一档会调用的类别，就清掉。
+     *
+     * 本地档不问 CLI / 云端：留着 `cli:qoder` 当主导人，研究设置里会出现
+     * 「Qoder CLI（不在参与名单）」，运行时也永远不会被调用。档位本身不再被
+     * 勾选改写（见 `normalizeExecutionConfig`），所以这层一致性要在这里补。
+     * 混合档不预先指定类别，保持用户的点名。
+     */
+    if (patch.executionMode && patch.executionMode !== 'hybrid' && merged.leadAgentId) {
+      const kind = leadKindOf(merged.leadAgentId);
+      if (kind && kind !== patch.executionMode) delete merged.leadAgentId;
+    }
+    const next = normalizeExecutionConfig(merged);
     executionConfigRef.current = next;
     executionDefaultsRef.current = next;
     setExecutionConfig(next);

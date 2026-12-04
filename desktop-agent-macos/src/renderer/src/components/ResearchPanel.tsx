@@ -239,6 +239,16 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
   const showLeadPicker = config.executionMode !== 'hybrid';
   const cloudMembers = options?.cloudMembers ?? [];
   const webChannels = options?.webChannels ?? [];
+  /**
+   * 本地模型（Ollama）也在候选里。
+   *
+   * 本地主导下「参与成员」过去只列网页通道与云端模型——这两类在本地档根本
+   * 不参与，而真正要选的 Ollama 模型没有任何入口，用户只能看到一句
+   * 「不指定时取第一个可用的本地模型」。这里把本地模型补成一份可勾选的名单。
+   */
+  const localMembers = candidates
+    .filter(item => item.type === 'local')
+    .map(item => ({ ...item, note: item.available ? undefined : '不可用' }));
 
   /** 换主导人：人必须能参与。勾选名单里没有它时，顺手把它加进去。 */
   function changeLead(next: string) {
@@ -277,6 +287,15 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
   function changeWebParticipants(next: string[]) {
     const patch: Partial<ConversationExecutionConfig> = { selectedWebChannels: next };
     if (config.leadAgentId && config.executionMode === 'web' && !next.includes(config.leadAgentId)) {
+      patch.leadAgentId = undefined;
+    }
+    onConfigChange(patch);
+  }
+
+  /** 本地档的参与名单；主导人被取消勾选时一并清掉点名。 */
+  function changeLocalParticipants(next: string[]) {
+    const patch: Partial<ConversationExecutionConfig> = { selectedLocalModels: next };
+    if (config.leadAgentId && config.executionMode === 'local' && !next.includes(config.leadAgentId)) {
       patch.leadAgentId = undefined;
     }
     onConfigChange(patch);
@@ -544,24 +563,36 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
 
               {/* 云端 / 网页主导的参与名单已经贴在主导人下面；这里只补另一类，
                   以及本地 / 混合档要同时看见两份名单的情况。 */}
+              {/* 参与名单按档位只列「这一档真会调用」的那一类：
+                  本地档只列 Ollama 模型；混合档三类都列。以前本地档列的是
+                  网页通道和云端模型，本地模型反而没有入口。 */}
               {(config.executionMode === 'local' || config.executionMode === 'hybrid') && (
                 <>
                   <h3>参与成员</h3>
                   {options && (
                     <div className="research-lists">
-                      <Picker title="网页通道（回答者）" items={webChannels}
-                        selected={config.selectedWebChannels} all={webChannels.map(item => item.id)}
-                        onChange={changeWebParticipants} />
-                      <Picker title="云端模型（可当主导/辩手）"
-                        items={cloudMembers.map(item => ({ ...item, note: item.hasKey ? undefined : '无 Key' }))}
-                        selected={config.selectedCloudModels} all={cloudMembers.map(item => item.id)}
-                        onChange={changeCloudParticipants} />
+                      {(config.executionMode === 'local' || config.executionMode === 'hybrid') && (
+                        <Picker title="本地模型（Ollama）" items={localMembers}
+                          selected={config.selectedLocalModels} all={localMembers.map(item => item.id)}
+                          onChange={changeLocalParticipants} />
+                      )}
+                      {config.executionMode === 'hybrid' && (
+                        <Picker title="网页通道（回答者）" items={webChannels}
+                          selected={config.selectedWebChannels} all={webChannels.map(item => item.id)}
+                          onChange={changeWebParticipants} />
+                      )}
+                      {config.executionMode === 'hybrid' && (
+                        <Picker title="云端模型（可当主导/辩手）"
+                          items={cloudMembers.map(item => ({ ...item, note: item.hasKey ? undefined : '无 Key' }))}
+                          selected={config.selectedCloudModels} all={cloudMembers.map(item => item.id)}
+                          onChange={changeCloudParticipants} />
+                      )}
                     </div>
                   )}
                   <p className="muted">
-                    不勾任何一项表示「全部」；明确清空某一组表示这一轮不选它。
-                    知识空间的第一轮回答只问网页通道。之后的汇总、交锋与最终意见按归属规则执行。
-                    工程空间的第一意见由模型读证据给出；混合档下网页编排取上面勾选通道。
+                    {config.executionMode === 'local'
+                      ? '本地主导只问这里的 Ollama 模型：不勾任何一项表示「全部」，明确清空表示这一轮没有本地成员（会如实失败，不会偷换云端）。'
+                      : '不勾任何一项表示「全部」；明确清空某一组表示这一轮不选它。混合档先按可用成员决定采用哪一类，再严格只用那一类。'}
                   </p>
                 </>
               )}

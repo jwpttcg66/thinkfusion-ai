@@ -949,23 +949,24 @@ export function normalizeExecutionConfig(
     ? strings(input.selectedCliAgents) ?? []
     : undefined;
   if (cliAgents !== undefined) result.selectedCliAgents = cliAgents;
-  // 显式勾选必须真的能被调用：执行档停在本地时勾了 CLI / 云端模型，
-  // 否则会由本地模型回答，用户看到的就是「勾了却被替换」。
-  const selectedExecutionMode = executionModeForSelection(executionMode, {
-    ...(cloudModels !== undefined ? { selectedCloudModels: cloudModels } : {}),
-    ...(cliAgents !== undefined ? { selectedCliAgents: cliAgents } : {})
-  });
-  result.executionMode = selectedExecutionMode;
-  // 老配置常见「本地主导 + 只勾了一个 CLI + 没点名主导」：切档后若仍按
-  // 「API 模型优先」挑人，CLI 还是会被另一个已勾模型顶掉。这里把那个
-  // 唯一显式勾选的 CLI 钉成主导，保证用户选的那个源真的被调用。
-  if (
-    selectedExecutionMode !== executionMode &&
-    !result.leadAgentId &&
-    cliAgents?.length === 1
-  ) {
-    result.leadAgentId = cliAgents[0];
-  }
+  /**
+   * 执行档只认 `executionMode` 本身，不再按「勾了哪类来源」改写。
+   *
+   * 之前这里调 `executionModeForSelection()`：只要勾了 CLI 或云端模型，
+   * 传进来的 `local` 就会被改成 `cloud`。后果是用户点「本地主导」，落盘前
+   * 又被改回「云端主导」——界面看起来怎么点都切不过去，本地模型（Ollama）
+   * 也永远选不到。
+   *
+   * 档位是「由谁主导」，勾选是「这一类里问哪些」，两个独立的问题。勾选
+   * 非当前档的来源时，不该动档位，由界面说明「当前档不会调用它」，让用户
+   * 自己决定要不要切。归一化在读取、保存、发问三条路径上都会跑，任何一条
+   * 改写档位都会让用户的显式选择丢失。
+   */
+  result.executionMode = executionMode;
+  // 老配置常见「本地主导 + 只勾了一个 CLI + 没点名主导」。档位不再被改写后，
+  // 这个全局主导人也不该凭空钉出来：它会让本地档看起来指定了一个不会被
+  // 调用的 CLI 主导。主导人只由用户点名，或由运行时按档位挑。
+
   if (input?.strategy) result.strategy = input.strategy;
   const debateStrategies: DebateStrategyChoice[] = [
     'truth', 'adversarial', 'expert', 'assumption', 'solution', 'discovery'
@@ -993,12 +994,12 @@ export function normalizeExecutionConfig(
 }
 
 /**
- * 用户显式勾选来源时，执行档必须能真正调用它。
+ * 「要调用这些勾选的来源，最低得是哪个档」——只作为界面提示，不参与归一化。
  *
- * 典型现场：执行档停在「本地主导」，用户却在模型弹层勾了 Qoder CLI。
- * 本地档按归属规则不问 CLI，结果 Ollama 回答了问题，用户看到的却是
- * 「勾了 Qoder 却被替换」。这里只处理显式勾选：没有勾选时保持原档，
- * 不把历史配置或默认值误判成用户意图。
+ * 曾经它被 `normalizeExecutionConfig()` 直接调用，于是用户每次切到「本地主导」
+ * 都会被勾选状态改回「云端主导」，看起来切不动。现在档位只由用户的显式选择
+ * 决定；勾选与档位冲突时，界面可以拿这个函数提示「要问它得切到云端/混合」，
+ * 但**不能**替用户改档。
  */
 export function executionModeForSelection(
   mode: ExecutionMode,

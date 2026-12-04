@@ -148,6 +148,22 @@ export function TaskInput(props: {
       ? ' · CLI 未开启'
       : ` · CLI ${cliChosenCount}/${enabledCli.length}`;
 
+  /**
+   * 当前档位不调用哪一类来源，就在弹层里直说。
+   *
+   * 档位不再因为勾选被自动改写（切「本地主导」不会再被改回「云端主导」），
+   * 于是「勾了但这一档不会问」必须由文字讲清楚，否则用户会以为勾了就等于
+   * 会被调用。切不切由用户决定，这里只解释现状。
+   */
+  const modeNow = props.plus.executionMode;
+  const modeNote = modeNow === 'local'
+    ? '当前是本地主导：这里勾选的云端模型和 CLI 都不会被调用（本地档只问本机模型）。要问它们，去「＋ · 模式」切到云端或混合。'
+    : modeNow === 'web'
+      ? '当前是网页主导：勾选的云端 API 模型不会被调用，CLI 会参与；要问云端模型请切到混合。'
+      : modeNow === 'cloud'
+        ? '当前是云端主导：本地模型不参与，CLI 会跟云端模型一起被问。'
+        : '';
+
   return (
     <div className="composer" style={{ position: 'relative' }} ref={rootRef}>
       {props.followupTitle && (
@@ -273,7 +289,7 @@ export function TaskInput(props: {
             onClick={() => setMenu(menu === 'models' ? 'none' : 'models')}
             disabled={props.disabled}
             aria-expanded={menu === 'models'}
-            title={`这一问用哪些云端模型做推导（${modelSummary}）${cliSummary ? `，CLI 来源${cliSummary.replace(' · ', '')}` : ''}`}
+            title={`这一问用哪些云端模型做推导（${modelSummary}）${cliSummary ? `，CLI 来源${cliSummary.replace(' · ', '')}` : ''}；当前${props.researchLabel}`}
             aria-label={`选择模型（${modelSummary}${cliSummary}）`}
           >
             <span>◈</span>
@@ -351,6 +367,7 @@ export function TaskInput(props: {
               清空
             </button>
           </div>
+          {modeNote && <p className="model-popover-foot">{modeNote}</p>}
           {cloudModels.length === 0 && (
             <p className="model-popover-empty">
               还没有可用的云端模型。去「设置 → 模型 → 云端 API 模型」贴一个 Key，
