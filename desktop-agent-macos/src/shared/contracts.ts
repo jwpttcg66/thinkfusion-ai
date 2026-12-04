@@ -1885,11 +1885,11 @@ export interface ExecutionReport {
      * 老报告没有 `run` 字段，界面按「未记录」处理，不补默认值。
      */
     checks?: {
-      compile: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string };
+      compile: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string; stale?: boolean };
       /** 程序真的跑起来了吗：`java X` / `python x.py` / `node x.js` / `./bin`。 */
-      run?: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string };
-      tests: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string };
-      diagnostics: { status: 'passed' | 'failed' | 'skipped'; errors: number; warnings: number; source?: string; path?: string; detail?: string };
+      run?: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string; stale?: boolean };
+      tests: { status: 'passed' | 'failed' | 'skipped'; exitCode?: number; command?: string; detail?: string; output?: string; stale?: boolean };
+      diagnostics: { status: 'passed' | 'failed' | 'skipped'; errors: number; warnings: number; source?: string; path?: string; detail?: string; stale?: boolean };
       changedFiles: string[];
     };
   };

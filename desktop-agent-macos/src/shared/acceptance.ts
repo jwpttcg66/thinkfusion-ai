@@ -37,7 +37,7 @@ export const ACCEPTANCE_VERDICT_TEXT: Record<AcceptanceVerdict, string> = {
   unknown: '历史任务，验收状态未知'
 };
 
-export type AcceptanceConditionStatus = 'passed' | 'failed' | 'unverified' | 'not_applicable';
+export type AcceptanceConditionStatus = 'passed' | 'failed' | 'unverified' | 'stale' | 'not_applicable';
 
 export interface AcceptanceCondition {
   /** 稳定标识，供风险接受记录逐条绑定。 */
@@ -52,7 +52,7 @@ export interface AcceptanceCondition {
 export interface AcceptanceUnmet {
   id: string;
   label: string;
-  status: 'failed' | 'unverified';
+  status: 'failed' | 'unverified' | 'stale';
 }
 
 /**
@@ -127,9 +127,18 @@ function writeSteps(report: ExecutionReport): StepResult[] {
 function checkCondition(
   id: string,
   label: string,
-  check: { status?: 'passed' | 'failed' | 'skipped' },
+  check: { status?: 'passed' | 'failed' | 'skipped'; stale?: boolean; detail?: string },
   evidenceRefs: string[]
 ): AcceptanceCondition {
+  if (check.stale) {
+    return {
+      id,
+      label,
+      status: 'stale',
+      detail: check.detail ?? '证据发生在最后一次相关修改之前，已过期',
+      evidenceRefs
+    };
+  }
   if (check.status === 'passed') {
     return { id, label, status: 'passed', evidenceRefs };
   }
@@ -274,8 +283,8 @@ function conditionsFor(input: AcceptanceInput): AcceptanceCondition[] {
 
 function unmetOf(conditions: readonly AcceptanceCondition[]): AcceptanceUnmet[] {
   return conditions
-    .filter((item): item is AcceptanceCondition & { status: 'failed' | 'unverified' } =>
-      item.status === 'failed' || item.status === 'unverified'
+    .filter((item): item is AcceptanceCondition & { status: 'failed' | 'unverified' | 'stale' } =>
+      item.status === 'failed' || item.status === 'unverified' || item.status === 'stale'
     )
     .map(item => ({ id: item.id, label: item.label, status: item.status }));
 }

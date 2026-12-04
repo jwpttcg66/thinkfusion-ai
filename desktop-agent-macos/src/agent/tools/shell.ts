@@ -25,7 +25,7 @@ import type { TaskGrant } from '../../shared/contracts';
 import { resolveGrantedPath } from '../policy';
 import { startJob, type JobMeta } from './jobs';
 import { wrapWithSandbox } from './sandbox';
-import { snapshotWorkspace, changedPathsBetween } from './workspace-snapshot';
+import { snapshotWorkspace, changedPathsBetween, fingerprintChanged } from './workspace-snapshot';
 
 const MAX_OUTPUT = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -94,6 +94,8 @@ export interface ShellRunResult {
   truncated: boolean;
   /** 运行前后工作区快照差集；命令是否写盘由它决定，不由命令文本猜。 */
   changedPaths?: string[];
+  /** 改动文件的 sha256：同路径同大小但内容不同也必须算变更。 */
+  changedSha256?: Record<string, string>;
   /** 后台运行时存在，此时没有退出码。 */
   job?: JobMeta;
 }
@@ -263,6 +265,7 @@ export async function runShell(
   if (graceTimer) clearTimeout(graceTimer);
 
   const changedPaths = changedPathsBetween(beforeSnapshot, snapshotWorkspace(cwd), cwd);
+  const changedSha256 = fingerprintChanged(cwd, changedPaths);
 
   return {
     command: args.command,
@@ -279,6 +282,7 @@ export async function runShell(
     timedOut,
     interrupted,
     truncated,
-    changedPaths
+    changedPaths,
+    ...(changedPaths.length > 0 ? { changedSha256 } : {})
   };
 }

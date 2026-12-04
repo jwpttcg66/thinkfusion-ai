@@ -739,7 +739,12 @@ export class AgentOrchestrator {
     const verification = verifyExecution(stepResults, {
       plannedKinds: requestedEvidenceKinds(task.userPrompt)
     });
-    const completion = assessExecutionCompletion(stepResults, verification);
+    const completion = assessExecutionCompletion(stepResults, verification, {
+      // 用户明确要截图时，截图失败是交付缺口，不能因为「已有写文件+测试」被当成辅助失败忽略。
+      requiredTools: /截图|截屏|屏幕截图|screenshot/i.test(task.userPrompt)
+        ? new Set(['screen.capture'])
+        : undefined
+    });
     const report: ExecutionReport = {
       protocol: PROTOCOL,
       type: 'execution_report',

@@ -548,3 +548,76 @@ test('计划没要求但实际跑失败的检查仍然拦住', () => {
   );
   assert.equal(outcome.fullyVerified, false, '实际执行过且失败的测试不能因为是额外步骤就被忽略');
 });
+
+// FV-02：证据必须覆盖最后一次相关修改，且回读必须对得上目标文件与版本。
+test('先跑通过测试、再改同一源码文件：旧测试证据过期，不能继续算通过', () => {
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h1' }, { path: 'src/a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' }),
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h2' }, { path: 'src/a.ts' })
+  ]);
+  assert.equal(outcome.checks.tests.stale, true);
+  assert.equal(outcome.checks.tests.status, 'skipped');
+  assert.equal(outcome.fullyVerified, false);
+  assert.match(outcome.reasons.join('；'), /已过期/);
+  assert.equal(verificationIsComplete(outcome), false);
+});
+
+test('改完源码再跑测试：证据没有过期', () => {
+  const outcome = verifyExecution([
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h1' }, { path: 'src/a.ts' }),
+    step('fs.edit', 'completed', { path: 'src/a.ts', sha256: 'h2' }, { path: 'src/a.ts' }),
+    step('shell.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' })
+  ]);
+  assert.equal(outcome.checks.tests.stale, undefined);
+  assert.equal(outcome.checks.tests.status, 'passed');
+});
+
+test('同内容幂等重写不制造假过期（sha256 相同）', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: 'src/a.ts', sha256: 'same' }, { path: 'src/a.ts', content: 'x' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'npm test' }),
+    step('fs.writeFile', 'completed', { path: 'src/a.ts', sha256: 'same' }, { path: 'src/a.ts', content: 'x' })
+  ]);
+  assert.equal(outcome.checks.tests.stale, undefined);
+  assert.equal(outcome.checks.tests.status, 'passed');
+});
+
+test('回读另一个文件不能替目标文件作证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'ha' }, { path: 'a.txt', content: 'hello' }),
+    step('fs.writeFile', 'completed', { path: '/tmp/b.txt', sha256: 'hb' }, { path: 'b.txt', content: 'world' }),
+    step('fs.readFile', 'completed', { path: '/tmp/b.txt', content: 'world', sha256: 'hb' }, { path: 'b.txt' })
+  ]);
+  assert.equal(outcome.verified, false);
+  assert.match(outcome.reasons.join('；'), /不能算已验证/);
+});
+
+test('所有目标文本文件都回读到当前版本才算验证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'ha' }, { path: 'a.txt', content: 'hello' }),
+    step('fs.writeFile', 'completed', { path: '/tmp/b.txt', sha256: 'hb' }, { path: 'b.txt', content: 'world' }),
+    step('fs.readFile', 'completed', { path: '/tmp/a.txt', content: 'hello', sha256: 'ha' }, { path: 'a.txt' }),
+    step('fs.readFile', 'completed', { path: '/tmp/b.txt', content: 'world', sha256: 'hb' }, { path: 'b.txt' })
+  ]);
+  assert.equal(outcome.verified, true);
+  assert.equal(outcome.fullyVerified, true);
+});
+
+test('回读内容指纹与写入版本不一致：不算验证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/a.txt', sha256: 'write-hash' }, { path: 'a.txt', content: 'hello' }),
+    step('fs.readFile', 'completed', { path: '/tmp/a.txt', content: 'hello', sha256: 'old-hash' }, { path: 'a.txt' })
+  ]);
+  assert.equal(outcome.verified, false);
+});
+
+test('HTML 要求交互行为：只有回读不等于行为验证', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: '/tmp/page.html', sha256: 'h' }, { path: 'page.html', content: '<html></html>' }),
+    step('fs.readFile', 'completed', { path: '/tmp/page.html', content: '<html></html>', sha256: 'h' }, { path: 'page.html' })
+  ], { plannedKinds: ['run'] });
+  assert.equal(outcome.verified, true, '文件存在且可读仍是真事实');
+  assert.equal(outcome.fullyVerified, false, '但用户要的交互行为没有跑过');
+  assert.equal(verificationIsComplete(outcome), false);
+});

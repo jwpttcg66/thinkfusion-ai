@@ -318,3 +318,31 @@ test('源码守卫：风险接受来自用户记录，不是完全权限自动�
   assert.match(conversation, /ACCEPTANCE_VERDICT_TEXT\.unknown/);
   assert.match(conversation, /acceptance\s*\?[\s\S]{0,80}acceptanceSentence/);
 });
+
+test('检查证据过期：验收是待补证，条件里如实标 stale', () => {
+  const out = evaluateAcceptance({
+    status: 'completed',
+    reports: [report({
+      verification: {
+        verified: true,
+        fullyVerified: false,
+        reasons: ['测试证据发生在最后一次相关修改之前，已过期：需要重新验证'],
+        changedFiles: 1,
+        changedPaths: ['a.ts'],
+        checks: {
+          compile: { status: 'passed' },
+          run: { status: 'passed' },
+          tests: { status: 'skipped', stale: true, detail: '证据已过期：测试命令跑在最后一次源码修改之前' },
+          diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+          changedFiles: ['a.ts']
+        }
+      }
+    })],
+    review: CLEAN_REVIEW
+  });
+  assert.equal(out.verdict, 'needs_evidence');
+  const tests = out.conditions.find(item => item.id === 'check:tests');
+  assert.equal(tests?.status, 'stale');
+  assert.ok(out.unmet.some(item => item.id === 'check:tests'));
+  assert.ok(out.unmet.some(item => item.id === 'verification'));
+});

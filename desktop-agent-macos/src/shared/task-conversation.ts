@@ -1876,35 +1876,68 @@ export function buildConclusion(
   const executionGoal = executionGoalFromEvents(ordered);
   // 执行结果仍取最近一份报告（最近一轮在干什么）；目标物取全轮并集（AGENTS §8.2）。
   const executionResults = report ? reportDeliveryFacts(report.report) : [];
+  const sameDeliverablePath = (left: string, right: string): boolean =>
+    left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
   const deliverables: string[] = [];
   const seenDeliverable = new Set<string>();
   const addDeliverable = (path: string) => {
     const trimmed = path.trim();
     if (!trimmed || seenDeliverable.has(trimmed)) return;
-    const duplicate = [...seenDeliverable].some(existing =>
-      existing === trimmed || existing.endsWith(`/${trimmed}`) || trimmed.endsWith(`/${existing}`)
-    );
+    const duplicate = [...seenDeliverable].some(existing => sameDeliverablePath(existing, trimmed));
     if (duplicate) return;
     seenDeliverable.add(trimmed);
     deliverables.push(trimmed);
   };
   const changedPaths = new Set<string>();
+  // 目标物取全轮并集（AGENTS §8.2），但删除/移动必须先撤销旧路径：
+  // 前一轮写出、后一轮删掉的文件，不能继续出现在最终交付里（V15）。
+  const lastWriteOrder = new Map<string, number>();
+  const deleteEvents: Array<{ path: string; order: number }> = [];
+  let reportOrder = 0;
   for (const item of reports) {
-    for (const path of deliverablesOfReport(item.report)) addDeliverable(path);
+    reportOrder += 1;
+    // 同一份报告里被删除/移走的路径，不能因为 changedPaths 也列了它就被重新当成「写出」。
+    const removedNow: string[] = [];
+    for (const step of item.report.results ?? []) {
+      if (step.status !== 'completed' || (step.tool !== 'fs.remove' && step.tool !== 'fs.move')) continue;
+      const result = step.result as { path?: unknown; from?: unknown } | null;
+      const removed = step.tool === 'fs.move'
+        ? (typeof result?.from === 'string' ? result.from : '')
+        : (argPath(step) || (typeof result?.path === 'string' ? result.path : ''));
+      if (removed.trim()) removedNow.push(removed.trim());
+    }
+    for (const removed of removedNow) deleteEvents.push({ path: removed, order: reportOrder });
+    for (const path of deliverablesOfReport(item.report)) {
+      const trimmed = path.trim();
+      if (!trimmed) continue;
+      if (removedNow.some(removed => sameDeliverablePath(removed, trimmed))) continue;
+      addDeliverable(trimmed);
+      const key = [...lastWriteOrder.keys()].find(existing => sameDeliverablePath(existing, trimmed)) ?? trimmed;
+      lastWriteOrder.set(key, reportOrder);
+    }
     for (const path of item.report.verification?.changedPaths ?? []) {
       if (path.trim()) changedPaths.add(path.trim());
     }
     for (const step of item.report.results ?? []) {
+      const result = step.result as { path?: unknown; to?: unknown } | null;
       if (!(
         step.tool === 'fs.writeFile' || step.tool === 'fs.edit' || step.tool === 'fs.mkdir' ||
         step.tool === 'fs.copy' || step.tool === 'fs.move'
       )) continue;
-      const path = argPath(step) || (typeof (step.result as { path?: unknown } | undefined)?.path === 'string'
-        ? (step.result as { path: string }).path
-        : '');
+      const path = argPath(step)
+        || (typeof result?.to === 'string' ? result.to : '')
+        || (typeof result?.path === 'string' ? result.path : '');
       if (path.trim()) changedPaths.add(path.trim());
     }
   }
+  const removedDeliverables = deliverables.filter(path => {
+    const written = [...lastWriteOrder.entries()].find(([key]) => sameDeliverablePath(key, path))?.[1] ?? 0;
+    const deleted = deleteEvents
+      .filter(event => sameDeliverablePath(event.path, path))
+      .reduce((max, event) => Math.max(max, event.order), -1);
+    return deleted > written;
+  });
+  const keptDeliverables = deliverables.filter(path => !removedDeliverables.includes(path));
 
   const facts: string[] = [];
   // facts 仍带上执行结果，兼容旧面板；同时单独字段保证界面能分栏完整展示。
@@ -1936,8 +1969,11 @@ export function buildConclusion(
       if (counted > 0) facts.push(`改动 ${String(counted)} 个文件`);
     }
   }
-  if (deliverables.length > 0) {
-    facts.push(`目标物 ${String(deliverables.length)} 个`);
+  if (removedDeliverables.length > 0) {
+    facts.push(`删除 ${String(removedDeliverables.length)} 个文件（不计入当前目标物）`);
+  }
+  if (keptDeliverables.length > 0) {
+    facts.push(`目标物 ${String(keptDeliverables.length)} 个`);
   } else {
     facts.push('没有记录到交付文件');
   }
@@ -1977,13 +2013,13 @@ export function buildConclusion(
               ? '任务已中断：已产生的证据保留，没有记录到交付文件。'
               : status === 'budget_exhausted'
                 ? '任务因预算耗尽停下：已产生的证据保留，没有记录到交付文件。'
-                : deliverables.length > 0
-                  ? `${statusText(status)}。目标物 ${String(deliverables.length)} 项见下方。`
+                : keptDeliverables.length > 0
+                  ? `${statusText(status)}。目标物 ${String(keptDeliverables.length)} 项见下方。`
                   : `${statusText(status)}，模型没有给出结论文本；执行结果与目标物见下方。`),
     facts,
     executionGoal,
     executionResults,
-    deliverables,
+    deliverables: keptDeliverables,
     acceptance,
     acceptanceText,
     tone

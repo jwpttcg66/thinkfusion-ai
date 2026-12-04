@@ -599,3 +599,22 @@ test('重复命令：同命令同退出码才算，改了参数或结果都不�
   });
   assert.deepEqual(repeatedCommands(first, fixed), []);
 });
+
+test('用户明确要求截图时，截图失败是交付缺口，不能按辅助失败忽略', () => {
+  const results = [
+    execStep('fs.writeFile', 'completed', { path: 'page.html', content: '<h1>x</h1>' }, {
+      result: { path: 'page.html', sha256: 'h' }
+    }),
+    execStep('shell.run', 'completed', { command: 'npm test' }, { result: { exitCode: 0 } }),
+    execStep('screen.capture', 'failed', {}, { error: '没有屏幕录制权限' })
+  ];
+  const verification = verifyExecution(results);
+  assert.equal(verification.verified, true);
+  const auxiliary = assessExecutionCompletion(results, verification);
+  assert.equal(auxiliary.status, 'completed', '没要求截图时，辅助失败不该阻塞');
+  const required = assessExecutionCompletion(results, verification, {
+    requiredTools: new Set(['screen.capture'])
+  });
+  assert.equal(required.status, 'partial');
+  assert.equal(required.blockingFailures.length, 1);
+});
