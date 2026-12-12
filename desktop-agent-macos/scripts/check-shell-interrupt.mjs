@@ -80,8 +80,11 @@ test('生产链路：取消集合透传、Runtime 发回执、主进程等待确
   assert.match(manager, /export async function cancelPlan/);
 
   const orchestrator = read('src/main/orchestrator.ts');
-  assert.match(orchestrator, /const cancel = await cancelPlan\(taskId\)/);
+  // 允许测试注入替身，但生产默认必须仍是 agent-manager.cancelPlan，
+  // 且“未确认停止”不能落终态。
+  assert.match(orchestrator, /const cancel = await \(this\.deps\.cancelPlan \?\? cancelPlan\)\(taskId\)/);
   assert.match(orchestrator, /未能确认在途工具终止/);
+  assert.match(orchestrator, /const stopUnconfirmed = cancel\.sent && !cancel\.confirmed/);
 });
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
