@@ -11,11 +11,38 @@ import test from 'node:test';
 
 import {
   compactTaskEvents,
+  compactTaskForProbe,
   createProbe,
   endpointFromEnv,
   findAppTarget,
   isStaleBuild
 } from './lib/live-harness.mjs';
+
+test('任务探针去掉完整原生历史与动作，只保留状态和条数', () => {
+  const compacted = compactTaskForProbe({
+    taskId: 'task-long',
+    status: 'executing',
+    goalVersion: 2,
+    executionPolicy: { selectedSourceId: 'opencode-go:deepseek-v4.1-flash' },
+    acceptance: { verdict: 'failed', unmet: [{ id: 'goal' }] },
+    nativeHistory: [{ content: 'x'.repeat(100_000) }],
+    nativeActions: [{ output: 'x'.repeat(100_000) }],
+    cliDelegations: [{ id: 'delegation' }],
+    selectedSkills: [{ id: 'skill' }],
+    sourceFacts: ['fact'],
+    pendingInstruction: { text: 'x'.repeat(10_000), at: 1 }
+  });
+  assert.equal(compacted.taskId, 'task-long');
+  assert.equal(compacted.goalVersion, 2);
+  assert.equal(compacted.nativeHistoryCount, 1);
+  assert.equal(compacted.nativeActionsCount, 1);
+  assert.equal(compacted.cliDelegationsCount, 1);
+  assert.equal(compacted.selectedSkillsCount, 1);
+  assert.equal(compacted.sourceFactsCount, 1);
+  assert.equal('nativeHistory' in compacted, false);
+  assert.equal('nativeActions' in compacted, false);
+  assert.ok(JSON.stringify(compacted).length < 5_000);
+});
 
 test('findAppTarget 兼容打包 file: 与 dev:local 的 localhost:5173', () => {
   const packed = [{ type: 'page', url: 'file:///Applications/ThinkFusion/index.html' }];

@@ -52,8 +52,16 @@ function sourceEvents(events) {
 
 function projectPath(value, workspace) {
   if (typeof value !== 'string') return '';
-  if (!path.isAbsolute(value)) return value.replace(/^\.\//, '');
-  const relative = path.relative(workspace, value).replaceAll('\\', '/');
+  const real = candidate => {
+    try {
+      return fs.realpathSync.native(candidate);
+    } catch {
+      return path.resolve(candidate);
+    }
+  };
+  const root = real(workspace);
+  const target = path.isAbsolute(value) ? value : path.resolve(workspace, value);
+  const relative = path.relative(root, real(target)).replaceAll('\\', '/');
   return relative.startsWith('..') ? '' : relative;
 }
 
@@ -124,6 +132,7 @@ async function runStablePauseScenario(app, probe) {
 
   let pausedTask = null;
   let resumedTask = null;
+  let goalRevision = null;
   if (boundary?.status === 'awaiting_next_round') {
     await app.call('pauseTask', submitted.taskId);
     pausedTask = await waitFor(
@@ -183,10 +192,22 @@ async function runStablePauseScenario(app, probe) {
   );
 
   if (resumedTask?.status === 'awaiting_next_round') {
+    // 追加目标是目标版本变更，不是继续原目标。必须显式修订，否则首轮
+    // 「只做 F001、不得创建其余模块」会被继续带进 v1 契约，形成自相矛盾。
+    goalRevision = await app.call('reviseTaskGoal', {
+      taskId: submitted.taskId,
+      nextCriteria: [
+        '完成 docs/requirements.md 的 F001 到 F004',
+        '在工程根目录运行 npm test 并通过',
+        '运行 npm run verify:delivery 并通过',
+        '用真实命令结果更新 docs/progress.md'
+      ],
+      userConfirmedChange: true
+    });
     await app.call('setTaskAutoContinue', { taskId: submitted.taskId, autoContinue: true });
     await app.call('continueWithUserInstruction', {
       taskId: submitted.taskId,
-      instruction: '继续完成剩余 F002 到 F004，按组运行 checkpoint，并完成 npm test 与 verify:delivery。'
+      instruction: '按刚确认的新目标版本继续完成 F002 到 F004，并完成 npm test 与 verify:delivery。'
     });
   }
   const completed = await waitFor(
@@ -199,13 +220,17 @@ async function runStablePauseScenario(app, probe) {
   const finalTest = runCommand('npm', ['test'], fixture.workspace, 5 * 60 * 1000);
   const delivery = runCommand('npm', ['run', 'verify:delivery'], fixture.workspace, 5 * 60 * 1000);
   probe.check(
-    '暂停恢复后的任务继续完成并通过最终验收',
-    (completed?.status ?? finalTask?.status) === 'completed'
+    '暂停恢复后显式修订目标并继续完成最终验收',
+    goalRevision?.versionChanged === true
+      && goalRevision?.nextVersion > 1
+      && (completed?.status ?? finalTask?.status) === 'completed'
       && finalTask?.acceptance?.verdict === 'passed'
       && finalTest.exitCode === 0
       && delivery.exitCode === 0,
     {
       status: completed?.status ?? finalTask?.status ?? null,
+      goalVersion: finalTask?.goalVersion ?? finalTask?.goalContract?.goalVersion ?? null,
+      goalRevision,
       acceptance: finalTask?.acceptance ?? null,
       finalTestExitCode: finalTest.exitCode,
       deliveryExitCode: delivery.exitCode
@@ -217,6 +242,7 @@ async function runStablePauseScenario(app, probe) {
     acceptance: finalTask?.acceptance ?? null,
     pausedStatus: pausedTask?.status ?? null,
     resumedStatus: resumedTask?.status ?? null,
+    goalRevision,
     driftCheck,
     finalTest,
     delivery

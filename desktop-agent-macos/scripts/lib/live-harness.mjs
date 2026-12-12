@@ -143,6 +143,40 @@ export function compactTaskEvents(events) {
 const COMPACT_EVENTS_FN = compactTaskEvents.toString();
 
 /**
+ * `getTask` 会带完整原生会话与动作记录，长任务里可达数 MB。验收只需要任务
+ * 状态、目标、验收和策略，不能让每 30 秒一次的只读采集把 CDP 连接或状态
+ * 文件拖死。重字段不传回探针，只留下条数供证据核对。
+ */
+export function compactTaskForProbe(task) {
+  if (!task || typeof task !== 'object') return task;
+  const result = { ...task };
+  const counts = {};
+  for (const [field, countField] of [
+    ['nativeHistory', 'nativeHistoryCount'],
+    ['nativeActions', 'nativeActionsCount'],
+    ['cliDelegations', 'cliDelegationsCount'],
+    ['selectedSkills', 'selectedSkillsCount'],
+    ['sourceFacts', 'sourceFactsCount']
+  ]) {
+    if (Array.isArray(result[field])) counts[countField] = result[field].length;
+    delete result[field];
+  }
+  delete result.acceptedConversationPlan;
+  if (result.pendingInstruction && typeof result.pendingInstruction === 'object') {
+    result.pendingInstruction = {
+      id: result.pendingInstruction.id ?? null,
+      text: typeof result.pendingInstruction.text === 'string'
+        ? result.pendingInstruction.text.slice(0, 2_000)
+        : null,
+      at: result.pendingInstruction.at ?? null
+    };
+  }
+  return { ...result, ...counts };
+}
+
+const COMPACT_TASK_FN = compactTaskForProbe.toString();
+
+/**
  * 读取当前 git 提交与 out/main/index.js 的构建时间。
  * 只做只读检查，不改文件；返回 stale 时调用方应要求重启 dev:local。
  */
@@ -244,11 +278,15 @@ export async function openApp({
     const taskEvents = async taskId => evaluate(
       `window.agentAPI.getTaskEvents(${JSON.stringify(taskId)}).then(events => (${COMPACT_EVENTS_FN})(events))`
     );
+    const taskSummary = async taskId => evaluate(
+      `window.agentAPI.getTask(${JSON.stringify(taskId)}).then(task => (${COMPACT_TASK_FN})(task))`
+    );
     return {
       get cdp() { return cdp; },
       call,
       evaluate,
       taskEvents,
+      taskSummary,
       endpoint,
       target,
       version,

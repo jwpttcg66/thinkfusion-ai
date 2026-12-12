@@ -53,12 +53,16 @@ const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
 const statePath = valueOf('state') ?? process.env.TWO_HOUR_STATE ?? path.join(evidenceDir, 'state.json');
 const expectedSourceId = valueOf('source') ?? process.env.TWO_HOUR_SOURCE ?? DEFAULT_SOURCE_ID;
 const pollMs = Number(process.env.TWO_HOUR_POLL_MS ?? 30_000);
-// 120 个模块按每回合四个推进，模型调用与真实测试的总量通常不足以形成
-// 两小时有效跨度。正式窗口用 240 个模块，仍由同一个真实测试项目驱动；
-// 回归夹具保持 120，避免测试本身变成小时级。
-const featureCount = Number(valueOf('features') ?? process.env.TWO_HOUR_FEATURES ?? 240);
+// 每个回合只推进两个真实模块，四模块一个检查点。320 个模块对应 160 个
+// 自动续轮和 80 个真实检查点，确保两小时窗口不会靠 sleep 或空跑填充；
+// 回归夹具仍保持 120，避免单元测试本身变成小时级。
+const featureCount = Number(valueOf('features') ?? process.env.TWO_HOUR_FEATURES ?? 320);
 if (!Number.isInteger(featureCount) || featureCount < 120 || featureCount > 400 || featureCount % 4 !== 0) {
   throw new Error('两小时夹具模块数必须是 120..400 且能被 4 整除的整数');
+}
+const modulesPerRound = Number(valueOf('modules-per-round') ?? process.env.TWO_HOUR_MODULES_PER_ROUND ?? 2);
+if (![1, 2, 4].includes(modulesPerRound)) {
+  throw new Error('每回合模块数必须是 1、2 或 4');
 }
 
 function sleep(ms) {
@@ -132,7 +136,7 @@ async function collectWithApp(app, state) {
   if (!state.taskId) throw new Error('状态里没有 taskId，先跑 start');
   const taskId = state.taskId;
   const [task, events, executions, budget, context] = await Promise.all([
-    apiCall(app.call, 'getTask', taskId),
+    app.taskSummary(taskId),
     app.taskEvents(taskId),
     apiCall(app.call, 'getTaskExecutions', taskId),
     apiCall(app.call, 'getTaskBudget', taskId).catch(() => null),
@@ -188,7 +192,9 @@ if (phase === 'prepare') {
     workspace: fixture.workspace,
     fixtureCommit: fixture.commit,
     features: fixture.features,
-    prompt: twoHourPrompt(fixture.features),
+    modulesPerRound,
+    roundsPerCheckpoint: 4 / modulesPerRound,
+    prompt: twoHourPrompt(fixture.features, modulesPerRound),
     expectedSourceId,
     protectedFiles: fixture.protected,
     initialTest: fixture.initialTest,
@@ -202,6 +208,8 @@ if (phase === 'prepare') {
     workspace: fixture.workspace,
     commit: fixture.commit,
     features: fixture.features,
+    modulesPerRound,
+    roundsPerCheckpoint: 4 / modulesPerRound,
     protectedFiles: fixture.protected
   });
   writeJson(path.join(evidenceDir, 'initial-test.json'), fixture.initialTest);
@@ -213,7 +221,8 @@ if (phase === 'prepare') {
     workspace: fixture.workspace,
     commit: fixture.commit,
     initialExitCode: fixture.initialTest.exitCode,
-    features: fixture.features
+    features: fixture.features,
+    modulesPerRound
   }, null, 2));
   process.exit(fixture.initialTest.exitCode === 0 ? 1 : 0);
 }

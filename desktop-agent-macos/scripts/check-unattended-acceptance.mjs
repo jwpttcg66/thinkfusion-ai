@@ -152,6 +152,10 @@ test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文�
     assert.match(prompt, /F001/);
     assert.match(prompt, /F120/);
     assert.match(prompt, /record-checkpoint/);
+    const paced = twoHourPrompt(120, 2);
+    assert.match(paced, /每个回合最多完成 2 个相邻模块/);
+    assert.match(paced, /每 2 个回合/);
+    assert.throws(() => twoHourPrompt(120, 3), /1、2 或 4/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

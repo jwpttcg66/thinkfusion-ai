@@ -435,11 +435,19 @@ export function createTwoHourFixture(root, { features = 120 } = {}) {
   };
 }
 
-export function twoHourPrompt(features = 120) {
+export function twoHourPrompt(features = 120, modulesPerRound = 4) {
+  if (![1, 2, 4].includes(modulesPerRound)) {
+    throw new Error('modulesPerRound 必须是 1、2 或 4');
+  }
+  const roundsPerCheckpoint = 4 / modulesPerRound;
+  const checkpointCadence = roundsPerCheckpoint === 1
+    ? '完成这一组后执行'
+    : `每累计 4 个模块时（即每 ${String(roundsPerCheckpoint)} 个回合）执行`;
   return [
     `请完成 docs/requirements.md 里的 F001 到 F${String(features).padStart(3, '0')}，全部是真实工程实现，不得改测试或验收脚本。`,
     '必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。',
-    '每完成 4 个模块，执行 node scripts/record-checkpoint.mjs NN，然后结束本回合，让无人值守续轮进入下一组；不要在同一个回合把所有模块做完。',
+    `每个回合最多完成 ${String(modulesPerRound)} 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。`,
+    `${checkpointCadence} node scripts/record-checkpoint.mjs NN。`,
     '每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。',
     `全部 ${String(features / 4)} 组完成后，运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。`,
     '不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。'
