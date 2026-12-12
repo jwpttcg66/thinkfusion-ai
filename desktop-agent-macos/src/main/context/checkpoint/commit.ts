@@ -156,6 +156,7 @@ export async function recoverContext(
     evidenceRefs: checkpoint.evidenceRefs,
     estimatedTokens: 0,
     contextWindow: null,
-    compactionStatus: 'committed'
+    compactionStatus: 'committed',
+    summary: checkpoint.summary
   };
 }

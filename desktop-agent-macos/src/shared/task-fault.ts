@@ -198,7 +198,10 @@ export function classifyFault(error: unknown): FaultVerdict {
  * 返回落点状态名；没在停的过程中就返回 null。
  */
 export function stopIntent(status: AgentTask['status']): AgentTask['status'] | null {
-  if (status === 'cancel_requested' || status === 'cancelling') return 'cancelled';
+  // 用户已经点了取消，但在 Runtime 回执前只能算「停止未确认」。异常只能把
+  // 任务留在可恢复的中断态，不能替用户宣布副作用已经收干净；确认由
+  // orchestrator.cancel() 在拿到回执后单独写入。
+  if (status === 'cancel_requested' || status === 'cancelling') return 'interrupted';
   if (status === 'pause_requested' || status === 'pausing') return 'paused';
   return null;
 }

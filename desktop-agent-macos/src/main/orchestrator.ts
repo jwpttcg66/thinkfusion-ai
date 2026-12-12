@@ -106,6 +106,7 @@ import { extractLocalChecks } from '../shared/local-checks';
 import { WORKSPACE_WRITE_TOOLS } from '../shared/workspace-write-tools';
 import { parseGoalUnderstanding, type GoalUnderstanding } from '../shared/goal-understanding';
 import { snapshotWorkspace, changedPathsBetween, removedPathsBetween, type WorkspaceSnapshot } from '../agent/tools/workspace-snapshot';
+import { listJobs, type JobMeta } from '../agent/tools/jobs';
 import { checkFailureBusinessReason } from '../shared/check-failures';
 import {
   createStageTransition,
@@ -281,6 +282,13 @@ export interface OrchestratorDeps {
   dbPath: () => string;
   /** 测试注入：生产默认走 agent-manager 的单次工具 IPC。 */
   runTool?: typeof runToolDefault;
+  /**
+   * 测试注入：向 Runtime 下发停止请求并等待回执。
+   *
+   * 生产默认使用 `agent-manager.cancelPlan`；只有回执确认或明确没有执行器
+   * （`sent=false`）时才能把任务写成 cancelled，否则必须停在 interrupted。
+   */
+  cancelPlan?: (taskId: string, waitMs?: number) => Promise<{ sent: boolean; confirmed: boolean }>;
   /** 目标理解最多等多久；不设则不限时（任务停止仍会中止）。 */
   goalUnderstandingTimeoutMs?: number;
   /**
@@ -363,6 +371,27 @@ export interface OrchestratorDeps {
    * 不会假装恢复过。返回 stale 时任务停在 interrupted，要求人工处理。
    */
   contextRecovery?: (task: AgentTask, reports: readonly ExecutionReport[]) => Promise<TaskRecoveryResult>;
+  /**
+   * 原生工具循环的统一上下文管理器。每次派发前重新解析，让环境变量/配置文件
+   * 开关在下一轮生效，也让未启用时保持原历史而不伪造压缩。
+   */
+  nativeContextManager?: () => import('../shared/context').ContextManager | null;
+  /**
+   * 按工具类别关闭“安全恢复后自动重试”。
+   *
+   * 默认所有类别都允许一次自动重试；生产由环境变量
+   * `THINKFUSION_AUTO_RECONCILE_DISABLED_TOOLS` 提供逗号分隔的工具名。
+   * 命中时任务进入 blocked 明确等待人工核对，而不是继续派发。
+   */
+  autoReconcileDisabledTools?: () => readonly string[];
+  /**
+   * 测试注入：按 Runtime journal 的 RUNNING 步骤接回后台作业。
+   * 生产默认读本机作业目录；测试不应污染真实 `~/Library` 作业记录。
+   */
+  backgroundJobForStep?: (input: {
+    task: AgentTask;
+    step: { startedAt: number; args: Record<string, unknown> };
+  }) => Promise<JobMeta | null>;
   /** P0-4：暂停/取消时提交可恢复检查点；生产由主进程的 checkpoint 事务注入。 */
   pauseCheckpoint?: (input: {
     task: AgentTask;
@@ -371,6 +400,9 @@ export interface OrchestratorDeps {
     taskRevision: number;
     ledger: SideEffectLedger;
     needsReconciliation: number;
+    events?: readonly AgentEvent[];
+    allowedTools?: readonly string[];
+    stepApproval?: string;
   }) => Promise<PauseCheckpointOutcome>;
   /** 规划看门狗的静默阈值；测试可调小，生产默认 120 秒。 */
   planningIdleMs?: number;
@@ -887,6 +919,7 @@ export class AgentOrchestrator {
     const task = this.tasks.get(input.taskId);
     const runId = task.runId ?? input.taskId;
     const signal = this.taskSignal(input.taskId);
+    const nativeContextManager = this.deps.nativeContextManager?.() ?? null;
     try {
       // 暂停/取消会在 Runtime 里留下取消标记；恢复后的新回合必须先清掉，
       // 否则第一次工具调用会被当成上一轮取消的残余直接拒绝。
@@ -1017,6 +1050,7 @@ export class AgentOrchestrator {
           taskId: input.taskId,
           runId,
           roundId: input.roundId,
+          goalVersion: task.goalVersion ?? 1,
           ...(participantId ? { participantId } : {}),
           question: task.acceptedConversationPlan
             ? [
@@ -1032,6 +1066,7 @@ export class AgentOrchestrator {
           dbPath: this.deps.dbPath(),
           emit: event => this.deps.emit(event),
           signal,
+          ...(nativeContextManager ? { contextManager: nativeContextManager } : {}),
           ...(this.deps.runTool ? { runTool: this.deps.runTool } : {}),
           ...(task.nativeHistory?.length ? { history: task.nativeHistory } : {}),
           ...(resumeSessionId ? { sessionId: resumeSessionId } : {}),
@@ -2942,7 +2977,10 @@ export class AgentOrchestrator {
       try {
         checkpoint = await this.deps.pauseCheckpoint({
           task, reason, reports, taskRevision,
-          ledger, needsReconciliation: ledger.needsReconciliation
+          ledger, needsReconciliation: ledger.needsReconciliation,
+          events,
+          allowedTools: allowedToolsForPreset(task.permissionPreset),
+          stepApproval: this.deps.stepApproval?.() ?? approvalPolicyFor(task.permissionPreset).stepApproval
         });
         // 指针三字段由 Journal 事务（store.commitContextCheckpoint）一次写完，
         // 这里不能再 patch 一遍：上一版补写时漏了 activeRunId，等于用一份不完整的
@@ -3002,7 +3040,7 @@ export class AgentOrchestrator {
       const round = task.currentRoundId ? this.tasks.getRound(task.currentRoundId) : null;
       if (round) this.adapterFor(taskId).cancelWait(round.requestId);
       this.cancelPeers(taskId);
-      const cancel = await cancelPlan(taskId);
+      const cancel = await (this.deps.cancelPlan ?? cancelPlan)(taskId);
       if (cancel.sent && !cancel.confirmed) {
         this.deps.emit({
           type: 'log', at: Date.now(), taskId, level: 'warn',
@@ -3044,6 +3082,209 @@ export class AgentOrchestrator {
   }
 
 
+
+  /** 恢复对账时，哪些工具类别被策略禁止自动重试。 */
+  private autoReconcileBlockedTools(
+    ledger: SideEffectLedger | null | undefined,
+    roundId: string
+  ): string[] {
+    const disabled = new Set(
+      (this.deps.autoReconcileDisabledTools?.() ?? [])
+        .map(tool => tool.trim())
+        .filter(Boolean)
+    );
+    if (disabled.size === 0 || !ledger) return [];
+    return [...new Set(
+      ledger.entries
+        .filter(entry => entry.roundId === roundId && entry.retrySafe === true)
+        .map(entry => entry.tool)
+        .filter(tool => disabled.has(tool))
+    )].sort();
+  }
+
+  /**
+   * 从 Runtime journal 接回最后一次工具调用的真实结果。
+   *
+   * 崩溃可能正好落在“assistant.tool_calls 已进模型历史、tool 结果还没进”
+   * 的窗口。此时直接把残缺历史交给 Provider 会被拒绝，或者让模型重复调用。
+   * 这里只认 Runtime 已经写下的事实：
+   * - COMPLETED：journal 里有结果，直接补回；
+   * - FAILED：journal 里有失败原因，补成错误结果；
+   * - RUNNING + background shell：按命令/启动时间接回同一个后台作业，
+   *   让模型继续用 job.output/job.kill 观察，而不是重新启动一个作业。
+   */
+  private async recoverDanglingNativeToolCall(input: {
+    task: AgentTask;
+    recovery: TaskRecoveryResult | null | undefined;
+  }): Promise<
+    | { status: 'none' }
+    | {
+        status: 'recovered';
+        kind: 'runtime_journal' | 'background_job';
+        callId: string;
+        jobId?: string;
+      }
+    | { status: 'unresolved'; reason: string }
+  > {
+    const history = input.task.nativeHistory ?? [];
+    let assistantIndex = -1;
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const message = history[index]!;
+      if (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0) {
+        assistantIndex = index;
+        break;
+      }
+    }
+    if (assistantIndex < 0) return { status: 'none' };
+    const trailing = history.slice(assistantIndex + 1);
+    // 后面已经有新的用户回合时，这段历史属于旧轮次，不能替它补结果。
+    if (trailing.some(message => message.role === 'user')) return { status: 'none' };
+    const resultIds = new Set(
+      trailing
+        .filter(message => message.role === 'tool')
+        .map(message => message.tool_call_id ?? '')
+    );
+    const missing = (history[assistantIndex]!.tool_calls ?? [])
+      .filter(call => !resultIds.has(call.id));
+    if (missing.length === 0) return { status: 'none' };
+    if (missing.length > 1) {
+      return {
+        status: 'unresolved',
+        reason: `最后一次模型回合有 ${String(missing.length)} 个工具结果缺失，无法可靠接回`
+      };
+    }
+    const call = missing[0]!;
+    const canonical = canonicalToolName(call.function.name) ?? call.function.name;
+    const journalSteps = input.recovery?.journal?.steps ?? [];
+    const step = [...journalSteps].reverse().find(candidate =>
+      candidate.callId === call.id || candidate.stepId === call.id
+    );
+    if (!step) {
+      return {
+        status: 'unresolved',
+        reason: `Runtime journal 没有找到调用 ${call.id} 的记录`
+      };
+    }
+
+    let result: unknown;
+    let kind: 'runtime_journal' | 'background_job' = 'runtime_journal';
+    let jobId: string | undefined;
+    if (step.status === 'COMPLETED') {
+      if (step.result === undefined) {
+        return {
+          status: 'unresolved',
+          reason: `Runtime journal 记录 ${call.id} 已完成，但没有保存工具结果`
+        };
+      }
+      result = step.result;
+    } else if (step.status === 'FAILED') {
+      result = {
+        error: step.error ?? '工具执行失败',
+        recoveredFromJournal: true
+      };
+    } else if (step.status === 'RUNNING' && step.args.background === true) {
+      const job = this.deps.backgroundJobForStep
+        ? await this.deps.backgroundJobForStep({ task: input.task, step })
+        : await this.backgroundJobForRuntimeStep(input.task, step);
+      if (!job) {
+        return {
+          status: 'unresolved',
+          reason: `Runtime journal 显示 ${call.id} 仍在运行，但没有找到唯一对应的后台作业`
+        };
+      }
+      kind = 'background_job';
+      jobId = job.id;
+      result = {
+        command: job.command,
+        cwd: job.cwd,
+        policy: input.task.permissionPreset === 'danger-full-access' ? 'full' : 'allowlist',
+        shell: '/bin/sh',
+        sandboxed: job.sandboxed === true,
+        sandboxReason: job.sandboxReason ?? '后台作业没有记录沙箱状态',
+        exitCode: job.exitCode,
+        signal: job.exitSignal,
+        stdout: '',
+        stderr: '',
+        durationMs: Math.max(0, Date.now() - step.startedAt),
+        timedOut: false,
+        interrupted: false,
+        truncated: false,
+        job,
+        recovered: {
+          source: 'job-store',
+          running: job.status === 'running' || job.status === 'starting'
+        }
+      };
+    } else {
+      return {
+        status: 'unresolved',
+        reason: `Runtime journal 中 ${call.id} 仍为 ${step.status}，没有可接回的工具结果`
+      };
+    }
+
+    const text = JSON.stringify(result ?? null);
+    const content = text.length <= 64_000
+      ? text
+      : JSON.stringify({
+          recoveredFromJournal: true,
+          truncated: true,
+          originalChars: text.length,
+          head: text.slice(0, 32_000),
+          tail: text.slice(-32_000)
+        });
+    const nextHistory: NativeMessage[] = [
+      ...history,
+      {
+        role: 'tool',
+        content,
+        tool_call_id: call.id,
+        name: canonical
+      }
+    ];
+    this.persistNativeCheckpoint(input.task.taskId, {
+      history: nextHistory,
+      mode: input.task.nativeExecutionMode ?? 'native'
+    });
+    return {
+      status: 'recovered',
+      kind,
+      callId: call.id,
+      ...(jobId ? { jobId } : {})
+    };
+  }
+
+  /** 只按命令、启动时间窗和任务身份匹配；多个候选时拒绝猜。 */
+  private async backgroundJobForRuntimeStep(
+    task: AgentTask,
+    step: { startedAt: number; args: Record<string, unknown> }
+  ): Promise<JobMeta | null> {
+    const rootDir = task.workspaceRoot;
+    if (!rootDir) return null;
+    const command = typeof step.args.command === 'string' ? step.args.command : '';
+    if (!command) return null;
+    const grant: TaskGrant = {
+      taskId: task.taskId,
+      permissionPreset: task.permissionPreset,
+      approvalPolicy: 'ask',
+      rootDir,
+      allowedTools: ['job.list', 'job.output', 'job.kill'],
+      expiresAt: Date.now() + 60_000,
+      maxSteps: 1,
+      grantVersion: 1
+    };
+    let jobs: JobMeta[];
+    try {
+      jobs = await listJobs(grant);
+    } catch {
+      return null;
+    }
+    const candidates = jobs.filter(job =>
+      job.command === command
+      && job.startedAt >= step.startedAt - 2_000
+      && job.startedAt <= step.startedAt + 30_000
+    );
+    return candidates.length === 1 ? candidates[0]! : null;
+  }
 
   /**
    * 原生工具引擎的恢复入口。
@@ -3338,10 +3579,76 @@ export class AgentOrchestrator {
           await this.continueAfterReport(taskId, actionReport, this.lastReviewFor(taskId));
           return;
         }
+        const historyRecovery = await this.recoverDanglingNativeToolCall({
+          task: this.tasks.get(taskId),
+          recovery
+        });
+        if (historyRecovery.status === 'recovered') {
+          const rearmed = this.tasks.rearmNativeActionAfterRecoveredResult({
+            taskId,
+            actionId: active.actionId,
+            reason: historyRecovery.kind === 'background_job'
+              ? '恢复时接回已启动的后台作业结果，不重复启动作业'
+              : '恢复时从 Runtime journal 找回已完成的工具结果',
+            recoveredFrom: {
+              kind: historyRecovery.kind === 'background_job'
+                ? 'background_job'
+                : 'runtime_journal',
+              at: Date.now(),
+              callId: historyRecovery.callId,
+              ...(historyRecovery.jobId ? { jobId: historyRecovery.jobId } : {})
+            }
+          });
+          if (rearmed) {
+            this.tasks.transition(taskId, 'planning', {
+              resumeStatus: undefined,
+              error: undefined
+            });
+            announceResumeStages(active.roundId);
+            this.deps.emit({
+              type: 'log',
+              at: Date.now(),
+              taskId,
+              level: 'info',
+              message: historyRecovery.kind === 'background_job'
+                ? `恢复对账：接回后台作业 ${historyRecovery.jobId ?? historyRecovery.callId}；不重新启动作业，继续用实际状态推进。`
+                : `恢复对账：从 Runtime journal 接回调用 ${historyRecovery.callId} 的结果；不重复执行该工具。`
+            });
+            this.launchNativeAction(taskId, active.actionId);
+            return;
+          }
+        }
+        if (historyRecovery.status === 'unresolved') {
+          throw new Error(
+            `模型历史缺少最后一次工具调用的结果，且无法从 Runtime journal/后台作业接回：${historyRecovery.reason}。` +
+            '系统不会把残缺历史交给模型，也不会重新执行未知副作用的工具；请核对后按新方案继续。'
+          );
+        }
         if (
           (active.state === 'dispatching' || active.state === 'unknown')
           && actionHasSafeRecovery(recovery?.ledger, active.roundId)
         ) {
+          const autoRetryBlocked = this.autoReconcileBlockedTools(
+            recovery?.ledger,
+            active.roundId
+          );
+          if (autoRetryBlocked.length > 0) {
+            const reason = `恢复对账：${autoRetryBlocked.join('、')} 已按工具类别关闭自动重试；` +
+              `下一动作 ${active.actionId} 虽然确认未执行，也不会自动派发。` +
+              '请核对现场后在任务里写明下一步，或按新方案继续。';
+            this.tasks.transition(taskId, 'blocked', {
+              error: reason,
+              resumeStatus: undefined
+            });
+            this.deps.emit({
+              type: 'log',
+              at: Date.now(),
+              taskId,
+              level: 'warn',
+              message: reason
+            });
+            return;
+          }
           const rearmed = this.tasks.rearmNativeActionAfterSafeRecovery({
             taskId,
             actionId: active.actionId,
@@ -3397,6 +3704,22 @@ export class AgentOrchestrator {
           '请先核对这次执行的实际结果；' +
           '要按新的处理方案继续，请在任务里写明下一步，由「按新方案继续」作为新尝试开始。'
         );
+      }
+      const orphanHistory = await this.recoverDanglingNativeToolCall({
+        task: this.tasks.get(taskId),
+        recovery
+      });
+      if (orphanHistory.status === 'unresolved') {
+        const reason = `历史里有一次工具调用没有结果，Runtime journal/后台作业无法补齐：${orphanHistory.reason}`;
+        this.tasks.transition(taskId, 'blocked', { error: reason, resumeStatus: undefined });
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message: `${reason}；恢复不会用残缺历史或重复执行来猜结果。`
+        });
+        return;
       }
       this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
       const resumeId = randomUUID();
@@ -3653,16 +3976,30 @@ export class AgentOrchestrator {
     this.cancelPeers(taskId);
 
     // 取消要传到 Runtime：否则它还在跑计划，外部 CLI 也还在改文件。
-    const cancel = await cancelPlan(taskId);
-    if (cancel.sent && !cancel.confirmed) {
+    const cancel = await (this.deps.cancelPlan ?? cancelPlan)(taskId);
+    const stopUnconfirmed = cancel.sent && !cancel.confirmed;
+    if (stopUnconfirmed) {
       this.deps.emit({
         type: 'log', at: Date.now(), taskId, level: 'warn',
-        message: '已下发取消请求，但未能确认在途工具终止；任务标记为取消，副作用需人工核对。'
+        message: '已下发取消请求，但未能确认在途工具终止；任务停在“取消未确认”，恢复前先核对副作用。'
       });
     }
 
     this.tasks.transition(taskId, 'cancelling', { resumeStatus: originalStatus });
     await this.commitPauseCheckpoint(taskId, 'cancel');
+    if (stopUnconfirmed) {
+      // 取消请求已经送达，但没有停止回执。这里不能写终态 cancelled：
+      // 那会把“可能还在写文件/跑进程”说成“已经收干净”，也无法恢复核对。
+      this.tasks.transition(taskId, 'interrupted', {
+        resumeStatus: originalStatus,
+        error: '用户取消未确认：Runtime 已收到取消请求，但未回执在途工具已停止；恢复前先核对文件、进程与副作用账本。'
+      });
+      this.deps.emit({
+        type: 'log', at: Date.now(), taskId, level: 'warn',
+        message: '任务已停在“取消未确认”，不会显示为已取消；继续前请核对检查点里的在途动作。'
+      });
+      return;
+    }
     this.tasks.transition(taskId, 'cancelled', {
       error: '用户取消任务',
       acceptance: this.acceptanceForTask(taskId, { status: 'cancelled', stopReason: '用户取消任务' })

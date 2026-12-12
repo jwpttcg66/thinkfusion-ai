@@ -44,7 +44,15 @@ export interface NativeInstructionRecord {
 
 export interface NativeActionSettlement {
   at: number;
-  kind: 'reported' | 'superseded' | 'not_dispatched' | 'unknown';
+  kind:
+    | 'reported'
+    | 'superseded'
+    | 'not_dispatched'
+    | 'unknown'
+    /** 恢复时从 Runtime journal 找回已完成的工具结果。 */
+    | 'recovered_journal'
+    /** 恢复时接回已 detached 启动、仍在运行（或已失联）的后台作业。 */
+    | 'recovered_job';
   reportRoundId?: string;
   reason?: string;
 }
@@ -72,6 +80,13 @@ export interface NativeActionRecord {
    */
   safeRecoveryAttempts?: number;
   lastSafeRecoveryAt?: number;
+  /** 恢复时接回的工具事实；只记一次，避免把同一结果反复写进模型历史。 */
+  recoveredFrom?: {
+    kind: 'runtime_journal' | 'background_job';
+    at: number;
+    callId: string;
+    jobId?: string;
+  };
   settledAt?: number;
   settlement?: NativeActionSettlement;
 }

@@ -2224,7 +2224,19 @@ export type AgentEvent = AgentEventBase &
         removedMembers?: Array<{ id: string; label?: string; why: string }>;
       }
     | { type: 'round.started'; taskId: string; roundId: string; roundNumber: number; inputType: AgentRound['inputType']; modelCallId?: string }
-    | { type: 'round.answer'; taskId: string; roundId: string; text: string; modelCallId?: string; purpose?: ModelCallPurpose }
+    | {
+        type: 'round.answer';
+        taskId: string;
+        roundId: string;
+        text: string;
+        modelCallId?: string;
+        purpose?: ModelCallPurpose;
+        /**
+         * 这次回答所属的目标版本。目标在模型生成期间被修订时，迟到回答
+         * 仍要留下它实际依据的版本，不能按“当前版本”补写。
+         */
+        goalVersion?: number;
+      }
     | { type: 'round.delta'; taskId: string; roundId: string; streamId?: string; modelCallId?: string; text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string; purpose?: ModelCallPurpose }
     /**
      * 并行参与本轮提问的成员（主导之外的模型 / CLI / 网页通道）。

@@ -348,6 +348,342 @@ test('生产 resume：已派发动作只在确认无副作用时自动重试一�
   );
 });
 
+test('恢复对账：completed / not_executed / conflict / unknown 是稳定四态', async () => {
+  const done = path.join(workspace, 'resolution-done.txt');
+  fs.writeFileSync(done, 'done', 'utf8');
+  const ledger = await reconcileSideEffects([
+    {
+      stepId: 'done',
+      roundId: 'round-resolution',
+      tool: 'fs.writeFile',
+      paths: ['resolution-done.txt'],
+      status: 'applied',
+      detail: '报告记录写入'
+    },
+    {
+      stepId: 'not-run',
+      roundId: 'round-resolution',
+      tool: 'fs.writeFile',
+      paths: ['resolution-never-created.txt'],
+      status: 'needs_reconciliation',
+      intent: true,
+      detail: '派发意图存在但目标文件不存在'
+    },
+    {
+      stepId: 'conflict',
+      roundId: 'round-resolution',
+      tool: 'fs.writeFile',
+      paths: ['resolution-done.txt'],
+      status: 'needs_reconciliation',
+      intent: true,
+      checks: [{
+        path: 'resolution-done.txt',
+        expectation: 'present',
+        sha256: '0'.repeat(64),
+        previousSha256: '1'.repeat(64)
+      }],
+      detail: '记录了写后 hash'
+    },
+    {
+      stepId: 'unknown',
+      roundId: 'round-resolution',
+      tool: 'computer.click',
+      paths: [],
+      status: 'needs_reconciliation',
+      detail: '没有可核对路径'
+    }
+  ], { workspaceRoot: workspace });
+
+  const byStep = Object.fromEntries(ledger.entries.map(entry => [entry.stepId, entry]));
+  assert.equal(byStep.done.resolution, 'completed');
+  assert.equal(byStep['not-run'].resolution, 'not_executed');
+  assert.equal(byStep['not-run'].retrySafe, true);
+  assert.equal(byStep.conflict.resolution, 'conflict');
+  assert.equal(byStep.unknown.resolution, 'unknown');
+  assert.deepEqual(ledger.resolutions, {
+    completed: 1,
+    not_executed: 1,
+    conflict: 1,
+    unknown: 1
+  });
+});
+
+test('逐类关闭自动对账：命中工具类别时停在 blocked 等人工核对', async () => {
+  const task = tasks.create({
+    prompt: '类别关闭自动重试',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const prepared = tasks.prepareNativeAction({
+    taskId: task.taskId,
+    trigger: { kind: 'resume', id: 'auto-reconcile-disabled', at: Date.now() },
+    inputType: 'user_prompt',
+    requestText: task.userPrompt,
+    permissionPreset: task.permissionPreset
+  });
+  assert.ok(tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId));
+  tasks.transition(task.taskId, 'interrupted');
+
+  const ledger = {
+    entries: [{
+      stepId: 'step-disabled',
+      roundId: prepared.round.roundId,
+      tool: 'fs.writeFile',
+      paths: ['never-created.txt'],
+      status: 'missing',
+      resolution: 'not_executed',
+      retrySafe: true,
+      intent: true,
+      detail: '派发意图存在，目标文件未创建'
+    }],
+    applied: 0,
+    missing: 1,
+    needsReconciliation: 0,
+    resolutions: { completed: 0, not_executed: 1, conflict: 0, unknown: 0 },
+    checkedAt: Date.now()
+  };
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => recoveredRecovery(ledger),
+    autoReconcileDisabledTools: () => ['fs.writeFile'],
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应执行'
+    })
+  });
+  orch.runNativeRound = async input => { launched.push(input); };
+
+  await orch.resume(task.taskId);
+
+  assert.equal(launched.length, 0, '关闭自动重试后不得派发执行器');
+  assert.equal(tasks.get(task.taskId).status, 'blocked');
+  assert.match(tasks.get(task.taskId).error, /fs\.writeFile/);
+  assert.match(tasks.get(task.taskId).error, /关闭自动重试/);
+  assert.equal(
+    tasks.getNativeAction(task.taskId, prepared.action.actionId)?.state,
+    'dispatching',
+    '动作保持原状，等待人工核对而不是悄悄重武装'
+  );
+});
+
+function danglingNativeTask(prompt, toolCall, roundId) {
+  const task = tasks.create({
+    prompt,
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const prepared = tasks.prepareNativeAction({
+    taskId: task.taskId,
+    trigger: { kind: 'resume', id: `dangling-${roundId}`, at: Date.now() },
+    inputType: 'user_prompt',
+    requestText: task.userPrompt,
+    permissionPreset: task.permissionPreset
+  });
+  tasks.patch(task.taskId, {
+    nativeHistory: [{
+      role: 'user',
+      content: task.userPrompt
+    }, {
+      role: 'assistant',
+      content: '先执行工具',
+      tool_calls: [{
+        id: toolCall.id,
+        type: 'function',
+        function: {
+          name: toolCall.name,
+          arguments: JSON.stringify(toolCall.args)
+        }
+      }]
+    }]
+  });
+  assert.ok(tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId));
+  tasks.transition(task.taskId, 'interrupted');
+  return { task: tasks.get(task.taskId), prepared };
+}
+
+test('恢复接回 Runtime journal 已完成的结果：补齐模型历史，不重复执行工具', async () => {
+  const call = {
+    id: 'call-completed',
+    name: 'fs_writeFile',
+    args: { path: 'recovered.txt', content: 'done' }
+  };
+  const scenario = danglingNativeTask('接回已完成结果', call, 'completed');
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => ({
+      status: 'recovered',
+      ledger: {
+        entries: [],
+        applied: 0,
+        missing: 0,
+        needsReconciliation: 0,
+        checkedAt: Date.now()
+      },
+      journal: {
+        steps: [{
+          journalId: 'j-completed',
+          taskId: scenario.task.taskId,
+          stepId: call.id,
+          callId: call.id,
+          roundId: scenario.prepared.round.roundId,
+          tool: 'fs.writeFile',
+          args: call.args,
+          status: 'COMPLETED',
+          result: { path: 'recovered.txt', sha256: 'a'.repeat(64) },
+          startedAt: Date.now() - 100,
+          finishedAt: Date.now() - 50
+        }],
+        completed: []
+      }
+    }),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应直接执行'
+    })
+  });
+  orch.runNativeRound = async input => { launched.push(input); };
+
+  await orch.resume(scenario.task.taskId);
+
+  const resumed = tasks.get(scenario.task.taskId);
+  assert.equal(resumed.status, 'planning');
+  assert.equal(launched.length, 1, '恢复后只继续同一动作的模型回合计');
+  const tool = resumed.nativeHistory.at(-1);
+  assert.equal(tool.role, 'tool');
+  assert.equal(tool.tool_call_id, call.id);
+  assert.deepEqual(JSON.parse(tool.content), {
+    path: 'recovered.txt',
+    sha256: 'a'.repeat(64)
+  });
+  const action = tasks.getNativeAction(scenario.task.taskId, scenario.prepared.action.actionId);
+  assert.equal(action.state, 'prepared');
+  assert.equal(action.recoveredFrom.kind, 'runtime_journal');
+  assert.equal(action.recoveredFrom.callId, call.id);
+});
+
+test('恢复接回 detached 后台作业：保留原 job id 与实际 running/lost 状态', async () => {
+  const call = {
+    id: 'call-background',
+    name: 'shell_run',
+    args: { command: 'node heartbeat.js', background: true }
+  };
+  for (const status of ['running', 'lost']) {
+    const scenario = danglingNativeTask(`接回后台作业 ${status}`, call, `job-${status}`);
+    const launched = [];
+    const orch = orchestrator({
+      contextRecovery: async () => ({
+        status: 'recovered',
+        ledger: {
+          entries: [],
+          applied: 0,
+          missing: 0,
+          needsReconciliation: 0,
+          checkedAt: Date.now()
+        },
+        journal: {
+          steps: [{
+            journalId: `j-${status}`,
+            taskId: scenario.task.taskId,
+            stepId: call.id,
+            callId: call.id,
+            roundId: scenario.prepared.round.roundId,
+            tool: 'shell.run',
+            args: call.args,
+            status: 'RUNNING',
+            startedAt: Date.now() - 200
+          }],
+          completed: []
+        }
+      }),
+      backgroundJobForStep: async () => ({
+        id: `job-${status}`,
+        taskId: scenario.task.taskId,
+        rootDir: workspace,
+        command: 'node heartbeat.js',
+        cwd: workspace,
+        pid: 4242,
+        pgid: 4242,
+        processIdentity: 'identity',
+        startedAt: Date.now() - 150,
+        logPath: path.join(workspace, 'job.log'),
+        status,
+        exitCode: null,
+        exitSignal: null,
+        finishedAt: null,
+        sandboxed: false,
+        sandboxReason: '测试'
+      }),
+      adapter: () => ({
+        siteLabel: 'fake',
+        cancelWait: () => {},
+        runToolSession: async () => '不应直接执行'
+      })
+    });
+    orch.runNativeRound = async input => { launched.push(input); };
+
+    await orch.resume(scenario.task.taskId);
+
+    const resumed = tasks.get(scenario.task.taskId);
+    assert.equal(launched.length, 1);
+    const tool = resumed.nativeHistory.at(-1);
+    assert.equal(tool.role, 'tool');
+    assert.equal(tool.tool_call_id, call.id);
+    const result = JSON.parse(tool.content);
+    assert.equal(result.job.id, `job-${status}`);
+    assert.equal(result.job.status, status);
+    assert.equal(result.recovered.source, 'job-store');
+    assert.equal(result.recovered.running, status === 'running');
+    assert.equal(result.job.exitCode, null, 'lost 不能被伪造成 exit 0');
+    assert.equal(result.job.finishedAt, null, 'lost 不能伪造结束时间');
+    const action = tasks.getNativeAction(scenario.task.taskId, scenario.prepared.action.actionId);
+    assert.equal(action.state, 'prepared');
+    assert.equal(action.recoveredFrom.kind, 'background_job');
+    assert.equal(action.recoveredFrom.jobId, `job-${status}`);
+  }
+});
+
+test('恢复接不回悬空工具调用：拒绝用残缺历史调用模型', async () => {
+  const call = {
+    id: 'call-orphan',
+    name: 'fs_writeFile',
+    args: { path: 'orphan.txt', content: 'x' }
+  };
+  const scenario = danglingNativeTask('无法接回', call, 'orphan');
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => ({
+      status: 'recovered',
+      ledger: {
+        entries: [],
+        applied: 0,
+        missing: 0,
+        needsReconciliation: 0,
+        checkedAt: Date.now()
+      },
+      journal: { steps: [], completed: [] }
+    }),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应执行'
+    })
+  });
+  orch.runNativeRound = async input => { launched.push(input); };
+
+  await assert.rejects(
+    () => orch.resume(scenario.task.taskId),
+    /无法从 Runtime journal\/后台作业接回|残缺历史/
+  );
+  assert.equal(launched.length, 0);
+  assert.equal(tasks.get(scenario.task.taskId).status, 'interrupted');
+});
+
 test('恢复要求重规划：已准备动作不得派发，任务进入 blocked 等待新方案', async () => {
   const task = tasks.create({
     prompt: '恢复要求重规划',

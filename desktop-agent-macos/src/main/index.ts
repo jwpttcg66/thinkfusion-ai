@@ -1631,6 +1631,7 @@ async function summarizeContextHistory(input: {
   runId: string;
   history: ContextHistoryItem[];
   evidenceRefs: string[];
+  providerId: string;
   modelId: string;
 }): Promise<Awaited<ReturnType<typeof summarizeHistory>>> {
   // 优先用这一问实际使用的模型；找不到就退到任一本地/云端成员。
@@ -1667,6 +1668,7 @@ async function summarizeContextHistory(input: {
       requestId: callId,
       purpose: 'context_summary',
       sourceType,
+      providerId: input.providerId,
       modelId: input.modelId,
       participantId: agent.id
     },
@@ -7610,6 +7612,15 @@ app.whenReady().then(async () => {
       env: process.env.THINKFUSION_NO_PROGRESS_LIMITS,
       config: noProgressLimitsConfig()
     }),
+    // 原生工具循环与普通上下文共用一个开关和检查点存储；关闭时返回 null。
+    nativeContextManager: () => contextManagerFor(),
+    // 逐类关闭“确认未执行后自动重试一次”。默认全开，只有显式配置的工具
+    // 会停到 blocked 等人工核对，不能靠模型自述绕过。
+    autoReconcileDisabledTools: () =>
+      (process.env.THINKFUSION_AUTO_RECONCILE_DISABLED_TOOLS ?? '')
+        .split(',')
+        .map(tool => tool.trim())
+        .filter(Boolean),
     onReport: (task, report) => {
       recordExecutionReport(traceStore, task, report, emitConversation);
       observeEnhancerTaskReport(task, report);

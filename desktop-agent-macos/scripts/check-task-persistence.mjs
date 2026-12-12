@@ -35,8 +35,17 @@ test('任务状态机拒绝终态回退，事件序号持久化后可恢复', ()
   const interrupted = tasks.create({ prompt: 'i', permissionPreset: 'workspace-write', workspaceRoot: dir });
   tasks.transition(interrupted.taskId, 'planning');
   assert.equal(tasks.reconcileInterrupted(), 1);
-  assert.equal(tasks.get(interrupted.taskId).status, 'failed');
+  assert.equal(tasks.get(interrupted.taskId).status, 'interrupted');
   assert.match(tasks.get(interrupted.taskId).error, /中断/);
+
+  const cancelling = tasks.create({ prompt: 'c', permissionPreset: 'workspace-write', workspaceRoot: dir });
+  tasks.transition(cancelling.taskId, 'planning');
+  tasks.transition(cancelling.taskId, 'cancel_requested');
+  tasks.transition(cancelling.taskId, 'cancelling');
+  assert.equal(tasks.reconcileInterrupted(), 1);
+  assert.equal(tasks.get(cancelling.taskId).status, 'interrupted');
+  assert.match(tasks.get(cancelling.taskId).error, /取消未确认/);
+  assert.equal(tasks.get(cancelling.taskId).resumeStatus, 'executing');
 
   const reloaded = new AgentStore(file);
   assert.equal(reloaded.getTask(task.taskId)?.status, 'completed');

@@ -16,6 +16,7 @@ import { isEffectiveExecutionPolicy, type EffectiveExecutionPolicy } from '../sh
 import {
   nativeActionId,
   type NativeActionRecord,
+  type NativeActionSettlement,
   type NativeActionState,
   type NativeActionTrigger,
   type NativeInstructionRecord
@@ -202,8 +203,12 @@ export class TaskManager {
         continue;
       }
       if (cancelled.has(task.status)) {
-        this.transition(task.taskId, 'cancelled', {
-          error: '应用退出前取消未完成，工具已随进程退出；副作用需人工核对。'
+        // 进程退出只能证明执行器没了，不能证明在途工具已经停下并结算。
+        // 取消从未确认状态直接落终态，会让用户以为副作用已经收干净；这里
+        // 保留可恢复的中断落点，恢复时必须先核对 Runtime/文件事实。
+        this.transition(task.taskId, 'interrupted', {
+          error: '应用退出前取消未确认：工具已随进程退出，但未拿到停止回执；副作用需人工核对后再继续。',
+          resumeStatus: task.resumeStatus ?? 'executing'
         });
         count += 1;
       }
@@ -539,12 +544,59 @@ export class TaskManager {
     return nextAction;
   }
 
+  /**
+   * 恢复时从 Runtime journal/后台作业找回了一个已发生的工具结果。
+   *
+   * 这不算“重试”：工具的副作用已经发生，模型历史里只缺那条 tool 结果。
+   * 把动作重新放回 prepared，让同一轮接着读历史继续；调用方必须先确认
+   * 历史里的悬空调用与这个结果一一对应。
+   */
+  rearmNativeActionAfterRecoveredResult(input: {
+    taskId: string;
+    actionId: string;
+    reason: string;
+    recoveredFrom: NonNullable<NativeActionRecord['recoveredFrom']>;
+  }): NativeActionRecord | null {
+    const current = this.get(input.taskId);
+    const action = (current.nativeActions ?? []).find(item => item.actionId === input.actionId);
+    if (!action) return null;
+    if (action.state !== 'dispatching' && action.state !== 'unknown') return null;
+    const at = Date.now();
+    const nextAction: NativeActionRecord = {
+      ...action,
+      state: 'prepared',
+      dispatchStartedAt: undefined,
+      recoveredFrom: { ...input.recoveredFrom, at }
+    };
+    const next: AgentTask = {
+      ...current,
+      nativeActions: (current.nativeActions ?? []).map(item =>
+        item.actionId === input.actionId ? nextAction : item
+      ),
+      updatedAt: at
+    };
+    this.store.commitTaskAndRound(next);
+    this.emit({ type: 'task.updated', at, task: next });
+    this.emit({
+      type: 'task.next_action.updated',
+      at,
+      taskId: input.taskId,
+      actionId: input.actionId,
+      state: 'prepared',
+      roundId: action.roundId,
+      goalVersion: action.goalVersion,
+      reason: input.reason
+    });
+    return nextAction;
+  }
+
   updateNativeActionState(input: {
     taskId: string;
     actionId: string;
     state: NativeActionState;
     reason?: string;
     reportRoundId?: string;
+    settlementKind?: NativeActionSettlement['kind'];
   }): NativeActionRecord | null {
     const current = this.get(input.taskId);
     const action = (current.nativeActions ?? []).find(item => item.actionId === input.actionId);
@@ -562,11 +614,12 @@ export class TaskManager {
               at,
               kind: input.state === 'superseded'
                 ? 'superseded' as const
-                : input.reportRoundId
-                  ? 'reported' as const
-                  : input.state === 'unknown'
-                    ? 'unknown' as const
-                    : 'not_dispatched' as const,
+                : input.settlementKind
+                  ?? (input.reportRoundId
+                    ? 'reported' as const
+                    : input.state === 'unknown'
+                      ? 'unknown' as const
+                      : 'not_dispatched' as const),
               ...(input.reportRoundId ? { reportRoundId: input.reportRoundId } : {}),
               ...(input.reason ? { reason: input.reason } : {})
             }

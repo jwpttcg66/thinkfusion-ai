@@ -657,6 +657,7 @@ export async function reconcileSideEffects(
         checked.push({
           ...entry,
           status: 'needs_reconciliation',
+          resolution: 'unknown',
           retrySafe: false,
           // 保留来源说明，同时补上统一恢复口径：暂停时它可能是“在途、报告
           // 未落”，恢复时仍要知道为什么空快照不能证明没有副作用。
@@ -666,13 +667,14 @@ export async function reconcileSideEffects(
         checked.push({
           ...entry,
           status: 'applied',
+          resolution: 'not_executed',
           retrySafe: false,
           detail: options.observedChanges!.length === 0
             ? '本轮工作区快照没有变化：这一步没有产生可观察的副作用'
             : '本轮观测到的改动都能归到其它已核对步骤：这一步没有产生额外副作用'
         });
       } else {
-        checked.push({ ...entry, status: 'needs_reconciliation' });
+        checked.push({ ...entry, status: 'needs_reconciliation', resolution: 'unknown' });
       }
       continue;
     }
@@ -742,15 +744,18 @@ export async function reconcileSideEffects(
 
     const contentChecked = hashExpected > 0 && hashChecked === hashExpected;
     let status: SideEffectEntry['status'];
+    let resolution: SideEffectEntry['resolution'];
     let detail: string;
     let nextRetrySafe = retrySafe;
 
     if (unsafePath) {
       status = 'needs_reconciliation';
+      resolution = 'conflict';
       nextRetrySafe = false;
       detail = '记录路径越出当前工作区，不能读取或重放该副作用';
     } else if (hashMismatch || absentButPresent) {
       status = 'needs_reconciliation';
+      resolution = 'conflict';
       nextRetrySafe = false;
       detail = hashMismatch
         ? '路径存在但内容 hash 与记录不一致；不能视为已完成写入'
@@ -758,28 +763,35 @@ export async function reconcileSideEffects(
     } else if (expectedMissing) {
       status = 'missing';
       if (entry.intent) {
+        resolution = 'not_executed';
         nextRetrySafe = true;
         detail = '派发意图已落库，但目标路径不存在；未发现写入，可安全重试';
       } else {
+        resolution = 'conflict';
         detail = '记录过的路径在恢复时不存在；不能视为已完成写入';
       }
     } else if (entry.intent && retrySafe) {
       status = 'needs_reconciliation';
+      resolution = 'not_executed';
       detail = '文件仍是派发前读取的版本，未发现写入；可安全重试';
     } else if (entry.intent && onlyAbsentChecks) {
       status = 'needs_reconciliation';
+      resolution = 'unknown';
       nextRetrySafe = false;
       detail = '删除意图与现状一致，但无法证明是该步骤删除的；需人工核对';
     } else if (unprovenWrite) {
       status = 'needs_reconciliation';
+      resolution = 'conflict';
       nextRetrySafe = false;
       detail = '文件仍是写前版本，不能证明该步骤已执行；需人工核对后再决定是否重试';
     } else if (entry.intent && !contentChecked && uncheckedPresent) {
       status = 'needs_reconciliation';
+      resolution = 'unknown';
       nextRetrySafe = false;
       detail = '目标路径存在，但派发意图没有内容 hash；不能按路径存在认定写入完成';
     } else {
       status = 'applied';
+      resolution = 'completed';
       detail = contentChecked
         ? '文件内容 hash 与记录一致'
         : '路径存在；未记录内容 hash，不能声称内容一致';
@@ -788,6 +800,7 @@ export async function reconcileSideEffects(
     checked.push({
       ...entry,
       status,
+      resolution,
       retrySafe: nextRetrySafe,
       ...(contentChecked ? { contentChecked: true } : {}),
       ...(observedSha256 ? { observedSha256 } : {}),
@@ -800,6 +813,12 @@ export async function reconcileSideEffects(
     applied: checked.filter(item => item.status === 'applied').length,
     missing: checked.filter(item => item.status === 'missing').length,
     needsReconciliation: checked.filter(item => item.status === 'needs_reconciliation').length,
+    resolutions: {
+      completed: checked.filter(item => item.resolution === 'completed').length,
+      not_executed: checked.filter(item => item.resolution === 'not_executed').length,
+      conflict: checked.filter(item => item.resolution === 'conflict').length,
+      unknown: checked.filter(item => item.resolution === 'unknown').length
+    },
     checkedAt: Date.now()
   };
 }

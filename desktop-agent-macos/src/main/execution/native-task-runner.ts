@@ -1,6 +1,13 @@
+import { createHash } from 'node:crypto';
 import type { AgentEvent, TaskGrant } from '../../shared/contracts';
 import { nativeTools } from '../../shared/native-tools';
 import type { NativeMessage } from '../../shared/tool-session';
+import type {
+  ContextHistoryItem,
+  ContextManager,
+  ContextSummary
+} from '../../shared/context';
+import { MEMORY_BLOCK_PREFIX } from '../../shared/memory';
 import type { CliNativeEvidence } from '../../shared/cli-events';
 import type { PlanningAdapter } from '../adapters/browser/page-driver';
 import { modelCallFinished, modelCallStarted, safeEmit } from '../model-call-accounting';
@@ -41,11 +48,18 @@ export interface NativeTaskRunnerInput {
   taskId: string;
   runId: string;
   roundId: string;
+  /** 本轮开始时任务绑定的目标版本；只用于事件留痕，不参与工具权限判断。 */
+  goalVersion?: number;
   /** 实际规划成员 id（网页/本地/云端/CLI），用于模型调用账本与工具事件。 */
   participantId?: string;
   question: string;
   /** Provider 原生工具循环的结构化 system；CLI/网页忽略。 */
   system?: string[];
+  /**
+   * 轮边界统一上下文管理器。缺省/关闭时保留原历史，不伪造压缩。
+   * 生产由主进程只在开关开启时注入。
+   */
+  contextManager?: ContextManager;
   rootDir: string;
   grant: TaskGrant;
   planner: PlanningAdapter;
@@ -116,6 +130,244 @@ export interface NativeTaskRunResult {
   };
   history: NativeMessage[];
   sessionId?: string;
+}
+
+const NATIVE_CONTEXT_TOOL_CHARS = 4_000;
+const NATIVE_CONTEXT_SUMMARY_LABEL = '[上下文压缩摘要]';
+
+interface NativeHistoryGroup {
+  item: ContextHistoryItem;
+  messages: NativeMessage[];
+}
+
+interface GroupedNativeHistory {
+  groups: NativeHistoryGroup[];
+  safe: boolean;
+  reason?: string;
+}
+
+function clipNativeContextText(value: string, max = NATIVE_CONTEXT_TOOL_CHARS): string {
+  if (value.length <= max) return value;
+  const half = Math.max(120, Math.floor(max / 2));
+  return `${value.slice(0, half)}\n…（原始 ${String(value.length)} 字符已裁剪，完整内容仍在任务调用记录）…\n${value.slice(-half)}`;
+}
+
+function nativeMessageForSummary(message: NativeMessage): string {
+  if (message.role === 'tool') {
+    return `[tool ${message.tool_call_id ?? message.name ?? 'unknown'}] ${clipNativeContextText(message.content)}`;
+  }
+  if (message.role === 'assistant') {
+    const calls = (message.tool_calls ?? []).map(call =>
+      `调用 ${call.id} ${call.function.name}(${clipNativeContextText(call.function.arguments, 2_000)})`
+    );
+    return [
+      `[assistant] ${message.content || '(无正文)'}`,
+      ...calls
+    ].join('\n');
+  }
+  return `[user] ${message.content}`;
+}
+
+function nativeGroupItem(index: number, messages: NativeMessage[]): ContextHistoryItem {
+  const assistant = messages.find(message => message.role === 'assistant');
+  const calls = assistant?.tool_calls ?? [];
+  const text = messages.map(nativeMessageForSummary).join('\n');
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify(messages))
+    .digest('hex')
+    .slice(0, 12);
+  const role = calls.length === 0 && assistant ? 'assistant' as const
+    : messages[0]?.role === 'user' ? 'user' as const
+      : undefined;
+  return {
+    eventId: `native:${String(index)}:${fingerprint}`,
+    kind: calls.length > 0 ? 'tool' : 'message',
+    ...(role ? { role } : {}),
+    text,
+    at: index,
+    ...(calls.length > 0 ? { toolCallId: calls.map(call => call.id).join(',') } : {}),
+    sourceRef: `native-history:${String(index)}`
+  };
+}
+
+/**
+ * 把 OpenAI 风格的原生历史折成可压缩单元。
+ *
+ * 一个 assistant.tool_calls 和它紧邻的全部 tool 结果是不可拆的原子组：
+ * 只留调用或只留结果都会让 Provider 拒绝下一轮。只要发现孤立结果、缺失结果
+ * 或重复 callId，整轮宁可退回原历史，不猜哪半边安全。
+ */
+function groupNativeHistory(history: readonly NativeMessage[]): GroupedNativeHistory {
+  const groups: NativeHistoryGroup[] = [];
+  let index = 0;
+  while (index < history.length) {
+    const message = history[index]!;
+    if (message.role === 'tool') {
+      return {
+        groups,
+        safe: false,
+        reason: `历史第 ${String(index + 1)} 条工具结果没有紧邻的 assistant 调用，不压缩`
+      };
+    }
+    if (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0) {
+      const calls = message.tool_calls ?? [];
+      const callIds = calls.map(call => call.id);
+      if (callIds.some(id => !id) || new Set(callIds).size !== callIds.length) {
+        return { groups, safe: false, reason: 'assistant 工具调用 id 缺失或重复，不压缩' };
+      }
+      let end = index + 1;
+      while (end < history.length && history[end]!.role === 'tool') end += 1;
+      const results = history.slice(index + 1, end);
+      const resultIds = results.map(result => result.tool_call_id ?? '');
+      const expected = [...callIds].sort();
+      const actual = [...resultIds].sort();
+      if (
+        resultIds.some(id => !id)
+        || actual.length !== expected.length
+        || actual.some((id, position) => id !== expected[position])
+      ) {
+        return {
+          groups,
+          safe: false,
+          reason: `历史第 ${String(index + 1)} 条的调用与工具结果未完整成对，不压缩`
+        };
+      }
+      const messages = history.slice(index, end);
+      groups.push({ item: nativeGroupItem(groups.length, messages), messages });
+      index = end;
+      continue;
+    }
+    const messages = [message];
+    groups.push({ item: nativeGroupItem(groups.length, messages), messages });
+    index += 1;
+  }
+  return { groups, safe: true };
+}
+
+function injectNativeContextSummary(
+  system: readonly string[] | undefined,
+  summary: ContextSummary
+): string[] {
+  const lines = [...(system ?? [])];
+  let memoryIndex = -1;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (lines[index]!.includes(MEMORY_BLOCK_PREFIX)) {
+      memoryIndex = index;
+      break;
+    }
+  }
+  const summaryLine = `${NATIVE_CONTEXT_SUMMARY_LABEL}\n${JSON.stringify(summary)}`;
+  // 记忆块必须保持 system 的最后一段；摘要插在它前面，和普通记忆注入共用
+  // 同一个 L3 哈希边界。
+  lines.splice(memoryIndex >= 0 ? memoryIndex : lines.length, 0, summaryLine);
+  return lines;
+}
+
+async function compactNativeHistory(
+  input: NativeTaskRunnerInput,
+  history: readonly NativeMessage[]
+): Promise<{
+  history: NativeMessage[];
+  system?: string[];
+  committed: boolean;
+}> {
+  const manager = input.contextManager;
+  if (!manager || history.length === 0) {
+    return { history: [...history], ...(input.system ? { system: input.system } : {}), committed: false };
+  }
+  const contextMeta = input.planner.contextMeta;
+  const providerId = contextMeta?.providerId ?? input.participantId;
+  const modelId = contextMeta?.modelId;
+  if (!providerId || !modelId) {
+    safeEmit(input.emit, {
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      level: 'warn',
+      message: '本轮上下文压缩已跳过：来源没有同时给出 providerId/modelId，不能伪造摘要来源。'
+    });
+    return { history: [...history], ...(input.system ? { system: input.system } : {}), committed: false };
+  }
+  const grouped = groupNativeHistory(history);
+  if (!grouped.safe) {
+    safeEmit(input.emit, {
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      level: 'warn',
+      message: `本轮上下文压缩已跳过：${grouped.reason ?? '原生工具调用与结果未安全成对'}。`
+    });
+    return { history: [...history], ...(input.system ? { system: input.system } : {}), committed: false };
+  }
+  const owner = {
+    ownerType: 'agent-task' as const,
+    ownerId: input.taskId,
+    taskId: input.taskId,
+    runId: input.runId
+  };
+  try {
+    // 进程重启后内存里的摘要会消失；先按同一个 run 的活动检查点找回。
+    // stale/不可读不阻止本轮，只表示不能把旧摘要当成本轮事实。
+    await manager.recover({ owner, runId: input.runId });
+  } catch (error) {
+    safeEmit(input.emit, {
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      level: 'warn',
+      message: `上下文检查点恢复失败：${error instanceof Error ? error.message : String(error)}`
+    });
+  }
+  const prepared = await manager.prepare({
+    owner,
+    taskId: input.taskId,
+    runId: input.runId,
+    roundId: input.roundId,
+    question: input.question,
+    context: [],
+    system: input.system ?? [],
+    history: grouped.groups.map(group => group.item),
+    evidenceRefs: [],
+    providerId,
+    modelId
+  });
+  if (prepared.context.overflow) {
+    throw new Error(
+      `原生上下文压缩后仍超容量：${prepared.context.compactionFailure ?? '来源未给出可继续的输入预算'}`
+    );
+  }
+  if (!prepared.context.summary) {
+    return { history: [...history], ...(input.system ? { system: input.system } : {}), committed: false };
+  }
+  if (prepared.context.compactionStatus !== 'committed') {
+    return {
+      history: [...history],
+      system: injectNativeContextSummary(input.system, prepared.context.summary),
+      committed: false
+    };
+  }
+  const retained = new Set(prepared.context.retainedEventIds);
+  const selected = grouped.groups.filter(group => retained.has(group.item.eventId));
+  if (selected.length !== retained.size) {
+    safeEmit(input.emit, {
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      level: 'warn',
+      message: '检查点已提交但原生历史映射不完整；本轮保留原历史，不发送残缺调用。'
+    });
+    return { history: [...history], ...(input.system ? { system: input.system } : {}), committed: false };
+  }
+  const nextHistory = selected.flatMap(group => group.messages.map(message =>
+    message.role === 'tool'
+      ? { ...message, content: clipNativeContextText(message.content) }
+      : message
+  ));
+  return {
+    history: nextHistory,
+    system: injectNativeContextSummary(input.system, prepared.context.summary),
+    committed: true
+  };
 }
 
 /**
@@ -233,10 +485,18 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
     });
   };
   try {
+    const compacted = await compactNativeHistory(input, history);
+    if (compacted.committed) {
+      history.splice(0, history.length, ...compacted.history);
+      // 先在任务里落回可恢复的原生历史，再把同一份历史交给本轮的来源。
+      // 这样摘要提交与应用崩溃之间不存在「模型看过新历史、任务却只有旧历史」。
+      checkpoint();
+    }
+    const sessionSystem = compacted.system;
     const text = await input.planner.runToolSession?.({
       taskId: input.taskId,
       question: input.question,
-      ...(input.system && input.system.length > 0 ? { system: input.system } : {}),
+      ...(sessionSystem && sessionSystem.length > 0 ? { system: sessionSystem } : {}),
       rootDir: input.rootDir,
       tools: stageSwitchTools(sourceType, nativeTools(input.grant.allowedTools)),
       signal: input.signal,
@@ -404,6 +664,7 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
       roundId: input.roundId,
       text,
       purpose: 'tool_loop',
+      ...(input.goalVersion !== undefined ? { goalVersion: input.goalVersion } : {}),
       ...(currentCall ? { modelCallId: currentCall } : {}),
       ...(input.participantId ? { participantId: input.participantId } : {})
     });
