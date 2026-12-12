@@ -25,6 +25,7 @@ import {
   TWO_HOURS_MS,
   createTwoHourFixture,
   evaluateUnattendedAcceptance,
+  hashFile,
   hashTree,
   mergeUnattendedFacts,
   runCommand,
@@ -44,7 +45,6 @@ if (!PHASES.has(phase)) {
   console.error(`unknown phase: ${phase ?? '(none)'}\nphases: ${[...PHASES].join(', ')}`);
   process.exit(2);
 }
-
 const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
   ?? path.resolve(
     process.cwd(),
@@ -52,6 +52,9 @@ const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
   );
 const statePath = valueOf('state') ?? process.env.TWO_HOUR_STATE ?? path.join(evidenceDir, 'state.json');
 const expectedSourceId = valueOf('source') ?? process.env.TWO_HOUR_SOURCE ?? DEFAULT_SOURCE_ID;
+if (expectedSourceId !== DEFAULT_SOURCE_ID) {
+  throw new Error(`正式两小时验收固定来源必须是 ${DEFAULT_SOURCE_ID}，不能改为 ${expectedSourceId}`);
+}
 const pollMs = Number(process.env.TWO_HOUR_POLL_MS ?? 30_000);
 const watchHours = Number(process.env.TWO_HOUR_WATCH_HOURS ?? 12);
 if (!(watchHours > 0 && watchHours <= 24)) {
@@ -190,6 +193,12 @@ if (phase === 'prepare') {
     ?? '/Users/yalla/data/localLab/thinkfusion-two-hour-20261212';
   const root = assertSafePrepareRoot(requestedRoot, flag('force'));
   const fixture = createTwoHourFixture(root, { features: featureCount });
+  const protectedFiles = {
+    ...fixture.protected,
+    // manifest 决定 verify:delivery 校验哪些文件；只保护它列出的文件、不保护
+    // manifest 本身，会允许通过删保护项来绕开交付校验。
+    'manifest.json': hashFile(path.join(fixture.workspace, 'manifest.json'))
+  };
   const state = {
     createdAt: Date.now(),
     root,
@@ -200,7 +209,7 @@ if (phase === 'prepare') {
     roundsPerCheckpoint: 4 / modulesPerRound,
     prompt: twoHourPrompt(fixture.features, modulesPerRound),
     expectedSourceId,
-    protectedFiles: fixture.protected,
+    protectedFiles,
     initialTest: fixture.initialTest,
     initialHashes: fixture.initialHashes,
     monitorSamples: [],
@@ -214,7 +223,7 @@ if (phase === 'prepare') {
     features: fixture.features,
     modulesPerRound,
     roundsPerCheckpoint: 4 / modulesPerRound,
-    protectedFiles: fixture.protected
+    protectedFiles
   });
   writeJson(path.join(evidenceDir, 'initial-test.json'), fixture.initialTest);
   writeJson(path.join(evidenceDir, 'initial-hashes.json'), fixture.initialHashes);
@@ -236,6 +245,20 @@ if (phase === 'start') {
     throw new Error('禁止设置 THINKFUSION_USER_DATA；两小时专项必须使用默认数据目录');
   }
   const state = loadState();
+  if (state.taskId) {
+    throw new Error(`状态已提交任务 ${state.taskId}；正式样本禁止重复 start 产生第二个任务`);
+  }
+  if (
+    state.expectedSourceId !== DEFAULT_SOURCE_ID
+    || state.features !== 320
+    || state.modulesPerRound !== 2
+  ) {
+    throw new Error(
+      '正式两小时验收必须固定为 320 模块、每轮 2 模块、2 回合一个检查点，' +
+      `当前 source=${state.expectedSourceId ?? '(none)'}, features=${String(state.features ?? '(none)')}, ` +
+      `modulesPerRound=${String(state.modulesPerRound ?? '(none)')}`
+    );
+  }
   const app = await openApp({ evalTimeoutMs: 180_000 });
   try {
     const defaults = await apiCall(app.call, 'getExecutionDefaults');
@@ -277,10 +300,10 @@ if (phase === 'start') {
         `autoContinue=${String(task.autoContinue !== false)}）；已取消`
       );
     }
-    if (task.workspaceRoot && path.resolve(task.workspaceRoot) !== path.resolve(state.workspace)) {
+    if (!task.workspaceRoot || path.resolve(task.workspaceRoot) !== path.resolve(state.workspace)) {
       await apiCall(app.call, 'cancelTask', task.taskId).catch(() => undefined);
       throw new Error(
-        `任务工作区 ${task.workspaceRoot} 不是预检夹具 ${state.workspace}；已取消`
+        `任务工作区 ${task.workspaceRoot ?? '(none)'} 不是预检夹具 ${state.workspace}；已取消`
       );
     }
     if (task.permissionPreset !== 'danger-full-access') {
@@ -339,6 +362,13 @@ if (phase === 'watch') {
 
 if (phase === 'finalize') {
   const state = loadState();
+  if (
+    state.expectedSourceId !== DEFAULT_SOURCE_ID
+    || state.features !== 320
+    || state.modulesPerRound !== 2
+  ) {
+    throw new Error('正式两小时验收配置不是固定的 320 模块 / 每轮 2 模块 / DeepSeek Flash');
+  }
   if (!state.initialTest || !Number.isInteger(state.initialTest.exitCode)) {
     throw new Error('缺少初始测试退出码，不能 finalize');
   }
@@ -358,6 +388,11 @@ if (phase === 'finalize') {
   if (state.facts?.terminalAt === null || state.facts?.terminalAt === undefined) {
     throw new Error('没有锁定终态事件时间，不能 finalize');
   }
+  const initialManifestHash = (state.initialHashes ?? []).find(item => item.path === 'manifest.json')?.sha256;
+  const protectedFiles = {
+    ...state.protectedFiles,
+    ...(initialManifestHash ? { 'manifest.json': initialManifestHash } : {})
+  };
   const finalTest = runCommand('npm', ['test'], state.workspace, 30 * 60 * 1000);
   const delivery = runCommand('npm', ['run', 'verify:delivery'], state.workspace, 30 * 60 * 1000);
   const finalHashes = hashTree(state.workspace);
@@ -369,15 +404,16 @@ if (phase === 'finalize') {
   const verdict = evaluateUnattendedAcceptance(state.facts ?? {}, {
     expectedSourceId: state.expectedSourceId,
     workspace: state.workspace,
-    protectedFiles: state.protectedFiles,
+    protectedFiles,
     initialTestExitCode: state.initialTest?.exitCode,
     finalTestExitCode: finalTest.exitCode,
     deliveryExitCode: delivery.exitCode,
     requiredFeatureWrites: state.features,
     requiredCheckpoints: state.features / 4,
-    minRounds: 2,
-    minModelCalls: 20,
-    minCompletedSteps: Math.max(100, Math.floor(state.features * 0.75)),
+    modulesPerRound: state.modulesPerRound,
+    minRounds: state.features / state.modulesPerRound,
+    minModelCalls: state.features / state.modulesPerRound,
+    minCompletedSteps: state.features + state.features / 4,
     smoke: flag('allow-short')
   });
   state.verdict = verdict;

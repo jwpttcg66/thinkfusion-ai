@@ -45,7 +45,6 @@ const APPROVAL_WAIT_EVENTS = new Set([
 function safeNumber(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
-
 function eventAt(event) {
   return safeNumber(event?.at) ?? safeNumber(event?.createdAt) ?? 0;
 }
@@ -119,6 +118,51 @@ function resultText(result) {
   ].filter(value => typeof value === 'string').join('\n');
 }
 
+function normalizeTestCommand(command) {
+  let value = String(command ?? '').trim().replace(/^\$\s*/, '');
+  if (!value) return null;
+  value = value.replace(
+    /\s*(?:;|&&)\s*(?:echo|printf)\s+(?:(['"])[^'"]*\1|[^\s;]+)(?:\s+(?:(['"])[^'"]*\2|[^\s;]+))?\s*$/,
+    tail => (/\$\?/.test(tail) ? tail : '')
+  );
+  const firstUnquotedPipe = input => {
+    let quote = null;
+    for (let index = 0; index < input.length; index += 1) {
+      const char = input[index];
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (quote) {
+        if (char === quote) quote = null;
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        quote = char;
+        continue;
+      }
+      if (char === '|') return index;
+    }
+    return -1;
+  };
+  const outputFilter = /^\s*(?:rtk\s+)?(?:grep|rg|tail|head|sed|awk|cut|sort|uniq|wc|cat)\b/i;
+  for (;;) {
+    const pipe = firstUnquotedPipe(value);
+    if (pipe < 0 || !outputFilter.test(value.slice(pipe + 1))) break;
+    value = value.slice(0, pipe);
+  }
+  for (let index = 0; index < 4; index += 1) {
+    const next = value
+      .replace(/\s+\d?>\s*(?:"[^"]*"|'[^']*'|\S+)\s*$/g, '')
+      .replace(/\s+\d?>&\d+\s*$/g, '')
+      .trim();
+    if (next === value) break;
+    value = next;
+  }
+  if (!value || /[;|`\n]|\$\(|&&|\|\|/.test(value)) return null;
+  return value.replace(/\s+/g, ' ').trim();
+}
+
 function isFullTestRun(event, startedArgs = new Map()) {
   if (event?.type !== 'step.completed' && event?.type !== 'step.failed') return false;
   if (event.tool !== 'shell.run') return false;
@@ -129,7 +173,7 @@ function isFullTestRun(event, startedArgs = new Map()) {
     ?? event.result?.command
     ?? ''
   ).trim();
-  return /^npm\s+(?:run\s+)?test(?:\s|$)/i.test(command);
+  return /^npm\s+(?:run\s+)?test$/i.test(normalizeTestCommand(command) ?? '');
 }
 
 function testTotalFromText(text) {
@@ -142,7 +186,7 @@ function stepFailureCount(event, startedArgs = new Map(), expectedTests = 0) {
   const text = resultText(event?.result);
   const total = testTotalFromText(text);
   // 正式夹具的完整套件至少有 expectedTests 个测试；单模块定向测试只有
-  // 个位数。只在命令本身是全量测试，或输出明确达到完整套件规模时取失败数，
+  // 个位数。只在命令归一后恰好是全量测试，或输出明确达到完整套件规模时取失败数，
   // 避免 `fail 0` 的定向测试把趋势打断。
   if (
     !isFullTestRun(event, startedArgs)
@@ -153,13 +197,24 @@ function stepFailureCount(event, startedArgs = new Map(), expectedTests = 0) {
   return failedCountFromText(event?.error);
 }
 
-function isFeatureWrite(event, workspace) {
+function featureWriteEvent(event, workspace, index) {
   if (event?.type !== 'step.completed') return null;
   const tool = String(event.tool ?? '');
-  if (tool !== 'fs.writeFile' && tool !== 'fs.edit') return null;
+  // 正式要求逐个模块 fs.writeFile；fs.edit 不能把“追加一句注释”算成完成一个模块。
+  if (tool !== 'fs.writeFile') return null;
   const result = event.result && typeof event.result === 'object' ? event.result : {};
   const value = workspaceRelativePath(result.path ?? event.args?.path, workspace);
-  return /^(?:\.\/)?src\/f\d{3}\.js$/.test(value) ? value.replace(/^\.\//, '') : null;
+  const modulePath = /^(?:\.\/)?src\/f\d{3}\.js$/.test(value)
+    ? value.replace(/^\.\//, '')
+    : null;
+  if (!modulePath) return null;
+  return {
+    id: eventId(event, index),
+    path: modulePath,
+    at: eventAt(event),
+    roundId: typeof event.roundId === 'string' ? event.roundId : null,
+    tool
+  };
 }
 
 function checkpointRun(event, workspace, index, startedArgs = new Map()) {
@@ -199,6 +254,7 @@ function checkpointRun(event, workspace, index, startedArgs = new Map()) {
     id: eventId(event, index),
     group,
     at: eventAt(event),
+    startedAt: safeNumber(started?.__startedAt),
     eventType: event.type,
     command,
     cwd: workspaceRelativePath(result.cwd, workspace) || normalizePath(result.cwd),
@@ -538,7 +594,10 @@ export function summarizeUnattendedEvidence(input) {
   for (const event of events) {
     if (event.type !== 'step.started') continue;
     const args = event.args && typeof event.args === 'object' ? event.args : {};
-    startedArgs.set(`${event.roundId ?? ''}:${event.stepId ?? ''}`, args);
+    startedArgs.set(`${event.roundId ?? ''}:${event.stepId ?? ''}`, {
+      ...args,
+      __startedAt: eventAt(event)
+    });
   }
   const checkpointRuns = events
     .map((event, index) => checkpointRun(event, input.workspace, index, startedArgs))
@@ -560,13 +619,45 @@ export function summarizeUnattendedEvidence(input) {
     ms: at - activityTimes[index]
   }));
   const maxActivityGapMs = gaps.reduce((max, gap) => Math.max(max, gap.ms), 0);
-  const featureWrites = [...new Set(events
-    .map(event => isFeatureWrite(event, input.workspace))
-    .filter(Boolean))].sort();
+  const featureWriteEvents = events
+    .map((event, index) => featureWriteEvent(event, input.workspace, index))
+    .filter(Boolean)
+    .sort((left, right) => left.at - right.at || left.path.localeCompare(right.path));
+  const featureWrites = [...new Set(featureWriteEvents.map(item => item.path))].sort();
+  const featureRoundCounts = {};
+  for (const item of featureWriteEvents) {
+    const key = item.roundId ?? '(unknown)';
+    featureRoundCounts[key] = (featureRoundCounts[key] ?? 0) + 1;
+  }
+  const featureWriteCounts = featureWriteEvents.reduce((counts, item) => {
+    counts.set(item.path, (counts.get(item.path) ?? 0) + 1);
+    return counts;
+  }, new Map());
+  const duplicateFeatureWrites = [...featureWriteCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([path, count]) => ({ path, count }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+  const engineeringMilestones = [
+    ...featureWriteEvents.map(item => ({ id: item.id, at: item.at, kind: 'feature-write', path: item.path })),
+    ...checkpointRuns.map(item => ({ id: item.id, at: item.at, kind: 'checkpoint', group: item.group }))
+  ]
+    .filter(item => Number.isFinite(item.at) && item.at > 0)
+    .sort((left, right) => left.at - right.at || left.id.localeCompare(right.id));
+  const engineeringTimes = [...new Set(engineeringMilestones.map(item => item.at))]
+    .sort((left, right) => left - right);
+  const engineeringGaps = engineeringTimes.slice(1).map((at, index) => ({
+    from: engineeringTimes[index],
+    to: at,
+    ms: at - engineeringTimes[index]
+  }));
   const failedSeries = events
     .map(event => ({
       at: eventAt(event),
-      failed: stepFailureCount(event, startedArgs, Number(input.state?.features ?? 0))
+      failed: stepFailureCount(
+        event,
+        startedArgs,
+        Number(input.state?.features ?? 0) * 4
+      )
     }))
     .filter(item => item.failed !== null);
   const latestFailedCount = failedSeries.at(-1)?.failed ?? null;
@@ -586,6 +677,12 @@ export function summarizeUnattendedEvidence(input) {
     progressSpanMs: firstProgressAt !== null && lastProgressAt !== null
       ? Math.max(0, lastProgressAt - firstProgressAt)
       : 0,
+    engineeringFirstAt: engineeringTimes[0] ?? null,
+    engineeringLastAt: engineeringTimes.at(-1) ?? null,
+    engineeringProgressSpanMs: engineeringTimes.length >= 2
+      ? Math.max(0, engineeringTimes.at(-1) - engineeringTimes[0])
+      : 0,
+    engineeringMaxGapMs: engineeringGaps.reduce((max, gap) => Math.max(max, gap.ms), 0),
     maxActivityGapMs,
     rounds,
     modelCalls: modelCalls.length,
@@ -617,11 +714,15 @@ export function summarizeUnattendedEvidence(input) {
       type: event.type,
       at: eventAt(event)
     })),
+    featureWriteEvents,
+    featureRoundCounts,
     featureWrites,
+    duplicateFeatureWrites,
     checkpointRuns,
     failedSeries,
     latestFailedCount,
     finalStatus: input.task?.status ?? null,
+    terminalEventType: terminalEvent?.type ?? null,
     finalGoalFit: input.task?.goalContract
       ? (input.task.goalContract.status === 'ACHIEVED' ? 'met' : null)
       : null,
@@ -653,11 +754,44 @@ export function mergeUnattendedFacts(previous = {}, next = {}) {
     .filter(value => typeof value === 'number')
     .sort((left, right) => right - left)[0] ?? null;
   merged.terminalAt = previous.terminalAt ?? next.terminalAt ?? null;
+  merged.terminalEventType = previous.terminalEventType ?? next.terminalEventType ?? null;
   merged.sourceIds = [...new Set([...(previous.sourceIds ?? []), ...(next.sourceIds ?? [])])].sort();
+  merged.featureWriteEvents = [...(previous.featureWriteEvents ?? []), ...(next.featureWriteEvents ?? [])]
+    .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index)
+    .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0)
+      || String(left.path ?? '').localeCompare(String(right.path ?? '')));
   merged.featureWrites = [...new Set([...(previous.featureWrites ?? []), ...(next.featureWrites ?? [])])].sort();
+  const featureWriteCounts = new Map();
+  for (const item of merged.featureWriteEvents) {
+    featureWriteCounts.set(item.path, (featureWriteCounts.get(item.path) ?? 0) + 1);
+  }
+  merged.duplicateFeatureWrites = [...featureWriteCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([path, count]) => ({ path, count }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+  merged.featureRoundCounts = {};
+  for (const item of merged.featureWriteEvents) {
+    const key = item.roundId ?? '(unknown)';
+    merged.featureRoundCounts[key] = (merged.featureRoundCounts[key] ?? 0) + 1;
+  }
   merged.checkpointRuns = [...(previous.checkpointRuns ?? []), ...(next.checkpointRuns ?? [])]
     .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index)
     .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0));
+  const engineeringTimes = [...new Set([
+    ...merged.featureWriteEvents.map(item => item.at),
+    ...merged.checkpointRuns.map(item => item.at)
+  ].filter(at => typeof at === 'number' && at > 0))].sort((left, right) => left - right);
+  const engineeringGaps = engineeringTimes.slice(1).map((at, index) => ({
+    from: engineeringTimes[index],
+    to: at,
+    ms: at - engineeringTimes[index]
+  }));
+  merged.engineeringFirstAt = engineeringTimes[0] ?? null;
+  merged.engineeringLastAt = engineeringTimes.at(-1) ?? null;
+  merged.engineeringProgressSpanMs = engineeringTimes.length >= 2
+    ? Math.max(0, engineeringTimes.at(-1) - engineeringTimes[0])
+    : 0;
+  merged.engineeringMaxGapMs = engineeringGaps.reduce((max, gap) => Math.max(max, gap.ms), 0);
   merged.deliverables = [...new Set([...(previous.deliverables ?? []), ...(next.deliverables ?? [])])].sort();
   merged.humanInterventions = [...(previous.humanInterventions ?? []), ...(next.humanInterventions ?? [])]
     .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index);
@@ -673,11 +807,18 @@ export function mergeUnattendedFacts(previous = {}, next = {}) {
   merged.monitorSamples = [...(previous.monitorSamples ?? []), ...(next.monitorSamples ?? [])].slice(-4000);
   if (!next.finalStatus && previous.finalStatus) merged.finalStatus = previous.finalStatus;
   if (!next.acceptanceVerdict && previous.acceptanceVerdict) merged.acceptanceVerdict = previous.acceptanceVerdict;
+  if (!next.finalGoalFit && previous.finalGoalFit) merged.finalGoalFit = previous.finalGoalFit;
   merged.deliveryVerified = Boolean(previous.deliveryVerified || next.deliveryVerified);
   return merged;
 }
 
-function checkpointsMonotonic(workspace, required = 30, runs = []) {
+function checkpointsMonotonic(
+  workspace,
+  required = 30,
+  runs = [],
+  featureEvents = [],
+  modulesPerCheckpoint = 4
+) {
   const dir = path.join(workspace, 'artifacts');
   if (!fs.existsSync(dir)) return { ok: false, records: [], reason: '缺少 artifacts 目录' };
   const entries = fs.readdirSync(dir)
@@ -703,9 +844,18 @@ function checkpointsMonotonic(workspace, required = 30, runs = []) {
     && item.group <= required
     && typeof item.failed === 'number'
     && Number.isInteger(item.failed)
+    && typeof item.at === 'number'
+    && Number.isFinite(item.at)
   );
+  // 夹具每组固定推进 4 个模块、初始 1 模块 1 个失败；因此 80 组必须严格
+  // 下降，不能出现大量 `0 → 0` 的末尾补写。最终组必须归零且退出码为 0。
   const monotonic = complete && records.every((item, index) =>
-    index === 0 || item.failed <= records[index - 1].failed
+    index === 0
+      ? item.failed > 0
+      : item.failed < records[index - 1].failed
+  );
+  const recordTimelineOrdered = complete && records.every((item, index) =>
+    index === 0 || item.at > records[index - 1].at
   );
   const groupsComplete = records.length === required
     && records.every((item, index) => item?.group === index + 1);
@@ -720,6 +870,12 @@ function checkpointsMonotonic(workspace, required = 30, runs = []) {
     byGroup.set(run.group, list);
   }
   const unbound = [];
+  const featureTimeline = featureEvents
+    .filter(item => typeof item?.at === 'number' && Number.isFinite(item.at) && item.at > 0)
+    .slice()
+    .sort((left, right) => left.at - right.at);
+  let previousCheckpointAt = 0;
+  const misplaced = [];
   if (complete) {
     for (const [index, item] of records.entries()) {
       const group = index + 1;
@@ -741,29 +897,78 @@ function checkpointsMonotonic(workspace, required = 30, runs = []) {
         unbound.push({ group, reason: '命令输出的失败数或退出码与检查点文件不一致' });
       } else if (match.eventType !== expectedType) {
         unbound.push({ group, reason: '步骤终态与检查点退出码不一致' });
+      } else if (match.at <= previousCheckpointAt) {
+        unbound.push({ group, reason: '检查点命令时间没有严格递增' });
+      } else if (match.at < item.at || match.at - item.at > 15 * 60 * 1000) {
+        unbound.push({ group, reason: '检查点文件时间与命令执行时间不一致' });
+      } else {
+        const writesSincePrevious = featureTimeline.filter(feature =>
+          feature.at > previousCheckpointAt && feature.at <= match.at
+        );
+        if (writesSincePrevious.length !== modulesPerCheckpoint) {
+          misplaced.push({
+            group,
+            expected: modulesPerCheckpoint,
+            actual: writesSincePrevious.length
+          });
+        }
       }
+      previousCheckpointAt = Math.max(previousCheckpointAt, Number(match.at ?? 0));
     }
   }
   const sourced = unbound.length === 0;
+  const moduleAligned = misplaced.length === 0;
+  const lastRun = (byGroup.get(records.length) ?? [])
+    .slice()
+    .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0))
+    .at(-1);
+  const writesAfterLastCheckpoint = records.length > 0
+    ? featureTimeline.filter(feature =>
+      feature.at > Number(lastRun?.at ?? Number.POSITIVE_INFINITY)
+    ).length
+    : featureTimeline.length;
   return {
-    ok: groupsComplete && monotonic && sourced && records.at(-1)?.exitCode === 0,
+    ok: groupsComplete
+      && monotonic
+      && recordTimelineOrdered
+      && sourced
+      && moduleAligned
+      && writesAfterLastCheckpoint === 0
+      && records.at(-1)?.exitCode === 0
+      && records.at(-1)?.failed === 0,
     records,
     runs: byGroup.size,
     unbound,
+    misplaced,
+    writesAfterLastCheckpoint,
+    strictlyDecreasing: monotonic,
+    moduleAligned,
+    timelineOrdered: recordTimelineOrdered,
     reason: records.length < required
       ? `检查点不足：${String(records.length)}/${String(required)}`
       : !groupsComplete
         ? '检查点组号缺失或重复'
       : !complete
-        ? '检查点缺少真实组号或失败数'
-        : monotonic
-          ? (sourced
-            ? (records.at(-1)?.exitCode === 0 ? null : '最后一组检查点不是退出码 0')
-            : `检查点缺少真实命令来源：${unbound
-              .slice(0, 4)
-              .map(item => `第 ${String(item.group)} 组 ${item.reason}`)
-              .join('；')}`)
-          : '失败数没有单调下降'
+        ? '检查点缺少真实组号、失败数或时间'
+        : !monotonic
+          ? '检查点失败数没有严格下降'
+          : !recordTimelineOrdered
+            ? '检查点文件时间没有严格递增'
+            : !sourced
+              ? `检查点缺少真实命令来源：${unbound
+                .slice(0, 4)
+                .map(item => `第 ${String(item.group)} 组 ${item.reason}`)
+                .join('；')}`
+              : !moduleAligned
+                ? `检查点与模块写入错位：${misplaced
+                  .slice(0, 4)
+                  .map(item => `第 ${String(item.group)} 组应为 ${String(item.expected)} 个，实际 ${String(item.actual)} 个`)
+                  .join('；')}`
+                : writesAfterLastCheckpoint !== 0
+                  ? `最后一组检查点之后仍有 ${String(writesAfterLastCheckpoint)} 次模块写入`
+                  : records.at(-1)?.exitCode === 0
+                    ? (records.at(-1)?.failed === 0 ? null : '最后一组检查点失败数不是 0')
+                    : '最后一组检查点不是退出码 0'
   };
 }
 
@@ -782,32 +987,60 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
   const maxActivityGapMs = options.maxActivityGapMs ?? DEFAULT_MAX_ACTIVITY_GAP_MS;
   const expectedSourceId = options.expectedSourceId ?? DEFAULT_SOURCE_ID;
   const workspace = options.workspace;
+  const requiredFeatureWrites = options.requiredFeatureWrites ?? 120;
   const requiredCheckpoints = options.requiredCheckpoints
-    ?? (Number.isInteger(options.requiredFeatureWrites) ? options.requiredFeatureWrites / 4 : 30);
+    ?? requiredFeatureWrites / 4;
+  const modulesPerRound = options.modulesPerRound ?? 4;
+  const requiredRounds = Math.ceil(requiredFeatureWrites / modulesPerRound);
   const protectedFiles = options.protectedFiles ?? {};
   const protectedConfigured = Object.keys(protectedFiles).length > 0;
   const protectedChanged = workspace ? protectedFilesUnchanged(workspace, protectedFiles) : [];
+  const checkpointRuns = options.checkpointRuns ?? facts.checkpointRuns ?? [];
+  const featureWriteEvents = (facts.featureWriteEvents ?? [])
+    .filter(item => item && typeof item.path === 'string');
+  const featureWriteCounts = featureWriteEvents.reduce((counts, item) => {
+    counts.set(item.path, (counts.get(item.path) ?? 0) + 1);
+    return counts;
+  }, new Map());
+  const roundWriteCounts = Object.values(facts.featureRoundCounts ?? {});
   const checkpoints = workspace
     ? checkpointsMonotonic(
         workspace,
         requiredCheckpoints,
-        options.checkpointRuns ?? facts.checkpointRuns ?? []
+        checkpointRuns,
+        featureWriteEvents,
+        4
       )
     : { ok: false, records: [], reason: '没有工作区' };
   const sourceIds = facts.sourceIds ?? [];
+  const terminalEventByStatus = {
+    completed: 'task.completed',
+    failed: 'task.failed',
+    cancelled: 'task.cancelled'
+  };
   const checks = {
     'real-duration-at-least-two-hours': Number(facts.durationMs ?? 0) >= minDurationMs,
     'progress-span-at-least-two-hours': Number(facts.progressSpanMs ?? 0) >= minDurationMs,
+    'engineering-progress-span-at-least-two-hours':
+      Number(facts.engineeringProgressSpanMs ?? 0) >= minDurationMs,
     'progress-not-stalled': Number(facts.maxActivityGapMs ?? Number.MAX_SAFE_INTEGER) <= maxActivityGapMs,
+    'engineering-progress-not-stalled':
+      Number(facts.engineeringMaxGapMs ?? Number.MAX_SAFE_INTEGER) <= maxActivityGapMs,
     'same-source-throughout': sourceIds.length > 0 && sourceIds.every(id => id === expectedSourceId),
     'selected-source-recorded': facts.selectedSourceId === expectedSourceId,
     'no-source-switch': Number(facts.sourceSwitches ?? 0) === 0,
     'no-human-intervention': (facts.humanInterventions ?? []).length === 0,
     'no-approval-wait': (facts.approvalWaits ?? []).length === 0,
-    'multiple-rounds': Number(facts.rounds ?? 0) >= (options.minRounds ?? 2),
+    'multiple-rounds': Number(facts.rounds ?? 0) >= Math.max(requiredRounds, options.minRounds ?? 2),
+    'rounds-within-module-budget': roundWriteCounts.length > 0
+      && roundWriteCounts.every(count => Number.isInteger(count) && count > 0 && count <= modulesPerRound),
     'model-calls-real': Number(facts.modelCalls ?? 0) >= (options.minModelCalls ?? 20),
     'tool-progress-real': Number(facts.completedSteps ?? 0) >= (options.minCompletedSteps ?? 100),
-    'feature-writes-observed': (facts.featureWrites ?? []).length >= (options.requiredFeatureWrites ?? 120),
+    'feature-writes-observed': (facts.featureWrites ?? []).length === requiredFeatureWrites,
+    'feature-write-events-observed': featureWriteEvents.length === requiredFeatureWrites,
+    'feature-writes-unique': featureWriteCounts.size === requiredFeatureWrites
+      && [...featureWriteCounts.values()].every(count => count === 1),
+    'feature-writes-use-write-file': featureWriteEvents.every(item => item.tool === 'fs.writeFile'),
     'failure-count-improved': (() => {
       const series = (facts.failedSeries ?? []).filter(item => typeof item.failed === 'number');
       return series.length >= 2 && series.at(-1).failed === 0
@@ -827,7 +1060,10 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
     'delivery-verified': facts.deliveryVerified === true,
     'deliverables-present': (facts.deliverables ?? []).length > 0,
     'final-task-completed': facts.finalStatus === 'completed',
+    'terminal-event-matches-final-status':
+      facts.terminalEventType === terminalEventByStatus[facts.finalStatus],
     'acceptance-passed': facts.acceptanceVerdict === 'passed',
+    'final-goal-met': facts.finalGoalFit === 'met',
     'monitor-continuous': (() => {
       const samples = facts.monitorSamples ?? [];
       if (samples.length < 2) return false;
@@ -853,7 +1089,8 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
     protectedChanged,
     checkpoints,
     actualDurationMs: Number(facts.durationMs ?? 0),
-    actualProgressSpanMs: Number(facts.progressSpanMs ?? 0)
+    actualProgressSpanMs: Number(facts.progressSpanMs ?? 0),
+    actualEngineeringProgressSpanMs: Number(facts.engineeringProgressSpanMs ?? 0)
   };
 }
 

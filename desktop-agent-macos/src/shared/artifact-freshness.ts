@@ -21,7 +21,6 @@ export interface ArtifactStamp {
   sha256: string;
   roundId?: string;
 }
-
 export interface StaleArtifact {
   path: string;
   expectedSha256: string | null;

@@ -17,7 +17,27 @@ import {
   twoHourPrompt
 } from './lib/unattended-acceptance.mjs';
 
+const TEST_FEATURES = 120;
+const TEST_MODULES_PER_ROUND = 2;
+const TEST_CHECKPOINTS = TEST_FEATURES / 4;
+
+function testFeatureAt(index) {
+  // index 从 0 开始；首尾工程里程碑正好跨满两小时。
+  return 1 + Math.round(index * TWO_HOURS_MS / (TEST_FEATURES - 1));
+}
+
+function testFeatureEvents() {
+  return Array.from({ length: TEST_FEATURES }, (_, index) => ({
+    id: `feature-${String(index + 1).padStart(3, '0')}`,
+    path: `src/f${String(index + 1).padStart(3, '0')}.js`,
+    at: testFeatureAt(index),
+    roundId: `round-${String(Math.floor(index / TEST_MODULES_PER_ROUND) + 1)}`,
+    tool: 'fs.writeFile'
+  }));
+}
+
 function cleanFacts(overrides = {}) {
+  const featureWriteEvents = testFeatureEvents();
   return {
     selectedSourceId: DEFAULT_SOURCE_ID,
     startedAt: 1,
@@ -26,21 +46,33 @@ function cleanFacts(overrides = {}) {
     firstProgressAt: 2,
     lastProgressAt: 1 + TWO_HOURS_MS,
     progressSpanMs: TWO_HOURS_MS,
+    engineeringFirstAt: featureWriteEvents[0].at,
+    engineeringLastAt: featureWriteEvents.at(-1).at,
+    engineeringProgressSpanMs: TWO_HOURS_MS,
+    engineeringMaxGapMs: 2 * 60 * 1000,
     maxActivityGapMs: 5 * 60 * 1000,
-    rounds: 30,
+    rounds: TEST_FEATURES / TEST_MODULES_PER_ROUND,
     modelCalls: 120,
     finishedModelCalls: 120,
     failedModelCalls: 0,
     failedSteps: 20,
-    completedSteps: 240,
-    reports: 30,
-    decisions: 30,
+    completedSteps: TEST_FEATURES + TEST_CHECKPOINTS,
+    reports: 60,
+    decisions: 60,
     sourceIds: [DEFAULT_SOURCE_ID],
     sourceLedger: [],
     sourceSwitches: 0,
     humanInterventions: [],
     approvalWaits: [],
-    featureWrites: Array.from({ length: 120 }, (_, index) => `src/f${String(index + 1).padStart(3, '0')}.js`),
+    featureWriteEvents,
+    featureRoundCounts: Object.fromEntries(
+      Array.from({ length: TEST_FEATURES / TEST_MODULES_PER_ROUND }, (_, index) => [
+        `round-${index + 1}`,
+        TEST_MODULES_PER_ROUND
+      ])
+    ),
+    featureWrites: featureWriteEvents.map(item => item.path),
+    duplicateFeatureWrites: [],
     failedSeries: [
       { at: 10, failed: 120 },
       { at: 20, failed: 80 },
@@ -48,7 +80,9 @@ function cleanFacts(overrides = {}) {
     ],
     latestFailedCount: 0,
     finalStatus: 'completed',
+    terminalEventType: 'task.completed',
     acceptanceVerdict: 'passed',
+    finalGoalFit: 'met',
     deliveryVerified: true,
     deliverables: ['src/f001.js', 'docs/progress.md'],
     monitorSamples: Array.from({ length: 25 }, (_, index) => ({ at: 1 + index * 5 * 60 * 1000 })),
@@ -62,22 +96,23 @@ function withWorkspace(overrides = {}) {
   const workspace = fixture.workspace;
   // 测试验收器本身，不实现 120 个模块；只造出满足文件契约的检查点与受保护清单。
   fs.mkdirSync(path.join(workspace, 'artifacts'), { recursive: true });
-  for (let group = 1; group <= 30; group += 1) {
+  for (let group = 1; group <= TEST_CHECKPOINTS; group += 1) {
     fs.writeFileSync(path.join(workspace, 'artifacts', `checkpoint-${String(group).padStart(2, '0')}.json`), JSON.stringify({
       group,
-      at: group,
-      exitCode: group === 30 ? 0 : 1,
-      failed: Math.max(0, 120 - group * 4)
+      at: testFeatureAt(group * 4 - 1),
+      exitCode: group === TEST_CHECKPOINTS ? 0 : 1,
+      failed: Math.max(0, TEST_FEATURES - group * 4)
     }, null, 2), 'utf8');
   }
-  const checkpointRuns = Array.from({ length: 30 }, (_, index) => {
+  const checkpointRuns = Array.from({ length: TEST_CHECKPOINTS }, (_, index) => {
     const group = index + 1;
     const file = path.join(workspace, 'artifacts', `checkpoint-${String(group).padStart(2, '0')}.json`);
     const record = JSON.parse(fs.readFileSync(file, 'utf8'));
     return {
       id: `run-${group}`,
       group,
-      at: group,
+      at: record.at,
+      startedAt: record.at - 1_000,
       eventType: 'step.completed',
       command: `node scripts/record-checkpoint.mjs ${String(group).padStart(2, '0')}`,
       sha256: hashFile(file),
@@ -102,8 +137,9 @@ const optionsFor = (fixture, overrides = {}) => ({
   initialTestExitCode: 1,
   finalTestExitCode: 0,
   deliveryExitCode: 0,
-  requiredFeatureWrites: 120,
-  requiredCheckpoints: 30,
+  requiredFeatureWrites: TEST_FEATURES,
+  requiredCheckpoints: TEST_CHECKPOINTS,
+  modulesPerRound: TEST_MODULES_PER_ROUND,
   ...(fixture.checkpointRuns ? { checkpointRuns: fixture.checkpointRuns } : {}),
   ...overrides
 });
@@ -615,4 +651,134 @@ test('checkpoint 命令必须独立执行，尾部复核不能作为来源证据
     ]
   });
   assert.equal(facts.checkpointRuns.length, 0);
+});
+
+test('外关心跳凑时长、模块批量提前完成、检查点末尾补写均失败关闭', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+
+  const burst = testFeatureEvents().map((item, index) => ({
+    ...item,
+    at: 1_000 + index
+  }));
+  const earlyWrites = evaluateUnattendedAcceptance(
+    cleanFacts({
+      featureWriteEvents: burst,
+      engineeringFirstAt: burst[0].at,
+      engineeringLastAt: burst.at(-1).at,
+      engineeringProgressSpanMs: burst.at(-1).at - burst[0].at,
+      engineeringMaxGapMs: 10 * 60 * 1000
+    }),
+    optionsFor(fixture)
+  );
+  assert.equal(earlyWrites.accepted, false);
+  assert.equal(earlyWrites.checks['engineering-progress-span-at-least-two-hours'], false);
+  assert.equal(earlyWrites.checks['checkpoints-monotonic'], false);
+  assert.match(earlyWrites.checkpoints.reason, /错位/);
+
+  const heartbeatOnly = cleanFacts({
+    engineeringProgressSpanMs: 1_000,
+    engineeringMaxGapMs: 30 * 60 * 1000
+  });
+  const heartbeat = evaluateUnattendedAcceptance(heartbeatOnly, optionsFor(fixture));
+  assert.equal(
+    heartbeat.checks['engineering-progress-span-at-least-two-hours'],
+    false,
+    '模型调用/轮次心跳不能替代真实模块写入的工程跨度'
+  );
+  assert.equal(heartbeat.checks['engineering-progress-not-stalled'], false);
+});
+
+test('每轮超过 2 个模块、重复写模块或使用 fs.edit 均不得通过', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const overrun = cleanFacts({
+    featureRoundCounts: {
+      ...cleanFacts().featureRoundCounts,
+      'round-1': TEST_MODULES_PER_ROUND + 1
+    }
+  });
+  const overrunResult = evaluateUnattendedAcceptance(overrun, optionsFor(fixture));
+  assert.equal(overrunResult.checks['rounds-within-module-budget'], false);
+  assert.equal(overrunResult.accepted, false);
+
+  const baseEvents = testFeatureEvents();
+  const duplicateEvents = [
+    ...baseEvents,
+    { ...baseEvents[0], id: 'feature-001-duplicate', at: baseEvents[1].at }
+  ];
+  const duplicate = evaluateUnattendedAcceptance(
+    cleanFacts({ featureWriteEvents: duplicateEvents }),
+    optionsFor(fixture)
+  );
+  assert.equal(duplicate.checks['feature-write-events-observed'], false);
+  assert.equal(duplicate.checks['feature-writes-unique'], false);
+
+  const edited = evaluateUnattendedAcceptance(
+    cleanFacts({
+      featureWriteEvents: baseEvents.map(item => ({ ...item, tool: 'fs.edit' }))
+    }),
+    optionsFor(fixture)
+  );
+  assert.equal(edited.checks['feature-writes-use-write-file'], false);
+  assert.equal(edited.accepted, false);
+});
+
+test('目标未达成或终态事件与最终状态不一致时拒绝', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const goal = evaluateUnattendedAcceptance(
+    cleanFacts({ finalGoalFit: null }),
+    optionsFor(fixture)
+  );
+  assert.equal(goal.checks['final-goal-met'], false);
+
+  const terminal = evaluateUnattendedAcceptance(
+    cleanFacts({ terminalEventType: 'task.failed' }),
+    optionsFor(fixture)
+  );
+  assert.equal(terminal.checks['terminal-event-matches-final-status'], false);
+});
+
+test('正式入口拒绝重复 start、非 320/2 配置和换源', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-two-hour-start-gate-'));
+  const statePath = path.join(root, 'state.json');
+  const base = {
+    workspace: path.join(root, 'workspace'),
+    expectedSourceId: DEFAULT_SOURCE_ID,
+    features: 320,
+    modulesPerRound: 2,
+    taskId: 'already-submitted'
+  };
+  fs.writeFileSync(statePath, JSON.stringify(base, null, 2), 'utf8');
+  const duplicate = spawnSync(process.execPath, [
+    path.resolve('scripts/verify-two-hour-unattended.mjs'),
+    'start',
+    '--state',
+    statePath
+  ], { cwd: process.cwd(), encoding: 'utf8' });
+  assert.notEqual(duplicate.status, 0);
+  assert.match(`${duplicate.stdout}\n${duplicate.stderr}`, /禁止重复 start/);
+
+  fs.writeFileSync(statePath, JSON.stringify({ ...base, taskId: undefined, features: 120 }), 'utf8');
+  const wrongScale = spawnSync(process.execPath, [
+    path.resolve('scripts/verify-two-hour-unattended.mjs'),
+    'start',
+    '--state',
+    statePath
+  ], { cwd: process.cwd(), encoding: 'utf8' });
+  assert.notEqual(wrongScale.status, 0);
+  assert.match(`${wrongScale.stdout}\n${wrongScale.stderr}`, /320 模块/);
+
+  const wrongSource = spawnSync(process.execPath, [
+    path.resolve('scripts/verify-two-hour-unattended.mjs'),
+    'status',
+    '--state',
+    statePath,
+    '--source',
+    'other:model'
+  ], { cwd: process.cwd(), encoding: 'utf8' });
+  assert.notEqual(wrongSource.status, 0);
+  assert.match(`${wrongSource.stdout}\n${wrongSource.stderr}`, /固定来源/);
+  fs.rmSync(root, { recursive: true, force: true });
 });
