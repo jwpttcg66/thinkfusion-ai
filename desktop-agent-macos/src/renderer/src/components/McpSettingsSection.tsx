@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { McpServerView } from '../../../shared/mcp';
 
+/** OpenIDEA 官方 stdio 桥接入口（文档推荐的免 token 接法）。 */
+const OPENIDEA_MCP_COMMAND = '/Applications/OpenIDEA.app/Contents/MacOS/openidea';
+
 const STATUS_LABEL: Record<McpServerView['status'], string> = {
   disabled: '已停用',
   disconnected: '未连接',
@@ -22,6 +25,7 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [configText, setConfigText] = useState('');
+  const [openIdeaProject, setOpenIdeaProject] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [pluginServerIds, setPluginServerIds] = useState<Set<string>>(new Set());
 
@@ -80,6 +84,21 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
     }
   };
 
+  const addOpenIdea = async () => {
+    const project = openIdeaProject.trim();
+    await run(
+      'preset-openidea',
+      () => window.agentAPI.saveMcpServer({
+        id: 'openidea',
+        name: 'OpenIDEA',
+        transport: 'stdio',
+        command: OPENIDEA_MCP_COMMAND,
+        args: ['--mcp-stdio', ...(project ? ['--project', project] : [])]
+      }),
+      '已添加 OpenIDEA；点「连接」后才会发现工具。'
+    );
+  };
+
   const setTools = async (server: McpServerView, tools: string[] | null, message: string) => {
     await run(server.id, () => window.agentAPI.setMcpServerTools(server.id, tools), message);
   };
@@ -127,6 +146,29 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
         IDEA：Settings → AI → MCP Server → Copy Stdio Config / Copy HTTP Stream Config，把复制到的 JSON
         粘到下面（HTTP 类型用 `"type": "streamable-http"` 和 `url`）。导入后点「连接」。
       </p>
+
+      {props.showAdd !== false && (
+      <div className="settings-field">
+        <span className="settings-field-label">OpenIDEA 本地 MCP</span>
+        <p className="settings-hint">
+          先在 OpenIDEA 打开 Settings → Agents → MCP → IDE Server 并启用，再用这里连接本机
+          OpenIDEA 的搜索、符号、运行、Git 等 IDE 工具。使用官方 stdio 桥接（--mcp-stdio），
+          不需要 token；项目路径不填时使用启动目录。
+        </p>
+        <div className="settings-account">
+          <input
+            className="settings-name-input"
+            value={openIdeaProject}
+            onChange={event => setOpenIdeaProject(event.target.value)}
+            placeholder="/path/to/project（可选）"
+            aria-label="OpenIDEA 项目路径"
+          />
+          <button className="btn" type="button" disabled={busy === 'preset-openidea'} onClick={() => void addOpenIdea()}>
+            {busy === 'preset-openidea' ? '添加中…' : '添加 OpenIDEA'}
+          </button>
+        </div>
+      </div>
+      )}
 
       {props.showAdd !== false && (
       <div className="settings-field">

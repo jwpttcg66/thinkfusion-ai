@@ -97,6 +97,16 @@ test('对内 MCP Client：发现、调用、失败与停用', async () => {
     args: ['/tmp/thinkfusion.sock']
   }), /递归调用/);
 
+  // OpenIDEA 官方 stdio 桥接就是 `openidea --mcp-stdio`：不能被当成 ThinkFusion 自调用误拦。
+  const openidea = manager.saveServer({
+    id: 'openidea',
+    name: 'OpenIDEA',
+    command: '/Applications/OpenIDEA.app/Contents/MacOS/openidea',
+    args: ['--mcp-stdio', '--project', '/tmp/project']
+  });
+  assert.equal(openidea.id, 'openidea');
+  assert.equal(openidea.transport, 'stdio');
+
   const saved = manager.saveServer({
     id: 'fixture',
     name: 'Fixture',
@@ -192,4 +202,16 @@ test('MCP 工具级失败按失败步骤返回，不冒充成功', async () => {
     callMain: async () => ({ ok: true, serverId: 'x', tool: 'y', result: { content: [] }, durationMs: 1 })
   });
   assert.equal(okOutcome.failure, null);
+});
+
+test('设置页提供本机 OpenIDEA MCP 的一键预置', () => {
+  const source = fs.readFileSync(
+    new URL('../src/renderer/src/components/McpSettingsSection.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(source, /OpenIDEA 本地 MCP/);
+  assert.match(source, /OPENIDEA_MCP_COMMAND/);
+  assert.match(source, /--mcp-stdio/);
+  assert.match(source, /saveMcpServer\(/);
+  assert.match(source, /--project/);
 });
