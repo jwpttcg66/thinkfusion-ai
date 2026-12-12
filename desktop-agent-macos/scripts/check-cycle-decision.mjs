@@ -799,6 +799,42 @@ test('结构化测试失败数：只认明确数字，解析不到就是 null', 
       }
     ]
   })), 312, '全量测试重定向后由后续只读命令读取摘要，不能被定向测试的 fail 0 覆盖');
+  assert.equal(structuredTestFailureCount(testReport({
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 1,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', command: 'npm test', exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f007.js']
+      }
+    },
+    results: [
+      {
+        stepId: 'background-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test', background: true },
+        result: {
+          exitCode: null,
+          stdout: '',
+          job: { id: 'job-background', status: 'running' }
+        }
+      },
+      {
+        stepId: 'checkpoint',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'node scripts/record-checkpoint.mjs 02' },
+        result: {
+          exitCode: 0,
+          stdout: 'CHECKPOINT_FAILED=312\nCHECKPOINT_EXIT_CODE=1\n'
+        }
+      }
+    ]
+  })), 312, '后台 npm test 只返回作业句柄时，用检查点记录的真实全量失败数计算项内进展');
   assert.equal(structuredTestFailureCondition(testReport({
     verification: {
       verified: false,

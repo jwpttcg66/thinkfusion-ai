@@ -231,6 +231,29 @@ function commandForEvent(event, startedArgs = new Map()) {
   return String(event?.args?.command ?? started?.command ?? result.command ?? '').trim();
 }
 
+function backgroundJobEvidence(event) {
+  const job = event?.result && typeof event.result === 'object' ? event.result.job : null;
+  if (!job || typeof job !== 'object' || typeof job.id !== 'string') return null;
+  const logPath = typeof job.logPath === 'string' ? job.logPath : null;
+  if (!logPath) return null;
+  let meta = null;
+  let output = '';
+  try {
+    const metaPath = logPath.replace(/\.log$/, '.json');
+    meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    output = fs.readFileSync(logPath, 'utf8');
+  } catch {
+    return null;
+  }
+  if (!meta || typeof meta !== 'object' || meta.id !== job.id) return null;
+  return {
+    ...meta,
+    failed: failedCountFromText(output),
+    logSha256: createHash('sha256').update(output).digest('hex'),
+    outputTail: output.slice(-12000)
+  };
+}
+
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -779,16 +802,36 @@ export function summarizeUnattendedEvidence(input) {
       if (!isFullTestRun(event, startedArgs)) return null;
       const result = event.result && typeof event.result === 'object' ? event.result : {};
       const started = startedArgs.get(`${event.roundId ?? ''}:${event.stepId ?? ''}`);
+      // shell.run(background=true) 在启动后立刻返回 job 元数据，真实测试仍在
+      // 后台跑。不能把这一步的 null 退出码当成“测试没完成”：读取作业终态
+      // 元数据，按实际完成时间、真实退出码和完整日志绑定检查点。
+      const job = backgroundJobEvidence(event);
+      const settled = job && ['exited', 'killed', 'lost'].includes(job.status);
+      const effectiveAt = settled && typeof job.finishedAt === 'number'
+        ? job.finishedAt
+        : eventAt(event);
+      const effectiveExitCode = settled && typeof job.exitCode === 'number'
+        ? job.exitCode
+        : typeof result.exitCode === 'number'
+          ? result.exitCode
+          : null;
+      const effectiveFailed = job?.status === 'exited'
+        ? job.failed
+        : stepFailureCount(event, startedArgs, 0);
       return {
         id: eventId(event, index),
-        at: eventAt(event),
-        startedAt: safeNumber(started?.__startedAt),
+        at: effectiveAt,
+        startedAt: safeNumber(job?.startedAt) ?? safeNumber(started?.__startedAt),
+        finishedAt: settled ? safeNumber(job.finishedAt) : null,
         roundId: typeof event.roundId === 'string' ? event.roundId : null,
         stepId: typeof event.stepId === 'string' ? event.stepId : null,
-        command: commandForEvent(event, startedArgs),
+        jobId: job?.id ?? null,
+        jobStatus: job?.status ?? null,
+        logSha256: job?.logSha256 ?? null,
+        command: String(job?.command ?? commandForEvent(event, startedArgs)),
         independent: isIndependentFullTestRun(event, startedArgs),
-        failed: stepFailureCount(event, startedArgs, 0),
-        exitCode: typeof result.exitCode === 'number' ? result.exitCode : null
+        failed: effectiveFailed,
+        exitCode: effectiveExitCode
       };
     })
     .filter(Boolean)
@@ -1005,14 +1048,22 @@ export function mergeUnattendedFacts(previous = {}, next = {}) {
     const key = item.roundId ?? '(unknown)';
     merged.featureRoundCounts[key] = (merged.featureRoundCounts[key] ?? 0) + 1;
   }
-  merged.checkpointRuns = [...(previous.checkpointRuns ?? []), ...(next.checkpointRuns ?? [])]
-    .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index)
+  const checkpointRunsById = new Map();
+  for (const item of [...(previous.checkpointRuns ?? []), ...(next.checkpointRuns ?? [])]) {
+    checkpointRunsById.set(item.id, item);
+  }
+  merged.checkpointRuns = [...checkpointRunsById.values()]
     .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0));
   merged.checkpointAttempts = [...(previous.checkpointAttempts ?? []), ...(next.checkpointAttempts ?? [])]
     .filter((item, index, list) => list.findIndex(candidate => candidate.key === item.key) === index)
     .sort((left, right) => Number(left.startedAt ?? left.at ?? 0) - Number(right.startedAt ?? right.at ?? 0));
-  merged.fullTestRuns = [...(previous.fullTestRuns ?? []), ...(next.fullTestRuns ?? [])]
-    .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index)
+  // 同一条 step 后续补到作业终态/完整日志时，必须用新快照覆盖旧快照，
+  // 不能保留第一次看到的 null 退出码。
+  const fullTestRunsById = new Map();
+  for (const item of [...(previous.fullTestRuns ?? []), ...(next.fullTestRuns ?? [])]) {
+    fullTestRunsById.set(item.id, item);
+  }
+  merged.fullTestRuns = [...fullTestRunsById.values()]
     .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0));
   merged.independentTestRuns = merged.fullTestRuns.filter(item => item.independent === true);
   merged.protectedWriteEvents = [
@@ -1409,22 +1460,6 @@ function independentTestBinding(
       invalid.push({ group, reason: '缺少成功的 checkpoint 命令' });
       continue;
     }
-    const candidates = testRuns.filter(item =>
-      item.independent === true
-      && Number(item.at) > previousAt
-      && Number(item.at) <= Number(checkpoint.at)
-    );
-    if (candidates.length !== 1) {
-      invalid.push({
-        group,
-        expected: 1,
-        actual: candidates.length,
-        reason: '每组必须先独立运行且只记录一条完整 npm test'
-      });
-      previousAt = Number(checkpoint.at);
-      continue;
-    }
-    const test = candidates[0];
     const writes = featureEvents
       .filter(item => Number(item.at) > previousAt && Number(item.at) <= Number(checkpoint.at))
       .sort((left, right) => left.at - right.at);
@@ -1438,9 +1473,36 @@ function independentTestBinding(
       });
     }
     const lastWriteAt = writes.at(-1)?.at ?? null;
-    if (lastWriteAt !== null && Number(test.startedAt ?? test.at) <= lastWriteAt) {
-      invalid.push({ group, reason: '完整 npm test 没有在本组最后一次模块写入之后启动' });
+    const checkpointStartedAt = Number(checkpoint.startedAt ?? checkpoint.at);
+    // 一组内允许模型先跑若干次验证测试，但最终绑定到检查点的必须是本组
+    // 最后一次模块写入之后启动、checkpoint 开始前真实结束的那一条。若同一
+    // 窗口内有多条，取最晚结束的一条；更早的验证测试不参与失败数比对。
+    const candidates = lastWriteAt === null
+      ? []
+      : testRuns
+        .filter(item => {
+          if (item.independent !== true) return false;
+          const startedAt = Number(item.startedAt ?? item.at);
+          const finishedAt = Number(item.finishedAt ?? item.at);
+          return Number.isFinite(startedAt)
+            && Number.isFinite(finishedAt)
+            && startedAt > lastWriteAt
+            && finishedAt > previousAt
+            && finishedAt <= checkpointStartedAt;
+        })
+        .sort((left, right) =>
+          Number(right.finishedAt ?? right.at) - Number(left.finishedAt ?? left.at)
+          || Number(right.startedAt ?? right.at) - Number(left.startedAt ?? left.at)
+        );
+    if (candidates.length === 0) {
+      invalid.push({
+        group,
+        reason: '本组最后一次模块写入之后、checkpoint 开始前缺少独立完成的全量 npm test'
+      });
+      previousAt = Number(checkpoint.at);
+      continue;
     }
+    const test = candidates[0];
     if (test.failed !== record.failed) {
       invalid.push({
         group,
@@ -1462,7 +1524,9 @@ function independentTestBinding(
       testId: test.id,
       checkpointId: checkpoint.id,
       failed: test.failed,
-      exitCode: test.exitCode
+      exitCode: test.exitCode,
+      finishedAt: test.finishedAt ?? null,
+      jobId: test.jobId ?? null
     });
     previousAt = Number(checkpoint.at);
   }

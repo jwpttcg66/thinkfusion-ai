@@ -853,16 +853,20 @@ export function structuredTestFailureCount(report: ExecutionReport): number | nu
   const steps = [...report.results];
   const isFullSuite = (command: unknown): boolean =>
     typeof command === 'string' && isFullTestCommand(command);
+  const isCheckpointSuite = (command: unknown): boolean =>
+    typeof command === 'string'
+    && /^node\s+scripts\/record-checkpoint\.mjs(?:\s|$)/i.test(command.trim());
   let sawFullSuite = false;
   // 全量测试优先于验收器的 checks.tests。真机一轮可以先跑 npm test，再跑
   // 两模块定向测试；前者给出 320→318 的项内进展，后者只是 fail 0。旧逻辑
   // 先读 checks.tests 的定向结果，会把同一个验收项切成不同测试条件并误停。
   for (let index = steps.length - 1; index >= 0; index -= 1) {
     const step = steps[index];
-    if (!isTestLikeStep(step)) continue;
     const command = typeof step.args?.command === 'string' ? step.args.command : '';
-    if (!isFullSuite(command)) continue;
-    sawFullSuite = true;
+    const checkpointSuite = isCheckpointSuite(command);
+    if (!isTestLikeStep(step) && !checkpointSuite) continue;
+    if (!isFullSuite(command) && !checkpointSuite) continue;
+    if (!checkpointSuite) sawFullSuite = true;
     const result = step.result && typeof step.result === 'object'
       ? step.result as { stdout?: unknown; stderr?: unknown }
       : null;
@@ -1059,6 +1063,7 @@ function isTestLikeStep(step: ExecutionReport['results'][number]): boolean {
 function failureCountInText(text: string): number | null {
   const patterns: RegExp[] = [
     /ℹ\s*fail\s+(\d+)\b/i,
+    /\bCHECKPOINT_FAILED\s*=\s*(\d+)\b/i,
     /\b(?:tests?|test files?|suites?)\s*:\s*(\d+)\s+failed\b/i,
     /\b(\d+)\s+(?:tests?|specs?)\s+failed\b/i,
     /\b(\d+)\s+failed\s*,?\s*(?:\d+\s+passed|\d+\s+skipped|$)/im,

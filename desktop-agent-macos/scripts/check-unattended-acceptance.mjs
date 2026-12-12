@@ -970,6 +970,92 @@ test('每组独立 npm test 必须真实存在、先于检查点且失败数一�
   assert.match(bound.testBinding.invalid.map(item => item.reason).join('；'), /失败数/);
 });
 
+test('同组允许多条验证测试，只绑定最后一次模块写入后的最终完整测试', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+
+  const withVerificationRuns = fixture.fullTestRuns.flatMap(run => [
+    {
+      ...run,
+      id: `${run.id}-verification`,
+      startedAt: Number(run.startedAt) - 900,
+      at: Number(run.at) - 4_300,
+      finishedAt: Number(run.at) - 4_300,
+      failed: Number(run.failed) + 4
+    },
+    {
+      ...run,
+      finishedAt: run.at
+    }
+  ]);
+  const result = evaluateUnattendedAcceptance(
+    cleanFacts(),
+    optionsFor(fixture, { fullTestRuns: withVerificationRuns })
+  );
+  assert.equal(result.checks['independent-full-test-per-group'], true);
+  assert.equal(result.testBinding.bindings.length, TEST_CHECKPOINTS);
+  assert.equal(result.testBinding.bindings[0].testId, 'full-test-1');
+  assert.equal(result.testBinding.bindings.at(-1).testId, `full-test-${String(TEST_CHECKPOINTS)}`);
+});
+
+test('后台完整测试按作业真实结束时间、退出码与日志取证', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-background-test-'));
+  const logPath = path.join(root, 'job-123456-abcdef.log');
+  const metaPath = logPath.replace(/\.log$/, '.json');
+  fs.writeFileSync(logPath, 'ℹ fail 316\nℹ tests 320\n', 'utf8');
+  fs.writeFileSync(metaPath, JSON.stringify({
+    id: 'job-123456-abcdef',
+    taskId: 'task-background',
+    command: 'npm test',
+    startedAt: 100,
+    finishedAt: 200,
+    status: 'exited',
+    exitCode: 1,
+    logPath
+  }), 'utf8');
+  const taskId = 'task-background';
+  const roundId = 'round-background';
+  const stepId = 'step-background';
+  const facts = summarizeUnattendedEvidence({
+    task: { taskId, createdAt: 1 },
+    events: [
+      {
+        type: 'step.started',
+        at: 100,
+        taskId,
+        roundId,
+        stepId,
+        tool: 'shell.run',
+        args: { command: 'npm test', background: true }
+      },
+      {
+        type: 'step.completed',
+        at: 110,
+        taskId,
+        roundId,
+        stepId,
+        tool: 'shell.run',
+        result: {
+          command: 'npm test',
+          job: { id: 'job-123456-abcdef', logPath }
+        }
+      }
+    ],
+    selectedSourceId: DEFAULT_SOURCE_ID,
+    workspace: root,
+    protectedFiles: {}
+  });
+  const [run] = facts.fullTestRuns;
+  assert.equal(run.independent, true);
+  assert.equal(run.at, 200);
+  assert.equal(run.startedAt, 100);
+  assert.equal(run.finishedAt, 200);
+  assert.equal(run.failed, 316);
+  assert.equal(run.exitCode, 1);
+  assert.equal(run.jobId, 'job-123456-abcdef');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('任何 CHECKPOINT_REFUSED、重复组或跳组尝试都失败关闭', t => {
   const fixture = withWorkspace();
   t.after(fixture.cleanup);
