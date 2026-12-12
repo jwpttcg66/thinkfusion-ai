@@ -57,14 +57,21 @@ function projectPath(value, workspace) {
   return relative.startsWith('..') ? '' : relative;
 }
 
-async function waitFor(call, taskId, predicate, timeoutMs = TIMEOUT_MS) {
+async function waitFor(
+  call,
+  taskId,
+  predicate,
+  timeoutMs = TIMEOUT_MS,
+  { includeEvents = false, intervalMs = 2_000 } = {}
+) {
   const deadline = Date.now() + timeoutMs;
   let last = null;
   while (Date.now() < deadline) {
     last = await call('getTask', taskId);
     if (!last) throw new Error(`任务 ${taskId} 不存在`);
-    if (await predicate(last, await call('getTaskEvents', taskId))) return last;
-    await sleep(1000);
+    const events = includeEvents ? await call('getTaskEvents', taskId) : [];
+    if (await predicate(last, events)) return last;
+    await sleep(intervalMs);
   }
   return last;
 }
@@ -246,7 +253,7 @@ async function runUnverifiableRecoveryScenario(app, probe) {
       && /sleep\s+30/.test(String(event.args?.command ?? ''))
     );
     return sawSlowStep || terminal(current.status);
-  }, 5 * 60 * 1000);
+  }, 5 * 60 * 1000, { includeEvents: true });
   if (!sawSlowStep) {
     probe.check('无法核对场景真实进入前台长命令', false, null);
     return { taskId: submitted.taskId, sawSlowStep };

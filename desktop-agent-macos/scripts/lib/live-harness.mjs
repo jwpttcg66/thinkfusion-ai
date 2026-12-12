@@ -125,6 +125,12 @@ export function createProbe({ name, outDir, meta = {} }) {
       const entry = { kind: 'task', id: taskId };
       try {
         await call('cancelTask', taskId);
+        const deadline = Date.now() + 30_000;
+        while (Date.now() < deadline) {
+          const task = await call('getTask', taskId).catch(() => null);
+          if (!task || ['cancelled', 'completed', 'failed'].includes(task.status)) break;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
         await call('deleteTask', taskId);
         entry.removed = !(await call('getTask', taskId));
       } catch (error) {

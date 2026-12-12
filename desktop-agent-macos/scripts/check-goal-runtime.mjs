@@ -708,6 +708,16 @@ test('中文标点后的文件名和用户点名的多产物都能被识别', as
     ['out.txt', 'summary.json'],
     '只读输入不能算成用户点名的交付产物'
   );
+  assert.deepEqual(
+    pathsInRequirement('逐个模块写入 src/fxxx.js，最后写入 docs/progress.md'),
+    ['docs/progress.md'],
+    '示例文件名不能被当成真实交付物'
+  );
+  assert.deepEqual(
+    outputPathsInRequirement('逐个模块写入 src/fxxx.js，最后写入 docs/progress.md'),
+    ['docs/progress.md'],
+    '示例文件名也不能把真实产物门槛带偏'
+  );
   assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'out.txt'), true);
   assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'note.txt'), false);
 });

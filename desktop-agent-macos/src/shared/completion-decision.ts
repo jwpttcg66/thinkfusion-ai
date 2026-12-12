@@ -74,11 +74,22 @@ const WRITE_INTENT = /(?:创建|新建|生成|写入|写到|写为|保存|输出
 const READ_INTENT = /(?:回读|读取|读一遍|读取自|检查|查看|核对|确认|exists?|read|verify|check)/i;
 const NEGATED_WRITE = /(?:不要|别|禁止|不得|无需|不需要|不能|不可|do\s+not|don't|without)\s*$/i;
 
+/**
+ * 示例路径不是实际交付物。
+ *
+ * `src/fxxx.js`、`out/<name>.json` 这类写法是在说明一批文件的命名规则；
+ * 把占位符当成字面文件名会让任务永远缺一个不存在的 `fxxx.js`，即使真实
+ * 模块和验收都已交付。`*` / `?` 通配符同理，需要由调用方按模式处理。
+ */
+function isPlaceholderPath(value: string): boolean {
+  return /[*?]|x{3,}|<[^>]+>|\{[^}]+\}/i.test(value);
+}
+
 export function pathsInRequirement(text: string): string[] {
   const paths = new Set<string>();
   for (const match of text.matchAll(PATH_PATTERN)) {
     const normalized = match[1].replace(/^\.\//, '').trim();
-    if (normalized) paths.add(normalized);
+    if (normalized && !isPlaceholderPath(normalized)) paths.add(normalized);
   }
   return [...paths];
 }
@@ -105,7 +116,7 @@ export function outputPathsInRequirement(text: string): string[] {
   const paths = new Set<string>();
   for (const match of text.matchAll(PATH_PATTERN)) {
     const path = match[1].replace(/^\.\//, '').trim();
-    if (!path) continue;
+    if (!path || isPlaceholderPath(path)) continue;
     const before = clauseBefore(text, match.index ?? 0);
     if (NEGATED_WRITE.test(before)) continue;
     const writeAt = [...before.matchAll(new RegExp(WRITE_INTENT.source, 'gi'))].at(-1)?.index ?? -1;
