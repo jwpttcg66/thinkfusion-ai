@@ -778,6 +778,64 @@ test('结构化测试失败数：只认明确数字，解析不到就是 null', 
   })), 'checks.tests:npm test');
 });
 
+test('项内进展：checks.tests 是定向测试时，仍优先采用同轮全量 npm test', () => {
+  const report = testReport({
+    roundId: 'mixed-tests',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/f014.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: 'passed',
+          exitCode: 0,
+          command: 'node --test test/f013.test.js test/f014.test.js'
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f014.js']
+      }
+    },
+    results: [
+      {
+        stepId: 'full-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test 2>&1 | rtk grep -E "^(ℹ|#) ?(tests|pass|fail)"' },
+        result: { exitCode: 0, stdout: 'ℹ tests 1280\nℹ pass 974\nℹ fail 306' }
+      },
+      {
+        stepId: 'targeted-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'node --test test/f013.test.js test/f014.test.js' },
+        result: { exitCode: 0, stdout: 'ℹ tests 8\nℹ pass 8\nℹ fail 0' }
+      }
+    ]
+  });
+  assert.equal(structuredTestFailureCount(report), 306);
+  assert.match(
+    structuredTestFailureCondition(report) ?? '',
+    /npm test$/,
+    '标准条件必须保持全量测试，不能切到定向小套件'
+  );
+
+  const unreadableFull = testReport({
+    results: report.results.map(step => step.stepId === 'full-test'
+      ? { ...step, result: { exitCode: 0, stdout: '' } }
+      : step),
+    verification: report.verification
+  });
+  assert.equal(
+    structuredTestFailureCount(unreadableFull),
+    null,
+    '全量测试存在但读不到数字时，不能退回定向测试的 fail 0'
+  );
+});
+
 test('逐验收项进展：只数真实核验产物和本轮失败证据', () => {
   const report = testReport({
     roundId: 'r2',

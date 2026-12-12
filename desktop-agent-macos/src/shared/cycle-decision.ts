@@ -850,11 +850,52 @@ function samePath(left: string, right: string): boolean {
  */
 export function structuredTestFailureCount(report: ExecutionReport): number | null {
   const checks = report.verification?.checks;
+  const steps = [...report.results];
+  const isFullSuite = (command: unknown): boolean =>
+    typeof command === 'string' && isFullTestCommand(command);
+  let sawFullSuite = false;
+  // 全量测试优先于验收器的 checks.tests。真机一轮可以先跑 npm test，再跑
+  // 两模块定向测试；前者给出 320→318 的项内进展，后者只是 fail 0。旧逻辑
+  // 先读 checks.tests 的定向结果，会把同一个验收项切成不同测试条件并误停。
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    if (!isTestLikeStep(step)) continue;
+    const command = typeof step.args?.command === 'string' ? step.args.command : '';
+    if (!isFullSuite(command)) continue;
+    sawFullSuite = true;
+    const result = step.result && typeof step.result === 'object'
+      ? step.result as { stdout?: unknown; stderr?: unknown }
+      : null;
+    const output = [result?.stdout, result?.stderr]
+      .filter((value): value is string => typeof value === 'string')
+      .join('\n');
+    const count = failureCountInText(output);
+    if (count !== null) return count;
+    const logPaths = redirectedLogPaths(command);
+    if (logPaths.length === 0) continue;
+    for (const later of steps.slice(index + 1)) {
+      const laterCommand = typeof later.args?.command === 'string'
+        ? later.args.command
+        : '';
+      if (!logPaths.some(logPath => laterCommand.includes(logPath))) continue;
+      const laterResult = later.result && typeof later.result === 'object'
+        ? later.result as { stdout?: unknown; stderr?: unknown }
+        : null;
+      const laterOutput = [laterResult?.stdout, laterResult?.stderr]
+        .filter((value): value is string => typeof value === 'string')
+        .join('\n');
+      const laterCount = failureCountInText(laterOutput);
+      if (laterCount !== null) return laterCount;
+    }
+  }
+  // 本轮存在全量测试但取不到可识别数字时，不能退回 checks.tests 的定向
+  // 小套件数字。否则同一条标准会在“全量 318”和“定向 0”之间切换条件。
+  if (sawFullSuite) return null;
+
   const direct = checks?.tests?.output || checks?.tests?.detail;
   const fromCheck = direct ? failureCountInText(direct) : null;
   if (fromCheck !== null) return fromCheck;
 
-  const steps = [...report.results];
   const checkCommand = checks?.tests?.command?.trim();
   if (checkCommand) {
     const wanted = normalizeTestCommand(checkCommand);
@@ -925,6 +966,17 @@ function redirectedLogPaths(command: string): string[] {
  */
 export function structuredTestFailureCondition(report: ExecutionReport): string | null {
   const checksCommand = report.verification?.checks?.tests?.command?.trim();
+  if (checksCommand && isFullTestCommand(checksCommand)) {
+    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+  }
+  for (const step of [...report.results].reverse()) {
+    if (!isTestLikeStep(step)) continue;
+    const args = step.args ?? {};
+    const command = typeof args.command === 'string' ? args.command.trim() : '';
+    if (!isFullTestCommand(command)) continue;
+    const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
+    return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
+  }
   if (checksCommand) return `checks.tests:${normalizeTestCommand(checksCommand)}`;
   for (const step of [...report.results].reverse()) {
     if (!isTestLikeStep(step)) continue;
@@ -935,6 +987,10 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
     return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
   }
   return null;
+}
+
+function isFullTestCommand(command: string): boolean {
+  return /^npm\s+(?:run\s+)?test$/i.test(normalizeTestCommand(command));
 }
 
 function normalizeTestCommand(command: string): string {
