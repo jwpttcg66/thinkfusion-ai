@@ -18,6 +18,10 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 修掉自调用误判：原来任何包含 `mcp-stdio` 的配置都会被当成 ThinkFusion 自己拒绝，
   导致 OpenIDEA 官方 stdio 配置无法接入；现在只拦 ThinkFusion 自己的 socket/入口。
 - `test:mcp-client` 增加 OpenIDEA 配置允许保存与设置页预置的回归；typecheck 通过。
+  `npm run verify` 709/709，0 失败。
+- 真机（默认数据目录，`dev:local`）：经主进程保存
+  `openidea --mcp-stdio` 配置、列表读回命令与参数、再清理，4/4 通过。
+  未连接真实 OpenIDEA：其 IDE MCP Server 默认关闭，未擅自修改对方设置。
 
 2026-12-12 纯回答任务不再被强制要求 shell/code：
 - 新增 `ANSWER_RESULT` 证据类型，表示“本轮最终回答已生成”；它不能替代测试、
