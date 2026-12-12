@@ -22,6 +22,7 @@ import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 import { AgentStore } from '../out-test/main/store.js';
 import { TaskManager } from '../out-test/main/task-manager.js';
 import { AgentOrchestrator } from '../out-test/main/orchestrator.js';
+import { ProviderError } from '../out-test/main/providers/types.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -78,6 +79,27 @@ test('网页源没打开停在「受阻」：要的是拨开关，不是重新�
   assert.match(main, /throw new Error\(`\$\{source\.label\} 还没启用，先在设置里打开`\)/);
   const driver = read('src/main/adapters/browser/page-driver.ts');
   assert.match(driver, /if \(closed\) throw new Error\(closed\);/);
+});
+
+test('来源限流/不可用停在可恢复侧，不把任务判死', () => {
+  const unavailable = [
+    new ProviderError('busy', '上游拒绝，原因没写状态码', 'cloud:test'),
+    new ProviderError('busy', '云端限流（429）：rate limit', 'cloud:test'),
+    new ProviderError('unavailable', '来源暂时不可用', 'cloud:test'),
+    new ProviderError('unavailable', '云端服务错误 503：busy', 'cloud:test'),
+    new Error('HTTP 503 Service Unavailable'),
+    new Error('rate limit exceeded')
+  ];
+  for (const error of unavailable) {
+    const verdict = classifyFault(error);
+    assert.equal(verdict.kind, 'source_unavailable', error.message);
+    assert.equal(verdict.status, 'blocked', error.message);
+    assert.match(verdict.howBack, /继续任务/);
+  }
+
+  const network = classifyFault(new ProviderError('unavailable', '连不上 https://api.example.test', 'cloud:test'));
+  assert.equal(network.kind, 'channel_timeout');
+  assert.equal(network.status, 'interrupted');
 });
 
 test('计划不能用停在「受阻」，不是判死', () => {

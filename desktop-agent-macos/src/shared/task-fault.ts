@@ -15,6 +15,7 @@ import type { AgentTask, PlanStep } from './contracts';
 
 export type FaultKind =
   | 'source_disabled'
+  | 'source_unavailable'
   | 'channel_stall'
   | 'channel_timeout'
   | 'channel_context_full'
@@ -59,6 +60,33 @@ const CONTEXT_FULL = /上下文已满/;
  * 这一类才认得出来。
  */
 const SOURCE_CLOSED = /还没启用，先在设置里打开|网页源已关闭/;
+/**
+ * 来源限流、额度耗尽或服务端暂时不可用：这一轮没跑完，但任务本身没错。
+ *
+ * 结构化 `ProviderError.code` 是首选依据（429 → `busy`，5xx → `unavailable`）；
+ * 文本只用于没有 code 的包装错误。数字状态码要求独立成词，避免把正文里的
+ * 普通数字当成 HTTP 状态。
+ */
+const SOURCE_UNAVAILABLE =
+  /云端限流|云端服务(?:暂时)?不可用|服务错误\s*5\d\d|rate.?limit|too many requests|请求过多|usage limit|quota exceeded|来源(?:暂时)?不可用|来源(?:额度)?耗尽|模型(?:暂时)?不可用|服务(?:暂时)?不可用|额度(?:已)?(?:用尽|耗尽)|配额(?:已)?(?:用尽|耗尽)|service unavailable|temporarily unavailable|\b(?:429|503)\b/i;
+
+function isSourceUnavailable(error: unknown, message: string): boolean {
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  if (
+    code === 'busy' ||
+    code === 'source_unavailable' ||
+    code === 'rate-limit' ||
+    code === 429 ||
+    code === '429' ||
+    code === 503 ||
+    code === '503'
+  ) {
+    return true;
+  }
+  // 网络断开也使用 unavailable，但它是通道没接上，仍归 channel_timeout。
+  if (code === 'unavailable' && !TIMEOUT.test(message) && !NETWORK.test(message)) return true;
+  return SOURCE_UNAVAILABLE.test(message);
+}
 
 /**
  * 计划本身不能用（协议块缺失、校验过不去、同一份回答里两个冲突块）。
@@ -144,6 +172,14 @@ export function classifyFault(error: unknown): FaultVerdict {
       status: 'interrupted',
       headline: '模型通道没接上（连不上或等不到响应）',
       howBack: '不是任务做错了：确认网络/模型可用后点「继续任务」，会按上一轮检查点重开一轮。'
+    };
+  }
+  if (isSourceUnavailable(error, message)) {
+    return {
+      kind: 'source_unavailable',
+      status: 'blocked',
+      headline: '这一轮要用的来源限流或不可用，没跑完',
+      howBack: '不是任务做错了：等来源恢复额度/服务，或换成本轮允许的可用来源后点「继续任务」；已有轮次与检查点都还在。'
     };
   }
   return {
