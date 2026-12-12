@@ -53,6 +53,10 @@ const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
 const statePath = valueOf('state') ?? process.env.TWO_HOUR_STATE ?? path.join(evidenceDir, 'state.json');
 const expectedSourceId = valueOf('source') ?? process.env.TWO_HOUR_SOURCE ?? DEFAULT_SOURCE_ID;
 const pollMs = Number(process.env.TWO_HOUR_POLL_MS ?? 30_000);
+const watchHours = Number(process.env.TWO_HOUR_WATCH_HOURS ?? 12);
+if (!(watchHours > 0 && watchHours <= 24)) {
+  throw new Error('两小时监测窗口必须大于 0 且不超过 24 小时');
+}
 // 每个回合只推进两个真实模块，四模块一个检查点。320 个模块对应 160 个
 // 自动续轮和 80 个真实检查点，确保两小时窗口不会靠 sleep 或空跑填充；
 // 回归夹具仍保持 120，避免单元测试本身变成小时级。
@@ -318,9 +322,9 @@ if (phase === 'status') {
 if (phase === 'watch') {
   const state = loadState();
   const app = await openApp({ evalTimeoutMs: 180_000 });
-  // 真实任务可能为了跨过两小时而略长于门槛；监测只读等待，不把 2h45m
-  // 当作产品执行上限。若仍未终态，由观看者显式停止并保留现场。
-  const deadline = (state.submittedAt ?? Date.now()) + 5 * 60 * 60 * 1000;
+  // 真实任务可能远长于两小时门槛，监测必须持续覆盖到终态，最后 10 分钟
+  // 的连续性也要成立。默认最多等 12 小时，可由环境变量显式调整。
+  const deadline = (state.submittedAt ?? Date.now()) + watchHours * 60 * 60 * 1000;
   try {
     while (Date.now() < deadline) {
       const next = await collectWithApp(app, state);
