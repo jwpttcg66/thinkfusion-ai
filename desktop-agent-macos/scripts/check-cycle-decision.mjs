@@ -618,6 +618,41 @@ test('项内进展：同一条测试命令只换日志重定向，失败数下�
     structuredTestFailureCondition(secondReport),
     '日志文件路径不能把同一条 npm test 变成另一种测试条件'
   );
+  const pipedReport = testReport({
+    roundId: 'r3',
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: 'failed',
+          command: 'npm test 2>&1 | rtk grep -E "tests|pass|fail"',
+          exitCode: 0
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    },
+    results: [
+      {
+        stepId: 'piped-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test 2>&1 | rtk grep -E "tests|pass|fail"' },
+        result: { exitCode: 0, stdout: 'ℹ tests 344\nℹ pass 32\nℹ fail 316' }
+      }
+    ]
+  });
+  assert.equal(
+    structuredTestFailureCondition(pipedReport),
+    structuredTestFailureCondition(secondReport),
+    '只读输出过滤管道不改变全量测试条件'
+  );
+  assert.equal(structuredTestFailureCount(pipedReport), 316);
   const firstProgress = detectNoProgress({
     previous: null,
     fingerprint: 'F',
