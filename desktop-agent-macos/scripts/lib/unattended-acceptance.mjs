@@ -902,16 +902,14 @@ export function summarizeUnattendedEvidence(input) {
     to: at,
     ms: at - engineeringTimes[index]
   }));
-  const failedSeries = scopedEvents
-    .map(event => ({
-      at: eventAt(event),
-      failed: stepFailureCount(
-        event,
-        startedArgs,
-        Number(input.state?.features ?? 0) * 4
-      )
-    }))
-    .filter(item => item.failed !== null);
+  // 后台 npm test 的失败数不在 step.completed 的 stdout 里，而在作业日志里。
+  // fullTestRuns 已经读取并核对过作业元数据与完整日志；失败趋势必须复用
+  // 同一份账本，不能另走一条只看事件文本的路径，否则真机全程后台跑测试时
+  // 会得到空趋势，最终把已经逐步收敛的真实进展误判为未改善。
+  const failedSeries = fullTestRuns
+    .filter(item => typeof item.failed === 'number')
+    .map(item => ({ at: item.at, failed: item.failed }))
+    .sort((left, right) => left.at - right.at);
   const latestFailedCount = failedSeries.at(-1)?.failed ?? null;
   const rounds = new Set(scopedEvents.filter(event => event.type === 'round.started').map(event => event.roundId)).size;
   const reportEvents = scopedEvents.filter(event => event.type === 'report.ready');
@@ -1097,11 +1095,13 @@ export function mergeUnattendedFacts(previous = {}, next = {}) {
     .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index);
   merged.approvalWaits = [...(previous.approvalWaits ?? []), ...(next.approvalWaits ?? [])]
     .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index);
-  const series = [...(previous.failedSeries ?? []), ...(next.failedSeries ?? [])]
-    .sort((left, right) => left.at - right.at);
-  merged.failedSeries = series.filter((item, index, list) =>
-    index === list.length - 1 || item.at !== list[index + 1].at || item.failed !== list[index + 1].failed
-  );
+  merged.failedSeries = merged.fullTestRuns
+    .filter(item => typeof item.failed === 'number')
+    .map(item => ({ at: item.at, failed: item.failed }))
+    .sort((left, right) => left.at - right.at)
+    .filter((item, index, list) =>
+      index === list.length - 1 || item.at !== list[index + 1].at || item.failed !== list[index + 1].failed
+    );
   merged.latestFailedCount = merged.failedSeries.at(-1)?.failed ?? null;
   merged.workspaceHashes = next.workspaceHashes ?? previous.workspaceHashes ?? [];
   merged.monitorSamples = [...(previous.monitorSamples ?? []), ...(next.monitorSamples ?? [])].slice(-4000);

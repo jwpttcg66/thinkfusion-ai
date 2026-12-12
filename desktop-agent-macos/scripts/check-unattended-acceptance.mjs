@@ -1053,6 +1053,8 @@ test('后台完整测试按作业真实结束时间、退出码与日志取证',
   assert.equal(run.failed, 316);
   assert.equal(run.exitCode, 1);
   assert.equal(run.jobId, 'job-123456-abcdef');
+  assert.deepEqual(facts.failedSeries.map(item => item.failed), [316]);
+  assert.equal(facts.latestFailedCount, 316);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

@@ -850,6 +850,164 @@ test('结构化测试失败数：只认明确数字，解析不到就是 null', 
   })), 'checks.tests:npm test');
 });
 
+test('项内进展：后台 npm test 从作业日志读取失败数，重复检查点失败不冲掉测试进展', () => {
+  const backgroundReport = (roundId, failed) => testReport({
+    roundId,
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 2,
+      changedPaths: ['src/f001.js', 'src/f002.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: 'passed',
+          exitCode: 0,
+          command: 'node --test test/f001.test.js test/f002.test.js'
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f001.js', 'src/f002.js']
+      }
+    },
+    results: [
+      {
+        stepId: `full-${roundId}`,
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test', background: true },
+        result: {
+          exitCode: null,
+          stdout: '',
+          job: { id: `job-${roundId}`, status: 'running', logPath: `/tmp/job-${roundId}.log` }
+        }
+      },
+      {
+        stepId: `grep-${roundId}`,
+        tool: 'shell.run',
+        status: 'completed',
+        args: {
+          command: `rtk grep -E "^(ℹ|#) (tests|pass|fail)" "/tmp/job-${roundId}.log"`
+        },
+        result: {
+          exitCode: 0,
+          stdout: `ℹ tests 326\nℹ pass 8\nℹ fail ${String(failed)}\n`
+        }
+      },
+      {
+        stepId: `checkpoint-duplicate-${roundId}`,
+        tool: 'shell.run',
+        status: 'failed',
+        args: { command: 'node scripts/record-checkpoint.mjs 01' },
+        result: {
+          exitCode: 1,
+          stdout: 'CHECKPOINT_REFUSED=already-exists\nCHECKPOINT_GROUP=1\n'
+        }
+      }
+    ]
+  });
+
+  assert.equal(
+    structuredTestFailureCount(backgroundReport('r1', 318)),
+    318,
+    '后台测试本身没有 stdout，必须从同一作业的后续日志读取失败数'
+  );
+  assert.equal(
+    structuredTestFailureCount(testReport({
+      verification: {
+        verified: false,
+        reasons: [],
+        changedFiles: 0,
+        checks: {
+          compile: { status: 'skipped' },
+          run: { status: 'skipped' },
+          tests: { status: 'failed', command: 'npm test', exitCode: 1 },
+          diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+          changedFiles: []
+        }
+      },
+      results: [
+        {
+          stepId: 'background-test',
+          tool: 'shell.run',
+          status: 'completed',
+          args: { command: 'npm test', background: true },
+          result: {
+            exitCode: null,
+            stdout: '',
+            job: { id: 'job-background', status: 'running', logPath: '/tmp/job-background.log' }
+          }
+        },
+        {
+          stepId: 'job-output',
+          tool: 'job.output',
+          status: 'completed',
+          args: { id: 'job-background' },
+          result: {
+            id: 'job-background',
+            status: 'exited',
+            exitCode: 1,
+            output: 'ℹ tests 326\nℹ pass 8\nℹ fail 316\n'
+          }
+        }
+      ]
+    })),
+    316,
+    'job.output 读取到的完整日志同样必须被识别'
+  );
+
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '完成实现并让 npm test 全部通过',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c1',
+      goalId: 'g',
+      goalVersion: 1,
+      description: 'npm test 全部通过',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '测试',
+      acceptanceThreshold: '通过',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  let progress = null;
+  for (const [index, failed] of [318, 316, 314, 312, 310].entries()) {
+    const report = backgroundReport(`series-${String(index)}`, failed);
+    const criteria = criterionProgressFromEvidence({
+      contract,
+      links: [],
+      reports: [report],
+      currentReport: report
+    });
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `series-${String(index)}`,
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria
+    });
+    if (index > 0) {
+      assert.equal(progress.progressAdvanced, true, `第 ${String(index + 1)} 轮必须识别测试失败数下降`);
+      assert.equal(progress.criterionDeltas[0].failedTestsDelta, -2);
+    }
+  }
+  assert.equal(progress.bestCriteria[0].failedTests, 310);
+  assert.equal(progress.improvedCriteria.includes('c1'), true);
+});
+
 test('项内进展：checks.tests 是定向测试时，仍优先采用同轮全量 npm test', () => {
   const report = testReport({
     roundId: 'mixed-tests',
