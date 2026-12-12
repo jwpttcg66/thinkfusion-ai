@@ -4995,6 +4995,22 @@ function isMissingTerminal(error: unknown): boolean {
     return process.platform;
   });
 
+  ipcMain.handle('app:runtime-info', event => {
+    trustedUiSender(event);
+    return {
+      appVersion: app.getVersion(),
+      packaged: app.isPackaged,
+      userData: app.getPath('userData'),
+      appData: app.getPath('appData'),
+      resourcesPath: process.resourcesPath,
+      electron: process.versions.electron ?? '',
+      chrome: process.versions.chrome ?? '',
+      node: process.versions.node ?? '',
+      platform: process.platform,
+      arch: process.arch
+    };
+  });
+
   // --- conversations -------------------------------------------------------
   //
   // The primary path. Note what is absent: no workspace, no permission, no

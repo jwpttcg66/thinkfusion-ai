@@ -77,6 +77,42 @@ async function cleanupJobs(g) {
   rmSync(jobsDirForTask(g.taskId), { recursive: true, force: true });
 }
 
+async function waitForText(file, pattern, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(file) && pattern.test(readFileSync(file, 'utf8'))) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error(`等待文件内容超时：${file} / ${pattern}`);
+}
+
+function startJobInFreshRuntime(g, command) {
+  const shellModuleUrl = new URL('../out/agent/tools/shell.js', import.meta.url).href;
+  const worker = spawnSync(process.execPath, [
+    '--input-type=module',
+    '--eval',
+    [
+      'const spec = JSON.parse(process.argv[1]);',
+      'const { runShell } = await import(spec.shellModuleUrl);',
+      'const result = await runShell(spec.grant, { command: spec.command, cwd: spec.cwd, background: true });',
+      'process.stdout.write(JSON.stringify(result));'
+    ].join('\n'),
+    JSON.stringify({ grant: g, command, cwd: root, shellModuleUrl })
+  ], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 15_000,
+    maxBuffer: 1024 * 1024
+  });
+  if (worker.error) throw worker.error;
+  if (worker.status !== 0) {
+    throw new Error(`独立 Runtime 启动后台作业失败（${worker.status}）：${worker.stderr || worker.stdout}`);
+  }
+  const result = JSON.parse(worker.stdout);
+  if (!result.job?.id) throw new Error(`独立 Runtime 没有返回作业 id：${worker.stdout}`);
+  return result.job;
+}
+
 // ---------------------------------------------------------------------------
 // 1. 计划能表达这四类动作
 // ---------------------------------------------------------------------------
@@ -791,6 +827,66 @@ test('Runtime 死亡后的无退出码记录：恢复为 lost，不假装 runnin
     assert.equal(output.finishedAt, null);
   } finally {
     await cleanupJobs(g);
+  }
+});
+
+test('真实 Runtime 退出后，后台作业仍可被新 Runtime 查询与取消', async () => {
+  const g = grant('danger-full-access', ['shell.run'], {
+    taskId: `task-job-real-restart-${randomBytes(4).toString('hex')}`
+  });
+  const marker = join(root, `restart-running-${randomBytes(4).toString('hex')}.log`);
+  try {
+    const job = startJobInFreshRuntime(
+      g,
+      `printf 'started\\n' >> ${JSON.stringify(marker)}; sleep 0.4; printf 'continued\\n' >> ${JSON.stringify(marker)}; sleep 30; printf 'finished\\n' >> ${JSON.stringify(marker)}`
+    );
+    await waitForText(marker, /continued/);
+
+    const listed = await listJobs(g);
+    assert.equal(listed.find(item => item.id === job.id)?.status, 'running', '重启后应找回原作业');
+    const output = await jobOutput(g, { id: job.id });
+    assert.equal(output.running, true);
+    assert.equal(output.status, 'running');
+    assert.equal(output.pid, job.pid);
+    assert.equal(output.pgid, job.pgid);
+
+    const stopped = await killJob(g, { id: job.id, signal: 'KILL' });
+    assert.equal(stopped.confirmedStopped, true);
+    assert.equal(stopped.status, 'killed');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const text = readFileSync(marker, 'utf8');
+    assert.match(text, /started/);
+    assert.match(text, /continued/, '原 Runtime 退出后作业应继续真实执行');
+    assert.doesNotMatch(text, /finished/, '新 Runtime 取消后原作业不能继续写盘');
+  } finally {
+    await cleanupJobs(g);
+    rmSync(marker, { force: true });
+  }
+});
+
+test('真实 Runtime 缺席时作业自然结束：新 Runtime 只报 lost，不伪造退出码', async () => {
+  const g = grant('danger-full-access', ['shell.run'], {
+    taskId: `task-job-real-lost-${randomBytes(4).toString('hex')}`
+  });
+  const marker = join(root, `restart-finished-${randomBytes(4).toString('hex')}.log`);
+  try {
+    const job = startJobInFreshRuntime(
+      g,
+      `sleep 0.3; printf 'finished\\n' > ${JSON.stringify(marker)}; printf 'finished\\n'`
+    );
+    await waitForText(marker, /finished/);
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    const output = await jobOutput(g, { id: job.id });
+    assert.equal(output.running, false);
+    assert.equal(output.status, 'lost');
+    assert.equal(output.exitCode, null);
+    assert.equal(output.exitSignal, null);
+    assert.equal(output.finishedAt, null);
+    assert.match(output.output, /finished/);
+  } finally {
+    await cleanupJobs(g);
+    rmSync(marker, { force: true });
   }
 });
 

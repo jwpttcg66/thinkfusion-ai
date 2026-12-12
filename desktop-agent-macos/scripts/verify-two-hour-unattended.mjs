@@ -99,6 +99,64 @@ function saveState(state) {
   return state;
 }
 
+async function captureAppInfo(app) {
+  const runtime = await app.call('getRuntimeInfo');
+  return {
+    capturedAt: Date.now(),
+    head: app.version.head,
+    commitTimeMs: app.version.commitTimeMs,
+    builtMtimeMs: app.version.builtMtimeMs,
+    staleBuild: app.version.stale,
+    endpoint: app.endpoint,
+    targetUrl: app.target?.url ?? null,
+    runtime
+  };
+}
+
+function assertSameApp(state, appInfo) {
+  const recorded = state.appInfo;
+  if (!recorded) throw new Error('状态缺少应用运行信息；不能把未记录的实例当成同一验收现场');
+  if (recorded.head !== appInfo.head) {
+    throw new Error(`运行实例 HEAD 已变化：${recorded.head} -> ${appInfo.head}`);
+  }
+  if (recorded.builtMtimeMs !== appInfo.builtMtimeMs) {
+    throw new Error('运行实例构建产物已变化；两小时现场必须保持同一构建');
+  }
+}
+
+function writeEvidenceManifest(dir) {
+  const files = [];
+  const walk = (current, prefix = '') => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === 'evidence-manifest.json' || entry.name === 'SHA256SUMS') continue;
+      const full = path.join(current, entry.name);
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(full, relative);
+      else if (entry.isFile()) {
+        files.push({
+          path: relative,
+          bytes: fs.statSync(full).size,
+          sha256: hashFile(full)
+        });
+      }
+    }
+  };
+  walk(dir);
+  files.sort((left, right) => left.path.localeCompare(right.path));
+  const manifest = {
+    generatedAt: Date.now(),
+    directory: dir,
+    files
+  };
+  writeJson(path.join(dir, 'evidence-manifest.json'), manifest);
+  fs.writeFileSync(
+    path.join(dir, 'SHA256SUMS'),
+    files.map(item => `${item.sha256}  ${item.path}`).join('\n') + '\n',
+    'utf8'
+  );
+  return manifest;
+}
+
 function assertSafePrepareRoot(root, force) {
   if (!path.isAbsolute(root)) throw new Error('两小时验收根必须是绝对路径');
   const resolved = path.resolve(root);
@@ -158,6 +216,7 @@ async function collectWithApp(app, state) {
     events: eventLedger,
     executions: executions ?? [],
     workspace: state.workspace,
+    protectedFiles: state.protectedFiles,
     selectedSourceId: task.executionPolicy?.selectedSourceId ?? state.selectedSourceId,
     state,
     now,
@@ -261,6 +320,7 @@ if (phase === 'start') {
   }
   const app = await openApp({ evalTimeoutMs: 180_000 });
   try {
+    const appInfo = await captureAppInfo(app);
     const defaults = await apiCall(app.call, 'getExecutionDefaults');
     const preflight = {
       defaults,
@@ -279,6 +339,8 @@ if (phase === 'start') {
       }
     };
     writeJson(path.join(evidenceDir, 'preflight.json'), preflight);
+    writeJson(path.join(evidenceDir, 'app-info.json'), appInfo);
+    writeJson(path.join(evidenceDir, 'runtime-info.json'), appInfo.runtime);
     if (!Object.values(preflight.checks).every(Boolean)) {
       throw new Error(`执行设置不满足固定单模型来源：${JSON.stringify(preflight.checks)}`);
     }
@@ -313,6 +375,7 @@ if (phase === 'start') {
       );
     }
     state.taskId = task.taskId;
+    state.appInfo = appInfo;
     state.selectedSourceId = task.executionPolicy.selectedSourceId;
     state.submittedAt = Date.now();
     state.actions.push({ type: 'submit', at: state.submittedAt, taskId: task.taskId });
@@ -335,6 +398,7 @@ if (phase === 'status') {
   const state = loadState();
   const app = await openApp({ evalTimeoutMs: 180_000 });
   try {
+    assertSameApp(state, await captureAppInfo(app));
     await collectWithApp(app, state);
   } finally {
     app.close();
@@ -348,14 +412,29 @@ if (phase === 'watch') {
   // 真实任务可能远长于两小时门槛，监测必须持续覆盖到终态，最后 10 分钟
   // 的连续性也要成立。默认最多等 12 小时，可由环境变量显式调整。
   const deadline = (state.submittedAt ?? Date.now()) + watchHours * 60 * 60 * 1000;
+  let terminalSeen = false;
   try {
+    assertSameApp(state, await captureAppInfo(app));
     while (Date.now() < deadline) {
       const next = await collectWithApp(app, state);
-      if (state.terminalAt || ['completed', 'failed', 'cancelled'].includes(next.last.status)) break;
+      if (state.terminalAt || ['completed', 'failed', 'cancelled'].includes(next.last.status)) {
+        terminalSeen = true;
+        break;
+      }
       await sleep(Math.max(5_000, pollMs));
+    }
+    if (!terminalSeen) {
+      state.watchTimedOutAt = Date.now();
+      state.watchDeadline = deadline;
+      state.lastObservedStatus = state.last?.status ?? null;
+      saveState(state);
     }
   } finally {
     app.close();
+  }
+  if (!terminalSeen) {
+    console.error(`两小时监测在 ${new Date(deadline).toISOString()} 到期，任务仍未进入终态`);
+    process.exit(3);
   }
   process.exit(0);
 }
@@ -377,6 +456,11 @@ if (phase === 'finalize') {
   }
   const app = await openApp({ evalTimeoutMs: 180_000 });
   try {
+    const appInfo = await captureAppInfo(app);
+    assertSameApp(state, appInfo);
+    state.finalAppInfo = appInfo;
+    writeJson(path.join(evidenceDir, 'final-app-info.json'), appInfo);
+    writeJson(path.join(evidenceDir, 'final-runtime-info.json'), appInfo.runtime);
     await collectWithApp(app, state);
   } finally {
     app.close();
@@ -393,9 +477,11 @@ if (phase === 'finalize') {
     ...state.protectedFiles,
     ...(initialManifestHash ? { 'manifest.json': initialManifestHash } : {})
   };
+  const hashesBeforeFinalValidation = hashTree(state.workspace);
   const finalTest = runCommand('npm', ['test'], state.workspace, 30 * 60 * 1000);
   const delivery = runCommand('npm', ['run', 'verify:delivery'], state.workspace, 30 * 60 * 1000);
   const finalHashes = hashTree(state.workspace);
+  state.hashesBeforeFinalValidation = hashesBeforeFinalValidation;
   state.finalTest = finalTest;
   state.delivery = delivery;
   state.finalHashes = finalHashes;
@@ -411,6 +497,11 @@ if (phase === 'finalize') {
     requiredFeatureWrites: state.features,
     requiredCheckpoints: state.features / 4,
     modulesPerRound: state.modulesPerRound,
+    workspaceHashes: finalHashes,
+    workspaceHashesStable:
+      JSON.stringify(hashesBeforeFinalValidation) === JSON.stringify(finalHashes),
+    checkpointAttempts: state.facts?.checkpointAttempts,
+    fullTestRuns: state.facts?.fullTestRuns,
     minRounds: state.features / state.modulesPerRound,
     minModelCalls: state.features / state.modulesPerRound,
     minCompletedSteps: state.features + state.features / 4,
@@ -429,6 +520,21 @@ if (phase === 'finalize') {
   writeJson(path.join(evidenceDir, 'delivery.json'), delivery);
   writeJson(path.join(evidenceDir, 'final-hashes.json'), finalHashes);
   writeJson(path.join(evidenceDir, 'verdict.json'), verdict);
+  writeJson(path.join(evidenceDir, 'run-info.json'), {
+    fixtureCommit: state.fixtureCommit,
+    app: state.appInfo,
+    finalApp: state.finalAppInfo,
+    taskId: state.taskId,
+    selectedSourceId: state.selectedSourceId,
+    features: state.features,
+    modulesPerRound: state.modulesPerRound,
+    checks: {
+      hashesStableDuringFinalValidation:
+        JSON.stringify(hashesBeforeFinalValidation) === JSON.stringify(finalHashes)
+    },
+    finishedAt: state.finishedAt
+  });
+  writeEvidenceManifest(evidenceDir);
   console.log(JSON.stringify({ verdict, statePath, evidenceDir }, null, 2));
   process.exit(verdict.accepted ? 0 : 1);
 }

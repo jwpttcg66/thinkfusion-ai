@@ -1003,6 +1003,119 @@ test('逐验收项进展：只数真实核验产物和本轮失败证据', () =>
   );
 });
 
+test('计划标准只接受整体结果时，点名 npm test 仍能记录并取得失败数进展', () => {
+  const report = testReport({
+    roundId: 'r-plan',
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 2,
+      changedPaths: ['src/f003.js', 'src/f004.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: 'failed',
+          exitCode: 1,
+          command: 'npm test'
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f003.js', 'src/f004.js']
+      }
+    },
+    results: [{
+      stepId: 'full-test',
+      tool: 'shell.run',
+      status: 'failed',
+      args: { command: 'npm test' },
+      result: { exitCode: 1, stdout: 'ℹ tests 1280\nℹ fail 312' }
+    }]
+  });
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '每完成一组先独立运行 npm test，再运行 checkpoint',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'plan',
+      goalId: 'g',
+      goalVersion: 1,
+      description: '每回合最多完成 2 个模块；每组先独立运行 npm test，再运行 checkpoint',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '真实测试/运行证据',
+      acceptanceThreshold: '全部通过',
+      status: 'UNMET',
+      evidenceRefs: [],
+      // 「测试 + 运行」共同要求会只生成 INTEGRATION_RESULT；项内测试进展
+      // 仍必须从描述里的 npm test 读取，不能因此变回 null。
+      acceptedEvidenceTypes: ['INTEGRATION_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  const links = [{
+    evidenceId: 'plan-incomplete',
+    workId: 't',
+    cycleId: 'c',
+    roundId: 'r-plan',
+    criterionId: 'plan',
+    goalVersion: 1,
+    evidenceType: 'INTEGRATION_RESULT',
+    source: 'execution_report:r-plan',
+    verificationStatus: 'FAILED',
+    linkedAt: 1
+  }];
+  const current = criterionProgressFromEvidence({
+    contract,
+    links,
+    reports: [report],
+    currentReport: report
+  });
+  assert.equal(current[0].failedTests, 312);
+  assert.equal(current[0].failedTestsKey, 'checks.tests:npm test');
+
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'plan-1',
+    criterionKey: 'open-plan',
+    goalVersion: 1,
+    criteria: current
+  });
+  const improved = criterionProgressFromEvidence({
+    contract,
+    links,
+    reports: [report],
+    currentReport: testReport({
+      ...report,
+      roundId: 'r-plan-2',
+      results: [{
+        stepId: 'full-test-2',
+        tool: 'shell.run',
+        status: 'failed',
+        args: { command: 'npm test' },
+        result: { exitCode: 1, stdout: 'ℹ tests 1280\nℹ fail 308' }
+      }]
+    })
+  });
+  const second = detectNoProgress({
+    previous: first,
+    fingerprint: 'plan-2',
+    criterionKey: 'open-plan',
+    goalVersion: 1,
+    criteria: improved
+  });
+  assert.equal(second.progressAdvanced, true);
+  assert.equal(isNoProgress(second), false);
+  assert.match(second.progressSummary ?? '', /测试失败 312→308/);
+});
+
 test('三轮同证据：第三轮判空转、带分类，且不再选择继续执行（任务书 M3-2 用例）', () => {
   const first = detectNoProgress({ previous: null, fingerprint: 'F', criterionKey: 'K' });
   const second = detectNoProgress({ previous: first, fingerprint: 'F', criterionKey: 'K' });

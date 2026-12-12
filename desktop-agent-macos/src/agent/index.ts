@@ -562,6 +562,10 @@ async function runSingleTool(message: {
           callId,
           tool: canonical,
           error: outcome.failure,
+          // 失败的测试/命令同样要留下真实 stdout、stderr 与退出码；
+          // 只有错误摘要无法核对全量测试失败数，也无法从事件层证明
+          // `npm test` 与 checkpoint 记录的是同一次事实。
+          result: outcome.result,
           args: recordedArgs,
           durationMs
         });

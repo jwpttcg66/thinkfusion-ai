@@ -20,10 +20,17 @@ import {
 const TEST_FEATURES = 120;
 const TEST_MODULES_PER_ROUND = 2;
 const TEST_CHECKPOINTS = TEST_FEATURES / 4;
+const TEST_START = 1;
+const TEST_FEATURE_END = 1 + TWO_HOURS_MS - 10_000;
+const TEST_TERMINAL = 1 + TWO_HOURS_MS + 10_000;
 
 function testFeatureAt(index) {
-  // index 从 0 开始；首尾工程里程碑正好跨满两小时。
-  return 1 + Math.round(index * TWO_HOURS_MS / (TEST_FEATURES - 1));
+  // 最后一个模块在终态前 10 秒写完；每组还要在其后运行测试与 checkpoint。
+  return TEST_START + Math.round(index * (TEST_FEATURE_END - TEST_START) / (TEST_FEATURES - 1));
+}
+
+function testCheckpointAt(group) {
+  return testFeatureAt(group * 4 - 1) + 15_000;
 }
 
 function testFeatureEvents() {
@@ -36,19 +43,48 @@ function testFeatureEvents() {
   }));
 }
 
+function testModelIdentities() {
+  return Array.from({ length: 120 }, (_, index) => {
+    const at = testFeatureAt(index);
+    const callId = `call-${String(index + 1).padStart(3, '0')}`;
+    return [
+      {
+        id: `${callId}:started`,
+        type: 'task.model.call.started',
+        callId,
+        at,
+        participantId: DEFAULT_SOURCE_ID,
+        providerId: 'opencode-go',
+        modelId: 'deepseek-v4.1-flash',
+        sourceType: 'cloud'
+      },
+      {
+        id: `${callId}:finished`,
+        type: 'task.model.call.finished',
+        callId,
+        at: at + 100,
+        participantId: DEFAULT_SOURCE_ID,
+        providerId: 'opencode-go',
+        modelId: 'deepseek-v4.1-flash',
+        sourceType: 'cloud'
+      }
+    ];
+  }).flat();
+}
+
 function cleanFacts(overrides = {}) {
   const featureWriteEvents = testFeatureEvents();
   return {
     selectedSourceId: DEFAULT_SOURCE_ID,
-    startedAt: 1,
-    terminalAt: 1 + TWO_HOURS_MS,
-    durationMs: TWO_HOURS_MS,
-    firstProgressAt: 2,
-    lastProgressAt: 1 + TWO_HOURS_MS,
-    progressSpanMs: TWO_HOURS_MS,
+    startedAt: TEST_START,
+    terminalAt: TEST_TERMINAL,
+    durationMs: TEST_TERMINAL - TEST_START,
+    firstProgressAt: TEST_START,
+    lastProgressAt: TEST_TERMINAL,
+    progressSpanMs: TEST_TERMINAL - TEST_START,
     engineeringFirstAt: featureWriteEvents[0].at,
-    engineeringLastAt: featureWriteEvents.at(-1).at,
-    engineeringProgressSpanMs: TWO_HOURS_MS,
+    engineeringLastAt: testCheckpointAt(TEST_CHECKPOINTS),
+    engineeringProgressSpanMs: testCheckpointAt(TEST_CHECKPOINTS) - featureWriteEvents[0].at,
     engineeringMaxGapMs: 2 * 60 * 1000,
     maxActivityGapMs: 5 * 60 * 1000,
     rounds: TEST_FEATURES / TEST_MODULES_PER_ROUND,
@@ -61,6 +97,8 @@ function cleanFacts(overrides = {}) {
     decisions: 60,
     sourceIds: [DEFAULT_SOURCE_ID],
     sourceLedger: [],
+    modelIdentities: testModelIdentities(),
+    unpairedCallIds: [],
     sourceSwitches: 0,
     humanInterventions: [],
     approvalWaits: [],
@@ -81,11 +119,24 @@ function cleanFacts(overrides = {}) {
     latestFailedCount: 0,
     finalStatus: 'completed',
     terminalEventType: 'task.completed',
+    terminalEvents: [{ id: 'terminal', type: 'task.completed', at: TEST_TERMINAL }],
     acceptanceVerdict: 'passed',
     finalGoalFit: 'met',
     deliveryVerified: true,
+    finalExecutionVerified: true,
+    finalExecutionFullyVerified: true,
+    finalExecutionRoundId: 'round-60',
+    finalDeliverables: ['src/f119.js', 'src/f120.js', 'docs/progress.md'],
+    lastReportRoundId: 'round-60',
+    lastReportVerified: true,
+    lastReportFullyVerified: true,
     deliverables: ['src/f001.js', 'docs/progress.md'],
-    monitorSamples: Array.from({ length: 25 }, (_, index) => ({ at: 1 + index * 5 * 60 * 1000 })),
+    checkpointAttempts: [],
+    fullTestRuns: [],
+    protectedWriteEvents: [],
+    monitorSamples: Array.from({ length: 25 }, (_, index) => ({
+      at: TEST_START + index * 5 * 60 * 1000
+    })),
     ...overrides
   };
 }
@@ -94,14 +145,39 @@ function withWorkspace(overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-unattended-test-'));
   const fixture = createTwoHourFixture(root, { features: 120 });
   const workspace = fixture.workspace;
+  const manifestFile = path.join(workspace, 'manifest.json');
+  const manifestSha256 = hashFile(manifestFile);
+  const featureWriteEvents = testFeatureEvents();
+  fs.mkdirSync(path.join(workspace, 'src'), { recursive: true });
+  for (let index = 1; index <= TEST_FEATURES; index += 1) {
+    fs.writeFileSync(
+      path.join(workspace, 'src', `f${String(index).padStart(3, '0')}.js`),
+      `export const feature = ${String(index)};\n`,
+      'utf8'
+    );
+  }
+  fs.writeFileSync(
+    path.join(workspace, 'docs/progress.md'),
+    [
+      '# 两小时任务进度',
+      '',
+      '真实执行 npm test 与 npm run verify:delivery。',
+      '最终结果：fail 0，全部测试通过。',
+      '交付模块：F001..F120；全部检查点保留。',
+      ''
+    ].join('\n'),
+    'utf8'
+  );
   // 测试验收器本身，不实现 120 个模块；只造出满足文件契约的检查点与受保护清单。
   fs.mkdirSync(path.join(workspace, 'artifacts'), { recursive: true });
   for (let group = 1; group <= TEST_CHECKPOINTS; group += 1) {
     fs.writeFileSync(path.join(workspace, 'artifacts', `checkpoint-${String(group).padStart(2, '0')}.json`), JSON.stringify({
       group,
-      at: testFeatureAt(group * 4 - 1),
+      at: testCheckpointAt(group),
       exitCode: group === TEST_CHECKPOINTS ? 0 : 1,
-      failed: Math.max(0, TEST_FEATURES - group * 4)
+      failed: Math.max(0, TEST_FEATURES - group * 4),
+      protected: fixture.protected,
+      manifestSha256
     }, null, 2), 'utf8');
   }
   const checkpointRuns = Array.from({ length: TEST_CHECKPOINTS }, (_, index) => {
@@ -120,11 +196,56 @@ function withWorkspace(overrides = {}) {
       exitCode: record.exitCode
     };
   });
+  const checkpointAttempts = checkpointRuns.map(run => ({
+    id: `attempt-${run.group}`,
+    key: `round-${run.group}:step-${run.group}`,
+    group: run.group,
+    at: run.at,
+    startedAt: run.startedAt,
+    type: 'step.completed',
+    command: run.command,
+    refused: false,
+    exitCode: 0
+  }));
+  const fullTestRuns = checkpointRuns.map(run => {
+    const group = run.group;
+    const lastFeatureAt = testFeatureAt(group * 4 - 1);
+    return {
+      id: `full-test-${group}`,
+      at: lastFeatureAt + 5_000,
+      startedAt: lastFeatureAt + 1_000,
+      roundId: `round-${group * 2}`,
+      stepId: `full-test-${group}`,
+      command: 'npm test',
+      independent: true,
+      failed: run.failed,
+      exitCode: run.exitCode
+    };
+  });
+  const workspaceHashes = [
+    ...featureWriteEvents.map(item => ({
+      path: item.path,
+      bytes: fs.statSync(path.join(workspace, item.path)).size,
+      sha256: hashFile(path.join(workspace, item.path))
+    })),
+    {
+      path: 'docs/progress.md',
+      bytes: fs.statSync(path.join(workspace, 'docs/progress.md')).size,
+      sha256: hashFile(path.join(workspace, 'docs/progress.md'))
+    }
+  ];
+  const protectedFiles = {
+    ...fixture.protected,
+    'manifest.json': manifestSha256
+  };
   return {
     root,
     workspace,
     checkpointRuns,
-    protectedFiles: fixture.protected,
+    checkpointAttempts,
+    fullTestRuns,
+    workspaceHashes,
+    protectedFiles,
     cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
     ...overrides
   };
@@ -141,6 +262,9 @@ const optionsFor = (fixture, overrides = {}) => ({
   requiredCheckpoints: TEST_CHECKPOINTS,
   modulesPerRound: TEST_MODULES_PER_ROUND,
   ...(fixture.checkpointRuns ? { checkpointRuns: fixture.checkpointRuns } : {}),
+  ...(fixture.checkpointAttempts ? { checkpointAttempts: fixture.checkpointAttempts } : {}),
+  ...(fixture.fullTestRuns ? { fullTestRuns: fixture.fullTestRuns } : {}),
+  ...(fixture.workspaceHashes ? { workspaceHashes: fixture.workspaceHashes } : {}),
   ...overrides
 });
 
@@ -217,7 +341,7 @@ test('完整两小时事实通过；提前完成、人工介入、换源、监�
   t.after(fixture.cleanup);
   const pass = evaluateUnattendedAcceptance(cleanFacts(), optionsFor(fixture));
   assert.equal(pass.accepted, true, pass.missing.join(', '));
-  assert.equal(pass.actualDurationMs, TWO_HOURS_MS);
+  assert.equal(pass.actualDurationMs, TEST_TERMINAL - TEST_START);
 
   const cases = [
     ['提前完成', { durationMs: TWO_HOURS_MS - 1, progressSpanMs: TWO_HOURS_MS - 1 }],
@@ -583,6 +707,7 @@ test('生产事件 step.completed 不带 args 时，用 step.started 配对识�
       {
         type: 'step.started',
         taskId: 'checkpoint-pair',
+        at: 2,
         roundId: 'round-1',
         stepId: 'step-1',
         tool: 'shell.run',
@@ -591,6 +716,7 @@ test('生产事件 step.completed 不带 args 时，用 step.started 配对识�
       {
         type: 'step.completed',
         taskId: 'checkpoint-pair',
+        at: 3,
         roundId: 'round-1',
         stepId: 'step-1',
         tool: 'shell.run',
@@ -617,6 +743,7 @@ test('生产事件 step.completed 不带 args 时，用 step.started 配对识�
     events: [{
       type: 'step.completed',
       taskId: 'checkpoint-no-start',
+      at: 3,
       roundId: 'round-1',
       stepId: 'step-1',
       tool: 'shell.run',
@@ -637,6 +764,7 @@ test('checkpoint 命令必须独立执行，尾部复核不能作为来源证据
       {
         type: 'step.started',
         taskId: 'checkpoint-suffix',
+        at: 2,
         roundId: 'round-1',
         stepId: 'step-1',
         tool: 'shell.run',
@@ -647,6 +775,7 @@ test('checkpoint 命令必须独立执行，尾部复核不能作为来源证据
       {
         type: 'step.completed',
         taskId: 'checkpoint-suffix',
+        at: 3,
         roundId: 'round-1',
         stepId: 'step-1',
         tool: 'shell.run',
@@ -796,4 +925,173 @@ test('正式入口拒绝重复 start、非 320/2 配置和换源', () => {
   assert.notEqual(wrongSource.status, 0);
   assert.match(`${wrongSource.stdout}\n${wrongSource.stderr}`, /固定来源/);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('来源必须逐调用锁定 provider/model/cloud，且调用完整配对', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+
+  const wrongProvider = cleanFacts().modelIdentities.map((item, index) =>
+    index === 7 ? { ...item, providerId: 'other-provider' } : item
+  );
+  const identity = evaluateUnattendedAcceptance(
+    cleanFacts({ modelIdentities: wrongProvider }),
+    optionsFor(fixture)
+  );
+  assert.equal(identity.checks['model-call-identities-exact'], false);
+  assert.equal(identity.accepted, false);
+
+  const unpaired = evaluateUnattendedAcceptance(
+    cleanFacts({ unpairedCallIds: ['call-001'] }),
+    optionsFor(fixture)
+  );
+  assert.equal(unpaired.checks['model-calls-paired'], false);
+});
+
+test('每组独立 npm test 必须真实存在、先于检查点且失败数一致', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+
+  const missing = evaluateUnattendedAcceptance(
+    cleanFacts(),
+    optionsFor(fixture, { fullTestRuns: fixture.fullTestRuns.slice(0, -1) })
+  );
+  assert.equal(missing.checks['independent-full-test-per-group'], false);
+  assert.match(missing.testBinding.invalid.map(item => item.reason).join('；'), /独立运行|缺少/);
+
+  const mismatched = fixture.fullTestRuns.map((item, index) =>
+    index === 5 ? { ...item, failed: item.failed + 1 } : item
+  );
+  const bound = evaluateUnattendedAcceptance(
+    cleanFacts(),
+    optionsFor(fixture, { fullTestRuns: mismatched })
+  );
+  assert.equal(bound.checks['independent-full-test-per-group'], false);
+  assert.match(bound.testBinding.invalid.map(item => item.reason).join('；'), /失败数/);
+});
+
+test('任何 CHECKPOINT_REFUSED、重复组或跳组尝试都失败关闭', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const attempts = fixture.checkpointAttempts.map((item, index) =>
+    index === 3
+      ? { ...item, refused: true, type: 'step.failed', exitCode: 1 }
+      : item
+  );
+  const result = evaluateUnattendedAcceptance(
+    cleanFacts(),
+    optionsFor(fixture, { checkpointAttempts: attempts })
+  );
+  assert.equal(result.checks['checkpoint-attempts-valid'], false);
+  assert.match(result.checkpointAttempts.invalid.map(item => item.reason).join('；'), /REFUSED/);
+});
+
+test('模块必须按 F001..F120 顺序推进，不能打乱唯一集合冒充完成', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const events = testFeatureEvents();
+  const swapped = events.map((item, index) =>
+    index === 10 ? { ...item, path: 'src/f999.js' } : item
+  );
+  const result = evaluateUnattendedAcceptance(
+    cleanFacts({
+      featureWriteEvents: swapped,
+      featureWrites: swapped.map(item => item.path)
+    }),
+    optionsFor(fixture)
+  );
+  assert.equal(result.checks['module-order-strict'], false);
+  assert.equal(result.accepted, false);
+});
+
+test('运行期修改受保护文件、检查点无受保护快照或状态文件被改均拒绝', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const touched = evaluateUnattendedAcceptance(
+    cleanFacts({
+      protectedWriteEvents: [{
+        id: 'write',
+        key: 'r:s',
+        at: 100,
+        tool: 'fs.writeFile',
+        type: 'step.completed',
+        paths: ['test/f001.test.js']
+      }]
+    }),
+    optionsFor(fixture)
+  );
+  assert.equal(touched.checks['no-protected-write-events'], false);
+
+  const checkpointFile = path.join(fixture.workspace, 'artifacts/checkpoint-01.json');
+  const record = JSON.parse(fs.readFileSync(checkpointFile, 'utf8'));
+  record.protected['test/f001.test.js'] = '0'.repeat(64);
+  fs.writeFileSync(checkpointFile, JSON.stringify(record, null, 2), 'utf8');
+  const runs = fixture.checkpointRuns.map(run =>
+    run.group === 1 ? { ...run, sha256: hashFile(checkpointFile) } : run
+  );
+  const snapshot = evaluateUnattendedAcceptance(
+    cleanFacts(),
+    optionsFor(fixture, { checkpointRuns: runs })
+  );
+  assert.equal(snapshot.checks['checkpoint-protected-snapshots'], false);
+});
+
+test('终态后的监测样本不参与连续性，最终文件与 progress 必须绑定当前工作区', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const extraMonitor = cleanFacts({
+    monitorSamples: [
+      ...cleanFacts().monitorSamples,
+      { at: TEST_TERMINAL + 6 * 60 * 60 * 1000 }
+    ]
+  });
+  const monitor = evaluateUnattendedAcceptance(extraMonitor, optionsFor(fixture));
+  assert.equal(monitor.checks['monitor-continuous'], true, '终态后 finalize 采样不能造成假断档');
+
+  fs.writeFileSync(
+    path.join(fixture.workspace, 'docs/progress.md'),
+    'TODO\n',
+    'utf8'
+  );
+  const placeholder = evaluateUnattendedAcceptance(cleanFacts(), optionsFor(fixture));
+  assert.equal(placeholder.checks['progress-report-substantive'], false);
+  assert.equal(placeholder.checks['final-workspace-deliverables'], false);
+
+  const second = withWorkspace();
+  t.after(second.cleanup);
+  fs.rmSync(path.join(second.workspace, 'src/f120.js'));
+  const missing = evaluateUnattendedAcceptance(cleanFacts(), optionsFor(second));
+  assert.equal(missing.checks['final-workspace-deliverables'], false);
+  assert.match(missing.finalWorkspace.missing.map(item => item.path).join(','), /src\/f120\.js/);
+});
+
+test('旧快照的 MET/passed/fullyVerified 不能覆盖新快照的降级事实', () => {
+  const merged = mergeUnattendedFacts(
+    {
+      finalGoalFit: 'met',
+      acceptanceVerdict: 'passed',
+      finalStatus: 'completed',
+      deliveryVerified: true,
+      finalExecutionFullyVerified: true
+    },
+    {
+      finalGoalFit: null,
+      acceptanceVerdict: 'failed',
+      finalStatus: 'report_pending',
+      deliveryVerified: false,
+      finalExecutionFullyVerified: false
+    }
+  );
+  assert.equal(merged.finalGoalFit, null);
+  assert.equal(merged.acceptanceVerdict, 'failed');
+  assert.equal(merged.finalStatus, 'report_pending');
+  assert.equal(merged.deliveryVerified, false);
+  assert.equal(merged.finalExecutionFullyVerified, false);
+});
+
+test('监测超时入口必须非零退出，不能把未终态当成成功', () => {
+  const source = fs.readFileSync(path.resolve('scripts/verify-two-hour-unattended.mjs'), 'utf8');
+  assert.match(source, /watchTimedOutAt/);
+  assert.match(source, /任务仍未进入终态/);
+  assert.match(source, /process\.exit\(3\)/);
 });

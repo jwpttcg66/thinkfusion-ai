@@ -2378,6 +2378,11 @@ export type AgentEvent = AgentEventBase &
         callId?: string;
         tool: string;
         error: string;
+        /**
+         * 失败命令仍可能带真实输出和退出码。执行结论以 error 为准，
+         * result 只作为可核对证据，不能因为失败就把 stdout/stderr 丢掉。
+         */
+        result?: unknown;
         args?: Record<string, unknown>;
         /** 本步耗时；审批被拒时没有执行，通常为 0。 */
         durationMs?: number;
@@ -4448,6 +4453,22 @@ export interface AgentApi {
   setPermissionPreset(preset: PermissionPreset): Promise<{ preset: PermissionPreset; approvalPolicy: 'ask' }>;
   chooseDirectory(): Promise<string | null>;
   getPlatform(): Promise<string>;
+  /**
+   * 当前运行实例的实际版本与默认目录。长任务验收必须记录真实运行信息，
+   * 不能从源码常量或命令行参数猜默认数据目录。
+   */
+  getRuntimeInfo(): Promise<{
+    appVersion: string;
+    packaged: boolean;
+    userData: string;
+    appData: string;
+    resourcesPath: string;
+    electron: string;
+    chrome: string;
+    node: string;
+    platform: string;
+    arch: string;
+  }>;
   getDeepSeekStatus(): Promise<DeepSeekStatus>;
   /**
    * Read one channel's page. Without an id it reads the planning channel —

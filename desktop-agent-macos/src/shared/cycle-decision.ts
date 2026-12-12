@@ -1128,11 +1128,16 @@ export function criterionProgressFromEvidence(input: {
       .map(link => link.evidenceId)).size;
     const testRelevant = criterion.acceptedEvidenceTypes?.some(type =>
       type === 'TEST_RESULT' || type === 'INTEGRATION_RESULT'
-    ) ?? currentRoundLinks.some(link =>
-      link.criterionId === criterion.criterionId
-      && link.goalVersion === goalVersion
-      && link.evidenceType === 'TEST_RESULT'
-    );
+    )
+      // 计划标准经常同时点名「测试」和「运行」，因此只得到
+      // INTEGRATION_RESULT；这不能让同一套 npm test 的失败数从项内进展里
+      // 消失。描述明确要求测试时，失败数也是这条标准自己的可核对进展。
+      || /npm\s+test|pytest|go\s+test|node\s+--test|测试|test/i.test(criterion.description)
+      || currentRoundLinks.some(link =>
+        link.criterionId === criterion.criterionId
+        && link.goalVersion === goalVersion
+        && link.evidenceType === 'TEST_RESULT'
+      );
     return {
       criterionId: criterion.criterionId,
       goalVersion,
