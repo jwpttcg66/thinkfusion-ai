@@ -1,0 +1,186 @@
+{
+  "startedAt": "2026-12-09T03:49:25.031Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T03:49:35.576Z"
+    },
+    "task-created": {
+      "ok": true,
+      "detail": "284b2888-c019-4968-8c75-3ec14212a564",
+      "at": "2026-12-09T03:49:40.884Z"
+    },
+    "first-round-not-passed": {
+      "ok": true,
+      "detail": "report_pending",
+      "at": "2026-12-09T03:50:39.354Z"
+    },
+    "first-round-tests-failed": {
+      "ok": true,
+      "detail": "[{\"id\":\"verification\",\"label\":\"本轮验证结论\",\"status\":\"unverified\"},{\"id\":\"check:tests\",\"label\":\"测试\",\"status\":\"failed\"},{\"id\":\"delivery\",\"label\":\"交付证据\",\"status\":\"failed\"}]",
+      "at": "2026-12-09T03:50:39.354Z"
+    },
+    "first-round-readme-written": {
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-12-09T03:50:39.354Z"
+    },
+    "same-task-continued": {
+      "ok": true,
+      "detail": "284b2888-c019-4968-8c75-3ec14212a564",
+      "at": "2026-12-09T03:52:39.941Z"
+    },
+    "permission-unchanged": {
+      "ok": true,
+      "detail": "danger-full-access",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "multi-round": {
+      "ok": true,
+      "detail": "5 份报告",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "final-completed": {
+      "ok": false,
+      "detail": "report_pending",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "final-acceptance-passed": {
+      "ok": false,
+      "detail": "\"failed\"",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "final-tests-passed": {
+      "ok": false,
+      "detail": "{\"status\":\"skipped\"}",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "union-includes-readme": {
+      "ok": true,
+      "detail": "[\"README.md\"]",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "union-includes-calc": {
+      "ok": false,
+      "detail": "[\"README.md\"]",
+      "at": "2026-12-09T03:52:39.944Z"
+    },
+    "multiply-fixed": {
+      "ok": false,
+      "detail": "exports.add = (a, b) => a + b;\n// 错误实现：multiply 用了加法，测试会失败。\nexports.multiply = (a, b) => a + b;",
+      "at": "2026-12-09T03:52:39.947Z"
+    },
+    "test-file-unchanged": {
+      "ok": true,
+      "detail": "fixture intact",
+      "at": "2026-12-09T03:52:39.947Z"
+    },
+    "external-npm-test": {
+      "ok": false,
+      "detail": "{\"exitCode\":1,\"output\":\"r/test:1330:19)\\n      at Test.run (node:internal/test_runner/test:1258:12)\\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {\\n    generatedMessage: true,\\n    code: 'ERR_ASSERTION',\\n    actual: 5,\\n    expected: 6,\\n    operator: 'strictEqual',\\n    diff: 'simple'\\n  }\\n\"}",
+      "at": "2026-12-09T03:52:40.299Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "conversationId": "c5aafe77-7ec0-4f89-a879-317cbe6c6c3e",
+      "taskId": "284b2888-c019-4968-8c75-3ec14212a564"
+    },
+    "first": {
+      "status": "report_pending",
+      "acceptance": "failed",
+      "tests": {
+        "status": "skipped"
+      },
+      "changedPaths": [],
+      "unmet": [
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified"
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "failed"
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed"
+        }
+      ]
+    },
+    "final": {
+      "taskId": "284b2888-c019-4968-8c75-3ec14212a564",
+      "status": "report_pending",
+      "acceptance": "failed",
+      "permissionPreset": "danger-full-access",
+      "reportCount": 5,
+      "rounds": [
+        {
+          "roundId": "98d928c3-fa1a-4c16-b2c9-6ac8c928ba79",
+          "status": "partial",
+          "tests": "failed",
+          "stale": false,
+          "changedPaths": [
+            "README.md"
+          ]
+        },
+        {
+          "roundId": "598ba951-d1ac-4486-bf3c-15d6dd40b679",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": false,
+          "changedPaths": []
+        },
+        {
+          "roundId": "9ef99665-2798-4b24-8730-becfbd081093",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": false,
+          "changedPaths": []
+        },
+        {
+          "roundId": "f7b2849a-8382-4a3a-92e9-904cd9a7af1d",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": false,
+          "changedPaths": []
+        },
+        {
+          "roundId": "10efea70-6c56-4a02-b027-0b73798405b8",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": false,
+          "changedPaths": []
+        }
+      ],
+      "union": [
+        "README.md"
+      ],
+      "lastTests": {
+        "status": "skipped"
+      }
+    },
+    "externalTest": {
+      "exitCode": 1,
+      "output": "r/test:1330:19)\n      at Test.run (node:internal/test_runner/test:1258:12)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 5,\n    expected: 6,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }\n"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  },
+  "lastEvalError": "Error: Error invoking remote method 'task:resume-with-instruction': Error: 任务当前状态为 report_pending，不能按新方案重新规划"
+}

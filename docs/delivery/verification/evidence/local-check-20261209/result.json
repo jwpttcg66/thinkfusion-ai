@@ -1,0 +1,29 @@
+{
+  "startedAt": "2026-12-09T12:03:17.499Z",
+  "checks": {
+    "A-completed": {
+      "ok": true,
+      "detail": "completed/passed",
+      "at": "2026-12-09T12:03:54.043Z"
+    },
+    "A-local-rerun-passed": {
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-12-09T12:03:54.046Z"
+    },
+    "harness-error": {
+      "ok": false,
+      "detail": "Error: 应用已退出（等待任务）\n    at assertAlive (file:///private/tmp/local-check.mjs:23:80)\n    at runTask (file:///private/tmp/local-check.mjs:46:30)\n    at async main (file:///private/tmp/local-check.mjs:59:13)\n    at async file:///private/tmp/local-check.mjs:68:7",
+      "at": "2026-12-09T12:20:56.097Z"
+    }
+  },
+  "cases": {
+    "a": {
+      "taskId": "76c900aa-d4a2-4caf-b443-038053913e3a",
+      "status": "completed",
+      "acceptance": "passed",
+      "local": []
+    }
+  },
+  "lastEvalError": "CDP timeout after 60000ms: Runtime.evaluate"
+}

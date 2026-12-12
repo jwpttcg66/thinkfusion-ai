@@ -1,0 +1,275 @@
+{
+  "startedAt": "2026-12-04T04:58:30.856Z",
+  "scenarios": {
+    "v15-round1": {
+      "taskId": "7f81a120-1db4-4401-b852-ebee45463280",
+      "status": "report_pending",
+      "acceptance": {
+        "verdict": "failed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "unverified",
+            "detail": "报告状态：partial",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified",
+            "detail": "改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证；测试失败（npm test; echo \"EXIT_CODE=$?\"，退出码 1）",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed",
+            "detail": "检查真实退出/诊断为失败",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "failed",
+            "detail": "仍有待修或未解决的评审问题",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed",
+            "detail": "报告声明完成，但计划中的检查没有落到可核对的验证结论",
+            "evidenceRefs": [
+              "report:34be947d-9224-4b8a-b036-5601cc000b4b"
+            ]
+          }
+        ],
+        "unmet": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "unverified"
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified"
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed"
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "failed"
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed"
+          }
+        ],
+        "stopReason": "连续无进展（原因分类：重复调用，这是连续第 2 轮）：同一批证据已连续 4 轮没有变化；诊断指向实现层缺陷；重做计划后仍未出现新事实，停止自动循环等待用户决定；目标契约还未确认，需要先确认目标",
+        "evidenceVersion": "34be947d-9224-4b8a-b036-5601cc000b4b:1796360723552",
+        "evaluatedAt": 1796360724035,
+        "source": "current"
+      }
+    },
+    "v15-delete": {
+      "taskId": "7f81a120-1db4-4401-b852-ebee45463280",
+      "cont": {
+        "roundId": "2e93362b-5624-463c-8d4d-a152c2344b4b",
+        "roundNumber": 14,
+        "fromStatus": "report_pending",
+        "means": [
+          "fs.writeFile path=/private/tmp/fv06v15/multi/keep.txt",
+          "fs.writeFile path=/private/tmp/fv06v15/multi/old.txt",
+          "fs.list path=/private/tmp/fv06v15/multi",
+          "fs.readFile path=/private/tmp/fv06v15/multi/package.json",
+          "fs.list path=/private/tmp/fv06v15/multi/test",
+          "fs.readFile path=/private/tmp/fv06v15/multi/test/always-fail.test.js",
+          "shell.run command=npm test 2>&1（失败）",
+          "shell.run command=npm test; echo \"EXIT_CODE=$?\""
+        ],
+        "gate": {
+          "ok": true,
+          "reason": "轮数 13/20"
+        },
+        "status": "planning"
+      },
+      "status": "completed",
+      "acceptance": {
+        "verdict": "needs_evidence",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified",
+            "detail": "报告没有给出可核对的通过结论",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:2e93362b-5624-463c-8d4d-a152c2344b4b"
+            ]
+          }
+        ],
+        "unmet": [
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified"
+          }
+        ],
+        "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "evidenceVersion": "2e93362b-5624-463c-8d4d-a152c2344b4b:1796360744024",
+        "evaluatedAt": 1796360744554,
+        "source": "current"
+      },
+      "deliverables": [
+        "/private/tmp/fv06v15/multi/keep.txt"
+      ],
+      "facts": [
+        "目录内容：keep.txt、old.txt、package.json、test",
+        "fs.remove：/private/tmp/fv06v15/multi/old.txt",
+        "fs.stat /private/tmp/fv06v15/multi/old.txt：ENOENT: no such file or directory, lstat '/private/tmp/fv06v15/multi/old.txt'",
+        "目录内容：keep.txt、package.json、test",
+        "执行 4 步，完成 3 步",
+        "验证通过",
+        "改动 4 个文件",
+        "删除 1 个文件（不计入当前目标物）",
+        "目标物 1 个",
+        "验收结论：待补证/待确认（本轮验证结论）",
+        "本机规则审核：未发现问题；模型评审未执行（原策略要求独立审核，单模型策略要求人工确认）"
+      ],
+      "removed": true,
+      "kept": true
+    }
+  },
+  "checks": {
+    "v15-round1-stopped": {
+      "ok": true,
+      "detail": "report_pending/failed"
+    },
+    "v15-round1-test-failed": {
+      "ok": true,
+      "detail": "[{\"id\":\"execution\",\"label\":\"执行\",\"status\":\"unverified\"},{\"id\":\"verification\",\"label\":\"本轮验证结论\",\"status\":\"unverified\"},{\"id\":\"check:tests\",\"label\":\"测试\",\"status\":\"failed\"},{\"id\":\"review\",\"label\":\"评审结论\",\"status\":\"failed\"},{\"id\":\"delivery\",\"label\":\"交付证据\",\"status\":\"failed\"}]"
+    },
+    "v15-old-removed": {
+      "ok": true,
+      "detail": "/tmp/fv06v15/multi/old.txt"
+    },
+    "v15-keep-retained": {
+      "ok": true,
+      "detail": "/tmp/fv06v15/multi/keep.txt"
+    },
+    "v15-deleted-not-current-deliverable": {
+      "ok": true,
+      "detail": "[\"/private/tmp/fv06v15/multi/keep.txt\"]"
+    },
+    "v15-delete-fact-shown": {
+      "ok": true,
+      "detail": "[\"删除 1 个文件（不计入当前目标物）\",\"目标物 1 个\"]"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  }
+}

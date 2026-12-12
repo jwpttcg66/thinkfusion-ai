@@ -1,0 +1,85 @@
+{
+  "startedAt": "2026-11-30T02:16:57.920Z",
+  "mode": "qoder",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "timeoutMs": 900000,
+  "taskId": "5ece2ad5-12b4-41c9-b2f9-e7a3a8878d5d",
+  "conversationId": "cc193f5b-ad09-48a1-a828-270d6ea586a8",
+  "stopReason": "review.ready",
+  "taskStatus": "cancelled",
+  "budget": {
+    "budget": {
+      "maxRounds": 20
+    },
+    "state": {
+      "exceeded": [],
+      "unknowns": [],
+      "tokenAccounting": "unknown",
+      "usage": {
+        "rounds": 2,
+        "modelCalls": 7,
+        "tokens": null
+      },
+      "limits": {
+        "maxRounds": 20,
+        "maxModelCalls": null,
+        "maxTokens": null
+      }
+    },
+    "gate": {
+      "ok": true,
+      "reason": "轮数 2/20",
+      "blockedBy": []
+    }
+  },
+  "ui": {
+    "selected": true,
+    "tabOpened": true,
+    "cardFound": true,
+    "text": "预算 仍可开新一轮 轮数 2/20 模型调用 7 Token 未记账 判定用的数 轮数 1/20",
+    "rows": [
+      "轮数 2/20",
+      "模型调用 7",
+      "Token 未记账",
+      "判定用的数 轮数 1/20"
+    ]
+  },
+  "checks": {
+    "sample-reached-target": {
+      "ok": true,
+      "detail": "stop=review.ready status=cancelled",
+      "at": "2026-11-30T02:26:11.275Z"
+    },
+    "logical-calls-paired": {
+      "ok": true,
+      "detail": "started=7 finished=7 unsettled=[]",
+      "at": "2026-11-30T02:26:11.276Z"
+    },
+    "budget-count-matches-events": {
+      "ok": true,
+      "detail": "budget={\"rounds\":2,\"modelCalls\":7,\"tokens\":null} events=7",
+      "at": "2026-11-30T02:26:11.276Z"
+    },
+    "source-type-truthful": {
+      "ok": true,
+      "detail": "expected=cli actual=[\"cli\"]",
+      "at": "2026-11-30T02:26:11.276Z"
+    },
+    "planning-and-review-recorded": {
+      "ok": true,
+      "detail": "purposes=[\"planning\",\"plan_review_lead\",\"debate_analysis\",\"debate_challenge\",\"debate_response\",\"execution_review\"]",
+      "at": "2026-11-30T02:26:11.276Z"
+    },
+    "cli-token-unknown": {
+      "ok": true,
+      "detail": "tokens=null",
+      "at": "2026-11-30T02:26:11.276Z"
+    },
+    "stats-card-reads-authoritative-budget": {
+      "ok": true,
+      "detail": "ui={\"selected\":true,\"tabOpened\":true,\"cardFound\":true,\"text\":\"预算 仍可开新一轮 轮数 2/20 模型调用 7 Token 未记账 判定用的数 轮数 1/20\",\"rows\":[\"轮数 2/20\",\"模型调用 7\",\"Token 未记账\",\"判定用的数 轮数 1/20\"]}",
+      "at": "2026-11-30T02:26:11.276Z"
+    }
+  },
+  "error": null
+}

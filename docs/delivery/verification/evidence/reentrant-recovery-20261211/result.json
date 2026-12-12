@@ -1,0 +1,35 @@
+{
+  "taskId": "a1b24d21-e7a3-4e96-90fa-38c6498bd429",
+  "statusAfterRestart": "paused",
+  "status": "report_pending",
+  "acceptance": "needs_evidence",
+  "stopReason": "自动修复已停：这一轮没有任何新证据：命令、参数、退出码、输出、验证结论都与上一轮相同，评审也没有提出新问题（同样的 0 项）",
+  "file": "hold",
+  "recovered": {
+    "previousStage": "IMPLEMENTATION",
+    "transitionCount": 3,
+    "goalVersion": 1,
+    "note": "从执行恢复；已记录 3 次阶段转移；不重放已完成调用。"
+  },
+  "stageEvents": [
+    "GOAL_UNDERSTANDING#1@1:INITIAL",
+    "PLANNING#1@1:INITIAL",
+    "IMPLEMENTATION#1@1:INTERNAL",
+    "PLANNING#1@2:RESUME",
+    "IMPLEMENTATION#1@2:INTERNAL",
+    "VERIFICATION#1@2:ROUND_VERIFICATION",
+    "REVIEW#1@2:INTERNAL",
+    "ANALYSIS#1@3:PLAN_DEPENDENCY_INVALID",
+    "PLANNING#1@3:INTERNAL",
+    "IMPLEMENTATION#1@3:INTERNAL",
+    "VERIFICATION#1@3:ROUND_VERIFICATION",
+    "REVIEW#1@3:INTERNAL"
+  ],
+  "beforeTransitions": 3,
+  "afterTransitions": 12,
+  "writeStepsBeforePause": 1,
+  "writeStepsAfterResume": 1,
+  "holdWrites": 1,
+  "oldRoundRecordsAfter": 3,
+  "oldIdsPreserved": true
+}

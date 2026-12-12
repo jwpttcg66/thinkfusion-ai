@@ -1,0 +1,194 @@
+{
+  "id": "complex",
+  "label": "复杂（多文件功能，L2）",
+  "prompt": "给这个工程加一个 toKebabCase(str) 工具函数：在 src/str.js 里实现、在 test/str.test.js 里补测试、并在 README.md 的 API 段登记一行用法说明。改完跑 npm test。",
+  "permissionPreset": "workspace-write",
+  "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-v4-p0-compare/complex",
+  "taskId": "3da14eae-bdf6-4303-8bef-85d30ccd1bd3",
+  "terminalStatus": "timeout",
+  "pollFault": null,
+  "channelFaults": [
+    "getTask",
+    "getTaskEvents",
+    "getTask",
+    "getTaskEvents",
+    "getTask",
+    "getTaskEvents",
+    "getTask",
+    "getTaskEvents(final)"
+  ],
+  "lastTaskStatus": "planning",
+  "terminalError": null,
+  "finalSummary": null,
+  "wallMs": 2916296,
+  "eventCount": 155,
+  "eventTypes": [
+    "cycle.decision.created",
+    "cycle.snapshot",
+    "cycle.stage.completed",
+    "cycle.stage.started",
+    "execution.bridge",
+    "goal.contract.updated",
+    "goal.fit",
+    "log",
+    "plan.debated",
+    "plan.invalid",
+    "plan.ready",
+    "report.ready",
+    "review.ready",
+    "round.answer",
+    "round.delta",
+    "round.peer",
+    "round.started",
+    "step.completed",
+    "step.preparing",
+    "step.started",
+    "task.started",
+    "task.updated",
+    "work.breakdown.created",
+    "work.breakdown.replanned",
+    "work.task.status",
+    "work.task.upserted"
+  ],
+  "human": {
+    "planApprovals": [
+      {
+        "planId": "1734935a-53cb-4bc8-a54e-25118bb092a2",
+        "roundId": "8c2ec3eb-f7c2-4b59-8bd2-ac32e57652d5"
+      },
+      {
+        "planId": "ed7877c0-fbd1-40bd-a265-d2af1bb54e32",
+        "roundId": "04e03d38-10f9-4794-ab60-2caccc53ddbf"
+      }
+    ],
+    "stepApprovals": [],
+    "stepQuestions": [],
+    "clarifications": [],
+    "roundNudges": [],
+    "rechecks": [],
+    "repairs": []
+  },
+  "tally": {
+    "planRounds": 2,
+    "peers": [
+      "lead:超算 · GLM-5.3-Flash"
+    ],
+    "reviewProgressEvents": 0,
+    "debateEvents": 2,
+    "debatesCompleted": 0,
+    "debatesSkipped": 2,
+    "debateSkipReasons": [
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常",
+      "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+    ],
+    "participantsSelected": [],
+    "reviews": {
+      "total": 2,
+      "byBackend": {
+        "rules": 2
+      },
+      "modelCalled": 0,
+      "modelSkipped": 2,
+      "skipReasons": [
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。",
+        "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+      ],
+      "issuesRaised": 0,
+      "needsFix": 0
+    },
+    "dispositions": [],
+    "eco": {
+      "prepared": 0,
+      "requested": 0,
+      "sufficiency": [],
+      "reused": 0
+    },
+    "steps": {
+      "started": 9,
+      "completed": 9,
+      "failed": 0,
+      "reused": 0
+    },
+    "cycle": {
+      "decisions": 2,
+      "nextActions": [
+        "open_next_round",
+        "open_next_round"
+      ],
+      "repairRounds": 2,
+      "noProgress": [],
+      "waitUser": 0,
+      "reasons": [
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐",
+        "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐"
+      ],
+      "budget": {
+        "atMaxRounds": false,
+        "exceeded": [],
+        "unknowns": [],
+        "roundUsed": 3,
+        "roundLimit": 20,
+        "note": "轮数 3/20"
+      }
+    },
+    "verification": [
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      },
+      {
+        "verified": true,
+        "reasons": [
+          "本轮没有写操作，无需验证"
+        ],
+        "changedFiles": 0,
+        "changedPaths": [],
+        "insertions": null,
+        "deletions": null,
+        "diffAvailable": null,
+        "checks": {
+          "compile": "skipped",
+          "run": "skipped",
+          "tests": "skipped",
+          "diagnostics": "skipped",
+          "changedFiles": "n/a"
+        }
+      }
+    ],
+    "wallMs": 675459,
+    "logs": [
+      "计划没通过校验（步骤里多出的字段（title、expected）不在计划协议里：要补充说明就写进 note；optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它；步骤里多出的字段（title、expected）），已让模型修正后重出（第 1/2 次）",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。",
+      "GCE：本轮计划的完成条件与已建立目标不同（「完成用户目标并通过真实验证」）；不静默改写用户目标，只把本轮执行证据记到既有标准下。"
+    ]
+  },
+  "deliverable": {
+    "filesChanged": 0,
+    "filesAdded": 0,
+    "filesDeleted": 0,
+    "lineDelta": 0,
+    "changed": [],
+    "tests": {
+      "exitCode": 0,
+      "signal": null,
+      "tests": 3,
+      "failures": 0,
+      "tail": "\n✔ digest 返回 40 位十六进制 (0.673167ms)\n✔ capitalize 首字母大写 (0.486291ms)\n✔ 连续空格不算词 (0.503625ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 62.372958"
+    }
+  },
+  "eventsFile": "complex.events.json"
+}

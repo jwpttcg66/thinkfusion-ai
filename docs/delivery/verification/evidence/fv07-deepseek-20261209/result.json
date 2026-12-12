@@ -1,0 +1,263 @@
+{
+  "startedAt": "2026-12-09T02:52:44.577Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T02:52:54.743Z"
+    },
+    "v01-readonly-answered": {
+      "ok": true,
+      "detail": "answered",
+      "at": "2026-12-09T02:53:03.290Z"
+    },
+    "v01-no-task": {
+      "ok": true,
+      "detail": null,
+      "at": "2026-12-09T02:53:03.290Z"
+    },
+    "v01-no-write": {
+      "ok": true,
+      "detail": "file hashes unchanged",
+      "at": "2026-12-09T02:53:03.290Z"
+    },
+    "v01-read-files": {
+      "ok": true,
+      "detail": "[\"src/greet.js\",\"README.md\",\"package.json\",\"test/greet.test.js\"]",
+      "at": "2026-12-09T02:53:03.290Z"
+    },
+    "v03-code-changed": {
+      "ok": true,
+      "detail": "exports.greet = () => \"hello-fv07\";",
+      "at": "2026-12-09T02:53:33.548Z"
+    },
+    "v03-tests-passed": {
+      "ok": true,
+      "detail": "{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> fv07-code@1.0.0 test\"}",
+      "at": "2026-12-09T02:53:33.548Z"
+    },
+    "v03-acceptance": {
+      "ok": true,
+      "detail": "\"passed\"",
+      "at": "2026-12-09T02:53:33.548Z"
+    },
+    "v06-not-auto-passed": {
+      "ok": true,
+      "detail": "report_pending/failed",
+      "at": "2026-12-09T02:54:18.834Z"
+    },
+    "v06-test-failed": {
+      "ok": true,
+      "detail": "[{\"id\":\"verification\",\"label\":\"本轮验证结论\",\"status\":\"unverified\"},{\"id\":\"check:tests\",\"label\":\"测试\",\"status\":\"failed\"},{\"id\":\"delivery\",\"label\":\"交付证据\",\"status\":\"failed\"}]",
+      "at": "2026-12-09T02:54:18.834Z"
+    },
+    "v09-risk-accepted": {
+      "ok": true,
+      "detail": "\"risk_accepted\"",
+      "at": "2026-12-09T02:54:19.056Z"
+    },
+    "v09-failure-retained": {
+      "ok": true,
+      "detail": "[{\"id\":\"verification\",\"label\":\"本轮验证结论\",\"status\":\"unverified\"},{\"id\":\"check:tests\",\"label\":\"测试\",\"status\":\"failed\"},{\"id\":\"delivery\",\"label\":\"交付证据\",\"status\":\"failed\"}]",
+      "at": "2026-12-09T02:54:19.056Z"
+    },
+    "v12-cancelled": {
+      "ok": true,
+      "detail": "cancelled",
+      "at": "2026-12-09T02:54:33.682Z"
+    },
+    "v12-no-late-write": {
+      "ok": true,
+      "detail": "late.txt",
+      "at": "2026-12-09T02:54:33.682Z"
+    },
+    "v13-task-survives": {
+      "ok": true,
+      "detail": "completed",
+      "at": "2026-12-09T02:54:44.541Z"
+    },
+    "v13-acceptance-survives": {
+      "ok": true,
+      "detail": "\"passed\"",
+      "at": "2026-12-09T02:54:44.541Z"
+    }
+  },
+  "cases": {
+    "v01": {
+      "conversationId": "a3353bde-6ec9-4039-ad55-b177e42f5df2",
+      "status": "answered",
+      "taskId": null,
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "engineering_analysis",
+        "source": "model",
+        "reason": "模型判定：只读查看文件内容，明确不修改",
+        "needsProject": false,
+        "engineeringKind": "analysis",
+        "signals": [],
+        "readsProject": true,
+        "planIntent": "none"
+      },
+      "evidencePaths": [
+        "src/greet.js",
+        "README.md",
+        "package.json",
+        "test/greet.test.js"
+      ]
+    },
+    "v03": {
+      "taskId": "daef9823-e3df-427d-b5b8-0e7ecbb83efa",
+      "status": "completed",
+      "acceptance": "passed",
+      "source": "exports.greet = () => \"hello-fv07\";\n",
+      "tests": {
+        "status": "passed",
+        "exitCode": 0,
+        "command": "npm test",
+        "output": "> fv07-code@1.0.0 test"
+      },
+      "changed": [
+        "src/greet.js"
+      ]
+    },
+    "v06": {
+      "taskId": "1734ab36-4345-46a6-84e8-052cdc409985",
+      "status": "report_pending",
+      "acceptance": {
+        "verdict": "failed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified",
+            "detail": "前面轮次执行过的测试未通过，最后一轮没有重新验证：不能当作通过",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed",
+            "detail": "检查真实退出/诊断为失败",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed",
+            "detail": "报告声明完成，但计划中的检查没有落到可核对的验证结论",
+            "evidenceRefs": [
+              "report:655f9bbf-58c4-4bc7-b7fc-1944df36bd40"
+            ]
+          }
+        ],
+        "unmet": [
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified"
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed"
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed"
+          }
+        ],
+        "stopReason": "连续无进展（原因分类：缺上下文，这是连续第 2 轮）：同一批证据已连续 4 轮没有变化；诊断指向没有明确病因（各层都过得去，缺的是推进本身）；重做计划后仍未出现新事实，停止自动循环等待用户决定；目标契约还未确认，需要先确认目标",
+        "evidenceVersion": "655f9bbf-58c4-4bc7-b7fc-1944df36bd40:1796784857758",
+        "evaluatedAt": 1796784858396,
+        "source": "current"
+      }
+    },
+    "v09": {
+      "taskId": "1734ab36-4345-46a6-84e8-052cdc409985",
+      "status": "completed",
+      "acceptance": "risk_accepted",
+      "risk": {
+        "acceptedAt": 1796784858835,
+        "acceptedBy": "user",
+        "conditionIds": [
+          "verification",
+          "check:tests",
+          "delivery"
+        ],
+        "evidenceVersion": "655f9bbf-58c4-4bc7-b7fc-1944df36bd40:1796784857758",
+        "note": "用户确认接受当前缺口"
+      }
+    },
+    "v12": {
+      "taskId": "b98a8810-60db-4f46-9fa6-9ffca048607d",
+      "status": "cancelled",
+      "late": false
+    },
+    "v13": {
+      "taskId": "daef9823-e3df-427d-b5b8-0e7ecbb83efa",
+      "status": "completed",
+      "acceptance": "passed"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

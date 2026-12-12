@@ -1,0 +1,45 @@
+{
+  "taskId": "df674ed5-42dd-4406-99d6-b4b65186b3ef",
+  "status": "completed",
+  "acceptance": "passed",
+  "goalFit": "MET",
+  "criteria": [
+    {
+      "criterionId": "criterion:df674ed5-42dd-4406-99d6-b4b65186b3ef:plan",
+      "status": "MET",
+      "description": "浏览器已打开 www.baidu.com；截图清晰显示百度首页",
+      "priority": "MUST",
+      "evidenceRefs": [
+        "evidence:df674ed5-42dd-4406-99d6-b4b65186b3ef:e51b23c2-67ac-4c7d-ae52-2314ef1f653f:criterion:df674ed5-42dd-4406-99d6-b4b65186b3ef:plan:observation:app.list+computer.screenshot"
+      ]
+    }
+  ],
+  "goalUnderstanding": {
+    "acceptance": [
+      "浏览器已打开 www.baidu.com",
+      "截图清晰显示百度首页"
+    ],
+    "deliverables": [
+      "百度首页截图"
+    ]
+  },
+  "internalTexts": [],
+  "decisions": [
+    "COMPLETE"
+  ],
+  "review": [
+    {
+      "backend": "rules",
+      "needsFix": false,
+      "status": "not_required",
+      "requiredMissing": false,
+      "issues": []
+    }
+  ],
+  "rounds": 1,
+  "longTasks": {
+    "count": 1,
+    "maxMs": 58,
+    "over200ms": 0
+  }
+}

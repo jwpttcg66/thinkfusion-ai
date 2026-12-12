@@ -1,0 +1,244 @@
+{
+  "startedAt": "2026-12-09T09:48:34.674Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T09:48:44.259Z"
+    },
+    "v1-contract-bound": {
+      "ok": true,
+      "detail": "{\"version\":1,\"criteria\":[\"parsed.json 可被 Node 的 JSON.parse 解析，为对象数组且包含 2 条记录；每项含 name 和 score，并与 data.txt:1 的 alice,10、bob,20 对应。；report.csv 首行为 name,score，并包含与 parsed.json 对应的 2 条数据行。；data.txt 保持不变；本次计划轮次不安装依赖、不执行实施、不产生文件修改。\"]}",
+      "at": "2026-12-09T09:49:51.634Z"
+    },
+    "waiting-before-revision": {
+      "ok": true,
+      "detail": "awaiting_next_round",
+      "at": "2026-12-09T09:51:19.479Z"
+    },
+    "parse-work-item-completed": {
+      "ok": true,
+      "detail": "wt-1",
+      "at": "2026-12-09T09:51:19.480Z"
+    },
+    "csv-still-unmet": {
+      "ok": true,
+      "detail": "report.csv",
+      "at": "2026-12-09T09:51:19.480Z"
+    },
+    "pending-keeps-v1": {
+      "ok": true,
+      "detail": "{\"plan\":{\"kind\":\"change\",\"nextVersion\":2,\"versionChanged\":true,\"requiresUserConfirmation\":true,\"impactedTaskIds\":[\"wt-work-af7875f7\",\"wt-group-af7875f7\",\"wt-task-work-1\",\"wt-task-work-2\",\"wt-2\"],\"inheritedTaskIds\":[\"wt-1\"],\"reason\":\"目标变更影响 5 个未完成任务；只有已完成、有证据且不受影响的成果可继承\"},\"goalVersion\":1,\"criteria\":[\"parsed.json 可被 Node 的 JSON.parse 解析，为对象数组且包含 2 条记录；每项含 name 和 score，并与 data.txt:1 的 alice,10、bob,20",
+      "at": "2026-12-09T09:51:19.907Z"
+    },
+    "confirmed-v2": {
+      "ok": true,
+      "detail": "{\"plan\":{\"kind\":\"change\",\"nextVersion\":2,\"versionChanged\":true,\"requiresUserConfirmation\":false,\"impactedTaskIds\":[\"wt-work-af7875f7\",\"wt-group-af7875f7\",\"wt-task-work-1\",\"wt-task-work-2\",\"wt-2\"],\"inheritedTaskIds\":[\"wt-1\"],\"reason\":\"目标变更影响 5 个未完成任务；只有已完成、有证据且不受影响的成果可继承\"},\"goalVersion\":2,\"contractVersion\":2,\"criteria\":[\"报告改为 JSON：生成 report.json，内容为对象数组，每项含 name 和 score\"]}",
+      "at": "2026-12-09T09:51:22.214Z"
+    },
+    "final-v2": {
+      "ok": true,
+      "detail": "2/2",
+      "at": "2026-12-09T09:52:24.756Z"
+    },
+    "json-delivered": {
+      "ok": true,
+      "detail": "[{\"name\":\"alice\",\"score\":10},{\"name\":\"bob\",\"score\":20}]",
+      "at": "2026-12-09T09:52:24.756Z"
+    },
+    "deliverables-include-json": {
+      "ok": true,
+      "detail": "[\"/tmp/make-parsed.mjs\",\"/tmp/validate-parsed.mjs\",\"parsed.json\",\"/tmp/make-report.mjs\",\"/tmp/validate-report.mjs\",\"report.json\"]",
+      "at": "2026-12-09T09:52:24.756Z"
+    },
+    "revision-events": {
+      "ok": true,
+      "detail": "[\"goal.contract.updated\",\"goal.contract.updated\",\"goal.revision.pending\",\"goal.contract.updated\",\"work.breakdown.replanned\",\"goal.contract.updated\"]",
+      "at": "2026-12-09T09:52:24.756Z"
+    },
+    "parse-inherited": {
+      "ok": true,
+      "detail": "{\"status\":\"completed\",\"goalVersion\":1,\"evidence\":[{\"kind\":\"execution_report\",\"ref\":\"90a64a04-4c73-433d-85f1-bf215a28d597\",\"detail\":\"解析 data.txt 并生成 parsed.json，使用 Node 校验：parsed.json（步骤 call-mxfy6luf-muekcb1x）\"}]}",
+      "at": "2026-12-09T09:53:06.503Z"
+    },
+    "parse-not-rerun": {
+      "ok": true,
+      "detail": "SHA 一致；v2 changedPaths [\"/tmp/make-report.mjs\",\"/tmp/validate-report.mjs\",\"report.json\"]；4 次调用为读取/校验",
+      "at": "2026-12-09T09:53:14.388Z"
+    },
+    "json-work-v2": {
+      "ok": true,
+      "detail": "{\"workTaskId\":\"wt-2\",\"status\":\"completed\",\"goalVersion\":2}",
+      "at": "2026-12-09T09:52:24.972Z"
+    },
+    "json-work-evidence": {
+      "ok": true,
+      "detail": "{\"workTaskId\":\"wt-2\",\"status\":\"completed\",\"goalVersion\":2}",
+      "at": "2026-12-09T09:53:06.503Z"
+    },
+    "v2-checks-passed": {
+      "ok": true,
+      "detail": "{\"compile\":{\"status\":\"skipped\"},\"run\":{\"status\":\"passed\",\"exitCode\":0,\"command\":\"cd /tmp/p2-wait-ws && echo \\\"=== step1 regression: parsed.json ===\\\" && node /tmp/validate-parsed.mjs | head -8; echo \\\"=== integrity ===\\\" && shasum -a 256 data.txt && ls -la\",\"output\":\"=== step1 regression: parsed.json ===\"},\"tests\":{\"status\":\"skipped\"},\"diagnostics\":{\"status\":\"skipped\",\"errors\":0,\"warnings\":0},\"changedFiles\":[\"/tmp/make-report.mjs\",\"/tmp/validate-report.mjs\",\"report.json\"]}",
+      "at": "2026-12-09T09:52:24.972Z"
+    }
+  },
+  "cases": {
+    "plan": {
+      "conversationId": "280d96dc-5d26-4680-ae6a-3b5c131c5cce",
+      "planId": "5d10d43e-b706-444d-9b8d-3ab60a795430",
+      "version": 1,
+      "goal": "在 /tmp/p2-wait-ws 中先解析 data.txt 生成并校验 parsed.json，再由 parsed.json 生成 report.csv。",
+      "acceptance": [
+        "parsed.json 可被 Node 的 JSON.parse 解析，为对象数组且包含 2 条记录；每项含 name 和 score，并与 data.txt:1 的 alice,10、bob,20 对应。",
+        "report.csv 首行为 name,score，并包含与 parsed.json 对应的 2 条数据行。",
+        "data.txt 保持不变；本次计划轮次不安装依赖、不执行实施、不产生文件修改。"
+      ]
+    },
+    "task": {
+      "taskId": "af7875f7-9a41-49f0-864a-a9bd4aab4898"
+    },
+    "parse": {
+      "stepId": "1",
+      "workTaskId": "wt-1",
+      "changeTargets": [
+        "/tmp/p2-wait-ws/parsed.json"
+      ]
+    },
+    "wait": {
+      "status": "awaiting_next_round",
+      "goalVersion": 1,
+      "parseWorkItemCompleted": true,
+      "parseCalls": 5,
+      "parsedSha": "ac0b3b714af13a88a73dd9e16b2c569c956393237375cb2d125fcfcf307e4d03",
+      "reportCsvExists": false
+    },
+    "pending": {
+      "plan": {
+        "kind": "change",
+        "nextVersion": 2,
+        "versionChanged": true,
+        "requiresUserConfirmation": true,
+        "impactedTaskIds": [
+          "wt-work-af7875f7",
+          "wt-group-af7875f7",
+          "wt-task-work-1",
+          "wt-task-work-2",
+          "wt-2"
+        ],
+        "inheritedTaskIds": [
+          "wt-1"
+        ],
+        "reason": "目标变更影响 5 个未完成任务；只有已完成、有证据且不受影响的成果可继承"
+      },
+      "goalVersion": 1,
+      "criteria": [
+        "parsed.json 可被 Node 的 JSON.parse 解析，为对象数组且包含 2 条记录；每项含 name 和 score，并与 data.txt:1 的 alice,10、bob,20 对应。；report.csv 首行为 name,score，并包含与 parsed.json 对应的 2 条数据行。；data.txt 保持不变；本次计划轮次不安装依赖、不执行实施、不产生文件修改。"
+      ]
+    },
+    "applied": {
+      "plan": {
+        "kind": "change",
+        "nextVersion": 2,
+        "versionChanged": true,
+        "requiresUserConfirmation": false,
+        "impactedTaskIds": [
+          "wt-work-af7875f7",
+          "wt-group-af7875f7",
+          "wt-task-work-1",
+          "wt-task-work-2",
+          "wt-2"
+        ],
+        "inheritedTaskIds": [
+          "wt-1"
+        ],
+        "reason": "目标变更影响 5 个未完成任务；只有已完成、有证据且不受影响的成果可继承"
+      },
+      "goalVersion": 2,
+      "contractVersion": 2,
+      "criteria": [
+        "报告改为 JSON：生成 report.json，内容为对象数组，每项含 name 和 score"
+      ]
+    },
+    "continues": 0,
+    "final": {
+      "taskId": "af7875f7-9a41-49f0-864a-a9bd4aab4898",
+      "status": "completed",
+      "goalVersion": 2,
+      "contractVersion": 2,
+      "criteria": [
+        "报告改为 JSON：生成 report.json，内容为对象数组，每项含 name 和 score"
+      ],
+      "acceptance": "passed",
+      "reportCsvExists": false,
+      "reportJsonExists": true,
+      "json": [
+        {
+          "name": "alice",
+          "score": 10
+        },
+        {
+          "name": "bob",
+          "score": 20
+        }
+      ],
+      "union": [
+        "/tmp/make-parsed.mjs",
+        "/tmp/validate-parsed.mjs",
+        "parsed.json",
+        "/tmp/make-report.mjs",
+        "/tmp/validate-report.mjs",
+        "report.json"
+      ],
+      "revisions": [
+        "goal.contract.updated",
+        "goal.contract.updated",
+        "goal.revision.pending",
+        "goal.contract.updated",
+        "work.breakdown.replanned",
+        "goal.contract.updated"
+      ]
+    },
+    "inheritance": {
+      "parseWork": {
+        "status": "completed",
+        "goalVersion": 1,
+        "evidence": [
+          {
+            "kind": "execution_report",
+            "ref": "90a64a04-4c73-433d-85f1-bf215a28d597",
+            "detail": "解析 data.txt 并生成 parsed.json，使用 Node 校验：parsed.json（步骤 call-mxfy6luf-muekcb1x）"
+          }
+        ]
+      },
+      "jsonWork": {
+        "workTaskId": "wt-2",
+        "status": "completed",
+        "goalVersion": 2
+      },
+      "parseCallsAfterRevision": 4,
+      "parsedShaBefore": "ac0b3b714af13a88a73dd9e16b2c569c956393237375cb2d125fcfcf307e4d03",
+      "parsedShaAfter": "ac0b3b714af13a88a73dd9e16b2c569c956393237375cb2d125fcfcf307e4d03",
+      "parseWritesAfterRevision": 0,
+      "note": "改版后仍有 4 次涉及 parsed.json 的调用，但都是读取/回归校验；v2 报告的 changedPaths 不含 parsed.json，SHA 前后一致。",
+      "v2ChangedPaths": [
+        "/tmp/make-report.mjs",
+        "/tmp/validate-report.mjs",
+        "report.json"
+      ]
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  },
+  "note": "parse-not-rerun 按「是否重新生成 parsed.json」判定：v2 的 changedPaths 不含它，SHA 不变；涉及它的调用是读取/回归校验。"
+}

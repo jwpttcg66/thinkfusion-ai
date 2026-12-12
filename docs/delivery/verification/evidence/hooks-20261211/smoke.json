@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "at": "2026-12-11T06:29:36.731Z",
+  "navItems": [
+    "通用设置",
+    "外观",
+    "模型",
+    "联网搜索",
+    "内置插件",
+    "插件",
+    "钩子",
+    "Agent 预设",
+    "工程智能",
+    "全局记忆"
+  ],
+  "clicked": true,
+  "savedErrors": [],
+  "commands": [
+    "PreToolUse:rtk hook claude",
+    "PreToolUse:rtk hook codex"
+  ],
+  "hooksText": "钩子通过配置和已启用的插件管理生命周期钩子。钩子是外部命令：事件以 JSON 写入 stdin， 输出决定放行、拒绝或改写参数。刷新来自配置⚙用户配置2 个钩子/Users/yalla/Library/Application Support/thinkfusion-ai/hooks.json收起⌘PreToolUse本版本执行 · 超时 60srtk hook claude匹配工具：Bash|Read⌘PreToolUse本版本执行 · 超时 60srtk hook codex匹配工具：Bash添加 / 编辑配置（JSON）保存"
+}

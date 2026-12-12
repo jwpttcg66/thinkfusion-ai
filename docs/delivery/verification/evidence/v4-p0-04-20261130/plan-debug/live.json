@@ -1,0 +1,359 @@
+{
+  "name": "plan-invalid-debug",
+  "startedAt": "2026-12-01T04:04:36.158Z",
+  "finishedAt": "2026-12-01T04:04:36.163Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着 dev:local / CDP 9333",
+    "workspace": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-invalid-YIIv7r"
+  },
+  "checks": [
+    {
+      "name": "提交返回任务 id",
+      "ok": true,
+      "detail": "225a3613-1cfa-44e7-be3f-ec05f6fefb02"
+    },
+    {
+      "name": "任务进入终态",
+      "ok": false,
+      "detail": "awaiting_approval"
+    },
+    {
+      "name": "采到 plan.invalid 细节",
+      "ok": false,
+      "detail": {
+        "count": 0,
+        "first": null
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "task",
+      "id": "225a3613-1cfa-44e7-be3f-ec05f6fefb02",
+      "removed": false,
+      "error": "Error: CDP socket closed"
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-invalid-YIIv7r",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 1,
+    "fail": 2
+  },
+  "events": [
+    {
+      "type": "task.updated",
+      "at": 1796097701438
+    },
+    {
+      "type": "task.updated",
+      "at": 1796097701492
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796097701519
+    },
+    {
+      "type": "task.updated",
+      "at": 1796097701599
+    },
+    {
+      "type": "round.started",
+      "at": 1796097701623,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.peer",
+      "at": 1796097701647,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.started",
+      "at": 1796097701699,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "log",
+      "at": 1796097701754
+    },
+    {
+      "type": "round.delta",
+      "at": 1796097710811,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.finished",
+      "at": 1796097710812,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.answer",
+      "at": 1796097710875,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796097710903
+    },
+    {
+      "type": "round.peer",
+      "at": 1796097710931,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.started",
+      "at": 1796097710958,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.delta",
+      "at": 1796097713617,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.finished",
+      "at": 1796097713618,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.peer",
+      "at": 1796097713657,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "log",
+      "at": 1796097713686
+    },
+    {
+      "type": "round.peer",
+      "at": 1796097713714,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.started",
+      "at": 1796097713740,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.delta",
+      "at": 1796097740747,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.finished",
+      "at": 1796097740747,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.peer",
+      "at": 1796097740776,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.peer",
+      "at": 1796097740828,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.started",
+      "at": 1796097740852,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "round.delta",
+      "at": 1796097753130,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.model.call.finished",
+      "at": 1796097753130,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796097753231
+    },
+    {
+      "type": "task.updated",
+      "at": 1796097753346
+    },
+    {
+      "type": "task.updated",
+      "at": 1796097753400
+    },
+    {
+      "type": "goal.contract.updated",
+      "at": 1796097753425
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796097753450
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796097753476
+    },
+    {
+      "type": "cycle.stage.started",
+      "at": 1796097753501
+    },
+    {
+      "type": "cycle.stage.completed",
+      "at": 1796097753525
+    },
+    {
+      "type": "log",
+      "at": 1796097753552
+    },
+    {
+      "type": "plan.ready",
+      "at": 1796097753577,
+      "plan": {
+        "planId": "6eb62988-8418-449a-b24e-9ec6cbe33607",
+        "taskId": "225a3613-1cfa-44e7-be3f-ec05f6fefb02",
+        "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053",
+        "title": "只读采集 src 目录文件清单（第一轮：发现）",
+        "description": "目标：只读列出工作区 src 目录下每个文件的文件名与行数，直接给清单，不新建/修改任何文件。\n\n本轮只做「发现」：计划阶段拿不到 src 下真实的文件名，而 fs.stat（小文本文件回带 lines）与 fs.readFile（回带 totalLines）都必须有确切路径才能调用，所以先取回目录条目与递归文件列表；下一轮再按得到的路径逐个读取行数并输出最终清单。如果 src 不存在，本轮执行报告会直接暴露，届时如实给出「src 目录不存在，清单为空」，不用任何记忆或推测补内容。\n\n若 src 内文件数量超过单轮 30 步上限，下一轮按分批 fs.stat 处理，逐批汇总，不省略任何条目。",
+        "completion": "本轮完成 src 的只读发现：执行报告给出 src 顶层条目、src 下全部文件相对路径与目录树；若 src 不存在，报告明确返回路径不存在。下一轮据此对每个文件执行 fs.stat（必要时 fs.readFile 取 totalLines，二进制文件标注「非文本，不计行数」），输出「文件名 — 行数」清单，且全程无任何写入动作，方可判定任务完成。",
+        "steps": [
+          {
+            "id": "step-1",
+            "tool": "fs.list",
+            "description": "只读列出 src 顶层条目，确认目录是否存在以及一级文件/子目录构成",
+            "args": {
+              "path": "src"
+            }
+          },
+          {
+            "id": "step-2",
+            "tool": "fs.find",
+            "description": "只读递归匹配 src 下全部文件的相对路径，作为下一轮逐个统计行数的输入清单",
+            "args": {
+              "pattern": "src/**/*",
+              "maxResults": 200
+            }
+          },
+          {
+            "id": "step-3",
+            "tool": "fs.tree",
+            "description": "只读打印 src 目录树（有限深度），用于交叉核对 step-1/step-2 是否有遗漏或被忽略的条目",
+            "args": {
+              "path": "src",
+              "maxDepth": 3,
+              "maxEntries": 300
+            }
+          }
+        ],
+        "warnings": [
+          "步骤 step-2 的 args.maxResults 越界（模型写 300），已按工具上限改为 200"
+        ]
+      },
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "work.breakdown.created",
+      "at": 1796097753551
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796097753551
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796097753551
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796097753551
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796097753551
+    },
+    {
+      "type": "work.task.upserted",
+      "at": 1796097753551
+    },
+    {
+      "type": "step.preparing",
+      "at": 1796097753755,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "step.preparing",
+      "at": 1796097753781,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "step.preparing",
+      "at": 1796097753808,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    },
+    {
+      "type": "task.updated",
+      "at": 1796097753860
+    },
+    {
+      "type": "plan.debated",
+      "at": 1796097753834,
+      "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053"
+    }
+  ],
+  "planSnapshots": [
+    {
+      "at": 1796097753577,
+      "plan": {
+        "planId": "6eb62988-8418-449a-b24e-9ec6cbe33607",
+        "taskId": "225a3613-1cfa-44e7-be3f-ec05f6fefb02",
+        "roundId": "1cc3582d-3f92-4cef-8489-fe4f21f75053",
+        "title": "只读采集 src 目录文件清单（第一轮：发现）",
+        "description": "目标：只读列出工作区 src 目录下每个文件的文件名与行数，直接给清单，不新建/修改任何文件。\n\n本轮只做「发现」：计划阶段拿不到 src 下真实的文件名，而 fs.stat（小文本文件回带 lines）与 fs.readFile（回带 totalLines）都必须有确切路径才能调用，所以先取回目录条目与递归文件列表；下一轮再按得到的路径逐个读取行数并输出最终清单。如果 src 不存在，本轮执行报告会直接暴露，届时如实给出「src 目录不存在，清单为空」，不用任何记忆或推测补内容。\n\n若 src 内文件数量超过单轮 30 步上限，下一轮按分批 fs.stat 处理，逐批汇总，不省略任何条目。",
+        "completion": "本轮完成 src 的只读发现：执行报告给出 src 顶层条目、src 下全部文件相对路径与目录树；若 src 不存在，报告明确返回路径不存在。下一轮据此对每个文件执行 fs.stat（必要时 fs.readFile 取 totalLines，二进制文件标注「非文本，不计行数」），输出「文件名 — 行数」清单，且全程无任何写入动作，方可判定任务完成。",
+        "steps": [
+          {
+            "id": "step-1",
+            "tool": "fs.list",
+            "description": "只读列出 src 顶层条目，确认目录是否存在以及一级文件/子目录构成",
+            "args": {
+              "path": "src"
+            }
+          },
+          {
+            "id": "step-2",
+            "tool": "fs.find",
+            "description": "只读递归匹配 src 下全部文件的相对路径，作为下一轮逐个统计行数的输入清单",
+            "args": {
+              "pattern": "src/**/*",
+              "maxResults": 200
+            }
+          },
+          {
+            "id": "step-3",
+            "tool": "fs.tree",
+            "description": "只读打印 src 目录树（有限深度），用于交叉核对 step-1/step-2 是否有遗漏或被忽略的条目",
+            "args": {
+              "path": "src",
+              "maxDepth": 3,
+              "maxEntries": 300
+            }
+          }
+        ],
+        "warnings": [
+          "步骤 step-2 的 args.maxResults 越界（模型写 300），已按工具上限改为 200"
+        ]
+      }
+    }
+  ],
+  "invalidDetails": [],
+  "version": {
+    "head": "bf59acc75edc6832eb835792fd5ddcfdd4927915",
+    "commitTimeMs": 1796096435000,
+    "builtMtimeMs": null,
+    "stale": true
+  },
+  "finalStatus": "awaiting_approval",
+  "eventCount": 48
+}

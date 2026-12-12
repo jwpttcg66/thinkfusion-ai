@@ -1,0 +1,24 @@
+{
+  "taskId": "322a6338-56a2-43f7-b5bf-ac329cd89260",
+  "status": "completed",
+  "file": "# 网吧部署图\n\n```text\n        互联网\n          │\n       路由器\n          │\n       交换机 ── 收银机\n        │ │ │\n       PC PC PC\n```\n",
+  "rounds": [
+    {
+      "roundId": "1b9a524b-7968-4abf-b20e-ee108dbd1a23",
+      "roundNumber": 1,
+      "inputType": "user_prompt",
+      "requestText": "用 Markdown 画一个极简网吧部署电脑图，保存为 wangba.md，越简单越好。"
+    }
+  ],
+  "reports": [
+    {
+      "roundId": "1b9a524b-7968-4abf-b20e-ee108dbd1a23",
+      "status": "completed",
+      "verified": true,
+      "fullyVerified": true,
+      "reasons": [
+        "非代码交付：应用已在执行结束后回读 1 个文件（内容与写入一致），本轮算已验证"
+      ]
+    }
+  ]
+}

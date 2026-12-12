@@ -1,0 +1,222 @@
+{
+  "name": "single-model-sm02-answer-live",
+  "startedAt": "2026-12-02T10:21:50.359Z",
+  "finishedAt": "2026-12-02T10:21:50.360Z",
+  "meta": {
+    "scenario": "answer",
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "answerArgs": [
+          "--tools",
+          ""
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.103",
+        "available": true
+      }
+    },
+    {
+      "name": "研究设置落盘后仍为单模型",
+      "ok": true,
+      "detail": "single-model"
+    },
+    {
+      "name": "研究设置钉住 Qoder CLI",
+      "ok": true,
+      "detail": {
+        "executionMode": "cloud",
+        "fallbackEnabled": false,
+        "privacyMode": "allow-cloud",
+        "collaborationProfile": "single-model",
+        "leadAgentId": "cli:qoder",
+        "selectedWebChannels": [],
+        "selectedCloudModels": [],
+        "selectedCliAgents": [
+          "cli:qoder"
+        ],
+        "debateMode": "on"
+      }
+    },
+    {
+      "name": "提交立刻返回会话 id",
+      "ok": true,
+      "detail": "9cb363bc-3dc1-41c2-975a-02ed94cf1a12"
+    },
+    {
+      "name": "只使用固定 Qoder CLI 会话",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "没有创建 Goal/Task/Execution",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "任务列表没有新增",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "name": "只记录一个回答源",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。用户点名选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      }
+    },
+    {
+      "name": "实际回答源是 cli:qoder",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "answered": [
+          "cli:qoder"
+        ]
+      }
+    },
+    {
+      "name": "只有一个通道回答落库",
+      "ok": true,
+      "detail": [
+        "cli:qoder"
+      ]
+    },
+    {
+      "name": "没有额外路由判定气泡",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "路由为普通问答",
+      "ok": true,
+      "detail": "answer"
+    },
+    {
+      "name": "真实回答包含 6",
+      "ok": true,
+      "detail": "6"
+    },
+    {
+      "name": "场景执行没有未捕获异常",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "研究默认值已恢复",
+      "ok": true,
+      "detail": {
+        "before": "single-model",
+        "after": "single-model"
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "9cb363bc-3dc1-41c2-975a-02ed94cf1a12",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 15,
+    "fail": 0
+  },
+  "scenario": "answer",
+  "source": {
+    "id": "cli:qoder"
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  },
+  "result": {
+    "scenario": "answer",
+    "conversation": {
+      "id": "9cb363bc-3dc1-41c2-975a-02ed94cf1a12",
+      "status": "answered",
+      "routing": {
+        "workspaceMode": "engineering",
+        "taskKind": "answer",
+        "reason": "普通问答：问题没有提到工程或本机代码，不读目录，按原话回答",
+        "source": "rule",
+        "engineeringKind": "analysis",
+        "signals": [],
+        "needsProject": false
+      },
+      "modelRoute": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。用户点名选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      },
+      "answered": [
+        "cli:qoder"
+      ],
+      "taskId": null
+    },
+    "messages": [
+      {
+        "role": "user",
+        "channelId": null,
+        "text": "只回答一个数字：3+3 等于几？",
+        "reasoning": null
+      },
+      {
+        "role": "channel",
+        "channelId": "cli:qoder",
+        "text": "6",
+        "reasoning": null
+      }
+    ]
+  }
+}

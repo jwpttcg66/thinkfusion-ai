@@ -1,0 +1,70 @@
+{
+  "startedAt": "2026-12-11T03:02:25.200Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"]}",
+      "at": "2026-12-11T03:02:35.723Z"
+    },
+    "paused": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-11T03:02:59.854Z"
+    },
+    "task-visible-after-restart": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-11T03:03:09.445Z"
+    },
+    "resume-not-falsely-blocked": {
+      "ok": false,
+      "detail": "Error invoking remote method 'task:resume': Error: 继续被挡：上次执行有 1 个操作结果未知或产物缺失（test.run：没有可核对路径）。请先确认这些操作的实际结果，再继续；系统不会自动重放。",
+      "at": "2026-12-11T03:03:09.608Z"
+    },
+    "task-completed": {
+      "ok": false,
+      "detail": null,
+      "at": "2026-12-11T03:18:10.454Z"
+    },
+    "tests-passed": {
+      "ok": false,
+      "detail": "null",
+      "at": "2026-12-11T03:18:10.457Z"
+    },
+    "external-npm-test": {
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"output\":\"\\n> recovery-ledger@1.0.0 test\\n> node --test\\n\\n✔ add (0.472917ms)\\nℹ tests 1\\nℹ suites 0\\nℹ pass 1\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\nℹ duration_ms 60.959458\\n\"}",
+      "at": "2026-12-11T03:18:10.709Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "taskId": "51f4de30-d0d0-47bc-87ef-9be6307c713e",
+      "conversationId": "e5617bfd-656f-4860-9719-bf3b3b9ed5cd"
+    },
+    "pause": {
+      "status": "paused",
+      "needsReconciliation": 1,
+      "checkpointId": "cp_eb59b3bb-29c9-4d21-8d78-7ae55c6186f8"
+    },
+    "resume": {
+      "result": {
+        "error": "Error invoking remote method 'task:resume': Error: 继续被挡：上次执行有 1 个操作结果未知或产物缺失（test.run：没有可核对路径）。请先确认这些操作的实际结果，再继续；系统不会自动重放。"
+      },
+      "blockedReasons": [
+        "继续前需要先核对：上次执行有 1 个操作结果未知或产物缺失"
+      ]
+    },
+    "final": {
+      "status": null,
+      "acceptance": null,
+      "rounds": 0,
+      "checks": null
+    },
+    "externalTest": {
+      "exitCode": 0,
+      "output": "\n> recovery-ledger@1.0.0 test\n> node --test\n\n✔ add (0.472917ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 60.959458\n"
+    }
+  },
+  "lastEvalError": "Error: Error invoking remote method 'task:resume': Error: 继续被挡：上次执行有 1 个操作结果未知或产物缺失（test.run：没有可核对路径）。请先确认这些操作的实际结果，再继续；系统不会自动重放。"
+}

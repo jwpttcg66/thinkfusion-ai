@@ -1,0 +1,211 @@
+{
+  "name": "tool-loop-readonly-live",
+  "startedAt": "2026-12-03T11:20:06.558Z",
+  "finishedAt": "2026-12-03T11:20:06.559Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "answerArgs": [
+          "--tools",
+          ""
+        ],
+        "toolSessionArgs": [
+          "-p",
+          "--output-format",
+          "stream-json",
+          "--tools",
+          "",
+          "--strict-mcp-config",
+          "--permission-mode",
+          "bypass_permissions"
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "resumeArgs": [
+          "--resume",
+          "{sessionId}"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.105",
+        "available": true
+      }
+    },
+    {
+      "name": "提交返回任务 id",
+      "ok": true,
+      "detail": "6839d199-91d2-4662-9e51-908a09b7775e"
+    },
+    {
+      "name": "只读任务真实完成",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "真实读取了 README.md",
+      "ok": true,
+      "detail": [
+        {
+          "tool": "fs.readFile"
+        }
+      ]
+    },
+    {
+      "name": "绝对路径没有触发路径拒绝",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "读取参数已归一化为相对路径",
+      "ok": true,
+      "detail": [
+        "README.md"
+      ]
+    },
+    {
+      "name": "报告记录到真实工具结果",
+      "ok": true,
+      "detail": [
+        {
+          "tool": "fs.readFile",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "name": "只读任务没有写盘",
+      "ok": true,
+      "detail": {
+        "before": [
+          "README.md",
+          "package.json"
+        ],
+        "after": [
+          "README.md",
+          "package.json"
+        ]
+      }
+    },
+    {
+      "name": "只读任务没有开修复轮",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "全部模型调用来自 Qoder CLI",
+      "ok": true,
+      "detail": [
+        {
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        }
+      ]
+    },
+    {
+      "name": "回答包含真实标记",
+      "ok": true,
+      "detail": "文件已读取（只读，未做任何修改）。\n\n唯一标记：`TOOL_LOOP_READONLY_9C41`\n\n文件共 3 行、55 字节，内容为标题「# 只读夹具」加该标记一行。"
+    },
+    {
+      "name": "任务要么完成要么如实停在可解释状态",
+      "ok": true,
+      "detail": {
+        "status": "completed",
+        "summary": "执行完成，验证通过",
+        "error": null
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "task",
+      "id": "6839d199-91d2-4662-9e51-908a09b7775e",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-tool-loop-readonly-n4d8Kl",
+      "removed": true
+    }
+  ],
+  "summary": "执行完成，验证通过",
+  "source": {
+    "id": "cli:qoder"
+  },
+  "taskId": "6839d199-91d2-4662-9e51-908a09b7775e",
+  "taskStatus": "completed",
+  "report": {
+    "status": "completed",
+    "results": [
+      {
+        "tool": "fs.readFile",
+        "status": "completed",
+        "args": {
+          "path": "README.md"
+        }
+      }
+    ],
+    "verification": {
+      "verified": true,
+      "fullyVerified": true,
+      "reasons": [
+        "本轮没有写操作，无需验证"
+      ],
+      "changedFiles": 0,
+      "changedPaths": [],
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "skipped"
+        },
+        "tests": {
+          "status": "skipped"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": []
+      }
+    }
+  },
+  "steps": [
+    {
+      "type": "step.started",
+      "tool": "fs.readFile",
+      "path": "README.md",
+      "error": null
+    },
+    {
+      "type": "step.completed",
+      "tool": "fs.readFile",
+      "path": null,
+      "error": null
+    }
+  ]
+}

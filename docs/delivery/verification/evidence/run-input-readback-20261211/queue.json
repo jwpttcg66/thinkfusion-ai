@@ -1,0 +1,58 @@
+{
+  "taskId": "67371ca7-4e6a-4153-add8-0738efd687e7",
+  "status": "completed",
+  "queued": {
+    "queued": true,
+    "replaced": false,
+    "at": 1796983873613,
+    "status": "executing",
+    "roundId": "dd82cbf1-c546-45ba-abd7-ee70fa4f8ff2"
+  },
+  "first": "round1",
+  "second": "round2",
+  "pendingInstruction": null,
+  "events": [
+    {
+      "type": "task.instruction.queued",
+      "instruction": "再写 queued.txt，内容是 round2，并回读确认。"
+    },
+    {
+      "type": "task.instruction.consumed",
+      "instruction": "再写 queued.txt，内容是 round2，并回读确认。"
+    }
+  ],
+  "rounds": [
+    {
+      "roundId": "dd82cbf1-c546-45ba-abd7-ee70fa4f8ff2",
+      "roundNumber": 1,
+      "inputType": "user_prompt",
+      "requestText": "在 first.txt 写入 round1，并回读确认。"
+    },
+    {
+      "roundId": "be366276-268f-4b68-bb79-be7dc158ee65",
+      "roundNumber": 2,
+      "inputType": "user_continue",
+      "requestText": "再写 queued.txt，内容是 round2，并回读确认。"
+    }
+  ],
+  "reports": [
+    {
+      "roundId": "dd82cbf1-c546-45ba-abd7-ee70fa4f8ff2",
+      "status": "completed",
+      "verified": true,
+      "fullyVerified": true,
+      "reasons": [
+        "非代码交付：应用已在执行结束后回读 1 个文件（内容与写入一致），本轮算已验证"
+      ]
+    },
+    {
+      "roundId": "be366276-268f-4b68-bb79-be7dc158ee65",
+      "status": "completed",
+      "verified": true,
+      "fullyVerified": true,
+      "reasons": [
+        "非代码交付：应用已在执行结束后回读 1 个文件（内容与写入一致），本轮算已验证"
+      ]
+    }
+  ]
+}

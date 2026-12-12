@@ -1,0 +1,199 @@
+{
+  "startedAt": "2026-12-09T08:09:31.079Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T08:09:40.931Z"
+    },
+    "v1-contract-bound": {
+      "ok": true,
+      "detail": "{\"version\":1,\"criteria\":[\"未来实施完成后，/tmp/p1-goal-ws/report.csv 存在且表头为 name,score；report.csv 包含两条数据记录，对应 data.txt:1 的 alice,10 与 bob,20；data.txt 未被修改；本轮计划本身不执行读取、不生成文件、不安装依赖、不运行有副作用命令\"]}",
+      "at": "2026-12-09T08:10:44.227Z"
+    },
+    "paused-before-revision": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-09T08:10:59.841Z"
+    },
+    "pending-keeps-v1": {
+      "ok": true,
+      "detail": "{\"plan\":{\"kind\":\"change\",\"nextVersion\":2,\"versionChanged\":true,\"requiresUserConfirmation\":true,\"impactedTaskIds\":[\"wt-work-9a94459e\",\"wt-group-9a94459e\",\"wt-task-work-1\",\"wt-task-work-2\",\"wt-task-work-3\",\"wt-1\",\"wt-2\",\"wt-3\"],\"inheritedTaskIds\":[],\"reason\":\"目标变更影响 8 个未完成任务；已完成且不受影响的成果可继承\"},\"goalVersion\":1,\"criteria\":[\"未来实施完成后，/tmp/p1-goal-ws/report.csv 存在且表头为 name,score；report.csv 包含两条数据记录，对应 data",
+      "at": "2026-12-09T08:11:00.214Z"
+    },
+    "confirmed-v2": {
+      "ok": true,
+      "detail": "{\"plan\":{\"kind\":\"change\",\"nextVersion\":2,\"versionChanged\":true,\"requiresUserConfirmation\":false,\"impactedTaskIds\":[\"wt-work-9a94459e\",\"wt-group-9a94459e\",\"wt-task-work-1\",\"wt-task-work-2\",\"wt-task-work-3\",\"wt-1\",\"wt-2\",\"wt-3\"],\"inheritedTaskIds\":[],\"reason\":\"目标变更影响 8 个未完成任务；已完成且不受影响的成果可继承\"},\"goalVersion\":2,\"contractVersion\":2,\"criteria\":[\"报告改为 JSON：生成 report.json，内容为对象数组，每项含 name 和 score\"]}",
+      "at": "2026-12-09T08:11:02.739Z"
+    },
+    "final-v2": {
+      "ok": true,
+      "detail": "2/2",
+      "at": "2026-12-09T08:14:42.677Z"
+    },
+    "json-delivered": {
+      "ok": true,
+      "detail": "[{\"name\":\"alice\",\"score\":10},{\"name\":\"bob\",\"score\":20}]",
+      "at": "2026-12-09T08:14:42.677Z"
+    },
+    "deliverables-include-json": {
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-12-09T08:14:42.677Z"
+    },
+    "revision-events": {
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-12-09T08:14:42.677Z"
+    }
+  },
+  "cases": {
+    "plan": {
+      "conversationId": "d5c8b265-c9e1-456e-850c-7cab3dd6ddae",
+      "planId": "a709c980-db87-44c2-85ee-2d61c9d9adc6",
+      "version": 1,
+      "goal": "在 /tmp/p1-goal-ws 中根据 data.txt 的每行 name,score 生成带表头 name,score 的 report.csv（本轮仅制定计划，不执行）。",
+      "acceptance": [
+        "未来实施完成后，/tmp/p1-goal-ws/report.csv 存在且表头为 name,score",
+        "report.csv 包含两条数据记录，对应 data.txt:1 的 alice,10 与 bob,20",
+        "data.txt 未被修改",
+        "本轮计划本身不执行读取、不生成文件、不安装依赖、不运行有副作用命令"
+      ]
+    },
+    "task": {
+      "taskId": "9a94459e-8130-48c8-a1ee-bf430e128646"
+    },
+    "pause": {
+      "status": "paused",
+      "goalVersion": 1
+    },
+    "pending": {
+      "plan": {
+        "kind": "change",
+        "nextVersion": 2,
+        "versionChanged": true,
+        "requiresUserConfirmation": true,
+        "impactedTaskIds": [
+          "wt-work-9a94459e",
+          "wt-group-9a94459e",
+          "wt-task-work-1",
+          "wt-task-work-2",
+          "wt-task-work-3",
+          "wt-1",
+          "wt-2",
+          "wt-3"
+        ],
+        "inheritedTaskIds": [],
+        "reason": "目标变更影响 8 个未完成任务；已完成且不受影响的成果可继承"
+      },
+      "goalVersion": 1,
+      "criteria": [
+        "未来实施完成后，/tmp/p1-goal-ws/report.csv 存在且表头为 name,score；report.csv 包含两条数据记录，对应 data.txt:1 的 alice,10 与 bob,20；data.txt 未被修改；本轮计划本身不执行读取、不生成文件、不安装依赖、不运行有副作用命令"
+      ]
+    },
+    "applied": {
+      "plan": {
+        "kind": "change",
+        "nextVersion": 2,
+        "versionChanged": true,
+        "requiresUserConfirmation": false,
+        "impactedTaskIds": [
+          "wt-work-9a94459e",
+          "wt-group-9a94459e",
+          "wt-task-work-1",
+          "wt-task-work-2",
+          "wt-task-work-3",
+          "wt-1",
+          "wt-2",
+          "wt-3"
+        ],
+        "inheritedTaskIds": [],
+        "reason": "目标变更影响 8 个未完成任务；已完成且不受影响的成果可继承"
+      },
+      "goalVersion": 2,
+      "contractVersion": 2,
+      "criteria": [
+        "报告改为 JSON：生成 report.json，内容为对象数组，每项含 name 和 score"
+      ]
+    },
+    "continues": 0,
+    "final": {
+      "taskId": "9a94459e-8130-48c8-a1ee-bf430e128646",
+      "status": "completed",
+      "goalVersion": 2,
+      "contractVersion": 2,
+      "criteria": [
+        "报告改为 JSON：生成 report.json，内容为对象数组，每项含 name 和 score"
+      ],
+      "acceptance": "passed",
+      "reportCsvExists": false,
+      "reportJsonExists": true,
+      "json": [
+        {
+          "name": "alice",
+          "score": 10
+        },
+        {
+          "name": "bob",
+          "score": 20
+        }
+      ],
+      "union": [
+        "/tmp/p1-goal-ws/report.csv",
+        "/tmp/p1-goal-ws/report.json"
+      ],
+      "revisions": [
+        "goal.contract.updated",
+        "goal.revision.pending",
+        "goal.contract.updated",
+        "work.breakdown.replanned",
+        "goal.contract.updated",
+        "goal.contract.updated",
+        "goal.contract.updated",
+        "goal.contract.updated"
+      ],
+      "reportRounds": [
+        {
+          "roundId": "c7ceb660-7713-48e6-ad7a-ce317df6ad5d",
+          "status": "partial",
+          "paths": [
+            "/tmp/p1-goal-ws/report.csv",
+            "/tmp/p1-goal-ws/report.json"
+          ]
+        },
+        {
+          "roundId": "fc79fc1e-6af7-491f-8d2b-7425f0d9ea71",
+          "status": "partial",
+          "paths": []
+        },
+        {
+          "roundId": "b14c835b-f347-42b5-b837-92998a33e02c",
+          "status": "completed",
+          "paths": []
+        },
+        {
+          "roundId": "c46932d2-3826-4a0a-a016-8f3c429bf360",
+          "status": "completed",
+          "paths": [
+            "/tmp/p1-goal-ws/report.json"
+          ]
+        }
+      ]
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  },
+  "lastEvalError": "CDP timeout after 30000ms: Runtime.evaluate",
+  "note": "union/revisions 由 agent-store 重建：脚本最后一次 CDP 取事件失败，产品事实以报告与工作区为准。"
+}

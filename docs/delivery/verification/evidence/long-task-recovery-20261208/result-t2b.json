@@ -1,0 +1,214 @@
+{
+  "startedAt": "2026-12-08T09:52:31.583Z",
+  "taskId": "0660e511-3905-467c-b2c0-1b5c60a69194",
+  "checks": {
+    "before-paused": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-08T09:52:31.618Z"
+    },
+    "pause-checkpoint": {
+      "ok": true,
+      "detail": "{\"type\":\"context.checkpoint.paused\",\"at\":1796723218038,\"context\":null}",
+      "at": "2026-12-08T09:52:31.619Z"
+    },
+    "resume-started": {
+      "ok": true,
+      "detail": "executing",
+      "at": "2026-12-08T09:52:33.756Z"
+    },
+    "permission-unchanged": {
+      "ok": true,
+      "detail": "danger-full-access -> danger-full-access",
+      "at": "2026-12-08T09:52:33.756Z"
+    },
+    "task-completed": {
+      "ok": false,
+      "detail": "failed",
+      "at": "2026-12-08T09:53:08.898Z"
+    },
+    "greet-changed": {
+      "ok": true,
+      "detail": "exports.greet = (name) => \"hello-long \" + name;",
+      "at": "2026-12-08T09:53:08.899Z"
+    },
+    "cli-created": {
+      "ok": true,
+      "detail": "#!/usr/bin/env node\n\"use strict\";\n\nconst { greet } = require(\"./greet.js\");\n\nconst name = process.argv[2];\n\nif (name ===",
+      "at": "2026-12-08T09:53:08.899Z"
+    },
+    "readme-created": {
+      "ok": true,
+      "detail": "# long-task-ds\n\n一个极简示例项目：`greet()` 返回带前缀的问候语，并提供命令行入口。\n\n## 安装\n\n无需第三方依赖，只要本机有 Nod",
+      "at": "2026-12-08T09:53:08.899Z"
+    },
+    "acceptance": {
+      "ok": false,
+      "detail": "\"failed\"",
+      "at": "2026-12-08T09:53:08.899Z"
+    },
+    "tests-passed": {
+      "ok": false,
+      "detail": "{\"status\":\"skipped\"}",
+      "at": "2026-12-08T09:53:08.899Z"
+    }
+  },
+  "before": {
+    "status": "paused",
+    "resumeStatus": "executing",
+    "permissionPreset": "danger-full-access",
+    "acceptedConversationPlan": null
+  },
+  "checkpoint": {
+    "type": "context.checkpoint.paused",
+    "at": 1796723218038,
+    "context": null
+  },
+  "afterResume": {
+    "status": "executing",
+    "permissionPreset": "danger-full-access"
+  },
+  "final": {
+    "status": "failed",
+    "acceptance": {
+      "verdict": "failed",
+      "conditions": [
+        {
+          "id": "execution",
+          "label": "执行",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        },
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        },
+        {
+          "id": "check:compile",
+          "label": "编译",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        },
+        {
+          "id": "check:run",
+          "label": "运行",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        },
+        {
+          "id": "check:diagnostics",
+          "label": "诊断",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        },
+        {
+          "id": "review",
+          "label": "评审结论",
+          "status": "not_applicable",
+          "detail": "本轮没有模型评审；这不是「评审通过」",
+          "evidenceRefs": []
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed",
+          "detail": "报告声明完成，但计划中的检查没有落到可核对的验证结论",
+          "evidenceRefs": [
+            "report:c4bfc595-ca11-4ec9-97e2-0718c396f96f"
+          ]
+        }
+      ],
+      "unmet": [
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed"
+        }
+      ],
+      "stopReason": "报告声明完成，但计划里的检查没有落到可核对的验证结论",
+      "evidenceVersion": "c4bfc595-ca11-4ec9-97e2-0718c396f96f:1796723588145",
+      "evaluatedAt": 1796723588772,
+      "source": "current"
+    },
+    "checks": {
+      "compile": {
+        "status": "skipped"
+      },
+      "run": {
+        "status": "skipped"
+      },
+      "tests": {
+        "status": "skipped"
+      },
+      "diagnostics": {
+        "status": "skipped",
+        "errors": 0,
+        "warnings": 0
+      },
+      "changedFiles": []
+    },
+    "reasons": [
+      "本轮没有写操作，无需验证"
+    ],
+    "changedPaths": [],
+    "greet": "exports.greet = (name) => \"hello-long \" + name;\n",
+    "cli": "#!/usr/bin/env node\n\"use strict\";\n\nconst { greet } = require(\"./greet.js\");\n\nconst name = process.argv[2];\n\nif (name === undefined) {\n  console.error(\"用法: node src/cli.js <名字>\");\n  process.exitCode = 1;\n} else {\n  console.log(greet(name));\n}\n",
+    "readme": "# long-task-ds\n\n一个极简示例项目：`greet()` 返回带前缀的问候语，并提供命令行入口。\n\n## 安装\n\n无需第三方依赖，只要本机有 Node.js（18+ 即可，测试使用内置 `node --test`）：\n\n```bash\nnpm install   # 可选，本项目无依赖\n```\n\n## 模块用法\n\n```js\nconst { greet } = require(\"./src/greet.js\");\n\ngreet(\"世界\"); // => \"hello-long 世界\"\n```\n\n`greet(name)` 返回字符串 `\"hello-long \" + name`。\n\n## 命令行用法\n\n```bash\nnode src/cli.js 世界\n# 输出: hello-long 世界\n```\n\nCLI 读取第一个命令行参数作为名字，打印 `greet(参数)` 的结果。\n未提供参数时会在 stderr 打印用法提示，并以退出码 1 结束：\n\n```bash\nnode src/cli.js\n# 用法: node src/cli.js <名字>\n```\n\n## 测试\n\n```bash\nnpm test\n```\n\n测试文件为 `test/greet.test.js`，校验 `greet(\"世界\") === \"hello-long 世界\"`。\n\n## 项目结构\n\n```\n.\n├── package.json\n├── README.md\n├── src\n│   ├── cli.js     # 命令行入口\n│   └── greet.js   # greet(name) 实现\n└── test\n    └── greet.test.js\n```\n",
+    "events": [
+      {
+        "type": "context.checkpoint.paused",
+        "at": 1796723218038,
+        "event": null,
+        "acceptance": null
+      },
+      {
+        "type": "context.event",
+        "at": 1796723551687,
+        "event": "context.recovered",
+        "acceptance": null
+      },
+      {
+        "type": "report.ready",
+        "at": 1796723582594,
+        "event": null,
+        "acceptance": null
+      },
+      {
+        "type": "report.ready",
+        "at": 1796723588223,
+        "event": null,
+        "acceptance": null
+      },
+      {
+        "type": "task.failed",
+        "at": 1796723588843,
+        "event": null,
+        "acceptance": null
+      }
+    ]
+  }
+}

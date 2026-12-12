@@ -1,0 +1,154 @@
+{
+  "taskId": "baa9a115-8f68-45df-bf32-16c65de670cd",
+  "status": "report_pending",
+  "acceptance": {
+    "verdict": "failed",
+    "conditions": [
+      {
+        "id": "execution",
+        "label": "执行",
+        "status": "passed",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "verification",
+        "label": "本轮验证结论",
+        "status": "unverified",
+        "detail": "测试证据发生在最后一次相关修改之前，已过期：需要重新验证；外部 Agent 改了 1 个文件，但没有独立的构建 / 测试 / 运行断言或诊断：本轮不能算已验证；外部 Agent 的改动路径来自运行前后 git status 的差集（src/extra.js）；完成检查未齐全：运行、测试未通过/未执行",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "check:compile",
+        "label": "编译",
+        "status": "not_applicable",
+        "detail": "本轮未执行这一项",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "check:run",
+        "label": "运行",
+        "status": "not_applicable",
+        "detail": "本轮未执行这一项",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "check:tests",
+        "label": "测试",
+        "status": "stale",
+        "detail": "证据已过期：测试命令跑在最后一次源码修改之前",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "check:diagnostics",
+        "label": "诊断",
+        "status": "not_applicable",
+        "detail": "本轮未执行这一项",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "review",
+        "label": "评审结论",
+        "status": "failed",
+        "detail": "仍有待修或未解决的评审问题",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      },
+      {
+        "id": "delivery",
+        "label": "交付证据",
+        "status": "failed",
+        "detail": "报告声明完成，但计划中的检查没有落到可核对的验证结论",
+        "evidenceRefs": [
+          "report:2046fced-107f-4a4e-8289-45c8a6e99280"
+        ]
+      }
+    ],
+    "unmet": [
+      {
+        "id": "verification",
+        "label": "本轮验证结论",
+        "status": "unverified"
+      },
+      {
+        "id": "check:tests",
+        "label": "测试",
+        "status": "stale"
+      },
+      {
+        "id": "review",
+        "label": "评审结论",
+        "status": "failed"
+      },
+      {
+        "id": "delivery",
+        "label": "交付证据",
+        "status": "failed"
+      }
+    ],
+    "stopReason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（部分通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+    "evidenceVersion": "2046fced-107f-4a4e-8289-45c8a6e99280:1796368007079",
+    "evaluatedAt": 1796368007587,
+    "source": "current"
+  },
+  "checks": {
+    "compile": {
+      "status": "skipped"
+    },
+    "run": {
+      "status": "skipped"
+    },
+    "tests": {
+      "status": "skipped",
+      "exitCode": 0,
+      "command": "npm test",
+      "output": "> fv-v10-final@1.0.0 test",
+      "stale": true,
+      "detail": "证据已过期：测试命令跑在最后一次源码修改之前"
+    },
+    "diagnostics": {
+      "status": "skipped",
+      "errors": 0,
+      "warnings": 0
+    },
+    "changedFiles": [
+      "src/extra.js"
+    ]
+  },
+  "reasons": [
+    "测试证据发生在最后一次相关修改之前，已过期：需要重新验证",
+    "外部 Agent 改了 1 个文件，但没有独立的构建 / 测试 / 运行断言或诊断：本轮不能算已验证",
+    "外部 Agent 的改动路径来自运行前后 git status 的差集（src/extra.js）",
+    "完成检查未齐全：运行、测试未通过/未执行"
+  ],
+  "extra": "exports.extra = 1;\n",
+  "steps": [
+    {
+      "tool": "agent.exec",
+      "status": "completed",
+      "command": null
+    },
+    {
+      "tool": "shell.run",
+      "status": "completed",
+      "command": "npm test"
+    },
+    {
+      "tool": "agent.exec",
+      "status": "completed",
+      "command": null
+    }
+  ]
+}

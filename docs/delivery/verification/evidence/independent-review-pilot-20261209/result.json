@@ -1,0 +1,71 @@
+{
+  "startedAt": "2026-12-09T11:15:16.886Z",
+  "checks": {
+    "review-source": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"existing\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"off\"}",
+      "at": "2026-12-09T11:15:26.247Z"
+    },
+    "A-review-ran": {
+      "ok": true,
+      "detail": "{\"reviewer\":\"OpenCode Go · deepseek-v4.1-flash\",\"backend\":\"model\",\"issues\":[\"测试失败（out=$(npm test 2>&1); code=$?; printf '%s\\\\n' \\\"$out\\\"; printf 'REAL_EXIT=%s\\\\n' \\\"$code\\\"，退出码 0）\"],\"needsFix\":true,\"modelReview\":{\"model\":true,\"reason\":\"L0 · 验证未通过、规则审核发现 1 处事实问题：值得再花一次模型调用做独立审核\",\"factors\":[\"risk=L0\",\"policy.modelReview=on_demand\",\"verification=failed\",\"ruleIssues=1\",\"changedFiles=0\",\"changedLines=0\",\"gate.missing=0\"]}}",
+      "at": "2026-12-09T11:18:50.036Z"
+    },
+    "A-review-points-at-gap": {
+      "ok": true,
+      "detail": "[\"测试失败（out=$(npm test 2>&1); code=$?; printf '%s\\\\n' \\\"$out\\\"; printf 'REAL_EXIT=%s\\\\n' \\\"$code\\\"，退出码 0）\"]",
+      "at": "2026-12-09T11:18:50.036Z"
+    },
+    "A-same-source-review": {
+      "ok": true,
+      "detail": "OpenCode Go · deepseek-v4.1-flash",
+      "at": "2026-12-09T11:18:50.036Z"
+    },
+    "harness-error": {
+      "ok": false,
+      "detail": "Error: 任务 877120fb-5e78-46e9-b7fd-ea8df33d4148 没有到达预期状态\n    at collect (file:///private/tmp/pilot-review.mjs:57:9)\n    at async main (file:///private/tmp/pilot-review.mjs:83:18)\n    at async file:///private/tmp/pilot-review.mjs:112:7",
+      "at": "2026-12-09T11:33:52.815Z"
+    }
+  },
+  "cases": {
+    "a": {
+      "taskId": "877120fb-5e78-46e9-b7fd-ea8df33d4148",
+      "firstStatus": "report_pending",
+      "review1": {
+        "reviewer": "OpenCode Go · deepseek-v4.1-flash",
+        "backend": "model",
+        "issues": [
+          "测试失败（out=$(npm test 2>&1); code=$?; printf '%s\\n' \"$out\"; printf 'REAL_EXIT=%s\\n' \"$code\"，退出码 0）"
+        ],
+        "needsFix": true,
+        "modelReview": {
+          "model": true,
+          "reason": "L0 · 验证未通过、规则审核发现 1 处事实问题：值得再花一次模型调用做独立审核",
+          "factors": [
+            "risk=L0",
+            "policy.modelReview=on_demand",
+            "verification=failed",
+            "ruleIssues=1",
+            "changedFiles=0",
+            "changedLines=0",
+            "gate.missing=0"
+          ]
+        }
+      }
+    }
+  },
+  "config": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "existing",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "off"
+  },
+  "lastEvalError": "CDP timeout after 60000ms: Runtime.evaluate"
+}

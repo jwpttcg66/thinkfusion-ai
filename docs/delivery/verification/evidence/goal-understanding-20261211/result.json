@@ -1,0 +1,45 @@
+{
+  "taskId": "783df154-bc8f-4868-886f-9092b6616b88",
+  "status": "completed",
+  "acceptance": "passed",
+  "understanding": {
+    "goal": "在不修改 data.txt 的前提下，把 data.txt 解析成含 name 和 score 的对象数组并写入 parsed.json。",
+    "deliverables": [
+      "parsed.json",
+      "Node 校验可解析的结果"
+    ],
+    "acceptance": [
+      "parsed.json 是合法 JSON 对象数组",
+      "每个元素都含 name 和 score",
+      "用 node 读取并 JSON.parse 能成功",
+      "data.txt 内容保持不变"
+    ],
+    "pending": [
+      "data.txt 的原始格式及 name/score 映射规则是否按实际内容直接推断"
+    ],
+    "roundId": "830d23a7-3677-4e07-9a0d-bca90295f12b"
+  },
+  "contractCriteria": [
+    {
+      "description": "parsed.json 是合法 JSON 对象数组；每个元素都含 name 和 score；用 node 读取并 JSON.parse 能成功；data.txt 内容保持不变",
+      "source": "MODEL_INFERRED"
+    }
+  ],
+  "workBreakdown": true,
+  "modelCallPurposes": [
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop",
+    "tool_loop"
+  ],
+  "parsedExists": true
+}

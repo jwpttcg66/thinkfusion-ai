@@ -1,0 +1,161 @@
+{
+  "startedAt": "2026-12-09T04:43:46.536Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T04:43:55.890Z"
+    },
+    "task-created": {
+      "ok": true,
+      "detail": "f752f566-40a0-4dd0-adf4-a03ede70a6f6",
+      "at": "2026-12-09T04:44:01.139Z"
+    },
+    "first-round-not-passed": {
+      "ok": true,
+      "detail": "awaiting_next_round",
+      "at": "2026-12-09T04:44:27.593Z"
+    },
+    "first-round-tests-failed": {
+      "ok": true,
+      "detail": "{\"status\":\"failed\",\"exitCode\":1,\"command\":\"npm test > /tmp/t2d-test.log 2>&1; echo \\\"exit=$?\\\"\",\"output\":\"exit=1\",\"detail\":\"命令真实退出码 1（外壳 echo 返回 0，不能当通过）\"}",
+      "at": "2026-12-09T04:44:27.593Z"
+    },
+    "first-round-readme-written": {
+      "ok": true,
+      "detail": "[\"README.md\"]",
+      "at": "2026-12-09T04:44:27.593Z"
+    },
+    "same-task-continued": {
+      "ok": true,
+      "detail": "f752f566-40a0-4dd0-adf4-a03ede70a6f6",
+      "at": "2026-12-09T04:44:59.019Z"
+    },
+    "permission-unchanged": {
+      "ok": true,
+      "detail": "danger-full-access",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "multi-round": {
+      "ok": true,
+      "detail": "2 份报告",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "final-completed": {
+      "ok": true,
+      "detail": "completed",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "final-acceptance-passed": {
+      "ok": true,
+      "detail": "\"passed\"",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "final-tests-passed": {
+      "ok": true,
+      "detail": "{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> long-task-t2d@1.0.0 test\"}",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "union-includes-readme": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/calc.js\"]",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "union-includes-calc": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/calc.js\"]",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "multiply-fixed": {
+      "ok": true,
+      "detail": "exports.add = (a, b) => a + b;\nexports.multiply = (a, b) => a * b;",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "test-file-unchanged": {
+      "ok": true,
+      "detail": "fixture intact",
+      "at": "2026-12-09T04:44:59.020Z"
+    },
+    "external-npm-test": {
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"output\":\"\\n> long-task-t2d@1.0.0 test\\n> node --test\\n\\n✔ add (0.478583ms)\\n✔ multiply (0.046083ms)\\nℹ tests 2\\nℹ suites 0\\nℹ pass 2\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\nℹ duration_ms 60.947625\\n\"}",
+      "at": "2026-12-09T04:44:59.233Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "conversationId": "f53a6b3e-2188-4e2e-a4c2-0829a7a2fc3c",
+      "taskId": "f752f566-40a0-4dd0-adf4-a03ede70a6f6"
+    },
+    "first": {
+      "status": "awaiting_next_round",
+      "acceptance": null,
+      "tests": {
+        "status": "failed",
+        "exitCode": 1,
+        "command": "npm test > /tmp/t2d-test.log 2>&1; echo \"exit=$?\"",
+        "output": "exit=1",
+        "detail": "命令真实退出码 1（外壳 echo 返回 0，不能当通过）"
+      },
+      "changedPaths": [
+        "README.md"
+      ],
+      "unmet": null
+    },
+    "final": {
+      "taskId": "f752f566-40a0-4dd0-adf4-a03ede70a6f6",
+      "status": "completed",
+      "acceptance": "passed",
+      "permissionPreset": "danger-full-access",
+      "reportCount": 2,
+      "rounds": [
+        {
+          "roundId": "97a59009-d9ec-445e-98f4-b227e84a42e9",
+          "status": "partial",
+          "tests": "failed",
+          "stale": false,
+          "changedPaths": [
+            "README.md"
+          ]
+        },
+        {
+          "roundId": "f2ff63ee-c959-4dbe-bf0b-50c483c61dd2",
+          "status": "completed",
+          "tests": "passed",
+          "stale": false,
+          "changedPaths": [
+            "README.md",
+            "src/calc.js"
+          ]
+        }
+      ],
+      "union": [
+        "README.md",
+        "src/calc.js"
+      ],
+      "lastTests": {
+        "status": "passed",
+        "exitCode": 0,
+        "command": "npm test",
+        "output": "> long-task-t2d@1.0.0 test"
+      }
+    },
+    "externalTest": {
+      "exitCode": 0,
+      "output": "\n> long-task-t2d@1.0.0 test\n> node --test\n\n✔ add (0.478583ms)\n✔ multiply (0.046083ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 60.947625\n"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

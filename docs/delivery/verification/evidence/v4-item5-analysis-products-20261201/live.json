@@ -1,0 +1,112 @@
+{
+  "name": "v4-item5-analysis-products",
+  "startedAt": "2026-12-01T08:58:50.845Z",
+  "finishedAt": "2026-12-01T08:58:50.846Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着已运行 dev:local / CDP 9333 / Qoder CLI 真实回答"
+  },
+  "checks": [
+    {
+      "name": "有可用的 Qoder CLI",
+      "ok": true,
+      "detail": "qoder"
+    },
+    {
+      "name": "提交返回会话 id",
+      "ok": true,
+      "detail": "b7723ed7-66c6-48a0-b506-c2e023bd00a4"
+    },
+    {
+      "name": "研究问题不建任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "提交时 intent=research",
+      "ok": true,
+      "detail": "research"
+    },
+    {
+      "name": "提交时 analysis.needed=true",
+      "ok": true,
+      "detail": {
+        "needed": true,
+        "sources": [],
+        "recommendation": "answer_only"
+      }
+    },
+    {
+      "name": "提交时 analysis 尚无来源（回答未发生）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "会话真实收口为 answered",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "收口后 analysis.sources 非空（真实回填）",
+      "ok": true,
+      "detail": [
+        "channel:cli:qoder"
+      ]
+    },
+    {
+      "name": "来源带 channel: 前缀（回答过的通道）",
+      "ok": true,
+      "detail": [
+        "channel:cli:qoder"
+      ]
+    },
+    {
+      "name": "recommendation 未被分析产物升格为实施",
+      "ok": true,
+      "detail": "answer_only"
+    },
+    {
+      "name": "提交声明与收口来源数不同（确有回填动作）",
+      "ok": true,
+      "detail": {
+        "submitted": 0,
+        "answered": 1
+      }
+    },
+    {
+      "name": "切到知识学习 tab",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "侧栏点开探针会话",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "结果卡存在",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "结果卡显示分析移交建议",
+      "ok": true,
+      "detail": "分析建议：分析已直接给出答案；若要据此改动项目，请明确说出要改什么。（依据 1 项真实来源）"
+    },
+    {
+      "name": "移交建议只陈述、不写「已进入工程实施」",
+      "ok": true,
+      "detail": "分析建议：分析已直接给出答案；若要据此改动项目，请明确说出要改什么。（依据 1 项真实来源）"
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "conversation",
+      "id": "b7723ed7-66c6-48a0-b506-c2e023bd00a4",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 16,
+    "fail": 0
+  }
+}

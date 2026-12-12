@@ -1,0 +1,231 @@
+{
+  "name": "plan-protocol-truncation-live",
+  "startedAt": "2026-12-03T02:28:23.098Z",
+  "finishedAt": "2026-12-03T02:28:23.099Z",
+  "meta": {
+    "mode": "默认数据目录 / 附着 dev:local / CDP 9333 / 固定 Qoder CLI",
+    "source": "cli:qoder",
+    "task": "写一个test.txt里面写出 java程序hello world"
+  },
+  "checks": [
+    {
+      "name": "Qoder CLI 可用（不可用直接失败，不换源）",
+      "ok": true,
+      "detail": {
+        "id": "qoder",
+        "label": "Qoder CLI",
+        "command": "qoder",
+        "args": [
+          "-p",
+          "{task}",
+          "--output-format",
+          "json"
+        ],
+        "answerArgs": [
+          "--tools",
+          ""
+        ],
+        "interactiveArgs": [],
+        "glyph": "Q",
+        "permissionArgs": [
+          "--permission-mode",
+          "accept_edits"
+        ],
+        "resumeArgs": [
+          "--resume",
+          "{sessionId}"
+        ],
+        "headless": "verified",
+        "enabled": true,
+        "envAllowlist": [],
+        "detected": true,
+        "executable": "/Users/yalla/.qoder/entry/qoder",
+        "version": "1.1.104",
+        "available": true
+      }
+    },
+    {
+      "name": "研究设置落盘后仍为单模型",
+      "ok": true,
+      "detail": "single-model"
+    },
+    {
+      "name": "研究设置钉住 Qoder CLI",
+      "ok": true,
+      "detail": {
+        "executionMode": "cloud",
+        "fallbackEnabled": false,
+        "privacyMode": "allow-cloud",
+        "collaborationProfile": "single-model",
+        "leadAgentId": "cli:qoder",
+        "selectedWebChannels": [],
+        "selectedCloudModels": [],
+        "selectedCliAgents": [
+          "cli:qoder"
+        ],
+        "debateMode": "on"
+      }
+    },
+    {
+      "name": "提交返回任务 id",
+      "ok": true,
+      "detail": "6a50e41d-ecd7-4e37-8aa5-905e0a3765eb"
+    },
+    {
+      "name": "任务保存单模型策略",
+      "ok": true,
+      "detail": {
+        "version": 1,
+        "profile": "single-model",
+        "selectedSourceId": "cli:qoder",
+        "origin": "preference"
+      }
+    },
+    {
+      "name": "任务进入终态",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "没有旧的「没有找到协议块」误判",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "计划拒收不再出现旧的协议块误判",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "截断事件必须写明截断，不能伪装成普通不合规",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "截断时最终仍形成可执行计划",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "全部真实模型调用来自 Qoder CLI",
+      "ok": true,
+      "detail": [
+        {
+          "purpose": "goal_analysis",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        },
+        {
+          "purpose": "planning",
+          "sourceType": "cli",
+          "participantId": "cli:qoder"
+        }
+      ]
+    },
+    {
+      "name": "CLI 停止原因进入模型调用事件",
+      "ok": true,
+      "detail": [
+        {
+          "finishReason": "end_turn",
+          "outputChars": 3735
+        }
+      ]
+    },
+    {
+      "name": "test.txt 真实落盘且包含 Java Hello World",
+      "ok": true,
+      "detail": "public class HelloWorld {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, World!\");\n    }\n}\n"
+    },
+    {
+      "name": "任务最终完成",
+      "ok": true,
+      "detail": {
+        "status": "completed",
+        "summary": "执行完成，验证通过，目标标准已满足",
+        "error": null
+      }
+    },
+    {
+      "name": "研究默认值已恢复",
+      "ok": true,
+      "detail": {
+        "before": "single-model",
+        "after": "single-model"
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "task",
+      "id": "6a50e41d-ecd7-4e37-8aa5-905e0a3765eb",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-truncation-ZV66OH",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 15,
+    "fail": 0
+  },
+  "source": {
+    "id": "cli:qoder"
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  },
+  "result": {
+    "taskId": "6a50e41d-ecd7-4e37-8aa5-905e0a3765eb",
+    "taskStatus": "completed",
+    "summary": "执行完成，验证通过，目标标准已满足",
+    "error": null,
+    "target": {
+      "path": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-plan-truncation-ZV66OH/test.txt",
+      "text": "public class HelloWorld {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, World!\");\n    }\n}\n"
+    },
+    "invalid": [],
+    "truncatedCount": 0,
+    "rounds": [
+      {
+        "roundId": "c77ab43b-0bf0-48ec-80ee-92caf6139645",
+        "roundNumber": 1,
+        "inputType": "user_prompt"
+      }
+    ],
+    "calls": [
+      {
+        "purpose": "goal_analysis",
+        "sourceType": "cli",
+        "participantId": "cli:qoder",
+        "inputChars": 33
+      },
+      {
+        "purpose": "planning",
+        "sourceType": "cli",
+        "participantId": "cli:qoder",
+        "inputChars": 22053
+      }
+    ],
+    "planningFinished": [
+      {
+        "finishReason": "end_turn",
+        "outputChars": 3735,
+        "status": "completed"
+      }
+    ],
+    "planReady": 1
+  }
+}

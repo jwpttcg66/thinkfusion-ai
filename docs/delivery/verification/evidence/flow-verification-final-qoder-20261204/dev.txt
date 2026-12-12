@@ -1,0 +1,178 @@
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 317 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/checkpoint/commit.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/checkpoint/pause.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/context/recovery/task-recovery.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts, dynamic import will not move module into another chunk.
+
+[plugin vite:reporter] 
+(!) /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/agent-manager.ts is dynamically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/orchestrator.ts but also statically imported by /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/execution/native-task-runner.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/index.ts, /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/main/orchestrator.ts, dynamic import will not move module into another chunk.
+
+out/main/chunks/native-provider-session-DJoSGl0t.js      2.29 kB
+out/main/chunks/docx-Dv_FRnB1.js                        12.83 kB
+out/main/index.js                                    2,047.39 kB
+out/main/chunks/typescript-LbYuHs6G.js               9,962.13 kB
+✓ built in 6.07s
+
+build the electron main process successfully
+
+-----
+
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/preload/detached.js       0.29 kB
+out/preload/detachedSave.js   0.37 kB
+out/preload/terminal.js       0.84 kB
+out/preload/index.js         18.06 kB
+✓ built in 20ms
+
+build the electron preload files successfully
+
+-----
+
+2:40:39 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+dev server running for the electron renderer process at:
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+
+start electron app...
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/abc212ed-c46a-4fd3-b78c-ce286e023ae7
+2:40:40 PM [vite] Internal server error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/ConversationView.tsx
+      at /Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/node_modules/esbuild/lib/main.js:718:38
+      at responseCallbacks.<computed> (/Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/node_modules/esbuild/lib/main.js:603:9)
+      at afterClose (/Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/node_modules/esbuild/lib/main.js:594:28)
+      at Object.callback (/Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/node_modules/esbuild/lib/main.js:1986:18)
+      at callback (node:internal/streams/writable:764:21)
+      at onwriteError (node:internal/streams/writable:603:3)
+      at onwrite (node:internal/streams/writable:647:7)
+      at WritableState.onwrite [as callback] (node:internal/streams/writable:350:26)
+      at WriteWrap.onWriteComplete [as oncomplete] (node:internal/stream_base_commons:89:19)
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/Glyph.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/Glyph.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/intent.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/ConversationView.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/TrajectoryPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/PlanPreview.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/ExecutionLog.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/TaskWorktree.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/StatsPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/DiagnosticsPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/SettingsPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/ResearchPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/CollaborationDiagnostics.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/CodeIndexPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/ParallelConversationRail.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/ArtifactLink.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/MemoryTraceCard.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/PageSaveDialog.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/Glyph.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/TaskPlanCapsule.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/conversation.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/cloud-selection.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/intent.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/hooks/useSessionScroll.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/FlowObservationPanel.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/TaskTrajectory.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/GoalRevisionConfirm.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/GoalContractCard.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/TaskStats.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/TaskContextCard.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/ExecutionHistory.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/engineering/EngineeringWorkbenchBar.tsx
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/task-stream.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/task-lifecycle.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/execution-timeline.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/shared/acceptance.ts
+2:40:40 PM [vite] (client) Pre-transform error: The service was stopped: write EPIPE
+  Plugin: vite:esbuild
+  File: /Users/yalla/data/localLab/thinkfusion-ai-fv-closure/desktop-agent-macos/src/renderer/src/components/PlusMenu.tsx
+(node:71547) UnhandledPromiseRejectionWarning: Error: ERR_FAILED (-2) loading 'http://localhost:5173'
+(Use `ThinkFusion --trace-warnings ...` to show where the warning was created)
+(node:71547) UnhandledPromiseRejectionWarning: Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). To terminate the node process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode). (rejection id: 1)
+[71547:1204/144041.089147:ERROR:content/browser/network_service_instance_impl.cc:652] Network service crashed or was terminated, restarting service.
+[71547:1204/144041.089391:ERROR:content/browser/gpu/gpu_process_host.cc:1044] GPU process exited unexpectedly: exit_code=15

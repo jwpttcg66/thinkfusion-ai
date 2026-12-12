@@ -1,0 +1,167 @@
+{
+  "startedAt": "2026-12-08T10:01:29.474Z",
+  "checks": {
+    "source": {
+      "ok": true,
+      "detail": "opencode-go:deepseek-v4.1-flash",
+      "at": "2026-12-08T10:01:38.307Z"
+    },
+    "pause-reached": {
+      "ok": false,
+      "detail": null,
+      "at": "2026-12-08T10:01:47.814Z"
+    },
+    "pause-checkpoint": {
+      "ok": true,
+      "detail": "{\"at\":1796724107661}",
+      "at": "2026-12-08T10:01:47.814Z"
+    },
+    "restart-task-visible": {
+      "ok": false,
+      "detail": null,
+      "at": "2026-12-08T10:01:57.436Z"
+    },
+    "task-completed": {
+      "ok": false,
+      "detail": null,
+      "at": "2026-12-08T10:13:57.710Z"
+    },
+    "greet-changed": {
+      "ok": false,
+      "detail": "exports.greet = () => \"hello\";",
+      "at": "2026-12-08T10:13:57.712Z"
+    },
+    "cli-created": {
+      "ok": false,
+      "detail": "src/cli.js",
+      "at": "2026-12-08T10:13:57.712Z"
+    },
+    "readme-created": {
+      "ok": false,
+      "detail": "README.md",
+      "at": "2026-12-08T10:13:57.712Z"
+    },
+    "acceptance": {
+      "ok": false,
+      "detail": "null",
+      "at": "2026-12-08T10:13:57.712Z"
+    },
+    "tests-passed": {
+      "ok": false,
+      "detail": "null",
+      "at": "2026-12-08T10:13:57.712Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "conversationId": "8204144e-6950-497a-8d5b-536c464d7197",
+      "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+      "source": "opencode-go:deepseek-v4.1-flash"
+    },
+    "pause": {
+      "status": null,
+      "checkpoint": {
+        "at": 1796724107661
+      },
+      "events": [
+        {
+          "type": "log",
+          "at": 1796724102656,
+          "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "level": "info",
+          "message": "主导选择：用户点名 opencode-go:deepseek-v4.1-flash，不参与排序",
+          "eventId": "ac0fa640-89de-4a94-b6c4-feea41b53e59",
+          "runId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "sequence": 6,
+          "phase": "execution"
+        },
+        {
+          "type": "log",
+          "at": 1796724102693,
+          "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "level": "info",
+          "message": "执行策略：单模型 · 主源 opencode-go:deepseek-v4.1-flash · 来源 submission；已关闭旁听、协作咨询、方案模型评审/辩论、执行后模型审核与额外协作者",
+          "eventId": "468dfdfc-0f98-4ef3-83dc-1e58ba50e46e",
+          "runId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "sequence": 7,
+          "phase": "execution"
+        },
+        {
+          "type": "log",
+          "at": 1796724107386,
+          "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "level": "info",
+          "message": "已收到暂停请求：正在等待在途模型与工具停止。",
+          "eventId": "def90f71-3521-486e-a026-c6066edea8ff",
+          "runId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "sequence": 23,
+          "phase": "execution"
+        },
+        {
+          "type": "log",
+          "at": 1796724107541,
+          "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "level": "warn",
+          "message": "原生工具循环已停止：已取消",
+          "eventId": "99ed00f3-a83e-458b-bf74-1efa770cf1e0",
+          "runId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "sequence": 26,
+          "phase": "execution"
+        },
+        {
+          "type": "context.checkpoint.paused",
+          "at": 1796724107661,
+          "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "reason": "pause",
+          "goalVersion": 1,
+          "taskRevision": 0,
+          "needsReconciliation": 1,
+          "contextId": "pause:11084099-304f-486d-9418-9d0b9a1f15df:1796724107615",
+          "checkpointId": "cp_f26e2b13-044f-4bff-828d-e091d1f6f933",
+          "activeRunId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "eventId": "d475f349-ee13-437f-bb35-a5545f9cf79b",
+          "runId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "sequence": 27,
+          "phase": "execution"
+        },
+        {
+          "type": "log",
+          "at": 1796724107774,
+          "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "level": "info",
+          "message": "任务已暂停：停止请求与检查点均已落库；继续时按这份检查点核对副作用，能续跑就直接续，核对不过才重规划。",
+          "eventId": "de603d07-35cf-43cc-8ef2-30a0305fec86",
+          "runId": "11084099-304f-486d-9418-9d0b9a1f15df",
+          "sequence": 29,
+          "phase": "execution"
+        }
+      ]
+    },
+    "restart": {
+      "status": null
+    },
+    "final": {
+      "status": null,
+      "acceptance": null,
+      "checks": null,
+      "reasons": null,
+      "greet": "exports.greet = () => \"hello\";\n",
+      "cliExists": false,
+      "readme": false,
+      "deliverables": null
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

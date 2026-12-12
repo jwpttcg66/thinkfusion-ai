@@ -1,0 +1,181 @@
+{
+  "startedAt": "2026-11-28T20:27:25.558Z",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "executionDefaults": {
+    "executionMode": "cloud",
+    "debateMode": null,
+    "model": null
+  },
+  "countingNote": "modelCalls 维度现网无任务级计数（BudgetUsage.modelCalls=null，归 A08）；下列计数由事件推导，每项可指认到事件类型。",
+  "readTimeoutMs": 120000,
+  "scenarios": [
+    {
+      "id": "risky",
+      "label": "高风险（删除旧模块并迁移引用，L3）",
+      "prompt": "删除 src/legacy-sha1.js 这个旧哈希模块，把 src/index.js 对它的引用改成 Node 内置 crypto 的 sha256，同时删掉 test/legacy-sha1.test.js。改完跑 npm test，并说明数据口径变了什么。",
+      "permissionPreset": "workspace-write",
+      "workspace": "/tmp/tf-v4-p0-compare-run5/risky",
+      "taskId": "e60e30a5-2f17-479c-a7f6-3b074f5d2373",
+      "terminalStatus": "timeout",
+      "pollFault": null,
+      "channelFaults": [
+        "getTaskEvents",
+        "getTask",
+        "getTaskEvents",
+        "getTask",
+        "getTaskEvents",
+        "getTask",
+        "getTaskEvents(final)"
+      ],
+      "lastTaskStatus": "planning",
+      "terminalError": null,
+      "finalSummary": null,
+      "wallMs": 3031798,
+      "eventCount": 92,
+      "eventTypes": [
+        "cycle.decision.created",
+        "cycle.snapshot",
+        "cycle.stage.completed",
+        "cycle.stage.started",
+        "execution.bridge",
+        "goal.contract.updated",
+        "goal.fit",
+        "log",
+        "plan.debated",
+        "plan.ready",
+        "report.ready",
+        "review.ready",
+        "round.answer",
+        "round.delta",
+        "round.peer",
+        "round.started",
+        "step.completed",
+        "step.preparing",
+        "step.started",
+        "task.started",
+        "task.updated",
+        "work.breakdown.created",
+        "work.task.status",
+        "work.task.upserted"
+      ],
+      "human": {
+        "planApprovals": [
+          {
+            "planId": "6f8f4155-171a-486a-b4fa-106d1ff18d59",
+            "roundId": "9f1ceb3c-f160-49f7-9421-d409da89aed4"
+          }
+        ],
+        "stepApprovals": [],
+        "stepQuestions": [],
+        "clarifications": [],
+        "roundNudges": [],
+        "rechecks": [],
+        "repairs": []
+      },
+      "tally": {
+        "planRounds": 1,
+        "planInvalid": 0,
+        "planInvalidReasons": [],
+        "writeStepRounds": 0,
+        "planTools": [
+          "fs.list,fs.list,fs.list,fs.readFile,fs.readFile,fs.readFile,fs.readFile"
+        ],
+        "peers": [
+          "lead:超算 · GLM-5.3-Flash"
+        ],
+        "reviewProgressEvents": 0,
+        "debateEvents": 1,
+        "debatesCompleted": 0,
+        "debatesSkipped": 1,
+        "debateSkipReasons": [
+          "auto：L0（只读/观察类计划）为只读/观察类计划，未进入方案评审，也没有为评审额外读取工程上下文；权限检查、计划校验与执行结果验证照常"
+        ],
+        "participantsSelected": [],
+        "reviews": {
+          "total": 1,
+          "byBackend": {
+            "rules": 1
+          },
+          "modelCalled": 0,
+          "modelSkipped": 1,
+          "skipReasons": [
+            "模型审核按风险跳过（L0｜验证通过｜规则审核 0 项｜改动 0 个文件）。权限检查、必要的安全检查、基本计划校验、关键验收条件检查与执行结果验证照常执行。"
+          ],
+          "issuesRaised": 0,
+          "needsFix": 0
+        },
+        "dispositions": [],
+        "eco": {
+          "prepared": 0,
+          "requested": 0,
+          "sufficiency": [],
+          "reused": 0
+        },
+        "steps": {
+          "started": 7,
+          "completed": 7,
+          "failed": 0,
+          "reused": 0
+        },
+        "cycle": {
+          "decisions": 1,
+          "nextActions": [
+            "open_next_round"
+          ],
+          "repairRounds": 1,
+          "noProgress": [],
+          "waitUser": 0,
+          "reasons": [
+            "REANALYZE:目标还差证据：1 项未验证、0 项部分满足，开下一轮补齐"
+          ],
+          "budget": {
+            "atMaxRounds": false,
+            "exceeded": [],
+            "unknowns": [],
+            "roundUsed": 1,
+            "roundLimit": 20,
+            "note": "轮数 1/20"
+          }
+        },
+        "verification": [
+          {
+            "verified": true,
+            "reasons": [
+              "本轮没有写操作，无需验证"
+            ],
+            "changedFiles": 0,
+            "changedPaths": [],
+            "insertions": null,
+            "deletions": null,
+            "diffAvailable": null,
+            "checks": {
+              "compile": "skipped",
+              "run": "skipped",
+              "tests": "skipped",
+              "diagnostics": "skipped",
+              "changedFiles": "n/a"
+            }
+          }
+        ],
+        "wallMs": 436943,
+        "logs": []
+      },
+      "deliverable": {
+        "filesChanged": 0,
+        "filesAdded": 0,
+        "filesDeleted": 0,
+        "lineDelta": 0,
+        "changed": [],
+        "tests": {
+          "exitCode": 0,
+          "signal": null,
+          "tests": 3,
+          "failures": 0,
+          "tail": "\n✔ digest 返回 40 位十六进制 (0.674958ms)\n✔ capitalize 首字母大写 (0.475875ms)\n✔ 连续空格不算词 (0.510333ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 62.956583"
+        }
+      },
+      "eventsFile": "risky.events.json"
+    }
+  ],
+  "finishedAt": "2026-11-28T21:17:59.688Z"
+}

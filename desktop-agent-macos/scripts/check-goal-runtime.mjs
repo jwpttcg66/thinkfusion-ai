@@ -1,0 +1,855 @@
+/**
+ * GCE 生产接线：计划 → 契约 → 报告证据 → Goal Fit。
+ * Run: npm run test:goal-runtime
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseGoalUnderstanding } from '../out-test/shared/goal-understanding.js';
+import { evidenceNeedForCriterion } from '../out-test/shared/completion-decision.js';
+
+import {
+  assessReportAgainstGoal,
+  assessReportsAgainstGoal,
+  evidenceFromReport,
+  goalContractFromPlan,
+  statusForFit
+} from '../out-test/main/engineering/goal-contract-runtime.js';
+
+function report(overrides = {}) {
+  return {
+    protocol: 'v1',
+    type: 'execution_report',
+    taskId: 't1',
+    roundId: 'r1',
+    planId: 'p1',
+    status: 'completed',
+    results: [],
+    errors: [],
+    nextAction: 'complete',
+    createdAt: 1,
+    ...overrides
+  };
+}
+
+function withChecks(checks, overrides = {}) {
+  return report({
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed' },
+        tests: { status: 'passed' },
+        run: { status: 'passed' },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts'],
+        ...checks
+      }
+    },
+    ...overrides
+  });
+}
+
+const contract = () => goalContractFromPlan({
+  taskId: 't1',
+  userPrompt: '增加登录校验',
+  goalCriteria: ['缺少 token 时返回 401'],
+  planTitle: '实现登录校验',
+  completionCondition: '测试通过且返回 401',
+  at: 1
+});
+
+test('计划只产生明确标准：用户标准 + 计划完成条件', () => {
+  const goal = contract();
+  assert.equal(goal.status, 'ACTIVE');
+  assert.equal(goal.criteria.length, 2);
+  assert.equal(goal.criteria[0].source, 'USER_EXPLICIT');
+  assert.equal(goal.criteria[1].source, 'MODEL_INFERRED');
+  assert.equal(goal.criteria[1].description, '测试通过且返回 401');
+});
+
+test('没有用户标准和完成条件时不伪造 Criterion', () => {
+  const goal = goalContractFromPlan({
+    taskId: 't2',
+    userPrompt: '看看这个项目',
+    planTitle: '只读分析',
+    at: 1
+  });
+  assert.deepEqual(goal.criteria, []);
+  assert.equal(goal.openQuestions.length, 1);
+});
+
+test('测试/编译/运行通过的证据可把 Criterion 推到 MET', () => {
+  const result = assessReportAgainstGoal({ contract: contract(), report: withChecks({}), at: 2 });
+  assert.equal(result.fit.fit, 'MET');
+  assert.equal(result.contract.status, 'ACHIEVED');
+  assert.ok(result.criteria.every(item => item.status === 'MET'));
+  assert.ok(result.links.some(item => item.evidenceType === 'TEST_RESULT' && item.verificationStatus === 'PASSED'));
+});
+
+test('改了代码只做文本回读不能冒充目标达成', () => {
+  const readbackOnly = report({
+    verification: {
+      verified: true,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts']
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: contract(), report: readbackOnly, at: 2 });
+  assert.ok(result.criteria.every(item => item.status === 'UNVERIFIED'));
+  assert.equal(result.fit.fit, 'PARTIAL');
+  assert.notEqual(result.contract.status, 'ACHIEVED');
+});
+
+test('非代码改动的成功回读可以作为 FILE_READBACK 证据', () => {
+  const doc = report({
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/a.md']
+    }
+  });
+  const docContract = goalContractFromPlan({
+    taskId: 't1',
+    userPrompt: '更新文档',
+    planTitle: '更新文档',
+    completionCondition: '文档改动后回读内容一致',
+    at: 1
+  });
+  const result = assessReportAgainstGoal({ contract: docContract, report: doc, at: 2 });
+  assert.ok(result.links.some(item => item.evidenceType === 'FILE_READBACK' && item.verificationStatus === 'PASSED'));
+  assert.equal(result.fit.fit, 'MET');
+});
+
+test('失败读取点名的目标文件不能算作已覆盖', () => {
+  const gap = goalContractFromPlan({
+    taskId: 'gap',
+    userPrompt: '读取 seed.txt 写入 out.txt 并回读；读取 second.txt 追加到 out.txt 并回读',
+    planTitle: '合并两份内容',
+    goalCriteria: [
+      '真实读取 seed.txt 并写入 out.txt 后回读成功；真实读取 second.txt 并追加到 out.txt 后回读成功'
+    ],
+    at: 1
+  });
+  const missed = report({
+    taskId: 'gap',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['out.txt']
+    },
+    results: [
+      {
+        stepId: 's1', tool: 'fs.readFile', status: 'completed', verified: true,
+        args: { path: 'seed.txt' }, result: { content: 'seed-ok' }
+      },
+      {
+        stepId: 's2', tool: 'fs.writeFile', status: 'completed', verified: true,
+        args: { path: 'out.txt' }, result: { created: true, path: 'out.txt' }
+      },
+      {
+        stepId: 's3', tool: 'fs.readFile', status: 'completed', verified: true,
+        args: { path: 'out.txt' }, result: { content: 'seed-ok' }
+      },
+      {
+        stepId: 's4', tool: 'fs.readFile', status: 'failed', verified: false,
+        args: { path: 'second.txt' }, error: 'ENOENT: no such file or directory'
+      }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract: gap, report: missed, at: 2 });
+  assert.notEqual(result.criteria[0].status, 'MET');
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(
+    result.links.some(item => item.evidenceId.includes(':path-mismatch')),
+    '失败读取 second.txt 不能被当作该文件已经覆盖'
+  );
+});
+
+test('报告失败产生 FAILED 证据，Goal Fit 为 GAP', () => {
+  const failedTests = report({
+    status: 'failed',
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['测试失败'],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed' },
+        tests: { status: 'failed', exitCode: 1 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({
+    contract: contract(),
+    report: failedTests,
+    at: 2
+  });
+  assert.equal(result.fit.fit, 'GAP');
+  assert.ok(result.links.some(item => item.evidenceType === 'TEST_RESULT' && item.verificationStatus === 'FAILED'));
+});
+
+test('执行完成但没有可核对验证时保持未验证，不写 achieved', () => {
+  const completed = report({
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['没有测试'],
+      changedFiles: 0
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: contract(), report: completed, at: 2 });
+  assert.equal(result.fit.fit, 'PARTIAL');
+  assert.equal(result.contract.status, 'AT_RISK');
+});
+
+test('每条 Criterion 都建立自己的证据链接', () => {
+  const result = assessReportAgainstGoal({ contract: contract(), report: withChecks({}), at: 2 });
+  const ids = new Set(result.links.map(item => item.criterionId));
+  assert.equal(ids.size, 2);
+  assert.ok(evidenceFromReport({ contract: contract(), report: withChecks({}), at: 2 }).length >= 4);
+});
+
+test('状态跟随 Fit，但不把 UNKNOWN 写成 ACHIEVED', () => {
+  assert.equal(statusForFit('ACTIVE', 'MET'), 'ACHIEVED');
+  assert.equal(statusForFit('ACTIVE', 'WITH_RISKS'), 'ACHIEVED_WITH_RISKS');
+  assert.equal(statusForFit('ACTIVE', 'GAP'), 'AT_RISK');
+  assert.equal(statusForFit('ACTIVE', 'UNKNOWN'), 'ACTIVE');
+  assert.equal(statusForFit('ABANDONED', 'MET'), 'ABANDONED');
+});
+
+test('全轮证据并集：修复轮没有新改动不会把已满足标准冲回未验证', () => {
+  const first = withChecks({}, { roundId: 'r1' });
+  const repairOnly = report({
+    roundId: 'r2',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 0,
+      changedPaths: []
+    }
+  });
+  const result = assessReportsAgainstGoal({
+    contract: contract(),
+    reports: [first, repairOnly],
+    at: 3
+  });
+  assert.equal(result.fit.fit, 'MET');
+  assert.ok(result.links.some(item => item.source === 'execution_report:r1'));
+});
+
+test('修复轮从失败变通过：按最新结论判 MET，不能让第一轮失败永久压住目标', () => {
+  const failed = report({
+    roundId: 'r1',
+    createdAt: 1,
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['测试失败'],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed' },
+        tests: { status: 'failed', exitCode: 1 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    }
+  });
+  const fixed = withChecks({}, { roundId: 'r2', createdAt: 2 });
+  const result = assessReportsAgainstGoal({
+    contract: contract(),
+    reports: [failed, fixed],
+    at: 3
+  });
+  assert.equal(result.fit.fit, 'MET');
+  assert.equal(result.contract.status, 'ACHIEVED');
+  assert.ok(result.links.some(item => item.roundId === 'r1' && item.verificationStatus === 'FAILED'));
+  assert.ok(result.links.some(item => item.roundId === 'r2' && item.verificationStatus === 'PASSED'));
+});
+
+test('失败的测试/编译证据产生 UNMET，Goal Fit 为 GAP', () => {
+  const failed = report({
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['测试失败'],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed' },
+        tests: { status: 'failed', exitCode: 1 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: contract(), report: failed, at: 2 });
+  assert.equal(result.fit.fit, 'GAP');
+  assert.ok(result.criteria.every(item => item.status === 'UNMET'));
+});
+
+test('写了测试的标准不被一次编译通过冒充', () => {
+  const goal = contract();
+  assert.deepEqual(goal.criteria[1].acceptedEvidenceTypes, ['TEST_RESULT', 'INTEGRATION_RESULT']);
+  const compileOnly = report({
+    verification: {
+      verified: true,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed' },
+        tests: { status: 'skipped' },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: goal, report: compileOnly, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.criteria.some(item => item.status === 'UNVERIFIED'));
+});
+
+test('零改动的基线测试通过不再冒充验证：只读摸底轮停在 PARTIAL，开下一轮而不是完成', () => {
+  // 2026-11-29 run5 complex 真机假完成：第 1 轮只读摸底（改动 0 文件），基线 npm test
+  // 通过被当成 TEST_RESULT PASSED，把「摸底」标准判成 MET，决策走 COMPLETE
+  // 「执行、验证和目标标准均已满足」——真正写盘的第 2 轮根本没开。改动前的基线
+  // 通过对「工作完成」没有区分度，PASS 必须降级为 UNKNOWN（失败仍是真失败）。
+  const scoping = goalContractFromPlan({
+    taskId: 't9',
+    userPrompt: '给这个工程加一个 toKebabCase(str) 工具函数并在 README 登记，改完跑 npm test',
+    planTitle: 'toKebabCase 第 1 轮：只读摸底，取得目标文件内容与 sha256',
+    completionCondition: 'step-1 至 step-5 全部返回真实结果；step-6 的基线 npm test 退出码与输出已知。凭这些信息下一轮再写入三个文件',
+    at: 1
+  });
+  const baseline = report({
+    taskId: 't9',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: ['本轮没有写操作，无需验证'],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'passed', exitCode: 0 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: 'n/a'
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: scoping, report: baseline, at: 2 });
+  assert.ok(result.links.every(item => !(item.verificationStatus === 'PASSED')), '零改动轮不得产生 PASSED 证据');
+  assert.ok(result.criteria.every(item => item.status === 'UNVERIFIED'));
+  assert.equal(result.fit.fit, 'PARTIAL');
+  assert.notEqual(result.contract.status, 'ACHIEVED');
+});
+
+test('复验轮零改动重跑测试不冲掉早前写盘轮的 PASSED', () => {
+  // 修复/再验证轮常常不再写文件：写盘轮的 PASSED 仍在并集里，MET 保持；
+  // 复验轮自己的重跑证据按基线降级，但不回头改写已满足的标准。
+  const first = withChecks({}, { roundId: 'r1' });
+  const reverify = report({
+    roundId: 'r2',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'passed', exitCode: 0 },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: 'n/a'
+      }
+    }
+  });
+  const result = assessReportsAgainstGoal({ contract: contract(), reports: [first, reverify], at: 3 });
+  assert.equal(result.fit.fit, 'MET');
+});
+
+test('计划用编译/运行/对拍完成、没有单独 test.run：fullyVerified 后目标标准成立', () => {
+  // 2026-12-02 真机：报告 verified/fullyVerified 都是 true，但完成条件文本里的
+  // 「测试」让标准只接受 TEST_RESULT；对拍写在 shell 运行步骤里，tests 记为
+  // skipped，目标一直 UNVERIFIED，Cycle Decision 连续 REPLAN。
+  const planContract = goalContractFromPlan({
+    taskId: 't10',
+    userPrompt: '写 Main.java 输出本机时间，用 javac/java 编译运行，并与 date 对拍',
+    planTitle: 'Java 取本机时间并用 javac/java 与 date 对拍',
+    completionCondition: 'javac 编译通过、java 运行输出合法时间，并把时间与 date 对拍（测试检查）',
+    at: 1
+  });
+  const completed = report({
+    taskId: 't10',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 3,
+      changedPaths: ['sm03-live-java/Main.java', 'sm03-live-java/build.sh', 'sm03-live-java/run.sh'],
+      checks: {
+        compile: { status: 'passed', exitCode: 0 },
+        run: { status: 'passed', exitCode: 0 },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['sm03-live-java/Main.java']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: planContract, report: completed, at: 2 });
+  assert.equal(result.criteria[0].status, 'MET');
+  assert.equal(result.fit.fit, 'MET');
+});
+
+test('计划没有 fullyVerified 时不靠编译/运行冒充目标达标', () => {
+  const planContract = goalContractFromPlan({
+    taskId: 't11',
+    userPrompt: '写 Main.java 并对拍',
+    planTitle: '写 Main.java',
+    completionCondition: '编译、运行并与 date 对拍（测试检查）',
+    at: 1
+  });
+  const partial = report({
+    taskId: 't11',
+    verification: {
+      verified: true,
+      fullyVerified: false,
+      reasons: ['测试未执行'],
+      changedFiles: 1,
+      changedPaths: ['Main.java'],
+      checks: {
+        compile: { status: 'passed', exitCode: 0 },
+        run: { status: 'passed', exitCode: 0 },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['Main.java']
+      }
+    }
+  });
+  const result = assessReportAgainstGoal({ contract: planContract, report: partial, at: 2 });
+  assert.equal(result.criteria[0].status, 'UNVERIFIED');
+  assert.notEqual(result.fit.fit, 'MET');
+});
+
+test('界面/浏览器目标接受真实观察证据，不再只收 RUNTIME_RESULT', () => {
+  const desktop = goalContractFromPlan({
+    taskId: 'desk',
+    userPrompt: '打开本地浏览器，打开网页www.baidu.com',
+    planTitle: '打开百度',
+    completionCondition: '浏览器成功启动；访问地址为 www.baidu.com；页面显示百度首页',
+    at: 1
+  });
+  assert.ok(desktop.criteria[0].acceptedEvidenceTypes?.includes('TOOL_RESULT'));
+  assert.ok(desktop.criteria[0].acceptedEvidenceTypes?.includes('INTEGRATION_RESULT'));
+
+  const observed = report({
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: ['本轮没有写操作，无需验证'],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        run: { status: 'skipped' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    },
+    results: [
+      { stepId: 's1', tool: 'screen.capture', status: 'completed', args: {}, result: { path: '/tmp/shot.png' } },
+      { stepId: 's2', tool: 'window.list', status: 'completed', args: {}, result: { windows: [{ title: '百度一下' }] } }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract: desktop, report: observed, at: 2 });
+  assert.ok(result.links.some(item => item.evidenceType === 'TOOL_RESULT' && item.verificationStatus === 'PASSED'));
+  assert.equal(result.fit.fit, 'MET', JSON.stringify(result.criteria));
+  assert.equal(result.criteria[0].status, 'MET');
+});
+
+test('界面目标同一轮有失败检查时，观察证据不能盖成 MET', () => {
+  const desktop = goalContractFromPlan({
+    taskId: 'desk2',
+    userPrompt: '打开浏览器并截图',
+    planTitle: '打开并截图',
+    completionCondition: '页面显示截图',
+    at: 1
+  });
+  const failed = report({
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['运行失败'],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        run: { status: 'failed', exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    },
+    results: [
+      { stepId: 's1', tool: 'screen.capture', status: 'completed', args: {}, result: { path: '/tmp/shot.png' } }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract: desktop, report: failed, at: 2 });
+  assert.equal(result.criteria[0].status, 'UNMET');
+  assert.notEqual(result.fit.fit, 'MET');
+});
+
+
+test('目标理解不会把「只输出 JSON」这类格式要求当任务验收标准', () => {
+  const parsed = parseGoalUnderstanding(JSON.stringify({
+    goal: '打开本地浏览器并访问百度首页',
+    deliverables: ['执行前理解JSON'],
+    acceptance: ['不调用任何工具', '只输出一个JSON对象', '字段完整且用中文短句'],
+    pending: ['确认允许调用本地浏览器工具']
+  }));
+  assert.ok(parsed);
+  assert.deepEqual(parsed.deliverables, []);
+  assert.deepEqual(parsed.acceptance, ['打开本地浏览器并访问百度首页'], '格式要求滤掉后用目标兜底');
+  assert.deepEqual(parsed.pending, ['确认允许调用本地浏览器工具']);
+});
+
+test('兜底证据类型也接受真实工具观察，不再永远 UNVERIFIED', () => {
+  const generic = goalContractFromPlan({
+    taskId: 'generic',
+    userPrompt: '打开页面',
+    planTitle: '打开页面',
+    completionCondition: '完成页面检查并交付',
+    at: 1
+  });
+  assert.ok(generic.criteria[0].acceptedEvidenceTypes?.includes('TOOL_RESULT'));
+});
+
+test('纯回答标准接受最终回答，不再要求 shell.run/code.run', () => {
+  const joke = goalContractFromPlan({
+    taskId: 'joke',
+    userPrompt: '讲一个笑话',
+    planTitle: '讲笑话',
+    completionCondition: '最终输出包含一个完整笑话；内容简短且不冒犯',
+    at: 1
+  });
+  assert.ok(joke.criteria[0].acceptedEvidenceTypes?.includes('ANSWER_RESULT'));
+
+  const need = evidenceNeedForCriterion({
+    description: '最终输出包含一个完整笑话；内容简短且不冒犯',
+    acceptedEvidenceTypes: ['TEST_RESULT', 'BUILD_RESULT', 'RUNTIME_RESULT']
+  });
+  assert.deepEqual(need.requiredToolGroups, [], '泛化标准不能仅凭可接受类型强塞工程工具');
+
+  const answered = report({
+    taskId: 'joke',
+    answer: { chars: 42, sha256: 'a'.repeat(64) }
+  });
+  const result = assessReportAgainstGoal({ contract: joke, report: answered, at: 2 });
+  assert.equal(result.criteria[0].status, 'MET');
+  assert.equal(result.fit.fit, 'MET');
+});
+
+test('ANSWER_RESULT 不能冒充测试/构建标准', () => {
+  const engineering = goalContractFromPlan({
+    taskId: 'eng',
+    userPrompt: '修复 build 问题',
+    planTitle: '修复构建',
+    completionCondition: '构建通过且测试通过',
+    at: 1
+  });
+  const answered = report({
+    taskId: 'eng',
+    answer: { chars: 20, sha256: 'b'.repeat(64) }
+  });
+  const result = assessReportAgainstGoal({ contract: engineering, report: answered, at: 2 });
+  assert.notEqual(result.criteria[0].status, 'MET');
+  assert.notEqual(result.fit.fit, 'MET');
+});
+
+test('观察证据只对能证明的标准生效：窗口列表不能替截图或测试作证', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'obs',
+    userPrompt: '打开浏览器并截图确认，再跑测试',
+    goalCriteria: ['截图文件可查看', '自动化测试通过'],
+    planTitle: '观察',
+    at: 1
+  });
+  const windowOnly = report({
+    verification: { verified: true, fullyVerified: false, reasons: [], changedFiles: 0, changedPaths: [], checks: { compile: { status: 'skipped' }, tests: { status: 'skipped' }, run: { status: 'skipped' }, diagnostics: { status: 'skipped', errors: 0, warnings: 0 }, changedFiles: [] } },
+    results: [{ stepId: 's1', tool: 'window.list', status: 'completed', args: {}, result: { windows: [{ title: '百度一下' }] } }]
+  });
+  const afterWindow = assessReportAgainstGoal({ contract, report: windowOnly, at: 2 });
+  assert.notEqual(afterWindow.criteria.find(item => item.description === '截图文件可查看')?.status, 'MET');
+  assert.notEqual(afterWindow.criteria.find(item => item.description === '自动化测试通过')?.status, 'MET');
+
+  const withShot = report({
+    verification: { verified: true, fullyVerified: false, reasons: [], changedFiles: 0, changedPaths: [], checks: { compile: { status: 'skipped' }, tests: { status: 'skipped' }, run: { status: 'skipped' }, diagnostics: { status: 'skipped', errors: 0, warnings: 0 }, changedFiles: [] } },
+    results: [
+      { stepId: 's1', tool: 'window.list', status: 'completed', args: {}, result: { windows: [{ title: '百度一下' }] } },
+      { stepId: 's2', tool: 'screen.capture', status: 'completed', args: {}, result: { path: '/tmp/shot.png' } }
+    ]
+  });
+  const afterShot = assessReportAgainstGoal({ contract, report: withShot, at: 3 });
+  assert.equal(afterShot.criteria.find(item => item.description === '截图文件可查看')?.status, 'MET');
+  assert.notEqual(afterShot.criteria.find(item => item.description === '自动化测试通过')?.status, 'MET');
+});
+
+test('显式路径标准只认同一个产物；无关检查与无关路径不能替它作证', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'path',
+    userPrompt: '生成报告文件并回读',
+    planTitle: '生成报告',
+    completionCondition: '生成 reports/out.json 并回读确认',
+    at: 1
+  });
+  const correct = report({
+    taskId: 'path',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['reports/out.json'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['reports/out.json']
+      }
+    },
+    results: [
+      { stepId: 'w', tool: 'fs.writeFile', status: 'completed', args: { path: 'reports/out.json' }, result: { path: 'reports/out.json' } },
+      { stepId: 'r', tool: 'fs.readFile', status: 'completed', args: { path: 'reports/out.json' }, result: { path: 'reports/out.json', content: '{}' } }
+    ]
+  });
+  const passed = assessReportAgainstGoal({ contract, report: correct, at: 2 });
+  assert.equal(passed.criteria[0].status, 'MET', '路径与回读都真实存在时必须关联到这条标准');
+
+  const unrelated = report({
+    taskId: 'path',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'passed', exitCode: 0 },
+        run: { status: 'passed', exitCode: 0 },
+        tests: { status: 'passed', exitCode: 0 },
+        diagnostics: { status: 'passed', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    },
+    results: [
+      { stepId: 'w', tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: 'src/a.ts' } }
+    ]
+  });
+  const failed = assessReportAgainstGoal({ contract, report: unrelated, at: 3 });
+  assert.notEqual(failed.criteria[0].status, 'MET', '别的文件通过测试不能证明 reports/out.json 已生成');
+  assert.equal(failed.criteria[0].status, 'UNVERIFIED');
+});
+
+test('完成判定把显式路径映射成具名补证范围', async () => {
+  const { evidenceNeedForCriterion, pathsInRequirement } = await import(
+    '../out-test/shared/completion-decision.js'
+  );
+  assert.deepEqual(pathsInRequirement('生成 reports/out.json 并回读确认'), ['reports/out.json']);
+  const need = evidenceNeedForCriterion({
+    description: '生成 reports/out.json 并回读确认',
+    acceptedEvidenceTypes: ['FILE_READBACK']
+  });
+  assert.match(need.missingObservation, /reports\/out\.json/);
+  assert.ok(need.requiredTools.includes('fs.writeFile'));
+  assert.ok(need.requiredTools.includes('fs.readFile'));
+});
+
+test('中文标点后的文件名和用户点名的多产物都能被识别', async () => {
+  const {
+    outputPathsInRequirement,
+    pathNeedsReadback,
+    pathsInRequirement
+  } = await import('../out-test/shared/completion-decision.js');
+  assert.deepEqual(
+    pathsInRequirement('各文本内容分别精确；summary.json 内容精确为指定 JSON 字符串；回读一致'),
+    ['summary.json'],
+    '文件名紧跟在中文分号后也要识别'
+  );
+  assert.deepEqual(
+    outputPathsInRequirement('读取 seed.txt 写入 out.txt 并回读；创建 summary.json 内容为 JSON'),
+    ['out.txt', 'summary.json'],
+    '只读输入不能算成用户点名的交付产物'
+  );
+  assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'out.txt'), true);
+  assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'note.txt'), false);
+});
+
+test('多文件任务少写文件时不能由 plan-completed 冒充整条目标满足', () => {
+  const prompt = [
+    '只使用 fs.writeFile 和 fs.readFile，按顺序逐项完成并回读：',
+    '1) 创建 p1.txt 内容精确为 one，回读；',
+    '2) 创建 p2.txt 内容精确为 two，回读；',
+    '3) 创建 p3.txt 内容精确为 three，回读；',
+    '4) 创建 p4.txt 内容精确为 four，回读；',
+    '5) 创建 summary.json 内容精确为 {"p1":"one","p2":"two","p3":"three","p4":"four"}，回读并确认 JSON 可解析。'
+  ].join('');
+  const multi = goalContractFromPlan({
+    taskId: 'multi',
+    userPrompt: prompt,
+    planTitle: '逐项写文件',
+    completionCondition: '严格按 1 至 5 顺序逐项执行；各文本内容分别精确为 one、two、three、four；summary.json 内容精确为指定 JSON；回读内容一致',
+    at: 1
+  });
+  const artifacts = multi.criteria.find(item => item.criterionId.endsWith(':artifacts'));
+  assert.ok(artifacts, '模型概括掉的文件名要由原始请求补回一条明确产物标准');
+  for (const path of ['p1.txt', 'p2.txt', 'p3.txt', 'p4.txt']) {
+    assert.match(artifacts.description, new RegExp(path.replace('.', '\\.')));
+  }
+
+  const oneFile = report({
+    taskId: 'multi',
+    roundId: 'r1',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['p1.txt'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['p1.txt']
+      }
+    },
+    results: [
+      { stepId: 'w1', tool: 'fs.writeFile', status: 'completed', verified: true, args: { path: 'p1.txt' }, result: { path: 'p1.txt', created: true } },
+      { stepId: 'r1', tool: 'fs.readFile', status: 'completed', verified: true, args: { path: 'p1.txt' }, result: { path: 'p1.txt', content: 'one' } }
+    ]
+  });
+  const early = assessReportAgainstGoal({ contract: multi, report: oneFile, at: 2 });
+  assert.notEqual(early.fit.fit, 'MET');
+  assert.notEqual(early.criteria.find(item => item.criterionId.endsWith(':artifacts'))?.status, 'MET');
+  assert.ok(early.links.some(item => item.evidenceId.includes(':path-mismatch')));
+});
+
+test('多文件全部写入并回读后可以跨轮收口', () => {
+  const prompt = [
+    '创建 p1.txt 内容为 one，回读；创建 p2.txt 内容为 two，回读；',
+    '创建 summary.json 内容为 {"p1":"one","p2":"two"}，回读并确认 JSON 可解析。'
+  ].join('');
+  const multi = goalContractFromPlan({
+    taskId: 'multi-ok',
+    userPrompt: prompt,
+    planTitle: '写两个文本和汇总',
+    completionCondition: '全部文件按内容写入并回读成功，JSON 可解析',
+    at: 1
+  });
+  const rounds = ['p1.txt', 'p2.txt', 'summary.json'].map((path, index) => report({
+    taskId: 'multi-ok',
+    roundId: `r${index + 1}`,
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: [path],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: [path]
+      }
+    },
+    results: [
+      { stepId: `w${index}`, tool: 'fs.writeFile', status: 'completed', verified: true, args: { path }, result: { path, created: true } },
+      { stepId: `r${index}`, tool: 'fs.readFile', status: 'completed', verified: true, args: { path }, result: { path, content: '{}' } }
+    ]
+  }));
+  const result = assessReportsAgainstGoal({
+    contract: multi,
+    reports: rounds,
+    at: 4
+  });
+  assert.equal(result.fit.fit, 'MET');
+  assert.ok(result.criteria.every(item => item.status === 'MET'));
+});
+
+test('少写一个文件导致整轮未验证时，已写好的其他产物仍可复用，补写后收口', () => {
+  const prompt = '创建 p1.txt 内容为 one，回读；创建 p2.txt 内容为 two，回读；创建 p3.txt 内容为 three，回读；创建 p4.txt 内容为 four，回读；创建 summary.json 内容为 {"p1":"one","p2":"two","p3":"three","p4":"four"}，回读并确认 JSON 可解析。';
+  const multi = goalContractFromPlan({
+    taskId: 'multi-gap',
+    userPrompt: prompt,
+    planTitle: '写两个文本和汇总',
+    completionCondition: '全部文件按内容写入并回读成功，JSON 可解析',
+    at: 1
+  });
+  const round = (roundId, paths, failedPath = null) => report({
+    taskId: 'multi-gap',
+    roundId,
+    status: failedPath ? 'partial' : 'completed',
+    verification: {
+      verified: failedPath === null,
+      fullyVerified: failedPath === null,
+      reasons: failedPath ? [`1 个写操作失败：${failedPath}`] : [],
+      changedFiles: paths.length,
+      changedPaths: paths,
+      readbackPaths: paths,
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: paths
+      }
+    },
+    results: [
+      ...paths.flatMap((path, index) => ([
+        { stepId: `${roundId}-w${index}`, tool: 'fs.writeFile', status: 'completed', verified: true, args: { path }, result: { path, created: true } },
+        { stepId: `${roundId}-r${index}`, tool: 'fs.readFile', status: 'completed', verified: true, args: { path }, result: { path, content: '{}' } }
+      ])),
+      ...(failedPath ? [{
+        stepId: `${roundId}-fail`,
+        tool: 'fs.writeFile',
+        status: 'failed',
+        verified: false,
+        args: { path: failedPath },
+        error: 'EISDIR: illegal operation on a directory'
+      }] : [])
+    ]
+  });
+  const first = round('r1', ['p1.txt', 'p2.txt', 'p3.txt', 'summary.json'], 'p4.txt');
+  const before = assessReportsAgainstGoal({ contract: multi, reports: [first], at: 2 });
+  assert.notEqual(before.fit.fit, 'MET');
+  assert.ok(before.links.some(item => item.evidenceId.includes(':path-mismatch')));
+
+  const second = round('r2', ['p4.txt']);
+  const after = assessReportsAgainstGoal({ contract: multi, reports: [first, second], at: 3 });
+  assert.equal(after.fit.fit, 'MET');
+  assert.ok(after.criteria.every(item => item.status === 'MET'));
+});

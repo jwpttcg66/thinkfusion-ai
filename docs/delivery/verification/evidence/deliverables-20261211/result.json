@@ -1,0 +1,31 @@
+{
+  "startedAt": "2026-12-11T05:40:41.536Z",
+  "checks": {
+    "task-completed": {
+      "ok": false,
+      "detail": "report_pending",
+      "at": "2026-12-11T05:41:38.621Z"
+    },
+    "only-written-deliverables": {
+      "ok": true,
+      "detail": "[\"/private/tmp/deliverables-ws/hello.txt\"]",
+      "at": "2026-12-11T05:41:38.622Z"
+    },
+    "hello-written": {
+      "ok": true,
+      "detail": "[\"/private/tmp/deliverables-ws/hello.txt\"]",
+      "at": "2026-12-11T05:41:38.622Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "taskId": "ddf396af-8167-4712-b675-33290a9081dd",
+      "status": "report_pending",
+      "acceptance": "needs_evidence",
+      "changedPaths": [
+        "/private/tmp/deliverables-ws/hello.txt"
+      ],
+      "listingRan": true
+    }
+  }
+}

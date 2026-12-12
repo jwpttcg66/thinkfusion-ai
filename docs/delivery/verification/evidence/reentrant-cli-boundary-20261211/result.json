@@ -1,0 +1,23 @@
+{
+  "taskId": "86f11186-c6c2-427a-98f9-b9d262198b7d",
+  "qoder": {
+    "id": "qoder",
+    "version": "1.1.110",
+    "nativeExecutionStatus": "unverified"
+  },
+  "status": "completed",
+  "capability": {
+    "sourceType": "cli",
+    "executionPath": "bridge",
+    "sameRound": true,
+    "reason": "CLI 经应用桥接执行：工具有应用边界，可同轮提出阶段调整"
+  },
+  "stageEvents": [
+    "GOAL_UNDERSTANDING@1:INITIAL",
+    "PLANNING@1:INITIAL",
+    "IMPLEMENTATION@1:INTERNAL",
+    "VERIFICATION@1:ROUND_VERIFICATION",
+    "REVIEW@1:PLANNED_REVIEW"
+  ],
+  "proposals": 0
+}

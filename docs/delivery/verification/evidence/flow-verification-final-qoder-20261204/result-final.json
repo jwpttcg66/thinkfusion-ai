@@ -1,0 +1,311 @@
+{
+  "startedAt": "2026-12-04T07:01:59.233Z",
+  "checks": {
+    "v13-task-survives": {
+      "ok": false,
+      "detail": null,
+      "at": "2026-12-04T07:02:13.191Z"
+    },
+    "v13-acceptance-survives": {
+      "ok": false,
+      "detail": "null",
+      "at": "2026-12-04T07:02:13.191Z"
+    },
+    "v15-round1-stopped": {
+      "ok": true,
+      "detail": "report_pending/failed",
+      "at": "2026-12-04T07:02:56.705Z"
+    },
+    "v15-old-removed": {
+      "ok": true,
+      "detail": "/tmp/fvfinal4/multi/old.txt",
+      "at": "2026-12-04T07:03:25.966Z"
+    },
+    "v15-keep-retained": {
+      "ok": true,
+      "detail": "/tmp/fvfinal4/multi/keep.txt",
+      "at": "2026-12-04T07:03:25.966Z"
+    },
+    "v15-deleted-not-deliverable": {
+      "ok": true,
+      "detail": "[\"keep.txt\",\"test/always-fail.test.js\"]",
+      "at": "2026-12-04T07:03:25.966Z"
+    },
+    "v15-keep-in-deliverables": {
+      "ok": true,
+      "detail": "[\"keep.txt\",\"test/always-fail.test.js\"]",
+      "at": "2026-12-04T07:03:25.966Z"
+    },
+    "v15-delete-fact": {
+      "ok": true,
+      "detail": "[\"删除 1 个文件（不计入当前目标物）\",\"目标物 2 个\"]",
+      "at": "2026-12-04T07:03:25.966Z"
+    },
+    "v14-task-opened": {
+      "ok": false,
+      "detail": "false",
+      "at": "2026-12-04T07:03:58.069Z"
+    },
+    "v14-no-fake-thinking": {
+      "ok": true,
+      "detail": "completed task",
+      "at": "2026-12-04T07:03:58.071Z"
+    },
+    "v14-acceptance-visible": {
+      "ok": false,
+      "detail": "运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过， | 运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过，",
+      "at": "2026-12-04T07:03:58.072Z"
+    },
+    "v14-deliverable-visible": {
+      "ok": true,
+      "detail": "greet.js",
+      "at": "2026-12-04T07:03:58.072Z"
+    },
+    "v14-source-native-visible": {
+      "ok": false,
+      "detail": "运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过， | 运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过，",
+      "at": "2026-12-04T07:03:58.072Z"
+    }
+  },
+  "scenarios": {
+    "v13-restart": {
+      "taskId": "04e087ca-f488-4e8c-a90a-682e6212dabc",
+      "status": null,
+      "acceptance": null
+    },
+    "v15-round1": {
+      "taskId": "54ab58a4-dced-453e-a7fe-c5106074ab1c",
+      "status": "report_pending",
+      "acceptance": {
+        "verdict": "failed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "unverified",
+            "detail": "报告状态：partial",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified",
+            "detail": "外部 Agent 改了 2 个文件，但没有独立的构建 / 测试 / 运行断言或诊断：本轮不能算已验证；外部 Agent 的改动路径来自运行前后 git status 的差集（keep.txt、old.txt）；测试失败（npm test，退出码 1）",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed",
+            "detail": "检查真实退出/诊断为失败",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "failed",
+            "detail": "仍有待修或未解决的评审问题",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed",
+            "detail": "报告声明完成，但计划中的检查没有落到可核对的验证结论",
+            "evidenceRefs": [
+              "report:79f57413-2f0c-4c42-8dd2-104dc008f4bd"
+            ]
+          }
+        ],
+        "unmet": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "unverified"
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "unverified"
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed"
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "failed"
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed"
+          }
+        ],
+        "stopReason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（未通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+        "evidenceVersion": "79f57413-2f0c-4c42-8dd2-104dc008f4bd:1796367776016",
+        "evaluatedAt": 1796367776443,
+        "source": "current"
+      }
+    },
+    "v15-delete": {
+      "taskId": "54ab58a4-dced-453e-a7fe-c5106074ab1c",
+      "status": "completed",
+      "acceptance": {
+        "verdict": "passed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:53c43d9d-a5ca-43a8-8eb4-839604e92d4d"
+            ]
+          }
+        ],
+        "unmet": [],
+        "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "evidenceVersion": "53c43d9d-a5ca-43a8-8eb4-839604e92d4d:1796367805225",
+        "evaluatedAt": 1796367805635,
+        "source": "current"
+      },
+      "deliverables": [
+        "keep.txt",
+        "test/always-fail.test.js"
+      ],
+      "facts": [
+        "qoder 源端进程，退出码 0",
+        "CLI 工具 Read：/private/tmp/fvfinal4/multi/test/always-fail.test.js",
+        "shell.run：Bash 返回错误",
+        "CLI 工具 Edit：/private/tmp/fvfinal4/multi/test/always-fail.test.js",
+        "命令：npm test\n退出码 0\nstdout：\n> fvfinal4@1.0.0 test\n> node --test\n\n✔ fixture (0.516708ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 67.419791",
+        "执行 5 步，完成 4 步",
+        "验证通过",
+        "改动 3 个文件",
+        "删除 1 个文件（不计入当前目标物）",
+        "目标物 2 个",
+        "验收结论：验收通过",
+        "本机规则审核：未发现问题；模型评审未执行（单模型策略）"
+      ],
+      "removed": true,
+      "kept": true
+    },
+    "v14-ui": {
+      "opened": false,
+      "snippet": [
+        "运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过，",
+        "运行 npm test 看失败原因，然后修改 src/greet.js 让测试通过，"
+      ],
+      "hasThinking": false
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  }
+}

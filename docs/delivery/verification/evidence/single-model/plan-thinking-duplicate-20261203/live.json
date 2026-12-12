@@ -1,0 +1,38 @@
+{
+  "capturedAt": "2026-12-03",
+  "environment": {
+    "run": "dev:local",
+    "cdpPort": 9333,
+    "userData": "~/Library/Application Support/thinkfusion-ai",
+    "worktree": "/Users/yalla/data/localLab/thinkfusion-ai-plan-thinking-dup"
+  },
+  "task": {
+    "title": "写一个test.txt里面写出 java程序hello world",
+    "conversationTab": true
+  },
+  "checks": {
+    "planThinkingSummaryCount": 0,
+    "planStreamVisible": true,
+    "workPlanCapsule": "工作计划：在工作区创建 test.txt，写入 Java Hello World 程序\n已完成\n结论见正文\n5/5\n已完成 · 结论见正文"
+  },
+  "summaries": [
+    "工程目标 · active · 符合度 已满足 · v1",
+    "展开计划步骤",
+    "详情",
+    "列目录.完成 · 14ms",
+    "参数",
+    "写文件test.txt完成 · 184ms",
+    "参数",
+    "读文件test.txt完成 · 13ms",
+    "参数",
+    "执行命令if ! command -v javac >/dev/null 2>&1; then echo JAVAC_NOT_INSTALLED; else mkdir -p .javacheck && cp test.txt .javacheck/Hello.java && { javac -d .javacheck .javacheck/Hello.java && java -cp .javacheck Hello || echo JAVA_CHECK_FAILED; }; rm -rf .javacheck; fi完成 · 1.1s",
+    "参数",
+    "展开评审原文",
+    "展开桥接详情",
+    "详情",
+    "展开评审",
+    "详情",
+    "详情",
+    "展开结论"
+  ]
+}

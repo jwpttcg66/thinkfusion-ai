@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "at": "2026-12-10T02:03:32.136Z",
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ]
+  },
+  "historyCount": 2
+}

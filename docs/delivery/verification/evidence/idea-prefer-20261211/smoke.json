@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "at": "2026-12-11T01:44:54.235Z",
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ]
+  },
+  "plugins": [
+    {
+      "id": "idea-java-analysis",
+      "enabled": true,
+      "preferences": [
+        {
+          "id": "java-semantic-analysis",
+          "label": "优先使用 IDEA 分析 Java 工程",
+          "description": "Java 符号/定义/引用/调用查询优先走已授权的 IDEA MCP",
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}

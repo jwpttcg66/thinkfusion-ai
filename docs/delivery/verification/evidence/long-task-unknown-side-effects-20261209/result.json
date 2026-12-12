@@ -1,0 +1,115 @@
+{
+  "startedAt": "2026-12-09T06:10:33.198Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T06:10:42.788Z"
+    },
+    "screenshot-outcome-matches-evidence": {
+      "ok": true,
+      "detail": "{\"taskId\":\"240bf9d8-ff9a-4dc3-ba91-02c148cc482e\",\"status\":\"completed\",\"acceptance\":\"passed\",\"screenshotTool\":true,\"shellShot\":false,\"shotFile\":true,\"checks\":{\"compile\":{\"status\":\"skipped\"},\"run\":{\"status\":\"skipped\"},\"tests\":{\"status\":\"skipped\"},\"diagnostics\":{\"status\":\"skipped\",\"errors\":0,\"warnings\":0},\"changedFiles\":[]},\"unmet\":[]}",
+      "at": "2026-12-09T06:11:00.087Z"
+    },
+    "killing-app-mid-write": {
+      "ok": true,
+      "detail": "98708",
+      "at": "2026-12-09T06:11:10.390Z"
+    },
+    "task-visible-after-restart": {
+      "ok": true,
+      "detail": "interrupted",
+      "at": "2026-12-09T06:11:21.794Z"
+    },
+    "resume-blocked": {
+      "ok": true,
+      "detail": "Error invoking remote method 'task:resume': Error: 继续被挡：上次执行有 1 个操作结果未知或产物缺失（shell.run：没有可核对路径）。请先确认这些操作的实际结果，再继续；系统不会自动重放。",
+      "at": "2026-12-09T06:11:22.006Z"
+    },
+    "resume-with-instruction-blocked": {
+      "ok": true,
+      "detail": "Error invoking remote method 'task:resume-with-instruction': Error: 上次执行的结果还没有核对完，不能按新方案继续：任务字段与事件流都没有检查点指针。请先点「继续任务」完成核对，或在确认在途操作的实际结果后再继续。",
+      "at": "2026-12-09T06:11:22.006Z"
+    },
+    "no-second-dispatch": {
+      "ok": true,
+      "detail": "1 → 1",
+      "at": "2026-12-09T06:11:22.006Z"
+    },
+    "gate-event-has-items": {
+      "ok": true,
+      "detail": "[{\"tool\":\"shell.run\",\"paths\":[],\"detail\":\"暂停或中断时这一步在途、报告未落，也没有可核对路径\"}]",
+      "at": "2026-12-09T06:11:22.007Z"
+    },
+    "task-stays-interrupted": {
+      "ok": true,
+      "detail": "interrupted",
+      "at": "2026-12-09T06:11:22.008Z"
+    }
+  },
+  "cases": {
+    "screenshot": {
+      "taskId": "240bf9d8-ff9a-4dc3-ba91-02c148cc482e",
+      "status": "completed",
+      "acceptance": "passed",
+      "screenshotTool": true,
+      "shellShot": false,
+      "shotFile": true,
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "skipped"
+        },
+        "tests": {
+          "status": "skipped"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": []
+      },
+      "unmet": []
+    },
+    "interrupt": {
+      "taskId": "41821225-0d6d-41ff-b1e7-7b2890e9c7d1",
+      "startedBefore": 1
+    },
+    "recoveryGate": {
+      "taskId": "41821225-0d6d-41ff-b1e7-7b2890e9c7d1",
+      "status": "interrupted",
+      "startedBefore": 1,
+      "startedAfter": 1,
+      "resumeOnce": {
+        "error": "Error invoking remote method 'task:resume': Error: 继续被挡：上次执行有 1 个操作结果未知或产物缺失（shell.run：没有可核对路径）。请先确认这些操作的实际结果，再继续；系统不会自动重放。"
+      },
+      "resumeReplan": {
+        "error": "Error invoking remote method 'task:resume-with-instruction': Error: 上次执行的结果还没有核对完，不能按新方案继续：任务字段与事件流都没有检查点指针。请先点「继续任务」完成核对，或在确认在途操作的实际结果后再继续。"
+      },
+      "blockedItems": [
+        {
+          "tool": "shell.run",
+          "paths": [],
+          "detail": "暂停或中断时这一步在途、报告未落，也没有可核对路径"
+        }
+      ],
+      "blockedReason": "继续前需要先核对：上次执行有 1 个操作结果未知或产物缺失"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

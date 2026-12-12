@@ -1,0 +1,288 @@
+{
+  "startedAt": "2026-12-09T03:23:29.072Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T03:23:38.598Z"
+    },
+    "task-created": {
+      "ok": true,
+      "detail": "e8faabf1-f573-42a4-8263-640a49ef1d7d",
+      "at": "2026-12-09T03:23:45.366Z"
+    },
+    "pause-reached": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-09T03:23:48.958Z"
+    },
+    "pause-checkpoint": {
+      "ok": true,
+      "detail": "context.checkpoint.paused",
+      "at": "2026-12-09T03:23:48.958Z"
+    },
+    "restart-task-visible": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-09T03:23:59.980Z"
+    },
+    "pause-no-new-tool-calls": {
+      "ok": true,
+      "detail": "2 → 2",
+      "at": "2026-12-09T03:23:59.980Z"
+    },
+    "task-completed": {
+      "ok": true,
+      "detail": "completed",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "acceptance-passed": {
+      "ok": true,
+      "detail": "\"passed\"",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "tests-passed": {
+      "ok": true,
+      "detail": "{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> long-task-t2b@1.0.0 test\"}",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "wordcount-implemented": {
+      "ok": true,
+      "detail": "/**\n * 统计文本的单词数与行数。\n * - 单词：按空白（空格、制表符、换行等）分词后的非空片段数。\n * - 行：以 \\n 分隔的行数，末尾的单个换行符视为“最后一行结束”，不额外计一行；\n *   空文本（或纯空白文本）计为 0 行、0 词。\n *\n * @param {string} text 待统计的文本\n * @returns {{ words: number, lines: nu",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "cli-created": {
+      "ok": true,
+      "detail": "src/cli.js",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "readme-created": {
+      "ok": true,
+      "detail": "README.md",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "deliverables-include-code": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/cli.js\",\"src/wordcount.js\"]",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "deliverables-include-cli": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/cli.js\",\"src/wordcount.js\"]",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "deliverables-include-readme": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/cli.js\",\"src/wordcount.js\"]",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "test-file-unchanged": {
+      "ok": true,
+      "detail": "fixture intact",
+      "at": "2026-12-09T03:24:54.122Z"
+    },
+    "external-npm-test": {
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"output\":\"\\n> long-task-t2b@1.0.0 test\\n> node --test\\n\\n✔ 空文本 (1.013292ms)\\n✔ 两行文本 (0.105833ms)\\nℹ tests 2\\nℹ suites 0\\nℹ pass 2\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\nℹ duration_ms 60.936541\\n\"}",
+      "at": "2026-12-09T03:24:54.336Z"
+    },
+    "cli-runs": {
+      "ok": true,
+      "detail": "{\"words\":3,\"lines\":2}",
+      "at": "2026-12-09T03:24:54.379Z"
+    },
+    "failure-bounded-stop": {
+      "ok": true,
+      "detail": "report_pending",
+      "at": "2026-12-09T03:25:34.341Z"
+    },
+    "failure-tests-failed": {
+      "ok": true,
+      "detail": "[{\"id\":\"verification\",\"label\":\"本轮验证结论\",\"status\":\"unverified\"},{\"id\":\"check:tests\",\"label\":\"测试\",\"status\":\"failed\"},{\"id\":\"delivery\",\"label\":\"交付证据\",\"status\":\"failed\"}]",
+      "at": "2026-12-09T03:25:34.341Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "conversationId": "c9de89a8-ec7a-4887-9fb0-795e31649266",
+      "taskId": "e8faabf1-f573-42a4-8263-640a49ef1d7d"
+    },
+    "pause": {
+      "status": "paused",
+      "checkpoint": {
+        "at": 1796786628753
+      },
+      "steps": 2
+    },
+    "restart": {
+      "status": "paused",
+      "steps": 2
+    },
+    "final": {
+      "taskId": "e8faabf1-f573-42a4-8263-640a49ef1d7d",
+      "status": "completed",
+      "acceptance": {
+        "verdict": "passed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:9372e2de-f41f-41aa-92d3-6eb843a7519e"
+            ]
+          }
+        ],
+        "unmet": [],
+        "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "evidenceVersion": "9372e2de-f41f-41aa-92d3-6eb843a7519e:1796786693054",
+        "evaluatedAt": 1796786693627,
+        "source": "current"
+      },
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "passed",
+          "exitCode": 0,
+          "command": "node -e '\nconst {countWords}=require(\"./src/wordcount.js\");\nconst assert=require(\"node:assert/strict\");\n// README 中承诺的行为逐条核对\nassert.deepEqual(countWords(\"\"),{words:0,lines:0});\nassert.deepEqual(countWords(\"alpha beta\\ngamma\"),{words:3,lines:2});\nassert.deepEqual(countWords(\"a\\n\"),{words:1,lines:1});\nassert.deepEqual(countWords(\"a\\n\\n\"),{words:1,lines:2});\nassert.deepEqual(countWords(\"   \"),{words:0,lines:0});\nassert.deepEqual(countWords(null),{words:0,lines:0});\nconsole.log(\"README 承诺的行为全部符合\");\n'; echo \"--- sample.txt 实测 ---\"; node src/cli.js sample.txt; echo \"--- test 文件 sha 校验 ---\"; shasum -a 256 test/wordcount.test.js",
+          "output": "README 承诺的行为全部符合"
+        },
+        "tests": {
+          "status": "passed",
+          "exitCode": 0,
+          "command": "npm test",
+          "output": "> long-task-t2b@1.0.0 test"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": [
+          "README.md",
+          "src/cli.js",
+          "src/wordcount.js"
+        ]
+      },
+      "reasons": [],
+      "changedPaths": [
+        "README.md",
+        "src/cli.js",
+        "src/wordcount.js"
+      ],
+      "deliverableUnion": [
+        "README.md",
+        "src/cli.js",
+        "src/wordcount.js"
+      ]
+    },
+    "disk": {
+      "wordcount": "/**\n * 统计文本的单词数与行数。\n * - 单词：按空白（空格、制表符、换行等）分词后的非空片段数。\n * - 行：以 \\n 分隔的行数，末尾的单个换行符视为“最后一行结束”，不额外计一行；\n *   空文本（或纯空白文本）计为 0 行、0 词。\n *\n * @param {string} text 待统计的文本\n * @returns {{ words: number, lines: number }}\n */\nfunction countWords(text) {\n  const content = typeof text === 'string' ? text : '';\n\n  if (content.trim() === '') {\n    return { words: 0, lines: 0 };\n  }\n\n  const words = content.split(/\\s+/).filter((token) => token.length > 0).length;\n\n  // 末尾换行只表示“最后一行已结束”，不应额外产生一个空行。\n  const body = content.endsWith('\\n') ? content.slice(0, -1) : content;\n  const lines = body.split('\\n').length;\n\n  return { words, lines };\n}\n\nmodule.exports = { countWords };\n",
+      "cli": true,
+      "readme": true
+    },
+    "externalTest": {
+      "exitCode": 0,
+      "output": "\n> long-task-t2b@1.0.0 test\n> node --test\n\n✔ 空文本 (1.013292ms)\n✔ 两行文本 (0.105833ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 60.936541\n"
+    },
+    "cliOutput": "{\"words\":3,\"lines\":2}",
+    "failure": {
+      "taskId": "64d40eb3-88d1-4d4a-b471-0090b938894a",
+      "status": "report_pending",
+      "acceptance": "failed",
+      "tests": {
+        "status": "skipped"
+      },
+      "unmet": [
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified"
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "failed"
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "failed"
+        }
+      ]
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

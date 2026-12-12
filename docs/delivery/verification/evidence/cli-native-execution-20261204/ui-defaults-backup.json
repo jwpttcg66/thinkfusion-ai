@@ -1,0 +1,13 @@
+{
+  "executionMode": "cloud",
+  "fallbackEnabled": false,
+  "privacyMode": "allow-cloud",
+  "collaborationProfile": "single-model",
+  "leadAgentId": "cli:qoder",
+  "selectedWebChannels": [],
+  "selectedCloudModels": [],
+  "selectedCliAgents": [
+    "cli:qoder"
+  ],
+  "debateMode": "on"
+}

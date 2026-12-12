@@ -1,0 +1,90 @@
+{
+  "startedAt": "2026-11-30T14:53:57.033Z",
+  "mode": "默认数据目录 / 附着已运行的 ThinkFusion / CDP 9333",
+  "checks": [
+    {
+      "name": "提交立刻返回会话 id",
+      "ok": true,
+      "detail": "aedcebaf-33c3-4561-9cdc-8c1cb987e0ca"
+    },
+    {
+      "name": "没有创建工程任务",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "会话已收口",
+      "ok": true,
+      "detail": "answered"
+    },
+    {
+      "name": "路由为普通问答",
+      "ok": true,
+      "detail": "answer"
+    },
+    {
+      "name": "只选一个回答源",
+      "ok": true,
+      "detail": {
+        "answerers": [
+          "cli:qoder"
+        ],
+        "synthesizers": [],
+        "executors": [],
+        "mode": "cloud",
+        "reason": "单源直答：Qoder CLI。按执行档与可用性选中 Qoder CLI（云端来源）；单源直答，其余候选本轮不调用",
+        "estimatedCalls": 1
+      }
+    },
+    {
+      "name": "模型回答真实落库",
+      "ok": true,
+      "detail": [
+        "6"
+      ]
+    },
+    {
+      "name": "回答里包含 6",
+      "ok": true,
+      "detail": [
+        "6"
+      ]
+    },
+    {
+      "name": "普通问答没有综合消息",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "结果投影不可展示（没有综合结论文本）",
+      "ok": true,
+      "detail": {
+        "conclusion": null,
+        "keyOpinions": 0,
+        "disputes": 0
+      }
+    }
+  ],
+  "selectedSource": "Qoder CLI 1.1.102",
+  "messages": [
+    {
+      "role": "user",
+      "channelId": null,
+      "text": "3+3"
+    },
+    {
+      "role": "channel",
+      "channelId": "cli:qoder",
+      "text": "6"
+    }
+  ],
+  "cleanup": {
+    "conversationId": "aedcebaf-33c3-4561-9cdc-8c1cb987e0ca",
+    "deleted": true
+  },
+  "finishedAt": "2026-11-30T14:54:23.608Z",
+  "summary": {
+    "ok": 9,
+    "fail": 0
+  }
+}

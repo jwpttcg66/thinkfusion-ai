@@ -1,0 +1,63 @@
+{
+  "taskId": "85412d2c-a043-4fcd-80b9-fa22f2e57806",
+  "executionMode": "cloud",
+  "selectedCliAgents": [
+    "cli:qoder"
+  ],
+  "terminalStatus": "interrupted",
+  "p0Gate": {
+    "designPlanProduced": true,
+    "l3RiskSeen": true,
+    "debateCompleted": true,
+    "topicsFromModel": true,
+    "modelReviewReturned": true,
+    "dispositionsEmitted": true,
+    "decisionAfterReview": true,
+    "f1Pass": true,
+    "f2Pass": true
+  },
+  "evidence": {
+    "planId": "7e9fed20-70ec-4892-8c4a-b02c6bfcfa49",
+    "risk": "L3",
+    "roles": [
+      "lead",
+      "architect",
+      "challenger",
+      "reviewer"
+    ],
+    "debateStatus": "completed",
+    "topics": [
+      "src/str.js 现有导出到底是单一职责的字符串原语，还是杂项聚合文件？这决定 A 是\"可接受\"还是\"职责污染\"。",
+      "首版新增逻辑量与列归一复杂度，是否真落在\"一个文件装得下\"的范围内？",
+      "用户说的\"在 index 注册\"是指副作用式中央 registry，还是仅显式再导出？两者是否被混为一谈？"
+    ],
+    "reviewBackend": "model",
+    "reviewer": "Qoder CLI",
+    "decisionType": "REPAIR",
+    "nextAction": "open_next_round",
+    "storedPlanKind": "design"
+  },
+  "laterBoundary": {
+    "planInvalid": [
+      "步骤里多出的字段（intent、successCriteria）不在计划协议里：要补充说明就写进 note；optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它；步骤的工具名「shell.exec」不受支持，必须原样使用这些名字：fs.* / git.* / code.* / json.query / csv.summary / sqlite.query / archive.* / text.* / image.resize / project.* / env.read / port.list / app.list / window.list / dns.lookup / time.now / process.tree / fs.du / test.run / shell.run / ask.user；steps.3.args.content：Required；步骤里多出的字段（contract）不在计划协议里：要补充说明就写进 note；optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它；steps.4.args.content：Required；步骤里多出的字段（strategy）不在计划协议里：要补充说明就写进 note；optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它；steps.7.args.content：Required；steps.9.args.path：Required；步骤里多出的字段（paths）不在计划协议里：要补充说明就写进 note；optional / skipIfMissing 这类「这一步可以不做」执行器没有对应概念，删掉它"
+    ],
+    "faults": [
+      {
+        "kind": "channel_stall",
+        "error": "模型连续 120 秒没有输出，已停止。请重试或换模型。",
+        "landedStatus": "interrupted"
+      },
+      {
+        "kind": "channel_stall",
+        "error": "模型连续 120 秒没有输出，已停止。请重试或换模型。",
+        "landedStatus": "interrupted"
+      },
+      {
+        "kind": "channel_stall",
+        "error": "模型连续 120 秒没有输出，已停止。请重试或换模型。",
+        "landedStatus": "interrupted"
+      }
+    ]
+  },
+  "eventCount": 184
+}

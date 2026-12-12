@@ -1,0 +1,132 @@
+{
+  "startedAt": "2026-12-11T05:03:34.622Z",
+  "checks": {
+    "no-clarify-block": {
+      "ok": true,
+      "detail": "没有",
+      "at": "2026-12-11T05:03:59.558Z"
+    },
+    "followup-answered-with-context": {
+      "ok": true,
+      "detail": "[\"5\",\"+4\",\"如果是在 2+3 的基础上再加 4，结果是 **9**。\"]",
+      "at": "2026-12-11T05:03:59.558Z"
+    }
+  },
+  "cases": {
+    "first": {
+      "conversationId": "630cda3a-faad-4875-8e06-667bff06a103",
+      "messages": [
+        {
+          "role": "user",
+          "text": "2+3 等于几"
+        },
+        {
+          "role": "channel",
+          "text": "判定：日常问答（模型判定：纯算术问答，无工程改动意图）。\n\n模型输出：\n{\"kind\":\"analysis\",\"read_project\":false,\"plan_intent\":\"none\",\"plan_version\":null,\"reason\":\"纯算术问答，无工程改动意图\"}"
+        },
+        {
+          "role": "channel",
+          "text": "5"
+        }
+      ]
+    },
+    "followup": {
+      "result": {
+        "conversationId": "630cda3a-faad-4875-8e06-667bff06a103",
+        "title": "2+3 等于几",
+        "intent": "answer",
+        "intentReason": "模型判定：纯数学只读问答，无工程或计划语境",
+        "status": "thinking",
+        "channels": [],
+        "createdAt": 1796965423459,
+        "updatedAt": 1796965432521,
+        "executionConfig": {
+          "executionMode": "cloud",
+          "fallbackEnabled": false,
+          "privacyMode": "allow-cloud",
+          "collaborationProfile": "single-model",
+          "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+          "selectedWebChannels": [],
+          "selectedCloudModels": [
+            "opencode-go:deepseek-v4.1-flash"
+          ],
+          "selectedCliAgents": [],
+          "debateMode": "off"
+        },
+        "workspaceMode": "engineering",
+        "permissionPreset": "danger-full-access",
+        "routing": {
+          "workspaceMode": "engineering",
+          "taskKind": "answer",
+          "source": "model",
+          "reason": "模型判定：纯数学只读问答，无工程或计划语境",
+          "needsProject": false,
+          "engineeringKind": "analysis",
+          "signals": [],
+          "readsProject": false,
+          "planIntent": "none"
+        },
+        "deliverable": "answer",
+        "modelRoute": {
+          "answerers": [
+            "opencode-go:deepseek-v4.1-flash"
+          ],
+          "synthesizers": [
+            "opencode-go:deepseek-v4.1-flash"
+          ],
+          "executors": [
+            "opencode-go:deepseek-v4.1-flash"
+          ],
+          "mode": "cloud",
+          "reason": "云端主导：第一手与汇总都走远程 API 与 CLI（1 个模型 + 0 个 CLI）",
+          "estimatedCalls": 2
+        },
+        "turnDecisions": [
+          {
+            "at": 1796965426618,
+            "userText": "2+3 等于几",
+            "workspaceMode": "engineering",
+            "taskKind": "answer",
+            "source": "model",
+            "reason": "模型判定：纯算术问答，无工程改动意图",
+            "readsProject": false
+          },
+          {
+            "at": 1796965432291,
+            "userText": "+4",
+            "workspaceMode": "engineering",
+            "taskKind": "answer",
+            "source": "model",
+            "reason": "模型判定：纯数学只读问答，无工程或计划语境",
+            "readsProject": false
+          }
+        ],
+        "answered": [
+          "opencode-go:deepseek-v4.1-flash"
+        ]
+      },
+      "messages": [
+        {
+          "role": "user",
+          "text": "2+3 等于几"
+        },
+        {
+          "role": "channel",
+          "text": "判定：日常问答（模型判定：纯算术问答，无工程改动意图）。\n\n模型输出：\n{\"kind\":\"analysis\",\"read_project\":false,\"plan_intent\":\"none\",\"plan_version\":null,\"reason\":\"纯算术问答，无工程改动意图\"}"
+        },
+        {
+          "role": "channel",
+          "text": "5"
+        },
+        {
+          "role": "user",
+          "text": "+4"
+        },
+        {
+          "role": "channel",
+          "text": "如果是在 2+3 的基础上再加 4，结果是 **9**。"
+        }
+      ]
+    }
+  }
+}

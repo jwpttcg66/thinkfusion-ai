@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "at": "2026-12-11T06:07:00.857Z",
+  "opened": {
+    "clickPlus": true,
+    "clickConnector": true,
+    "clickPlugins": true
+  },
+  "debug": {
+    "nav": 9,
+    "settingsMain": true,
+    "pluginPage": true,
+    "body": "◈\nThinkFusion\n＋\n新对话\n工作区\n2\n⌕\n⇅\n◈\n＋\n▾\n▤\nDownloads\n⋯\n编写一个go程序，输出本机时间\nv1\n1\n编写一个go程序，输出本机时间\n33 分钟\n编写一个go程序，输出本机时间\nv1\n1\n编写一个go程序，输出本机时间\n33 分钟\n▾\n▤\nSkillScopeA\n0\n\n还没有会话。下一问会归到这个工作区。\n\n▾\n▤\n未分组\n1\n在工作区创建 hello.txt，内容为 hi；然后运行 ls -la 查看目录。\nv1\n1\n在工作区创建 hello.txt，内容为 hi；然后运行 ls -la 查看目录。\n26 分钟\nJ\njwp\n▤\nDownloads\n◈\n探索未至之境\n预览版\n\n直接提问，问题会发给 AI 并交叉比较；只有当你需要改动本地文件时，才会生成计划、请求授权、在目录内执行。\n\n＋\n◐\n完全权限\n▾\n模型与 CLI\n▾\n◎\n研究设置\n·\n云端主导\nEnter 发送\n↑\n设置\n✕\n通用设置\n外观\n模型\n联网搜索\n内置插件\n插件\nAgent 预设\n工程智能\n全局记忆\n插件\n\n管理插件、技能和 MCP\n\n浏览目录\n添加\n应用\n1\nMCP\n7\n技能\n49\n⌕\n声明式插件\n\n插件清单（`thinkfusion-plugin.json`）声明稳定 id、版本、兼容范围、包含的技能、需要的 MCP 连接和权限。 连接的实际命令与端口仍在「MCP 客户"
+  },
+  "hasCopyLabel": true,
+  "tabs": [
+    "应用1",
+    "MCP7",
+    "技能49"
+  ],
+  "search": "搜索应用",
+  "rows": 1,
+  "switches": 1,
+  "mcpSearch": "搜索 MCP 服务器",
+  "mcpRows": 7,
+  "skillSearch": "搜索技能",
+  "skillRows": 49,
+  "sidebar": [
+    "通用设置",
+    "外观",
+    "模型",
+    "联网搜索",
+    "内置插件",
+    "插件",
+    "Agent 预设",
+    "工程智能",
+    "全局记忆"
+  ]
+}

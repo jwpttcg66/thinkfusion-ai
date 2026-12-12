@@ -1,0 +1,27 @@
+# OpenIDEA 运行配置（项目级，随仓库提交）。
+#
+# 每个任务完成都要真机验证（见 AGENTS.md 第 9 节）；平时改代码不要每改一行就切。
+# 收尾时不要从对话 shell 再起第二个 Electron 实例，Run 窗口会接管进程、
+# 日志和停止动作。
+
+[[configurations]]
+id = "user:thinkfusion-dev"
+name = "ThinkFusion Dev"
+kind = "shell"
+# OpenIDEA 自身是 Electron，派生的子进程会继承 ELECTRON_RUN_AS_NODE=1，
+# Electron 于是当普通 Node 跑，out/main/index.js 在 electron.app.setName 处崩溃，
+# 控制台只留下 npm 的 source-map 警告，看起来像「跑不起来」。NODE_OPTIONS 同理会
+# 让 npm 一直尝试读取不存在的 .map。这里显式清掉两个变量再启动。
+# 用 dev:local（等价于 dev + CDP 9333），这样 OpenIDEA 启动的实例也能被真机探针
+# 附着核对 DOM 与事件，不必再从对话 shell 另起一个 Electron。
+command = "env"
+args = ["-u", "ELECTRON_RUN_AS_NODE", "-u", "NODE_OPTIONS", "npm", "run", "dev:local"]
+cwd = "desktop-agent-macos"
+
+[[configurations]]
+id = "user:thinkfusion-build"
+name = "ThinkFusion Build"
+kind = "shell"
+command = "env"
+args = ["-u", "ELECTRON_RUN_AS_NODE", "-u", "NODE_OPTIONS", "npm", "run", "build"]
+cwd = "desktop-agent-macos"

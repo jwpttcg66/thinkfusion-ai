@@ -1,0 +1,165 @@
+{
+  "taskId": "1dcadf44-121e-4068-b8ea-38188a609c93",
+  "status": "completed",
+  "terminal": true,
+  "taskError": null,
+  "answerText": "有一个程序员去买菜。\n\n老婆嘱咐他：“买一斤包子，如果看到卖西瓜的，就买两个。”\n\n结果他抱回来两个包子。\n\n老婆问：“你怎么只买两个？”\n\n他理直气壮地说：“因为我看到卖西瓜的了啊。” 😄",
+  "report": {
+    "status": "completed",
+    "results": 0,
+    "errors": [],
+    "answer": {
+      "chars": 96,
+      "sha256": "8d687c08df17e02e5670a968dfffdb2c0f6d1db4da8f36d694c15b50ae06fe5d"
+    },
+    "verification": {
+      "verified": true,
+      "fullyVerified": true,
+      "reasons": [
+        "本轮没有写操作，无需验证"
+      ],
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "skipped"
+        },
+        "tests": {
+          "status": "skipped"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": []
+      }
+    }
+  },
+  "mcpGetReport": {
+    "latestStatus": "completed",
+    "latestAnswer": {
+      "chars": 96,
+      "sha256": "8d687c08df17e02e5670a968dfffdb2c0f6d1db4da8f36d694c15b50ae06fe5d"
+    },
+    "rounds": 1
+  },
+  "goal": {
+    "goalId": "goal:1dcadf44-121e-4068-b8ea-38188a609c93",
+    "goalStatus": "ACHIEVED",
+    "criterionId": "criterion:1dcadf44-121e-4068-b8ea-38188a609c93:plan",
+    "criterionDescription": "笑话为中文；内容简短易懂",
+    "criterionStatus": "MET",
+    "acceptedEvidenceTypes": [
+      "ANSWER_RESULT",
+      "TEST_RESULT",
+      "BUILD_RESULT",
+      "RUNTIME_RESULT",
+      "INTEGRATION_RESULT",
+      "FILE_READBACK",
+      "TOOL_RESULT"
+    ],
+    "evidenceRefs": [
+      "evidence:1dcadf44-121e-4068-b8ea-38188a609c93:7c752bf6-beae-474a-8dbe-32e2c90c5937:criterion:1dcadf44-121e-4068-b8ea-38188a609c93:plan:answer"
+    ]
+  },
+  "completionDecision": {
+    "exit": "passed",
+    "nextAction": "finish_completed",
+    "reason": "执行、验证和目标标准均已满足",
+    "goalFit": {
+      "goalId": "goal:1dcadf44-121e-4068-b8ea-38188a609c93",
+      "goalVersion": 1,
+      "fit": "MET",
+      "met": 1,
+      "partial": 0,
+      "unmet": 0,
+      "unverified": 0,
+      "waived": 0,
+      "blockingRisks": [],
+      "evidenceCompleteness": 1,
+      "notes": []
+    },
+    "missingEvidence": [],
+    "acceptance": {
+      "verdict": "passed",
+      "unmet": [],
+      "stopReason": "执行、验证和目标标准均已满足",
+      "conditions": [
+        {
+          "id": "execution",
+          "label": "执行",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "check:compile",
+          "label": "编译",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "check:run",
+          "label": "运行",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "check:diagnostics",
+          "label": "诊断",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "goal",
+          "label": "目标标准",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        },
+        {
+          "id": "review",
+          "label": "评审结论",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:7c752bf6-beae-474a-8dbe-32e2c90c5937"
+          ]
+        }
+      ]
+    }
+  },
+  "taskCompleted": {
+    "summary": "执行完成，验证通过，目标标准已满足",
+    "verdict": "passed"
+  }
+}

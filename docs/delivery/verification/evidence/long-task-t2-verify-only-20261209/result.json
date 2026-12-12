@@ -1,0 +1,128 @@
+{
+  "startedAt": "2026-12-09T05:34:03.746Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T05:34:13.952Z"
+    },
+    "task-created": {
+      "ok": true,
+      "detail": "3841719a-6185-446d-a457-1e2ab0536c9a",
+      "at": "2026-12-09T05:34:19.254Z"
+    },
+    "multi-round": {
+      "ok": true,
+      "detail": "2 份报告",
+      "at": "2026-12-09T05:35:00.671Z"
+    },
+    "first-round-wrote": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/b.js\"]",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "first-round-stale": {
+      "ok": true,
+      "detail": "{\"status\":\"skipped\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> long-task-t2e@1.0.0 test\",\"stale\":true,\"detail\":\"证据已过期：测试命令跑在最后一次源码修改之前\"}",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "last-round-no-writes": {
+      "ok": true,
+      "detail": "[]",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "last-round-tests-passed": {
+      "ok": true,
+      "detail": "{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> long-task-t2e@1.0.0 test\"}",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "last-round-not-stale": {
+      "ok": true,
+      "detail": "{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> long-task-t2e@1.0.0 test\"}",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "final-completed": {
+      "ok": true,
+      "detail": "completed",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "final-acceptance-passed": {
+      "ok": true,
+      "detail": "\"passed\"",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "union-includes-b": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/b.js\"]",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "union-includes-readme": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/b.js\"]",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "test-file-unchanged": {
+      "ok": true,
+      "detail": "fixture intact",
+      "at": "2026-12-09T05:35:00.672Z"
+    },
+    "external-npm-test": {
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"output\":\"\\n> long-task-t2e@1.0.0 test\\n> node --test\\n\\n✔ a (0.508292ms)\\n✔ b (0.049458ms)\\nℹ tests 2\\nℹ suites 0\\nℹ pass 2\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\nℹ duration_ms 65.870792\\n\"}",
+      "at": "2026-12-09T05:35:00.911Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "conversationId": "be0339b2-89b8-4fd3-9cd2-8a1a757d6db4",
+      "taskId": "3841719a-6185-446d-a457-1e2ab0536c9a"
+    },
+    "final": {
+      "taskId": "3841719a-6185-446d-a457-1e2ab0536c9a",
+      "status": "completed",
+      "acceptance": "passed",
+      "permissionPreset": "danger-full-access",
+      "reportCount": 2,
+      "rounds": [
+        {
+          "roundId": "c34d9cd2-0d41-4769-acbd-839147ffc908",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": true,
+          "changedPaths": [
+            "README.md",
+            "src/b.js"
+          ]
+        },
+        {
+          "roundId": "baa85a8e-43ea-49a6-9c0a-48d162691549",
+          "status": "completed",
+          "tests": "passed",
+          "stale": false,
+          "changedPaths": []
+        }
+      ],
+      "union": [
+        "README.md",
+        "src/b.js"
+      ]
+    },
+    "externalTest": {
+      "exitCode": 0,
+      "output": "\n> long-task-t2e@1.0.0 test\n> node --test\n\n✔ a (0.508292ms)\n✔ b (0.049458ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 65.870792\n"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

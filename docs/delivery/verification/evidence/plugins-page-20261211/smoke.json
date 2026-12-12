@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "at": "2026-12-11T02:11:07.042Z",
+  "opened": {
+    "clickPlus": true,
+    "clickConnector": true,
+    "clickPlugins": true
+  },
+  "tabs": [
+    "应用112",
+    "MCP1",
+    "技能3"
+  ],
+  "search": "搜索应用",
+  "rows": 112,
+  "switches": 112,
+  "mcpSearch": "搜索 MCP 服务器",
+  "mcpRows": 1,
+  "skillSearch": "搜索技能",
+  "skillRows": 3,
+  "sidebar": [
+    "通用设置",
+    "外观",
+    "模型",
+    "联网搜索",
+    "插件",
+    "Agent 预设",
+    "工程智能",
+    "全局记忆"
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "note": "辩论引擎侧真实记录：status=completed、2 轮 0 失败、超出 300s 预算停在 2 轮、526.8s 收尾；与 store 里的 stopped 残缺记录对比即 #78 缺陷证据。",
+  "status": "completed",
+  "stopReason": "超出时间预算（300 秒），停在 2 轮",
+  "outcome": "COMPLETED",
+  "events": [
+    {
+      "seq": 1,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#1",
+      "type": "session.created",
+      "at": 1795920418771,
+      "key": "session.created",
+      "detail": "1 位参与者，最多 3 轮"
+    },
+    {
+      "seq": 2,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#2",
+      "type": "round.started",
+      "at": 1795920418777,
+      "key": "round.started:0",
+      "roundIndex": 0,
+      "detail": "analysis"
+    },
+    {
+      "seq": 3,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#3",
+      "type": "round.finished",
+      "at": 1795920696568,
+      "key": "round.finished:0",
+      "roundIndex": 0,
+      "detail": "1 条发言，0 位失败"
+    },
+    {
+      "seq": 4,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#4",
+      "type": "round.started",
+      "at": 1795920696696,
+      "key": "round.started:1",
+      "roundIndex": 1,
+      "detail": "challenge"
+    },
+    {
+      "seq": 5,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#5",
+      "type": "round.finished",
+      "at": 1795920945587,
+      "key": "round.finished:1",
+      "roundIndex": 1,
+      "detail": "1 条发言，0 位失败"
+    },
+    {
+      "seq": 6,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#6",
+      "type": "verdict.recorded",
+      "at": 1795920945598,
+      "key": "verdict:v-50315b32-02f3-4323-8adc-90bb8b28e5e1",
+      "detail": "insufficient_evidence"
+    },
+    {
+      "seq": 7,
+      "eventId": "50315b32-02f3-4323-8adc-90bb8b28e5e1#7",
+      "type": "session.completed",
+      "at": 1795920945603,
+      "key": "session.completed",
+      "detail": "超出时间预算（300 秒），停在 2 轮"
+    }
+  ],
+  "config": {
+    "strategy": "solution",
+    "maxRounds": 3,
+    "participants": [
+      "user:超算:GLM-5.3-Flash"
+    ],
+    "convergenceStop": true,
+    "leadMode": "cloud",
+    "seed": {
+      "positions": [],
+      "topics": [
+        "格式集合未来是否会增长，JSON/HTML 等表格导出是否在路线图上？",
+        "调用方是否唯一、工程是否处于冻结期，从而触发降级条款退回方案A？",
+        "src/str.js 的导出方式与 package.json 的 type、test 脚本究竟是什么？"
+      ]
+    },
+    "budget": {
+      "stageTimeoutMs": 120000,
+      "totalMs": 300000,
+      "maxConcurrency": 2
+    }
+  }
+}

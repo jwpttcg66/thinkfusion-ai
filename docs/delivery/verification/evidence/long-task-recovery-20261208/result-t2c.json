@@ -1,0 +1,229 @@
+{
+  "startedAt": "2026-12-08T10:16:54.634Z",
+  "taskId": "11084099-304f-486d-9418-9d0b9a1f15df",
+  "checks": {
+    "before-paused": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-08T10:16:54.672Z"
+    },
+    "pause-checkpoint": {
+      "ok": true,
+      "detail": "{\"type\":\"context.checkpoint.paused\",\"at\":1796724107661,\"context\":null}",
+      "at": "2026-12-08T10:16:54.673Z"
+    },
+    "resume-started": {
+      "ok": true,
+      "detail": "executing",
+      "at": "2026-12-08T10:16:56.842Z"
+    },
+    "permission-unchanged": {
+      "ok": true,
+      "detail": "danger-full-access -> danger-full-access",
+      "at": "2026-12-08T10:16:56.842Z"
+    },
+    "task-completed": {
+      "ok": true,
+      "detail": "completed",
+      "at": "2026-12-08T10:17:33.157Z"
+    },
+    "greet-changed": {
+      "ok": true,
+      "detail": "exports.greet = (name) => \"hello-long \" + name;",
+      "at": "2026-12-08T10:17:33.158Z"
+    },
+    "cli-created": {
+      "ok": true,
+      "detail": "#!/usr/bin/env node\nconst { greet } = require('./greet.js');\n\nconst name = process.argv[2];\nconsole.log(greet(name));\n",
+      "at": "2026-12-08T10:17:33.158Z"
+    },
+    "readme-created": {
+      "ok": true,
+      "detail": "# long-task-ds\n\n一个最小的 Node.js 示例项目（CommonJS），演示 `greet` 函数与命令行用法。\n\n## 安装\n\n无需第三方依",
+      "at": "2026-12-08T10:17:33.158Z"
+    },
+    "acceptance": {
+      "ok": false,
+      "detail": "\"needs_evidence\"",
+      "at": "2026-12-08T10:17:33.158Z"
+    },
+    "tests-passed": {
+      "ok": false,
+      "detail": "{\"status\":\"skipped\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> long-task-ds@1.0.0 test\",\"stale\":true,\"detail\":\"证据已过期：测试命令跑在最后一次源码修改之前\"}",
+      "at": "2026-12-08T10:17:33.158Z"
+    }
+  },
+  "before": {
+    "status": "paused",
+    "resumeStatus": "executing",
+    "permissionPreset": "danger-full-access",
+    "acceptedConversationPlan": null
+  },
+  "checkpoint": {
+    "type": "context.checkpoint.paused",
+    "at": 1796724107661,
+    "context": null
+  },
+  "afterResume": {
+    "status": "executing",
+    "permissionPreset": "danger-full-access"
+  },
+  "final": {
+    "status": "completed",
+    "acceptance": {
+      "verdict": "needs_evidence",
+      "conditions": [
+        {
+          "id": "execution",
+          "label": "执行",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified",
+          "detail": "测试证据已过期，无法确认覆盖最后一次相关修改：需要重新验证；完成检查未齐全：测试未通过/未执行",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "check:compile",
+          "label": "编译",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "check:run",
+          "label": "运行",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "stale",
+          "detail": "证据已过期：测试命令跑在最后一次源码修改之前",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "check:diagnostics",
+          "label": "诊断",
+          "status": "not_applicable",
+          "detail": "本轮未执行这一项",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "review",
+          "label": "评审结论",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        },
+        {
+          "id": "delivery",
+          "label": "交付证据",
+          "status": "passed",
+          "evidenceRefs": [
+            "report:9ca2e5fb-4f53-4b9e-967f-1692cf84c067"
+          ]
+        }
+      ],
+      "unmet": [
+        {
+          "id": "verification",
+          "label": "本轮验证结论",
+          "status": "unverified"
+        },
+        {
+          "id": "check:tests",
+          "label": "测试",
+          "status": "stale"
+        }
+      ],
+      "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+      "evidenceVersion": "9ca2e5fb-4f53-4b9e-967f-1692cf84c067:1796725051528",
+      "evaluatedAt": 1796725052071,
+      "source": "current"
+    },
+    "checks": {
+      "compile": {
+        "status": "skipped"
+      },
+      "run": {
+        "status": "passed",
+        "exitCode": 0,
+        "output": "=== npm test ==="
+      },
+      "tests": {
+        "status": "skipped",
+        "exitCode": 0,
+        "command": "npm test",
+        "output": "> long-task-ds@1.0.0 test",
+        "stale": true,
+        "detail": "证据已过期：测试命令跑在最后一次源码修改之前"
+      },
+      "diagnostics": {
+        "status": "skipped",
+        "errors": 0,
+        "warnings": 0
+      },
+      "changedFiles": [
+        "README.md",
+        "src/cli.js",
+        "src/greet.js"
+      ]
+    },
+    "reasons": [
+      "测试证据已过期，无法确认覆盖最后一次相关修改：需要重新验证",
+      "完成检查未齐全：测试未通过/未执行"
+    ],
+    "changedPaths": [
+      "README.md",
+      "src/cli.js",
+      "src/greet.js"
+    ],
+    "greet": "exports.greet = (name) => \"hello-long \" + name;\n",
+    "cli": "#!/usr/bin/env node\nconst { greet } = require('./greet.js');\n\nconst name = process.argv[2];\nconsole.log(greet(name));\n",
+    "readme": "# long-task-ds\n\n一个最小的 Node.js 示例项目（CommonJS），演示 `greet` 函数与命令行用法。\n\n## 安装\n\n无需第三方依赖，直接使用 Node.js（建议 v18+）。\n\n```bash\ngit clone <repo>\ncd long-task-ds\n```\n\n## 用法\n\n### 作为模块\n\n```js\nconst { greet } = require('./src/greet.js');\n\nconsole.log(greet('世界')); // => hello-long 世界\n```\n\n`greet(name)` 返回 `\"hello-long \" + name`。\n\n### 作为命令行工具\n\n```bash\nnode src/cli.js 世界\n# 输出: hello-long 世界\n```\n\nCLI 会读取第一个命令行参数作为名字，并打印 `greet(参数)` 的结果。\n\n## 测试\n\n```bash\nnpm test\n```\n\n使用 Node.js 内置测试运行器（`node --test`），测试文件位于 `test/greet.test.js`。\n\n## 项目结构\n\n```\n.\n├── package.json\n├── src\n│   ├── cli.js      # 命令行入口\n│   └── greet.js    # greet(name) 实现\n└── test\n    └── greet.test.js\n```\n",
+    "events": [
+      {
+        "type": "context.checkpoint.paused",
+        "at": 1796724107661,
+        "event": null,
+        "acceptance": null
+      },
+      {
+        "type": "context.event",
+        "at": 1796725014712,
+        "event": "context.recovered",
+        "acceptance": null
+      },
+      {
+        "type": "report.ready",
+        "at": 1796725051640,
+        "event": null,
+        "acceptance": null
+      },
+      {
+        "type": "task.completed",
+        "at": 1796725052401,
+        "event": null,
+        "acceptance": "needs_evidence"
+      }
+    ]
+  }
+}

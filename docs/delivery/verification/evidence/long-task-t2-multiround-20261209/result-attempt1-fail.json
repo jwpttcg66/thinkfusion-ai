@@ -1,0 +1,195 @@
+{
+  "startedAt": "2026-12-09T03:35:56.840Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedWebChannels\":[],\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"],\"selectedCliAgents\":[],\"debateMode\":\"on\"}",
+      "at": "2026-12-09T03:36:08.832Z"
+    },
+    "task-created": {
+      "ok": true,
+      "detail": "eb04b212-c09e-406c-b564-9d997d678eba",
+      "at": "2026-12-09T03:36:15.249Z"
+    },
+    "task-completed": {
+      "ok": false,
+      "detail": "failed",
+      "at": "2026-12-09T03:36:47.873Z"
+    },
+    "acceptance-passed": {
+      "ok": false,
+      "detail": "\"failed\"",
+      "at": "2026-12-09T03:36:47.874Z"
+    },
+    "multi-round": {
+      "ok": true,
+      "detail": "2 份报告",
+      "at": "2026-12-09T03:36:47.874Z"
+    },
+    "last-round-tests-passed": {
+      "ok": false,
+      "detail": "{\"status\":\"skipped\"}",
+      "at": "2026-12-09T03:36:47.874Z"
+    },
+    "union-includes-b": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/b.js\"]",
+      "at": "2026-12-09T03:36:47.874Z"
+    },
+    "union-includes-readme": {
+      "ok": true,
+      "detail": "[\"README.md\",\"src/b.js\"]",
+      "at": "2026-12-09T03:36:47.874Z"
+    },
+    "b-implemented": {
+      "ok": true,
+      "detail": "exports.b = () => 'B';\n// reviewed",
+      "at": "2026-12-09T03:36:47.874Z"
+    },
+    "test-file-unchanged": {
+      "ok": true,
+      "detail": "fixture intact",
+      "at": "2026-12-09T03:36:47.875Z"
+    },
+    "external-npm-test": {
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"output\":\"\\n> long-task-t2c@1.0.0 test\\n> node --test\\n\\n✔ a (0.573875ms)\\n✔ b (0.055125ms)\\nℹ tests 2\\nℹ suites 0\\nℹ pass 2\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\nℹ duration_ms 74.102041\\n\"}",
+      "at": "2026-12-09T03:36:48.295Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "conversationId": "68bc6406-429f-4a6c-8b64-138f5c7a1b34",
+      "taskId": "eb04b212-c09e-406c-b564-9d997d678eba"
+    },
+    "final": {
+      "taskId": "eb04b212-c09e-406c-b564-9d997d678eba",
+      "status": "failed",
+      "acceptance": {
+        "verdict": "failed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "not_applicable",
+            "detail": "本轮没有模型评审；这不是「评审通过」",
+            "evidenceRefs": []
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed",
+            "detail": "报告声明完成，但计划中的检查没有落到可核对的验证结论",
+            "evidenceRefs": [
+              "report:66101164-0aff-47ec-af69-6dcfb69f2219"
+            ]
+          }
+        ],
+        "unmet": [
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "failed"
+          }
+        ],
+        "stopReason": "报告声明完成，但计划里的检查没有落到可核对的验证结论",
+        "evidenceVersion": "66101164-0aff-47ec-af69-6dcfb69f2219:1796787405343",
+        "evaluatedAt": 1796787406323,
+        "source": "current"
+      },
+      "reportCount": 2,
+      "rounds": [
+        {
+          "roundId": "7c693440-c6f1-48ae-8dcb-5e4a898ae1cd",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": true,
+          "changedPaths": [
+            "README.md",
+            "src/b.js"
+          ]
+        },
+        {
+          "roundId": "66101164-0aff-47ec-af69-6dcfb69f2219",
+          "status": "completed",
+          "tests": "skipped",
+          "stale": false,
+          "changedPaths": []
+        }
+      ],
+      "deliverableUnion": [
+        "README.md",
+        "src/b.js"
+      ]
+    },
+    "externalTest": {
+      "exitCode": 0,
+      "output": "\n> long-task-t2c@1.0.0 test\n> node --test\n\n✔ a (0.573875ms)\n✔ b (0.055125ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 74.102041\n"
+    }
+  },
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "on"
+  }
+}

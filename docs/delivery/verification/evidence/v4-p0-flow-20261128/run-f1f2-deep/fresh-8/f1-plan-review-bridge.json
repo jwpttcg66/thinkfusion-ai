@@ -1,0 +1,21 @@
+[
+  {
+    "type": "plan.review.bridge",
+    "at": 1795954693982,
+    "taskId": "ef509c2f-efba-4cd6-9b87-d887d33b4c0f",
+    "roundId": "15401aff-b134-4195-9693-9e19ea7669a2",
+    "planId": "3689c8aa-2a6a-455f-881c-68803ab1f521",
+    "action": "continue",
+    "fromRound": 1,
+    "fromPhase": "analysis",
+    "fromPhaseLabel": "表态",
+    "nextPhase": "challenge",
+    "nextPhaseLabel": "质疑",
+    "message": "第 1 轮表态结束：仍有 0 条争议未解决 → 进入第 2 轮质疑。先画出以下 0 条分歧，再发起第 2 轮质疑",
+    "targets": [],
+    "eventId": "ce7cc659-8b1f-429a-9032-3c75aab0359d",
+    "runId": "ef509c2f-efba-4cd6-9b87-d887d33b4c0f",
+    "sequence": 83283,
+    "phase": "approval"
+  }
+]

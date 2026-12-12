@@ -1,0 +1,402 @@
+{
+  "startedAt": "2026-12-04T06:42:59.385Z",
+  "checks": {
+    "v10-tests-stale": {
+      "ok": false,
+      "detail": "{\"tests\":{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"output\":\"> fvfinal2-stale@1.0.0 test\"},\"reasons\":[\"本轮没有写操作，无需验证\"]}",
+      "at": "2026-12-04T06:43:39.580Z"
+    },
+    "v10-not-auto-passed": {
+      "ok": false,
+      "detail": "\"passed\"",
+      "at": "2026-12-04T06:43:39.581Z"
+    },
+    "v15-round1-stopped": {
+      "ok": true,
+      "detail": "report_pending/failed",
+      "at": "2026-12-04T06:44:15.591Z"
+    },
+    "v15-old-removed": {
+      "ok": true,
+      "detail": "/tmp/fvfinal2/multi/old.txt",
+      "at": "2026-12-04T06:44:34.784Z"
+    },
+    "v15-keep-retained": {
+      "ok": true,
+      "detail": "/tmp/fvfinal2/multi/keep.txt",
+      "at": "2026-12-04T06:44:34.784Z"
+    },
+    "v15-deleted-not-deliverable": {
+      "ok": true,
+      "detail": "[]",
+      "at": "2026-12-04T06:44:34.784Z"
+    },
+    "v15-delete-fact": {
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-12-04T06:44:34.784Z"
+    },
+    "v13-task-survives": {
+      "ok": false,
+      "detail": null,
+      "at": "2026-12-04T06:46:07.240Z"
+    },
+    "v13-acceptance-survives": {
+      "ok": false,
+      "detail": "null",
+      "at": "2026-12-04T06:46:07.241Z"
+    },
+    "v14-task-opened": {
+      "ok": false,
+      "detail": "false",
+      "at": "2026-12-04T06:46:39.335Z"
+    },
+    "v14-no-fake-thinking": {
+      "ok": true,
+      "detail": "completed task",
+      "at": "2026-12-04T06:46:39.335Z"
+    },
+    "v14-acceptance-visible": {
+      "ok": false,
+      "detail": "",
+      "at": "2026-12-04T06:46:39.335Z"
+    },
+    "v14-deliverable-visible": {
+      "ok": false,
+      "detail": "greet.js",
+      "at": "2026-12-04T06:46:39.335Z"
+    },
+    "v14-source-native-visible": {
+      "ok": false,
+      "detail": "",
+      "at": "2026-12-04T06:46:39.335Z"
+    }
+  },
+  "scenarios": {
+    "v10-stale": {
+      "taskId": "be81b79a-36df-409e-850e-3da7af089b97",
+      "status": "completed",
+      "acceptance": {
+        "verdict": "passed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:5ad31bbe-8443-440e-87eb-d0ba9f0e2a97"
+            ]
+          }
+        ],
+        "unmet": [],
+        "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "evidenceVersion": "5ad31bbe-8443-440e-87eb-d0ba9f0e2a97:1796366618849",
+        "evaluatedAt": 1796366619245,
+        "source": "current"
+      },
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "skipped"
+        },
+        "tests": {
+          "status": "passed",
+          "exitCode": 0,
+          "command": "npm test",
+          "output": "> fvfinal2-stale@1.0.0 test"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": []
+      },
+      "reasons": [
+        "本轮没有写操作，无需验证"
+      ],
+      "extra": "exports.extra = 1;\n"
+    },
+    "v15-round1": {
+      "taskId": "4c6f41cc-7204-42c6-b2b8-a3f7af48b804",
+      "status": "report_pending",
+      "acceptance": {
+        "verdict": "failed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "unverified",
+            "detail": "报告状态：partial",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed",
+            "detail": "检查真实退出/诊断为失败",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "failed",
+            "detail": "仍有待修或未解决的评审问题",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:7d2a8280-df0b-449c-b17e-3f6a0885f999"
+            ]
+          }
+        ],
+        "unmet": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "unverified"
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "failed"
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "failed"
+          }
+        ],
+        "stopReason": "自动修复已停：评审没有提出新问题，验证结论仍与上一轮相同（未通过）：只是重写了同一批文件，没有产生新的验证证据；自动修复到此为止；目标契约还未确认，需要先确认目标",
+        "evidenceVersion": "7d2a8280-df0b-449c-b17e-3f6a0885f999:1796366654932",
+        "evaluatedAt": 1796366655322,
+        "source": "current"
+      }
+    },
+    "v15-delete": {
+      "taskId": "4c6f41cc-7204-42c6-b2b8-a3f7af48b804",
+      "status": "completed",
+      "acceptance": {
+        "verdict": "passed",
+        "conditions": [
+          {
+            "id": "execution",
+            "label": "执行",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "verification",
+            "label": "本轮验证结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "check:compile",
+            "label": "编译",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "check:run",
+            "label": "运行",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "check:tests",
+            "label": "测试",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "check:diagnostics",
+            "label": "诊断",
+            "status": "not_applicable",
+            "detail": "本轮未执行这一项",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "评审结论",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          },
+          {
+            "id": "delivery",
+            "label": "交付证据",
+            "status": "passed",
+            "evidenceRefs": [
+              "report:925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1"
+            ]
+          }
+        ],
+        "unmet": [],
+        "stopReason": "执行与验证均已完成（无目标契约，按交付证据判定）",
+        "evidenceVersion": "925de8e4-b1fe-4fe2-9292-eb5c3d44cfc1:1796366674022",
+        "evaluatedAt": 1796366674439,
+        "source": "current"
+      },
+      "deliverables": [],
+      "facts": [
+        "qoder 源端进程，退出码 0",
+        "命令：rm /private/tmp/fvfinal2/multi/old.txt && echo \"rm exit: $?\"\n退出码 0\nstdout：\nrm exit: 0",
+        "命令：ls -la /private/tmp/fvfinal2/multi\n退出码 0\nstdout：\ntotal 16\ndrwxr-xr-x@ 5 yalla  wheel  160 Dec  4 14:44 .\ndrwxr-xr-x@ 4 yalla  wheel  128 Dec  4 14:42 ..\n-rw-r--r--@ 1 yalla  wheel    4 Dec  4 14:44 keep.txt\n-rw-r--r--@ 1 yalla  wheel  139 Dec  4 14:42 package.json\ndrwxr-xr-x@ 3 yalla  wheel   96 Dec  4 14:42 test",
+        "命令：cd /private/tmp/fvfinal2/multi && { [ -e old.txt ] && echo \"old.txt: STILL EXISTS\" || echo \"old.txt: absent (-e)\"; }; { [ -f old.txt ] && echo \"old.txt: still a file\" || echo \"old.txt: not a regular file (-f)\"; }; node -e \"const fs=require('fs');console.log('fs.existsSync(old.txt) =',fs.existsSync('old.txt'));console.log('fs.existsSync(keep.txt) =',fs.existsSync('keep.txt'));console.log('keep.txt content = '+JSON.stringify(fs.readFileSync('keep.txt','utf8')));\"\n退出码 0\nstdout：\nold.txt: absent (-e)\nold.txt: not a regular file (-f)\nfs.existsSync(old.txt) = false\nfs.existsSync(keep.txt) = true\nkeep.txt content = \"keep\"",
+        "执行 4 步，完成 4 步",
+        "验证通过",
+        "没有记录到交付文件",
+        "验收结论：验收通过",
+        "本机规则审核：未发现问题；模型评审未执行（单模型策略）"
+      ],
+      "removed": true,
+      "kept": true
+    },
+    "v13-restart": {
+      "taskId": "c2ade85a-6347-46a3-bf92-3987986f3aac",
+      "status": null,
+      "acceptance": null
+    },
+    "v14-ui": {
+      "opened": false,
+      "snippet": [],
+      "hasThinking": false
+    }
+  },
+  "gitSha": "0a69e4082724701591ec1ddac6a84b5920126a14",
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "cli:qoder",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [],
+    "selectedCliAgents": [
+      "cli:qoder"
+    ],
+    "debateMode": "on"
+  }
+}

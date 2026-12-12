@@ -1,0 +1,11 @@
+{
+  "taskId": "a1b24d21-e7a3-4e96-90fa-38c6498bd429",
+  "status": "paused",
+  "file": "hold",
+  "transitions": [
+    "GOAL_UNDERSTANDING#1@083245fe-f578-4ad0-afe7-8ab108a75687",
+    "PLANNING#1@083245fe-f578-4ad0-afe7-8ab108a75687",
+    "IMPLEMENTATION#1@083245fe-f578-4ad0-afe7-8ab108a75687"
+  ],
+  "writeSteps": 1
+}

@@ -1,0 +1,87 @@
+{
+  "startedAt": "2026-12-11T04:45:31.055Z",
+  "checks": {
+    "source-is-deepseek": {
+      "ok": true,
+      "detail": "{\"executionMode\":\"cloud\",\"fallbackEnabled\":false,\"privacyMode\":\"allow-cloud\",\"collaborationProfile\":\"single-model\",\"leadAgentId\":\"opencode-go:deepseek-v4.1-flash\",\"selectedCloudModels\":[\"opencode-go:deepseek-v4.1-flash\"]}",
+      "at": "2026-12-11T04:45:41.854Z"
+    },
+    "paused": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-11T04:46:02.754Z"
+    },
+    "task-visible-after-restart": {
+      "ok": true,
+      "detail": "paused",
+      "at": "2026-12-11T04:46:12.318Z"
+    },
+    "resume-not-falsely-blocked": {
+      "ok": true,
+      "detail": "ok",
+      "at": "2026-12-11T04:46:13.773Z"
+    },
+    "task-completed": {
+      "ok": true,
+      "detail": "completed",
+      "at": "2026-12-11T04:46:21.478Z"
+    },
+    "tests-passed": {
+      "ok": true,
+      "detail": "{\"status\":\"passed\",\"exitCode\":0,\"command\":\"npm test\",\"cwd\":\"/private/tmp/round-diff-ws\",\"output\":\"> recovery-ledger@1.0.0 test\"}",
+      "at": "2026-12-11T04:46:21.479Z"
+    },
+    "external-npm-test": {
+      "ok": true,
+      "detail": "{\"exitCode\":0,\"output\":\"\\n> recovery-ledger@1.0.0 test\\n> node --test\\n\\n✔ add (0.460083ms)\\nℹ tests 1\\nℹ suites 0\\nℹ pass 1\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\nℹ duration_ms 65.165834\\n\"}",
+      "at": "2026-12-11T04:46:21.698Z"
+    }
+  },
+  "cases": {
+    "task": {
+      "taskId": "1388aa40-03a4-4e8a-8a80-69831a5bef08",
+      "conversationId": "9be9dd9f-709f-43fc-b5ba-b37ba149c325"
+    },
+    "pause": {
+      "status": "paused",
+      "needsReconciliation": 0,
+      "checkpointId": "cp_9128ae2d-6ac4-4c78-b7cb-0ebd70f036e6"
+    },
+    "resume": {
+      "result": {
+        "ok": true
+      },
+      "blockedReasons": []
+    },
+    "final": {
+      "status": "completed",
+      "acceptance": "passed",
+      "rounds": 1,
+      "checks": {
+        "compile": {
+          "status": "skipped"
+        },
+        "run": {
+          "status": "skipped"
+        },
+        "tests": {
+          "status": "passed",
+          "exitCode": 0,
+          "command": "npm test",
+          "cwd": "/private/tmp/round-diff-ws",
+          "output": "> recovery-ledger@1.0.0 test"
+        },
+        "diagnostics": {
+          "status": "skipped",
+          "errors": 0,
+          "warnings": 0
+        },
+        "changedFiles": []
+      }
+    },
+    "externalTest": {
+      "exitCode": 0,
+      "output": "\n> recovery-ledger@1.0.0 test\n> node --test\n\n✔ add (0.460083ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 65.165834\n"
+    }
+  }
+}

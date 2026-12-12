@@ -1,0 +1,135 @@
+{
+  "startedAt": "2026-11-30T03:44:43.292Z",
+  "mode": "cloud",
+  "endpoint": "http://127.0.0.1:9333/json",
+  "timeoutMs": 360000,
+  "taskId": "1919a39f-9f41-422c-beb1-4bb77e40b786",
+  "conversationId": "def30dea-911d-4784-84e1-e16639b02e35",
+  "stopReason": "plan.ready",
+  "taskStatus": "awaiting_approval",
+  "budget": {
+    "budget": {
+      "maxRounds": 20
+    },
+    "state": {
+      "exceeded": [],
+      "unknowns": [],
+      "tokenAccounting": "known",
+      "usage": {
+        "rounds": 1,
+        "modelCalls": 2,
+        "tokens": 12113
+      },
+      "limits": {
+        "maxRounds": 20,
+        "maxModelCalls": null,
+        "maxTokens": null
+      }
+    },
+    "gate": {
+      "ok": true,
+      "reason": "轮数 1/20",
+      "blockedBy": []
+    }
+  },
+  "callDurations": {
+    "dad96608-e3a9-489d-8cbd-8c9418d59c6d": {
+      "purpose": "goal_analysis",
+      "durationMs": 21414
+    },
+    "4606f1e5-0830-4e67-8a6e-86246cd4cb77": {
+      "purpose": "planning",
+      "durationMs": 66090
+    }
+  },
+  "ui": {
+    "selected": true,
+    "tabOpened": true,
+    "cardFound": true,
+    "text": "预算 仍可开新一轮 轮数 1/20 模型调用 2 Token 12113 判定用的数 本轮还没有判定",
+    "rows": [
+      "轮数 1/20",
+      "模型调用 2",
+      "Token 12113",
+      "判定用的数 本轮还没有判定"
+    ]
+  },
+  "cleanup": {
+    "taskDeleted": true,
+    "conversationDeleted": true,
+    "workspaceDeleted": true
+  },
+  "checks": {
+    "goal-input-verbatim": {
+      "ok": true,
+      "detail": "chars=55 hash=2d99e35a120fcda4d8879c7ec7c7daaca6f3e938ac3095d8fee3d5ce678da3b6 actual=[{\"chars\":55,\"hash\":\"2d99e35a120fcda4d8879c7ec7c7daaca6f3e938ac3095d8fee3d5ce678da3b6\"}]",
+      "at": "2026-11-30T03:46:15.444Z"
+    },
+    "goal-response-before-plan": {
+      "ok": true,
+      "detail": "calls={\"dad96608-e3a9-489d-8cbd-8c9418d59c6d\":{\"purpose\":\"goal_analysis\",\"durationMs\":21414},\"4606f1e5-0830-4e67-8a6e-86246cd4cb77\":{\"purpose\":\"planning\",\"durationMs\":66090}}",
+      "at": "2026-11-30T03:46:15.444Z"
+    },
+    "plan-input-carries-goal-response": {
+      "ok": true,
+      "detail": "responseHash=c181ecc60742d7d7f2673b27f87e08531deae8acb0cf46387748d098266d51a7 answerCall=dad96608-e3a9-489d-8cbd-8c9418d59c6d",
+      "at": "2026-11-30T03:46:15.444Z"
+    },
+    "two-stage-events-tagged": {
+      "ok": true,
+      "detail": "round=fa7bbe85-e46c-482e-935b-a44fb740374e",
+      "at": "2026-11-30T03:46:15.445Z"
+    },
+    "member-cards-purpose-scoped": {
+      "ok": true,
+      "detail": "cards=[{\"purpose\":\"goal_analysis\",\"status\":\"completed\",\"chars\":470},{\"purpose\":\"planning\",\"status\":\"completed\",\"chars\":1011}]",
+      "at": "2026-11-30T03:46:15.445Z"
+    },
+    "planning-live-settled": {
+      "ok": true,
+      "detail": "第二跳 finished 后 live 必须收口",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "sample-reached-target": {
+      "ok": true,
+      "detail": "stop=plan.ready status=awaiting_approval",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "logical-calls-paired": {
+      "ok": true,
+      "detail": "started=2 finished=2 unsettled=[]",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "budget-count-matches-events": {
+      "ok": true,
+      "detail": "budget={\"rounds\":1,\"modelCalls\":2,\"tokens\":12113} events=2",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "source-type-truthful": {
+      "ok": true,
+      "detail": "expected=cloud actual=[\"cloud\"]",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "provider-token-known": {
+      "ok": true,
+      "detail": "usage=[{\"purpose\":\"goal_analysis\",\"usage\":{\"inputTokens\":47,\"outputTokens\":863,\"cacheReadTokens\":0,\"cacheWriteTokens\":null,\"cost\":null}},{\"purpose\":\"planning\",\"usage\":{\"inputTokens\":8795,\"outputTokens\":2408,\"cacheReadTokens\":0,\"cacheWriteTokens\":null,\"cost\":null}}]",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "budget-token-sum-matches": {
+      "ok": true,
+      "detail": "budget=12113 sum=12113",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "stats-card-reads-authoritative-budget": {
+      "ok": true,
+      "detail": "ui={\"selected\":true,\"tabOpened\":true,\"cardFound\":true,\"text\":\"预算 仍可开新一轮 轮数 1/20 模型调用 2 Token 12113 判定用的数 本轮还没有判定\",\"rows\":[\"轮数 1/20\",\"模型调用 2\",\"Token 12113\",\"判定用的数 本轮还没有判定\"]}",
+      "at": "2026-11-30T03:46:15.446Z"
+    },
+    "probe-cleaned": {
+      "ok": true,
+      "detail": "task=true conversation=true workspace=true",
+      "at": "2026-11-30T03:46:16.668Z"
+    }
+  },
+  "error": null
+}
