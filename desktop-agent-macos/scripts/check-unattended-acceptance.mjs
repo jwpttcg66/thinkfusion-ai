@@ -184,10 +184,23 @@ test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文�
       checkpoint.stdout.includes(`CHECKPOINT_SHA=${hashFile(checkpointFile)}`),
       '检查点命令必须输出当前文件真实哈希'
     );
+    const duplicate = runCommand('node', ['scripts/record-checkpoint.mjs', '01'], fixture.workspace);
+    assert.equal(duplicate.exitCode, 1);
+    assert.match(`${duplicate.stdout}\n${duplicate.stderr}`, /CHECKPOINT_REFUSED=already-exists/);
+    const skipped = runCommand('node', ['scripts/record-checkpoint.mjs', '03'], fixture.workspace);
+    assert.equal(skipped.exitCode, 1);
+    assert.match(`${skipped.stdout}\n${skipped.stderr}`, /CHECKPOINT_REFUSED=out-of-order/);
+    assert.equal(
+      fs.existsSync(path.join(fixture.workspace, 'artifacts/checkpoint-03.json')),
+      false,
+      '跳组命令不能留下检查点文件'
+    );
     const prompt = twoHourPrompt();
     assert.match(prompt, /F001/);
     assert.match(prompt, /F120/);
     assert.match(prompt, /record-checkpoint/);
+    assert.match(prompt, /最小的缺失组/);
+    assert.match(prompt, /不得重跑/);
     const paced = twoHourPrompt(120, 2);
     assert.match(paced, /每个回合最多完成 2 个相邻模块/);
     assert.match(paced, /每 2 个回合/);

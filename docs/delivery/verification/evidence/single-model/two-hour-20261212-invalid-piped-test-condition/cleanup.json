@@ -1,0 +1,12 @@
+{
+  "at": 1797101580193,
+  "taskId": "b0f615b7-7b0f-4d29-ba20-cecf55f99ac5",
+  "via": "deleteTask",
+  "result": {
+    "taskId": "b0f615b7-7b0f-4d29-ba20-cecf55f99ac5",
+    "checkpointsRemoved": true,
+    "archiveSegments": 0,
+    "goalId": "goal:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5",
+    "goalReclaimed": false
+  }
+}

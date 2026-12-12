@@ -1,0 +1,83 @@
+{
+  "at": 1797099443815,
+  "reason": "单模块定向测试的 fail 0 被错误并入全量 npm test 失败数序列",
+  "taskId": "ff84c4c3-db5e-49a8-9558-91014cb4e46d",
+  "observed": {
+    "rounds": 6,
+    "modelCalls": 70,
+    "completedSteps": 97,
+    "featureWrites": 12,
+    "checkpointRuns": 3,
+    "durationMs": 690354,
+    "latestFailedCount": 308
+  },
+  "failedSeries": [
+    {
+      "at": 1797098826008,
+      "failed": 320
+    },
+    {
+      "at": 1797098943019,
+      "failed": 0
+    },
+    {
+      "at": 1797098949836,
+      "failed": 318
+    },
+    {
+      "at": 1797098995800,
+      "failed": 316
+    },
+    {
+      "at": 1797099002365,
+      "failed": 316
+    },
+    {
+      "at": 1797099096476,
+      "failed": 314
+    },
+    {
+      "at": 1797099097210,
+      "failed": 0
+    },
+    {
+      "at": 1797099141596,
+      "failed": 314
+    },
+    {
+      "at": 1797099196393,
+      "failed": 312
+    },
+    {
+      "at": 1797099203647,
+      "failed": 312
+    },
+    {
+      "at": 1797099308890,
+      "failed": 310
+    },
+    {
+      "at": 1797099389596,
+      "failed": 308
+    },
+    {
+      "at": 1797099398063,
+      "failed": 308
+    }
+  ],
+  "invalidEvidence": [
+    {
+      "at": 1797098943019,
+      "tool": "shell.run",
+      "command": "npx node --test test/f001.test.js test/f002.test.js 2>&1 | tail -12",
+      "output": "fail 0"
+    },
+    {
+      "at": 1797099097210,
+      "tool": "shell.run",
+      "command": "node --test test/f005.test.js test/f006.test.js 2>&1 | tail -8",
+      "output": "fail 0"
+    }
+  ],
+  "disposition": "取消该次运行并修复只读采集门禁；本目录不得用于两小时验收"
+}

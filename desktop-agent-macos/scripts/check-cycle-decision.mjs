@@ -671,6 +671,42 @@ test('项内进展：同一条测试命令只换日志重定向，失败数下�
   assert.match(secondProgress.progressSummary, /测试失败 318→316/);
 });
 
+test('项内进展：真实退出码 echo 与只读日志摘要不改变全量测试条件', () => {
+  const command = [
+    'npm test >/tmp/npmtest-0506.log 2>&1',
+    'echo "NPM_TEST_REAL_EXIT=$?"',
+    "grep -E '^(ℹ|#) (tests|pass|fail|suites|duration_ms)' /tmp/npmtest-0506.log"
+  ].join('; ');
+  const report = testReport({
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/f010.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'failed', command, exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f010.js']
+      }
+    },
+    results: [{
+      stepId: 'real-exit-tail',
+      tool: 'shell.run',
+      status: 'completed',
+      args: { command },
+      result: {
+        exitCode: 0,
+        stdout: 'NPM_TEST_REAL_EXIT=1\nℹ tests 1280\nℹ pass 974\nℹ fail 306'
+      }
+    }]
+  });
+  assert.equal(structuredTestFailureCondition(report), 'checks.tests:npm test');
+  assert.equal(structuredTestFailureCount(report), 306);
+});
+
 function testReport(overrides = {}) {
   return {
     protocol: 'desktop-agent/v1',

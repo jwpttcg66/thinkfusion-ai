@@ -995,6 +995,13 @@ function isFullTestCommand(command: string): boolean {
 
 function normalizeTestCommand(command: string): string {
   let value = command
+    // `npm test > log; echo "$?"; grep ... log` 是合法的真实退出码取证：
+    // echo 紧跟在测试之后读取 $?，后续只读日志。先去掉这段证据尾巴，
+    // 再把重定向和只读管道归一成同一条 npm test。
+    .replace(
+      /\s*;\s*echo\s+(?:"[^"]*\$\?[^"]*"|'[^']*\$\?[^']*'|[^;]*\$\?[^;]*)(?:\s*;\s*(?:rtk\s+)?(?:grep|rg|tail|head|sed|awk|cut|sort|uniq|wc|cat|ls|stat)\b[^;]*)*\s*$/i,
+      ''
+    )
     .replace(
       /\s*(?:;|&&)\s*(?:echo|printf)\s+(?:(['"])[^'"]*\1|[^\s;]+)(?:\s+(?:(['"])[^'"]*\2|[^\s;]+))?\s*$/,
       tail => (/\$\?/.test(tail) ? '' : tail)

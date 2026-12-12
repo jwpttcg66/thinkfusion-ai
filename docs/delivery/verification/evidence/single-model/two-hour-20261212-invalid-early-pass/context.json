@@ -1,0 +1,11 @@
+{
+  "contextId": null,
+  "contextIdFrom": null,
+  "checkpoints": [],
+  "rebuilds": [],
+  "lastRebuild": null,
+  "lastReconciliation": null,
+  "budget": null,
+  "entries": [],
+  "hasEvents": false
+}
