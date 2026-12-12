@@ -296,6 +296,7 @@
     "test:task-source-switch": "npm run build:test && node --test scripts/check-task-source-switch.mjs",
     "test:task-fault": "npm run build:test && node --test scripts/check-task-fault.mjs",
     "test:task-continue:live": "npm run build:agent && npm run build:test && node scripts/verify-v4-p1-m3-4-cdp.mjs",
+    "verify:real-job-restart": "node scripts/verify-real-job-restart-cdp.mjs",
     "test:task-budget:live": "npm run build:agent && npm run build:test && node scripts/verify-v4-p1-m3-3-cdp.mjs",
     "test:model-call-accounting:live": "npm run build:agent && npm run build:test && node scripts/verify-v4-p1-model-accounting-cdp.mjs",
     "test:execution-history": "npm run build:test && node --test scripts/check-execution-history.mjs",

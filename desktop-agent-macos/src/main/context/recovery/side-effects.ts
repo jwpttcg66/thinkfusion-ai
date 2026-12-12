@@ -45,6 +45,28 @@ export { sideEffectKey } from './side-effect-expectations';
  */
 const MUTATING_TOOL_SET = new Set<string>(MUTATING_TOOLS);
 
+/**
+ * 后台作业是“可追踪的进程副作用”，不是“结果未知的文件写入”。
+ *
+ * `shell.run background=true`、`job.output`/`job.list` 和已确认停止的
+ * `job.kill` 都没有工作区路径，但它们的真实状态由 job store 按 job id
+ * 记录。恢复时把它们当成无路径未知副作用，会把一个仍在运行的作业挡在
+ * “继续任务”之外——2026-12-13 真机重启验收正是这样卡住的。
+ *
+ * 未确认停止的 `job.kill` 仍保留在账本里：那一步可能已经发出信号，
+ * 不能用“工具名可追踪”推断结果。
+ */
+function isTrackedJobAction(
+  tool: string,
+  args: Record<string, unknown>,
+  result: Record<string, unknown> | null
+): boolean {
+  if (tool === 'job.list' || tool === 'job.output') return true;
+  if (tool === 'shell.run' && args.background === true) return true;
+  if (tool === 'shell.run' && isRecord(result?.job) && typeof result.job.id === 'string') return true;
+  return tool === 'job.kill' && result?.confirmedStopped === true;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -227,6 +249,9 @@ export function collectInFlightSideEffects(
     if (event.type !== 'step.started') continue;
     const tool = String(event.tool);
     if (!MUTATING_TOOL_SET.has(tool)) continue;
+    // 后台作业和作业查询由 job store 接管；真正无法接回时，
+    // recoverDanglingNativeToolCall/后台作业身份核对会挡住，不在这里重复记缺口。
+    if (isTrackedJobAction(tool, event.args ?? {}, null)) continue;
     const pathTool = PATH_WRITE_TOOLS.has(tool);
     started.set(keyOf(event), {
       stepId: event.stepId,
@@ -353,6 +378,11 @@ export function collectJournalSideEffects(
     .filter(step =>
       step.status !== 'COMPLETED'
       && MUTATING_TOOL_SET.has(step.tool)
+      && !isTrackedJobAction(
+        step.tool,
+        step.args ?? {},
+        isRecord(step.result) ? step.result : null
+      )
     )
     .map(step => {
       const pathTool = PATH_WRITE_TOOLS.has(step.tool);
@@ -459,6 +489,12 @@ export function collectSideEffects(
       const rawResult = result.result && typeof result.result === 'object'
         ? result.result as Record<string, unknown>
         : null;
+      const toolArgs = result.args && typeof result.args === 'object'
+        ? result.args as Record<string, unknown>
+        : {};
+      // 后台作业/作业查询的真实状态在 job store；已完成的后台启动和
+      // 已确认停止的 kill 都不应该把恢复账本变成未知副作用。
+      if (isTrackedJobAction(tool, toolArgs, rawResult)) continue;
       // 结果里明确给出的变更清单也算这条步骤碰过的路径。
       const reportedChanges = Array.isArray(rawResult?.changedPaths)
         ? rawResult.changedPaths.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
@@ -497,9 +533,7 @@ export function collectSideEffects(
       // 结果未知的失败/在途步骤才需要内容 hash 核对。
       const withContentHash = eventDerivedReports.has(report)
         || (result.status !== 'completed' && result.status !== 'skipped');
-      const args = result.args && typeof result.args === 'object'
-        ? result.args as Record<string, unknown>
-        : {};
+      const args = toolArgs;
       // 对只带 result.path 的旧事件/报告补上路径条件；否则 fs.remove
       // 会退化成“present”，把真实删除误报成 missing。
       const argsForChecks = { ...args };

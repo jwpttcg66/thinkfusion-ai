@@ -1,0 +1,23 @@
+{
+  "id": "job-1797115665631-c8ea79f3",
+  "taskId": "865ff6b6-ba36-4109-97fc-a3860a6a02c2",
+  "rootDir": "/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-real-job-b-MQ050S",
+  "command": "sh '/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-real-job-b-MQ050S/complete.sh'",
+  "cwd": "/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-real-job-b-MQ050S",
+  "pid": 35741,
+  "pgid": 35741,
+  "processIdentity": "Sun Dec 13 06:47:45 2026",
+  "startedAt": 1797115665631,
+  "logPath": "/Users/yalla/Library/Application Support/ThinkFusion/jobs/task-60d61c3cf7b4cf21d895a550/job-1797115665631-c8ea79f3.log",
+  "status": "lost",
+  "exitCode": null,
+  "exitSignal": null,
+  "finishedAt": null,
+  "leaderExitedAt": null,
+  "killRequestedAt": null,
+  "killSignal": null,
+  "killDeliveredAt": null,
+  "reconciledAt": 1797115788159,
+  "sandboxed": true,
+  "sandboxReason": "sandbox-exec 生效，只能写授权目录与系统临时目录"
+}

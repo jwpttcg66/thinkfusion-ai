@@ -867,7 +867,7 @@ test('按新方案继续：blocked 与 budget_exhausted 也走同一副作用门
     });
     await assert.rejects(
       () => orch.resumeWithInstruction(task.taskId, '换一个安全做法'),
-      /核对|未知/
+      /核对|未知|shell\.run/
     );
     assert.equal(tasks.get(task.taskId).status, status);
     assert.equal(tasks.listRounds(task.taskId).length, roundsBefore);
@@ -1857,7 +1857,8 @@ test('回放：同后缀的不同相对路径不能合并', async () => {
   assert.deepEqual(srcWrite.paths, ['src/tmp.txt'], '删除 tmp.txt 不能把 src/tmp.txt 的写入消掉');
 });
 
-test('回放：所有 mutating 工具在没有可核对路径时都只能待人工确认', async () => {
+test('回放：无法追踪的 mutating 工具在没有可核对路径时都只能待人工确认', async () => {
+  const trackedJobTools = new Set(['job.list', 'job.output']);
   const journalSteps = normalizeAgentJournalSteps(MUTATING_TOOLS.map((tool, index) => ({
     id: `mutating-${String(index)}`,
     task_id: 'all-mutating',
@@ -1870,14 +1871,15 @@ test('回放：所有 mutating 工具在没有可核对路径时都只能待人�
     started_at: 1000 + index
   })));
   const entries = collectJournalSideEffects(journalSteps);
-  assert.equal(entries.length, MUTATING_TOOLS.length);
+  assert.equal(entries.length, MUTATING_TOOLS.length - trackedJobTools.size);
+  assert.ok(!entries.some(entry => trackedJobTools.has(entry.tool)));
   const ledger = await reconcileSideEffects(entries, {
     workspaceRoot: workspace,
     observedChanges: []
   });
   assert.equal(ledger.applied, 0, '空工作区快照不能证明外部副作用没发生');
   assert.equal(ledger.missing, 0);
-  assert.equal(ledger.needsReconciliation, MUTATING_TOOLS.length);
+  assert.equal(ledger.needsReconciliation, MUTATING_TOOLS.length - trackedJobTools.size);
   assert.ok(ledger.entries.every(entry => entry.retrySafe !== true));
   for (const tool of ['computer.click', 'mcp.call', 'app.open', 'process.kill', 'term.send']) {
     assert.ok(ledger.entries.some(entry => entry.tool === tool), `${tool} 必须进入恢复账本`);

@@ -1,14 +1,34 @@
 # 真实后台作业重启验收设计
 
-2026-12-13 · 待执行
+2026-12-13 · 已执行通过
 
 目标：证明单模型长任务的“耗时作业”在 Electron / Runtime 整体退出后，新实例能按同一任务找回原作业、读取真实状态与日志，并在需要时只终止一次原进程组；同时证明 Runtime 缺席期间自然结束的作业不会被伪造为成功。
 
 本设计补齐 [单模型长任务实施计划](SINGLE-MODEL-LONG-TASK-IMPLEMENTATION.md) 第 3 批“重启后查询同一作业”的验收缺口。现有短程真机只验证快速后台作业启动后立即查询，没有跨应用进程重启。
 
+## 执行结论
+
+2026-12-13 在默认数据目录、唯一 Electron 实例、固定
+`opencode-go:deepseek-v4.1-flash` 下完成 A/B 两个场景，最终 **24 项通过、0 失败**。
+
+- 场景 A：应用进程组 `SIGKILL` 后，作业 `job-1797115567355-0063e13a`
+  （PID/PGID `34811`）继续写心跳；重启后任务为 `interrupted`，恢复后
+  `job.output` 返回同一作业且 `running=true`，`job.kill` 返回
+  `confirmedStopped=true`，心跳停止、进程组消失，未创建第二个作业。
+- 场景 B：作业 `job-1797115665631-c8ea79f3`（PID/PGID `35741`）在应用缺席期间
+  自然结束，完成标记 `DONE` 的 SHA-256 为
+  `283e91eb85d58ffc2ad922884b644c41b54140660f6d1fda3c403d543eedd839`；
+  新实例只报告 `status=lost`、`running=false`、`exitCode=null`、`finishedAt=null`。
+- `stopA.groupGone=true`、`stopB.groupGone=true`，`finalListeners=[]`；
+  探针任务、夹具、作业目录与进程组均已清理。
+
+完整证据：[live.json](../../verification/evidence/single-model/real-job-restart-20261213/live.json)；
+验收报告：[single-model-long-task-20261212](../../verification/reports/single-model-long-task-20261212.md)。
+
 ## 边界
 
-- 只在两小时无人值守样本终态后执行。不得为这个探针重启正在运行的两小时任务实例。
+- 在整体长任务收口后、两小时无人值守正式开跑前执行。两小时样本一旦起跑，
+  不得为这个探针重启正在运行的两小时任务实例。
 - 使用默认数据目录和唯一 ThinkFusion Dev 实例；不设置 `THINKFUSION_USER_DATA`，不复制用户数据，不并行启动第二个实例。
 - 使用独立探针任务和独立 Git 夹具；不修改正在验收的正式工程。
 - 固定提交前实时选中的来源；来源不可用就保留失败证据并停止，不换源。
@@ -74,7 +94,7 @@
 ## 执行顺序
 
 1. 先完成代码、测试、构建和记录。
-2. 等待当前两小时样本终态并完成其收口。
+2. 在两小时样本起跑前先完成本探针；样本运行期间不再重启该实例。
 3. 用一个外部监督脚本执行 prepare → start App A → capture job → stop App A → verify heartbeat while down → start App B → query/resume → kill → evidence → cleanup。
 4. 场景 B 重复一遍生命周期，只改变作业结束时序。
 5. 任何一步失败都保留现场，不用单元测试结果替代 Electron 验收。

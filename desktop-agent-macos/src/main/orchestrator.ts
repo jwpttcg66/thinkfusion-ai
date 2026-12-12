@@ -2742,10 +2742,16 @@ export class AgentOrchestrator {
       const recovery = await this.deps.contextRecovery(task, reports);
       const unresolved = unresolvedSideEffects(recovery?.ledger);
       if (recovery?.status === 'stale' || recovery?.status === 'blocked' || unresolved.count > 0) {
-        const reason = recovery?.reason
-          ?? (unresolved.count > 0
-            ? `上次执行有 ${String(unresolved.count)} 个操作结果未知或产物缺失`
-            : '上次执行的结果还没有核对完');
+        // 账本里已经有具体待核对项时，优先报这些项：任务没有检查点指针
+        // 只说明恢复路径缺失，不能解释是哪一步挡住了重规划。
+        const reason = unresolved.count > 0
+          ? `上次执行有 ${String(unresolved.count)} 个操作结果未知或产物缺失` +
+            (unresolved.items.length > 0
+              ? `（${unresolved.items.map(item =>
+                  `${item.tool}${item.paths.length > 0 ? `：${item.paths.join('、')}` : '：没有可核对路径'}`
+                ).join('；')}）`
+              : '')
+          : recovery?.reason ?? '上次执行的结果还没有核对完';
         this.deps.emit({
           type: 'context.event',
           at: Date.now(),
