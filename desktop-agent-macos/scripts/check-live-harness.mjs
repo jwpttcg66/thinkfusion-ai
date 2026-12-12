@@ -10,6 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
+  compactTaskEvents,
   createProbe,
   endpointFromEnv,
   findAppTarget,
@@ -45,6 +46,60 @@ test('endpoint 默认 9333，可被 CDP_ENDPOINT 覆盖', () => {
     if (original === undefined) delete process.env.CDP_ENDPOINT;
     else process.env.CDP_ENDPOINT = original;
   }
+});
+
+test('事件探针去掉任务全文与流式增量，但保留验收事实', () => {
+  const longText = 'x'.repeat(10_000);
+  const compacted = compactTaskEvents([
+    {
+      type: 'task.updated',
+      at: 1,
+      task: {
+        taskId: 'task-1',
+        status: 'paused',
+        currentRoundId: 'round-1',
+        nativeHistory: [{ content: longText }],
+        goalContract: { status: 'ACHIEVED', version: 3 },
+        acceptance: { verdict: 'passed', unmet: [] }
+      }
+    },
+    { type: 'round.delta', roundId: 'round-1', text: longText, reasoning: longText },
+    {
+      type: 'step.completed',
+      tool: 'shell.run',
+      args: { command: 'node scripts/record-checkpoint.mjs 02' },
+      result: {
+        exitCode: 0,
+        stdout: `${longText}\nCHECKPOINT_GROUP=2\nCHECKPOINT_FAILED=0\nCHECKPOINT_EXIT_CODE=0`
+      }
+    },
+    {
+      type: 'report.ready',
+      report: {
+        reportId: 'report-1',
+        roundId: 'round-1',
+        status: 'completed',
+        results: [{ result: { stdout: longText } }],
+        verification: {
+          verified: true,
+          fullyVerified: true,
+          reasons: [],
+          checks: { tests: { status: 'passed', command: 'npm test', output: longText } }
+        }
+      }
+    }
+  ]);
+  const serialized = JSON.stringify(compacted);
+  assert.ok(serialized.length < 12_000, `compacted size ${String(serialized.length)}`);
+  assert.equal(compacted[0].task.status, 'paused');
+  assert.equal(compacted[0].task.acceptance.verdict, 'passed');
+  assert.equal(compacted[0].task.goalContract.status, 'ACHIEVED');
+  assert.equal('nativeHistory' in compacted[0].task, false);
+  assert.equal('text' in compacted[1], false);
+  assert.match(compacted[2].args.command, /record-checkpoint/);
+  assert.match(compacted[2].result.stdout, /CHECKPOINT_GROUP=2/);
+  assert.equal(compacted[3].report.verification.fullyVerified, true);
+  assert.equal('results' in compacted[3].report, false);
 });
 
 test('探针登记的任务/会话/夹具在 finalize 时逐一清理并复查', async () => {

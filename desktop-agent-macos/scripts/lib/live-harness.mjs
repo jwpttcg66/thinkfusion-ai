@@ -36,6 +36,113 @@ export function isStaleBuild({ commitTimeMs, builtMtimeMs }) {
 }
 
 /**
+ * 真机探针只读事件时，去掉界面专用的整份任务快照与大段正文。
+ *
+ * `task.updated` 会带上 `nativeHistory`（真实任务里单条就超过 100KB），
+ * 一条长任务累计可达数 MB；CDP `Runtime.evaluate` 返回这种负载时浏览器
+ * 会直接收掉 WebSocket。这里保留验收需要的标识、状态、参数、结果和检查
+ * 结论，只截断正文输出，并丢掉 `round.delta` 的流式增量。
+ */
+export function compactTaskEvents(events) {
+  const MAX_STRING = 2_000;
+  const MAX_ARRAY = 100;
+  const trimString = value => value.length <= MAX_STRING
+    ? value
+    : `…[truncated ${String(value.length - MAX_STRING)} chars]\n${value.slice(-MAX_STRING)}`;
+  const walk = value => {
+    if (typeof value === 'string') return trimString(value);
+    if (Array.isArray(value)) return value.slice(0, MAX_ARRAY).map(walk);
+    if (!value || typeof value !== 'object') return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key] = walk(item);
+    return out;
+  };
+  const compactReport = report => {
+    if (!report || typeof report !== 'object') return report;
+    const verification = report.verification && typeof report.verification === 'object'
+      ? {
+          verified: report.verification.verified,
+          fullyVerified: report.verification.fullyVerified,
+          plannedKinds: report.verification.plannedKinds,
+          reasons: report.verification.reasons,
+          changedFiles: report.verification.changedFiles,
+          changedPaths: report.verification.changedPaths,
+          checks: Object.fromEntries(
+            Object.entries(report.verification.checks ?? {}).map(([kind, check]) => [
+              kind,
+              check && typeof check === 'object'
+                ? {
+                    status: check.status,
+                    exitCode: check.exitCode,
+                    command: check.command,
+                    detail: check.detail,
+                    stale: check.stale,
+                    errors: check.errors,
+                    warnings: check.warnings
+                  }
+                : check
+            ])
+          ),
+          unresolvedChecks: report.verification.unresolvedChecks
+        }
+      : report.verification;
+    return {
+      reportId: report.reportId,
+      roundId: report.roundId,
+      status: report.status,
+      nextAction: report.nextAction,
+      verification,
+      answer: report.answer
+    };
+  };
+  return (Array.isArray(events) ? events : []).map(event => {
+    if (!event || typeof event !== 'object') return event;
+    if (event.type === 'task.updated') {
+      const task = event.task && typeof event.task === 'object' ? event.task : {};
+      const rest = { ...event };
+      delete rest.task;
+      return {
+        ...walk(rest),
+        task: {
+          taskId: task.taskId,
+          status: task.status,
+          currentRoundId: task.currentRoundId,
+          createdAt: task.createdAt,
+          updatedAt: task.updatedAt,
+          executionPolicy: walk(task.executionPolicy),
+          acceptance: task.acceptance && typeof task.acceptance === 'object'
+            ? { verdict: task.acceptance.verdict, unmet: walk(task.acceptance.unmet ?? []) }
+            : task.acceptance,
+          goalContract: task.goalContract && typeof task.goalContract === 'object'
+            ? { status: task.goalContract.status, version: task.goalContract.version }
+            : task.goalContract
+        }
+      };
+    }
+    if (event.type === 'round.delta') {
+      return {
+        at: event.at,
+        eventId: event.eventId,
+        type: event.type,
+        taskId: event.taskId,
+        roundId: event.roundId,
+        modelCallId: event.modelCallId,
+        streamId: event.streamId,
+        participantId: event.participantId,
+        purpose: event.purpose,
+        mode: event.mode
+      };
+    }
+    if (event.type === 'report.ready') {
+      return { ...walk({ ...event, report: undefined }), report: walk(compactReport(event.report)) };
+    }
+    return walk(event);
+  });
+}
+
+const COMPACT_EVENTS_FN = compactTaskEvents.toString();
+
+/**
  * 读取当前 git 提交与 out/main/index.js 的构建时间。
  * 只做只读检查，不改文件；返回 stale 时调用方应要求重启 dev:local。
  */
@@ -119,10 +226,7 @@ export async function openApp({
       })().finally(() => { reconnecting = null; });
       return reconnecting;
     };
-    const call = async (method, arg) => {
-      const expression = arg === undefined
-        ? `window.agentAPI.${method}()`
-        : `window.agentAPI.${method}(${JSON.stringify(arg)})`;
+    const evaluate = async expression => {
       try {
         return await cdp.evaluate(expression, evalTimeoutMs);
       } catch (error) {
@@ -131,9 +235,20 @@ export async function openApp({
         return cdp.evaluate(expression, evalTimeoutMs);
       }
     };
+    const call = async (method, arg) => {
+      const expression = arg === undefined
+        ? `window.agentAPI.${method}()`
+        : `window.agentAPI.${method}(${JSON.stringify(arg)})`;
+      return evaluate(expression);
+    };
+    const taskEvents = async taskId => evaluate(
+      `window.agentAPI.getTaskEvents(${JSON.stringify(taskId)}).then(events => (${COMPACT_EVENTS_FN})(events))`
+    );
     return {
       get cdp() { return cdp; },
       call,
+      evaluate,
+      taskEvents,
       endpoint,
       target,
       version,

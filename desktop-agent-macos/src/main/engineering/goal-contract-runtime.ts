@@ -8,6 +8,8 @@
 
 import type { ExecutionReport } from '../../shared/contracts';
 import { isInternalInstructionText } from '../../shared/goal-understanding';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   assessGoalContractFit,
   createGoalContract,
@@ -310,11 +312,30 @@ function observationAppliesToCriterion(criterion: GoalCriterion, suffix: string)
   return false;
 }
 
-function reportTouchedPaths(report: ExecutionReport): Set<string> {
+function workspaceRelativePath(value: string, workspaceRoot?: string): string {
+  const normalized = value.replaceAll('\\', '/').replace(/^\.\//, '').trim();
+  if (!workspaceRoot || !path.isAbsolute(normalized)) return normalized;
+  // 工具结果给的是真实绝对路径，标准通常写相对路径；macOS 还有 /var 与
+  // /private/var 两种写法。先归一到真实路径，再换算成工作区相对路径，
+  // 否则同一次真实写入会被判成 path-mismatch。
+  const resolve = (candidate: string): string => {
+    try {
+      return fs.realpathSync.native(candidate);
+    } catch {
+      return path.resolve(candidate);
+    }
+  };
+  const relative = path.relative(resolve(workspaceRoot), resolve(normalized)).replaceAll('\\', '/');
+  return relative && relative !== '..' && !relative.startsWith('../') && !path.isAbsolute(relative)
+    ? relative
+    : normalized;
+}
+
+function reportTouchedPaths(report: ExecutionReport, workspaceRoot?: string): Set<string> {
   const paths = new Set<string>();
   const add = (value: unknown): void => {
     if (typeof value !== 'string') return;
-    const normalized = value.replace(/^\.\//, '').trim();
+    const normalized = workspaceRelativePath(value, workspaceRoot);
     if (normalized) paths.add(normalized);
   };
   // 只有验证真正成立时才把 changedPaths 算作已触及：失败的写入可能只留下半成品，
@@ -356,7 +377,22 @@ function pathInSet(paths: ReadonlySet<string>, value: string): boolean {
   return false;
 }
 
-function reportHasExplicitRead(report: ExecutionReport, path: string): boolean {
+/**
+ * 标准只写文件名（例如「执行 record-checkpoint.mjs」）时，工具结果通常是
+ * 带目录的真实相对路径（scripts/record-checkpoint.mjs）。只有唯一命中时才
+ * 展开，避免两个同名文件互相顶替证据。
+ */
+function resolveRequirementPath(value: string, touched: ReadonlySet<string>): string {
+  const normalized = value.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!normalized || normalized.includes('/')) return normalized;
+  const matches = [...touched].filter(item => {
+    const candidate = item.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    return candidate === normalized || candidate.endsWith(`/${normalized}`);
+  });
+  return matches.length === 1 ? matches[0] : normalized;
+}
+
+function reportHasExplicitRead(report: ExecutionReport, path: string, workspaceRoot?: string): boolean {
   return report.results.some(item => {
     if (item.status !== 'completed' || (item.tool !== 'fs.readFile' && item.tool !== 'fs.stat')) {
       return false;
@@ -366,7 +402,9 @@ function reportHasExplicitRead(report: ExecutionReport, path: string): boolean {
       : null;
     const fromResult = typeof result?.path === 'string' ? result.path : null;
     const fromArgs = typeof item.args?.path === 'string' ? item.args.path : null;
-    return [fromResult, fromArgs].some(value => value !== null && samePath(value, path));
+    return [fromResult, fromArgs].some(value =>
+      value !== null && samePath(workspaceRelativePath(value, workspaceRoot), path)
+    );
   });
 }
 
@@ -380,20 +418,24 @@ function reportHasExplicitRead(report: ExecutionReport, path: string): boolean {
 function deliveredOutputPaths(
   reports: readonly ExecutionReport[],
   outputPaths: readonly string[],
-  originalRequest: string
+  originalRequest: string,
+  workspaceRoot?: string
 ): Set<string> {
   const delivered = new Set<string>();
   for (const path of outputPaths) {
     let lastWriteAt = -1;
     reports.forEach((report, index) => {
       const changed = report.verification?.changedPaths ?? [];
-      if (changed.some(value => samePath(value, path))) lastWriteAt = index;
+      if (changed.some(value => samePath(workspaceRelativePath(value, workspaceRoot), path))) {
+        lastWriteAt = index;
+      }
     });
     if (lastWriteAt < 0) continue;
     if (pathNeedsReadback(originalRequest, path)) {
       const readBack = reports.slice(lastWriteAt).some(report => {
         const paths = report.verification?.readbackPaths ?? [];
-        return paths.some(value => samePath(value, path)) || reportHasExplicitRead(report, path);
+        return paths.some(value => samePath(workspaceRelativePath(value, workspaceRoot), path))
+          || reportHasExplicitRead(report, path, workspaceRoot);
       });
       if (!readBack) continue;
     }
@@ -470,14 +512,18 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   }
 
   const links: GoalEvidenceLink[] = [];
-  const touchedPaths = input.coveredPaths ?? reportTouchedPaths(report);
-  const outputPaths = outputPathsInRequirement(input.contract.originalRequest);
+  const touchedPaths = input.coveredPaths ?? reportTouchedPaths(report, input.workspaceRoot);
+  const outputPaths = outputPathsInRequirement(input.contract.originalRequest)
+    .map(value => workspaceRelativePath(value, input.workspaceRoot))
+    .map(value => resolveRequirementPath(value, touchedPaths));
   const observedHashes = input.observedArtifactHashes
     ?? reportArtifactHashes([report], input.workspaceRoot);
   const deliveredPaths = input.deliveredPaths
-    ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest);
+    ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest, input.workspaceRoot);
   for (const criterion of input.contract.criteria) {
-    const requiredPaths = pathsInRequirement(criterion.description);
+    const requiredPaths = pathsInRequirement(criterion.description)
+      .map(value => workspaceRelativePath(value, input.workspaceRoot))
+      .map(value => resolveRequirementPath(value, touchedPaths));
     // 产物基线只挂在真正点名该路径的标准上。用户原始请求的交付路径
     // 已由 `goalContractFromPlan` 生成独立的 artifacts 标准；把 outputPaths
     // 并进每条标准会让“测试通过”这类标准也保存产物哈希，外部漂移就可能
@@ -585,12 +631,19 @@ export function assessReportsAgainstGoal(input: {
   fit: ReturnType<typeof assessGoalContractFit>;
   criteria: Array<{ criterionId: string; description: string; priority: GoalCriterion['priority']; status: CriterionStatus }>;
 } {
-  const outputPaths = outputPathsInRequirement(input.contract.originalRequest);
   const coveredPaths = new Set<string>();
   for (const report of input.reports) {
-    for (const path of reportTouchedPaths(report)) coveredPaths.add(path);
+    for (const path of reportTouchedPaths(report, input.workspaceRoot)) coveredPaths.add(path);
   }
-  const deliveredPaths = deliveredOutputPaths(input.reports, outputPaths, input.contract.originalRequest);
+  const outputPaths = outputPathsInRequirement(input.contract.originalRequest)
+    .map(value => workspaceRelativePath(value, input.workspaceRoot))
+    .map(value => resolveRequirementPath(value, coveredPaths));
+  const deliveredPaths = deliveredOutputPaths(
+    input.reports,
+    outputPaths,
+    input.contract.originalRequest,
+    input.workspaceRoot
+  );
   const freshness = input.currentArtifactHashes && !input.staleArtifactPaths
     ? assessContractArtifactFreshness({
         contract: input.contract,

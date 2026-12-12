@@ -69,7 +69,7 @@ async function waitFor(
   while (Date.now() < deadline) {
     last = await call('getTask', taskId);
     if (!last) throw new Error(`任务 ${taskId} 不存在`);
-    const events = includeEvents ? await call('getTaskEvents', taskId) : [];
+    const events = includeEvents ? await app.taskEvents(taskId) : [];
     if (await predicate(last, events)) return last;
     await sleep(intervalMs);
   }
@@ -159,7 +159,7 @@ async function runStablePauseScenario(app, probe) {
           verified: false,
           reasons: [String(error)]
         }));
-        const afterRecheck = await app.call('getTaskEvents', submitted.taskId);
+        const afterRecheck = await app.taskEvents(submitted.taskId);
         driftCheck = {
           verified: rechecked.verified,
           reasons: rechecked.reasons,
@@ -266,7 +266,7 @@ async function runUnverifiableRecoveryScenario(app, probe) {
     current => ['paused', 'interrupted'].includes(current.status),
     90_000
   ).catch(() => null);
-  const eventsAtPause = await app.call('getTaskEvents', submitted.taskId);
+  const eventsAtPause = await app.taskEvents(submitted.taskId);
   const checkpoint = [...eventsAtPause].reverse().find(event =>
     event.type === 'context.checkpoint.paused'
     && event.reason === 'pause'
@@ -280,7 +280,7 @@ async function runUnverifiableRecoveryScenario(app, probe) {
   }
   await sleep(2_000);
   const afterResume = await app.call('getTask', submitted.taskId);
-  const afterEvents = await app.call('getTaskEvents', submitted.taskId);
+  const afterEvents = await app.taskEvents(submitted.taskId);
   const roundsAfterResume = afterEvents.filter(event => event.type === 'round.started').length;
   const failClosed = Boolean(
     resumeError
@@ -391,7 +391,7 @@ try {
     return terminal(current.status);
   }, TIMEOUT_MS);
 
-  const events = await app.call('getTaskEvents', submitted.taskId);
+  const events = await app.taskEvents(submitted.taskId);
   const executions = await app.call('getTaskExecutions', submitted.taskId);
   const finalTask = await app.call('getTask', submitted.taskId) ?? task;
   const facts = summarizeUnattendedEvidence({
@@ -406,7 +406,7 @@ try {
   const backgroundEvent = events.find(event =>
     event.type === 'step.completed'
     && event.tool === 'shell.run'
-    && event.args?.background === true
+    && (event.args?.background === true || Boolean(event.result?.job?.id ?? event.result?.jobId))
   );
   const backgroundJobId = backgroundEvent?.result?.job?.id
     ?? backgroundEvent?.result?.jobId

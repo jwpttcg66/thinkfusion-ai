@@ -133,7 +133,7 @@ async function collectWithApp(app, state) {
   const taskId = state.taskId;
   const [task, events, executions, budget, context] = await Promise.all([
     apiCall(app.call, 'getTask', taskId),
-    apiCall(app.call, 'getTaskEvents', taskId),
+    app.taskEvents(taskId),
     apiCall(app.call, 'getTaskExecutions', taskId),
     apiCall(app.call, 'getTaskBudget', taskId).catch(() => null),
     apiCall(app.call, 'getTaskContext', taskId).catch(() => null)

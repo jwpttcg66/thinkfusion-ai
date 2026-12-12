@@ -377,6 +377,29 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
   });
   assert.deepEqual(absolute.featureWrites, ['src/f002.js']);
 
+  const symlinkedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-unattended-path-'));
+  try {
+    const realRoot = fs.realpathSync.native(symlinkedRoot);
+    const realPathFacts = summarizeUnattendedEvidence({
+      task: { taskId: 't1', createdAt: 1, status: 'executing' },
+      workspace: symlinkedRoot,
+      events: [{
+        type: 'step.completed',
+        taskId: 't1',
+        at: 75,
+        tool: 'fs.writeFile',
+        result: { path: path.join(realRoot, 'src/f003.js') }
+      }]
+    });
+    assert.deepEqual(
+      realPathFacts.featureWrites,
+      ['src/f003.js'],
+      '/var 与 /private/var 的同一工作区写法不能把写入算到工作区外'
+    );
+  } finally {
+    fs.rmSync(symlinkedRoot, { recursive: true, force: true });
+  }
+
   const merged = mergeUnattendedFacts(
     { ...facts, rounds: 4, modelCalls: 6, deliverables: ['a'], monitorSamples: [{ at: 1 }] },
     { ...facts, rounds: 2, modelCalls: 9, deliverables: ['b'], terminalAt: 200, monitorSamples: [{ at: 2 }] }

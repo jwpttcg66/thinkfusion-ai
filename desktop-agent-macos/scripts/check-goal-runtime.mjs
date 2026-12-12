@@ -678,6 +678,70 @@ test('显式路径标准只认同一个产物；无关检查与无关路径不�
   assert.equal(failed.criteria[0].status, 'UNVERIFIED');
 });
 
+test('绝对工具路径按工作区归一后能证明相对路径标准', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-goal-path-'));
+  try {
+    const realRoot = fs.realpathSync.native(root);
+    const contract = goalContractFromPlan({
+      taskId: 'absolute-path',
+      userPrompt: '执行 record-checkpoint.mjs，然后写入 docs/progress.md 并回读确认',
+      planTitle: '写入进度',
+      completionCondition: '执行 record-checkpoint.mjs，然后写入 docs/progress.md 并回读确认',
+      at: 1
+    });
+    const absoluteReport = report({
+      taskId: 'absolute-path',
+      verification: {
+        verified: true,
+        fullyVerified: true,
+        reasons: [],
+        changedFiles: 1,
+        changedPaths: ['docs/progress.md'],
+        checks: {
+          compile: { status: 'skipped' },
+          run: { status: 'skipped' },
+          tests: { status: 'passed', exitCode: 0 },
+          diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+          changedFiles: ['docs/progress.md']
+        }
+      },
+      results: [
+        {
+          stepId: 'read',
+          tool: 'fs.readFile',
+          status: 'completed',
+          args: { path: path.join(realRoot, 'scripts/record-checkpoint.mjs') },
+          result: { path: path.join(realRoot, 'scripts/record-checkpoint.mjs'), content: 'ok' }
+        },
+        {
+          stepId: 'write',
+          tool: 'fs.writeFile',
+          status: 'completed',
+          args: { path: path.join(realRoot, 'docs/progress.md') },
+          result: { path: path.join(realRoot, 'docs/progress.md') }
+        },
+        {
+          stepId: 'readback',
+          tool: 'fs.readFile',
+          status: 'completed',
+          args: { path: path.join(realRoot, 'docs/progress.md') },
+          result: { path: path.join(realRoot, 'docs/progress.md'), content: 'ok' }
+        }
+      ]
+    });
+    const assessed = assessReportsAgainstGoal({
+      contract,
+      reports: [absoluteReport],
+      workspaceRoot: root,
+      at: 2
+    });
+    assert.equal(assessed.criteria[0].status, 'MET', JSON.stringify(assessed.links));
+    assert.equal(assessed.links.some(item => item.evidenceId.includes(':path-mismatch')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('完成判定把显式路径映射成具名补证范围', async () => {
   const { evidenceNeedForCriterion, pathsInRequirement } = await import(
     '../out-test/shared/completion-decision.js'
@@ -720,6 +784,14 @@ test('中文标点后的文件名和用户点名的多产物都能被识别', as
   );
   assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'out.txt'), true);
   assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'note.txt'), false);
+  assert.equal(
+    pathNeedsReadback(
+      '最终运行 npm test 与 npm run verify:delivery 并把真实结果写入 docs/progress.md；不修改测试或验收脚本',
+      'docs/progress.md'
+    ),
+    false,
+    'verify:delivery 的命令名不能被当成回读产物的要求'
+  );
 });
 
 test('多文件任务少写文件时不能由 plan-completed 冒充整条目标满足', () => {

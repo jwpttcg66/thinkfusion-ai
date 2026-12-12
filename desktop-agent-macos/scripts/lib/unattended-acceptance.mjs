@@ -76,7 +76,17 @@ function workspaceRelativePath(value, workspace) {
   const normalized = normalizePath(value);
   if (!normalized || !workspace) return normalized;
   if (!path.isAbsolute(normalized)) return normalized;
-  const relative = path.relative(workspace, normalized).replaceAll('\\', '/');
+  // macOS 的 /var 与 /private/var 是同一目录的两种写法。工具返回真实路径，
+  // 夹具可能用临时目录的 /var 写法；只按字符串 path.relative 会把本轮写入
+  // 误判成工作区外，真机特征模块计数变成 0。
+  const resolve = candidate => {
+    try {
+      return fs.realpathSync.native(candidate);
+    } catch {
+      return path.resolve(candidate);
+    }
+  };
+  const relative = path.relative(resolve(workspace), resolve(normalized)).replaceAll('\\', '/');
   if (!relative || relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)) {
     return '';
   }

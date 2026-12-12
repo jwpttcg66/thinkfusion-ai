@@ -71,7 +71,9 @@ export interface CompletionDecision {
 const PATH_PATTERN = /(?<![\w./-])([\w./-]+\.(?:json|csv|txt|md|js|mjs|cjs|ts|tsx|jsx|py|go|java|kt|rs|html|ya?ml))(?![\w./-])/g;
 const CLAUSE_BOUNDARY = /[；;。\n]/;
 const WRITE_INTENT = /(?:创建|新建|生成|写入|写到|写为|保存|输出|导出|追加|覆盖|修改|更新|编辑|建立|create|write|save|output|generate|append|update|modify|edit|export|produce)/i;
-const READ_INTENT = /(?:回读|读取|读一遍|读取自|检查|查看|核对|确认|exists?|read|verify|check)/i;
+// `npm run verify:delivery` / `record-checkpoint` 这类命令名不是“回读产物”。
+// 英文动词必须独立成词，且后面不能再接冒号或连字符。
+const READ_INTENT = /(?:回读|读取|读一遍|读取自|检查|查看|核对|确认|\b(?:exists?|read|verify|check)\b(?![\w:-]))/i;
 const NEGATED_WRITE = /(?:不要|别|禁止|不得|无需|不需要|不能|不可|do\s+not|don't|without)\s*$/i;
 
 /**
