@@ -478,7 +478,11 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
     ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest);
   for (const criterion of input.contract.criteria) {
     const requiredPaths = pathsInRequirement(criterion.description);
-    const criterionArtifacts = [...new Set([...requiredPaths, ...outputPaths])];
+    // 产物基线只挂在真正点名该路径的标准上。用户原始请求的交付路径
+    // 已由 `goalContractFromPlan` 生成独立的 artifacts 标准；把 outputPaths
+    // 并进每条标准会让“测试通过”这类标准也保存产物哈希，外部漂移就可能
+    // 被一条与产物无关的 PASSED 证据吸收，下一轮再次判定时成为新基线。
+    const criterionArtifacts = [...new Set(requiredPaths)];
     // 标准自己点名的路径要求在本轮/全轮真实触及；用户原始请求点名要交付的
     // 文件还必须真的写入并按需回读。模型把多文件任务概括成“各文本”时，
     // 不能靠一个文件的 plan-completed 把整条标准判成满足。

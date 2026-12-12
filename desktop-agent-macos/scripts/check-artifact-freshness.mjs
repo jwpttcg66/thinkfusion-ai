@@ -187,6 +187,106 @@ test('首次判定把盘上版本写进标准，下一次收口才能发现漂�
   assert.notEqual(drifted.fit.fit, 'MET');
 });
 
+test('无关标准不能接住漂移产物指纹并在下一轮洗成新基线', () => {
+  const prompt = '创建 reports/a.json 并回读；运行 npm test。';
+  const contract = reportContract(prompt, [
+    'npm test 通过',
+    'reports/a.json 写入后回读一致'
+  ], 'unrelated-criterion-baseline');
+  const originalHash = sha('{"version":1}');
+  const artifactCriterion = contract.criteria.find(
+    item => item.description.includes('reports/a.json')
+  );
+  assert.ok(artifactCriterion);
+  artifactCriterion.artifactHashes = { 'reports/a.json': originalHash };
+
+  const report = {
+    ...writeReadbackReport({
+      taskId: 'unrelated-criterion-baseline',
+      artifacts: [{ path: 'reports/a.json', content: '{"version":1}' }]
+    }),
+    results: [
+      {
+        stepId: 'write',
+        tool: 'fs.writeFile',
+        status: 'completed',
+        verified: true,
+        args: { path: 'reports/a.json' },
+        result: { path: 'reports/a.json' }
+      },
+      {
+        stepId: 'read',
+        tool: 'fs.readFile',
+        status: 'completed',
+        verified: true,
+        args: { path: 'reports/a.json' },
+        result: { path: 'reports/a.json', content: '{"version":1}' }
+      },
+      {
+        stepId: 'test',
+        tool: 'test.run',
+        status: 'completed',
+        verified: true,
+        args: { command: 'npm test' },
+        result: { command: 'npm test', exitCode: 0, stdout: 'ok' }
+      }
+    ],
+    verification: {
+      ...writeReadbackReport({
+        taskId: 'unrelated-criterion-baseline',
+        artifacts: [{ path: 'reports/a.json', content: '{"version":1}' }]
+      }).verification,
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: ['reports/a.json']
+      }
+    }
+  };
+  const driftedHash = sha('{"version":"external"}');
+  const first = assessReportsAgainstGoal({
+    contract,
+    reports: [report],
+    currentArtifactHashes: { 'reports/a.json': driftedHash },
+    at: 2
+  });
+  assert.equal(
+    first.criteria.find(item => item.criterionId.endsWith(':user:1'))?.status,
+    'MET'
+  );
+  assert.equal(
+    first.criteria.find(item => item.criterionId.endsWith(':user:2'))?.status,
+    'UNVERIFIED'
+  );
+  assert.equal(
+    first.contract.criteria.find(item => item.criterionId.endsWith(':user:1'))
+      ?.artifactHashes?.['reports/a.json'],
+    undefined,
+    '没有点名产物的标准不能接收产物指纹'
+  );
+  assert.equal(
+    first.contract.criteria.find(item => item.criterionId.endsWith(':user:2'))
+      ?.artifactHashes?.['reports/a.json'],
+    originalHash,
+    '漂移不能改写原有基线'
+  );
+
+  const second = assessReportsAgainstGoal({
+    contract: first.contract,
+    reports: [report],
+    currentArtifactHashes: { 'reports/a.json': driftedHash },
+    at: 3
+  });
+  assert.equal(
+    second.criteria.find(item => item.criterionId.endsWith(':user:2'))?.status,
+    'UNVERIFIED',
+    '没有新写入时，重复收口不能把漂移内容洗成新基线'
+  );
+  assert.notEqual(second.fit.fit, 'MET');
+});
+
 test('产物路径按完整相对路径匹配，不允许 basename 后缀串线', () => {
   const prompt = '创建 tmp.txt 并回读；创建 src/tmp.txt 并回读。';
   const contract = reportContract(prompt, [

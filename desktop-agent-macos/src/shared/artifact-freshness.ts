@@ -152,17 +152,21 @@ export function reportArtifactHashes(
 
 export function artifactPathsForCriterion(
   criterion: Pick<GoalCriterion, 'description'>,
-  originalRequest: string
+  _originalRequest?: string
 ): string[] {
-  return [...new Set([
-    ...pathsInRequirement(criterion.description),
-    ...outputPathsInRequirement(originalRequest)
-  ].map(normalizeArtifactPath).filter(Boolean))].sort();
+  // 标准只对自己点名的产物负责。用户原始请求里的交付路径统一在契约层
+  // 汇总一次，不能并进每条标准；否则只跑测试的标准也会保存/刷新产物基线，
+  // 外部漂移被一条无关证据接收后，下一轮就会被洗成新基线。
+  return [...new Set(pathsInRequirement(criterion.description)
+    .map(normalizeArtifactPath)
+    .filter(Boolean))].sort();
 }
 
 export function artifactPathsForContract(contract: GoalContract): string[] {
-  return [...new Set(contract.criteria
-    .flatMap(criterion => artifactPathsForCriterion(criterion, contract.originalRequest)))].sort();
+  return [...new Set([
+    ...contract.criteria.flatMap(criterion => artifactPathsForCriterion(criterion)),
+    ...outputPathsInRequirement(contract.originalRequest)
+  ].map(normalizeArtifactPath).filter(Boolean))].sort();
 }
 
 export function assessContractArtifactFreshness(input: {
@@ -177,7 +181,7 @@ export function assessContractArtifactFreshness(input: {
   for (const artifactPath of paths) {
     const actual = input.currentHashes[artifactPath] ?? null;
     const criterionIds = input.contract.criteria
-      .filter(criterion => artifactPathsForCriterion(criterion, input.contract.originalRequest).includes(artifactPath))
+      .filter(criterion => artifactPathsForCriterion(criterion).includes(artifactPath))
       .map(criterion => criterion.criterionId);
     // 新证据优先：本轮/最近一轮报告说它写出的内容就是期望版本；历史标准上的
     // 指纹只用于没有新报告重写该产物时的工作区漂移检查。
