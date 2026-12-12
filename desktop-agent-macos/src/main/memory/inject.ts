@@ -17,11 +17,14 @@ import {
   type MemoryContext,
   type MemoryScope,
   type MemorySettings,
-  type MemoryUsageEvent
+  type MemoryUsageEvent,
+  type MemoryUsageOmission,
+  type MemoryUsageSnapshot
 } from '../../shared/memory';
 import type { SubAgentAnswer, SubAgentTask } from '../agents/types';
 import { CONSERVATIVE_INPUT_LIMIT } from '../context/budget';
 import { estimateTextTokens } from '../context/estimator';
+import { sha256Hex } from '../../shared/sha256';
 import { attachSystemText, buildMemoryContext } from './context';
 import { recallMemories } from './recall';
 import { finalizeUsage, recordUsage, type PendingInjection } from './usage';
@@ -54,10 +57,27 @@ export interface AttachResult {
 let fallbackSeq = 0;
 
 function skipReasonFor(deps: AttachDeps): string | undefined {
-  if (!deps.settings.enabled || !deps.settings.inject) return 'memory-disabled';
+  if (!deps.settings.enabled) return 'memory-disabled';
+  if (!deps.settings.inject) return 'injection-disabled';
   if (deps.sourceType === 'web') return 'web-verbatim';
   if (deps.sourceType === 'cli') return 'cli-no-system-turn';
   return undefined;
+}
+
+function snapshotOf(
+  record: RecallResult['included'][number],
+  score: number | undefined
+): MemoryUsageSnapshot {
+  return {
+    memoryId: record.memoryId,
+    title: record.title,
+    scope: record.scope,
+    scopeId: record.scopeId,
+    contentHash: sha256Hex(`${record.title}\n${record.content}`),
+    sourceRefs: [...record.sourceRefs],
+    ...(score === undefined ? {} : { score }),
+    updatedAt: record.updatedAt
+  };
 }
 
 /**
@@ -81,10 +101,16 @@ export function attachMemory(task: SubAgentTask, deps: AttachDeps): AttachResult
     requestId,
     conversationId,
     ...(scope?.taskId ? { taskId: scope.taskId } : {}),
+    ...(scope?.roundId ? { roundId: scope.roundId } : {}),
+    ...(scope?.callId ? { callId: scope.callId } : {}),
+    ...(scope?.sourceType ? { sourceType: scope.sourceType } : { sourceType: deps.sourceType }),
+    ...(scope?.turn === undefined ? {} : { turn: scope.turn }),
     ...(deps.providerId ? { providerId: deps.providerId } : {}),
     ...(deps.modelId ? { modelId: deps.modelId } : {}),
     injectionPoint,
     charCount: 0,
+    contextWindow: scope?.contextWindow ?? CONSERVATIVE_INPUT_LIMIT,
+    contextWindowKnown: scope?.contextWindow !== undefined,
     timestamp: now()
   };
 
@@ -101,13 +127,14 @@ export function attachMemory(task: SubAgentTask, deps: AttachDeps): AttachResult
     return { task, pending };
   }
 
-  const skipped = (reason: string): AttachResult => {
+  const skipped = (reason: string, omitted?: MemoryUsageOmission[]): AttachResult => {
     const pending: PendingInjection = {
       ...pendingBase,
       memoryIds: [],
       contextHash: '',
       status: 'skipped',
       skipReason: reason,
+      ...(omitted ? { omitted } : {}),
       system: [...(task.system ?? [])]
     };
     // skipped 没有"Provider 回来再判级"这一步，这里直接落库，保证 Web/CLI/关闭
@@ -133,6 +160,7 @@ export function attachMemory(task: SubAgentTask, deps: AttachDeps): AttachResult
   }
 
   const settings = { ...MEMORY_DEFAULTS, ...deps.settings };
+  const recordById = new Map(candidates.map(record => [record.memoryId, record] as const));
   const recall = recallMemories(
     candidates,
     {
@@ -167,8 +195,31 @@ export function attachMemory(task: SubAgentTask, deps: AttachDeps): AttachResult
     injectionPoint
   });
 
+  const recallOmittedIds = new Set(recall.omitted.map(item => item.memoryId));
+  const scoreById = new Map(recall.scores.map(item => [item.memoryId, item.score] as const));
+  const omissions: MemoryUsageOmission[] = [
+    ...recall.omitted,
+    ...context.omittedMemoryIds
+      .filter(memoryId => !recallOmittedIds.has(memoryId))
+      .map(memoryId => ({ memoryId, reason: 'budget' }))
+  ].map(item => {
+    const record = recordById.get(item.memoryId);
+    const score = scoreById.get(item.memoryId);
+    return {
+      memoryId: item.memoryId,
+      reason: item.reason,
+      ...(score === undefined ? {} : { score }),
+      ...(record ? {
+        title: record.title,
+        scope: record.scope,
+        scopeId: record.scopeId,
+        sourceRefs: [...record.sourceRefs]
+      } : {})
+    };
+  });
+
   if (!context.renderedText.trim() || context.includedMemoryIds.length === 0) {
-    return skipped('no-recall');
+    return skipped('no-recall', omissions);
   }
 
   const system = attachSystemText(task.system, context.renderedText, {
@@ -177,6 +228,11 @@ export function attachMemory(task: SubAgentTask, deps: AttachDeps): AttachResult
   const pending: PendingInjection = {
     ...pendingBase,
     memoryIds: context.includedMemoryIds,
+    memorySnapshot: context.includedMemoryIds
+      .map(memoryId => recordById.get(memoryId))
+      .filter((record): record is NonNullable<typeof record> => Boolean(record))
+      .map(record => snapshotOf(record, scoreById.get(record.memoryId))),
+    omitted: omissions,
     contextHash: context.contextHash,
     status: 'injected',
     charCount: context.renderedText.length,

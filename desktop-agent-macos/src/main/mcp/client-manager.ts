@@ -19,7 +19,12 @@ import type {
   McpToolCallResult,
   McpToolDescriptor
 } from '../../shared/mcp';
+import { toolNameHasSideEffect } from '../../shared/read-only-tool';
 import { writeFileAtomic } from '../atomic-write';
+import type {
+  McpMemoryEnhancerConnectionLease,
+  McpMemoryEnhancerConnectionRegistry
+} from '../memory/enhancer';
 
 interface ConfigFile {
   version: 1;
@@ -37,6 +42,10 @@ interface Pending {
 interface Session {
   /** stdio 会话才有子进程；streamable-http 为 undefined。 */
   child?: ChildProcessWithoutNullStreams;
+  /** 普通 MCP 会话在 registry 里的占用释放函数。 */
+  claimRelease?: () => void;
+  /** 增强器独占会话；普通调用和管理操作不能复用或断开它。 */
+  enhancerLease?: McpMemoryEnhancerConnectionLease;
   transport: McpServerConfig['transport'];
   url?: string;
   headers?: Record<string, string>;
@@ -116,7 +125,10 @@ function isReadOnlyMcpTool(name: string): boolean {
     'search_symbol',
     'get_symbol_info'
   ].includes(name)) return true;
-  return /^(search_|get_|list_|read_|analyze_|inspect_|preview_|coverage_get_|xdebug_get_|xdebug_list_|jvm_debug_get_|jvm_debug_list_|jvm_debug_memory_)/.test(name);
+  if (!/^(search_|get_|list_|read_|observe_|health_|analyze_|inspect_|preview_|coverage_get_|xdebug_get_|xdebug_list_|jvm_debug_get_|jvm_debug_list_|jvm_debug_memory_)/.test(name)) {
+    return false;
+  }
+  return !toolNameHasSideEffect(name);
 }
 
 function validateHttpUrl(raw: string): string {
@@ -196,6 +208,8 @@ export interface McpClientManagerOptions {
   rootDir: string;
   /** 测试注入；生产使用 node:child_process.spawn。 */
   spawn?: typeof spawn;
+  /** 生产宿主共享的连接占用登记；未注入时保持单 MCP Client 的旧行为。 */
+  connectionRegistry?: McpMemoryEnhancerConnectionRegistry;
 }
 
 export class McpClientManager {
@@ -206,6 +220,16 @@ export class McpClientManager {
   constructor(private readonly options: McpClientManagerOptions) {
     this.configFile = path.join(options.rootDir, 'servers.json');
     this.auditFile = path.join(options.rootDir, 'client-audit.jsonl');
+  }
+
+  private assertOrdinaryOperation(id: string, operation: string): void {
+    this.options.connectionRegistry?.assertMcpAvailable(id, `mcp-client:${operation}`);
+    const session = this.sessions.get(id);
+    if (session?.enhancerLease) {
+      throw new Error(
+        `MCP 连接 ${id} 正由记忆增强器 ${session.enhancerLease.enhancerId} 独占；请先停用增强器再${operation}`
+      );
+    }
   }
 
   private load(): ConfigFile {
@@ -250,6 +274,7 @@ export class McpClientManager {
 
   saveServer(input: unknown): McpServerView {
     const config = validateServer(input);
+    this.assertOrdinaryOperation(config.id, '修改配置');
     this.assertNotSelf(config);
     const data = this.load();
     const existing = data.servers.find(item => item.id === config.id);
@@ -270,6 +295,7 @@ export class McpClientManager {
   }
 
   removeServer(id: string): void {
+    this.assertOrdinaryOperation(id, '删除服务器');
     const data = this.load();
     data.servers = data.servers.filter(item => item.id !== id);
     this.save(data);
@@ -278,6 +304,7 @@ export class McpClientManager {
 
   /** 启用/停用一个服务器；停用时断开连接。凭据与其他字段原样保留。 */
   setEnabled(id: string, enabled: boolean): McpServerView {
+    this.assertOrdinaryOperation(id, '切换启用状态');
     const data = this.load();
     const config = data.servers.find(item => item.id === id);
     if (!config) throw new Error(`MCP 服务器不存在：${id}`);
@@ -290,6 +317,7 @@ export class McpClientManager {
 
   /** null = 使用全部发现到的工具；数组 = 只允许这些工具。 */
   setEnabledTools(id: string, tools: string[] | null): McpServerView {
+    this.assertOrdinaryOperation(id, '修改工具范围');
     const data = this.load();
     const config = data.servers.find(item => item.id === id);
     if (!config) throw new Error(`MCP 服务器不存在：${id}`);
@@ -423,15 +451,43 @@ export class McpClientManager {
   }
 
   async connect(id: string): Promise<McpServerView> {
+    return this.connectInternal(id);
+  }
+
+  private async connectInternal(
+    id: string,
+    enhancerLease?: McpMemoryEnhancerConnectionLease
+  ): Promise<McpServerView> {
     const config = this.getServer(id);
     if (!config) throw new Error(`MCP 服务器不存在：${id}`);
     if (!config.enabled) throw new Error(`MCP 服务器已停用：${config.name}`);
+    if (enhancerLease) this.options.connectionRegistry?.assertLease(enhancerLease);
     this.assertNotSelf(config);
     const existing = this.sessions.get(id);
-    if (existing?.status === 'ready') return this.view(config);
-    if (existing) this.disconnect(id);
+    if (existing?.status === 'ready') {
+      if (existing.enhancerLease !== enhancerLease) {
+        throw new Error(
+          enhancerLease
+            ? `MCP 连接 ${id} 已由其他调用方占用，不能交给增强器 ${enhancerLease.enhancerId}`
+            : `MCP 连接 ${id} 已由记忆增强器 ${existing.enhancerLease?.enhancerId} 独占`
+        );
+      }
+      return this.view(config);
+    }
+    // 增强器可能还在 connecting。先核对 registry / 会话占用，再决定是否
+    // 断开旧会话；否则普通 connect 会先杀掉增强器在途的 initialize，之后
+    // 才在 reserveMcp 处发现 lease 冲突，留下一个已断开的增强器会话。
+    if (!enhancerLease) this.assertOrdinaryOperation(id, '连接');
+    if (existing) this.disconnectSession(id);
+
+    let releaseClaim: (() => void) | undefined;
+    if (!enhancerLease && this.options.connectionRegistry) {
+      releaseClaim = this.options.connectionRegistry.reserveMcp(id, `mcp-client:${id}`);
+    }
 
     const session: Session = {
+      ...(releaseClaim ? { claimRelease: releaseClaim } : {}),
+      ...(enhancerLease ? { enhancerLease } : {}),
       transport: config.transport,
       ...(config.url ? { url: config.url } : {}),
       ...(config.headers ? { headers: { ...config.headers } } : {}),
@@ -452,6 +508,7 @@ export class McpClientManager {
           stdio: ['pipe', 'pipe', 'pipe']
         }) as ChildProcessWithoutNullStreams;
       } catch (error) {
+        releaseClaim?.();
         throw new Error(`启动 MCP 服务器失败：${(error as Error).message}`);
       }
       session.child = child;
@@ -538,20 +595,38 @@ export class McpClientManager {
     } catch (error) {
       session.status = 'error';
       session.lastError = error instanceof Error ? error.message : String(error);
-      this.disconnect(id);
+      this.disconnectSession(id);
       throw new Error(`连接 MCP 服务器失败：${session.lastError}`);
     }
   }
 
   async refresh(id: string): Promise<McpServerView> {
+    this.assertOrdinaryOperation(id, '刷新连接');
     this.disconnect(id);
     return this.connect(id);
   }
 
-  disconnect(id: string): void {
+  disconnect(id: string, lease?: McpMemoryEnhancerConnectionLease): void {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    if (lease) {
+      if (session.enhancerLease !== lease) {
+        throw new Error(`MCP 连接 ${id} 不属于这个记忆增强器 lease，拒绝断开`);
+      }
+    } else if (session.enhancerLease) {
+      throw new Error(
+        `MCP 连接 ${id} 正由记忆增强器 ${session.enhancerLease.enhancerId} 独占；普通断开被拒绝`
+      );
+    }
+    this.disconnectSession(id);
+  }
+
+  private disconnectSession(id: string): void {
     const session = this.sessions.get(id);
     if (!session) return;
     this.sessions.delete(id);
+    session.claimRelease?.();
+    session.claimRelease = undefined;
     this.rejectAll(session, new Error('MCP 连接已关闭，在途调用结果未知'), true);
     if (session.child) {
       try {
@@ -572,14 +647,18 @@ export class McpClientManager {
   }
 
   disconnectAll(): void {
-    for (const id of [...this.sessions.keys()]) this.disconnect(id);
+    for (const [id, session] of [...this.sessions]) {
+      if (session.enhancerLease) this.options.connectionRegistry?.release(session.enhancerLease);
+      this.disconnectSession(id);
+    }
   }
 
   async callTool(
     serverId: string,
     tool: string,
     args: Record<string, unknown>,
-    scope: { rootDir?: string; mode?: 'read' | 'write' } = {}
+    scope: { rootDir?: string; mode?: 'read' | 'write' } = {},
+    enhancerLease?: McpMemoryEnhancerConnectionLease
   ): Promise<McpToolCallResult> {
     const started = Date.now();
     const config = this.getServer(serverId);
@@ -591,11 +670,31 @@ export class McpClientManager {
     if (scope.mode === 'read' && !isReadOnlyMcpTool(tool)) {
       throw new Error(`只读调用不能使用 ${serverId}/${tool}：该工具可能有副作用，请改用 mcp.call 并逐次审批`);
     }
+    if (enhancerLease) {
+      this.options.connectionRegistry?.assertLease(enhancerLease);
+      if (enhancerLease.serverId !== serverId) {
+        throw new Error(`记忆增强器 lease 属于 ${enhancerLease.serverId}，不能调用 ${serverId}`);
+      }
+    } else {
+      const existing = this.sessions.get(serverId);
+      if (existing?.enhancerLease) {
+        throw new Error(
+          `MCP 连接 ${serverId} 已由记忆增强器 ${existing.enhancerLease.enhancerId} 独占`
+        );
+      }
+    }
     if (!this.sessions.get(serverId) || this.sessions.get(serverId)?.status !== 'ready') {
-      await this.connect(serverId);
+      await this.connectInternal(serverId, enhancerLease);
     }
     const session = this.sessions.get(serverId);
     if (!session) throw new Error(`MCP 服务器未连接：${serverId}`);
+    if (session.enhancerLease !== enhancerLease) {
+      throw new Error(
+        enhancerLease
+          ? `MCP 连接 ${serverId} 已被其他调用方替换，增强器 lease 失效`
+          : `MCP 连接 ${serverId} 已被记忆增强器独占`
+      );
+    }
     const descriptor = session.tools.find(item => item.name === tool);
     if (!descriptor) {
       throw new Error(`MCP 服务器 ${serverId} 没有工具 ${tool}；请先刷新发现`);
@@ -643,7 +742,7 @@ export class McpClientManager {
       this.audit(serverId, tool, effective, output);
       if (unknown) {
         // 副作用无法确认：断开连接，让下一次调用重新握手，避免续用坏会话。
-        this.disconnect(serverId);
+        this.disconnect(serverId, enhancerLease);
       }
       return output;
     }
@@ -654,6 +753,8 @@ export class McpClientManager {
     const tools: Array<{ serverId: string; tool: McpToolDescriptor }> = [];
     const configs = new Map(this.load().servers.map(config => [config.id, config]));
     for (const [serverId, session] of this.sessions) {
+      // 增强器的连接只服务 observe/search/health/forget，不能把工具暴露给主模型。
+      if (session.enhancerLease) continue;
       if (session.status !== 'ready') continue;
       const enabledTools = configs.get(serverId)?.enabledTools;
       for (const tool of session.tools) {

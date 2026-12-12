@@ -15,6 +15,12 @@ import test from 'node:test';
 import { AgentStore } from '../out-test/main/store.js';
 import { TaskManager } from '../out-test/main/task-manager.js';
 import { AgentOrchestrator } from '../out-test/main/orchestrator.js';
+import { MemoryService } from '../out-test/main/memory/service.js';
+import { setMemoryService } from '../out-test/main/memory/runtime.js';
+import {
+  MEMORY_BLOCK_PREFIX,
+  systemHashFromMessages
+} from '../out-test/shared/memory.js';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 
@@ -135,6 +141,200 @@ test('submit 直接走原生工具循环，报告与交付文件来自真实执�
   assert.ok(answer, '模型正文必须作为回答事件显示，但不参与执行控制');
   assert.equal(answer.text, '已写入并回读 note.txt');
   assert.ok(events.some(event => event.type === 'task.model.call.started' && event.purpose === 'tool_loop'));
+});
+
+test('生产原生循环按真实模型调用落 task/round/call 记忆证据', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-native-memory-production-'));
+  const workspace = path.join(dir, 'ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => events.push(event);
+  const tasks = new TaskManager(store, emit);
+  const memory = new MemoryService({ file: path.join(dir, 'memory.sqlite') });
+  memory.remember({
+    kind: 'preference',
+    scope: 'GLOBAL',
+    title: '原生记忆生命周期验证',
+    content: '原生记忆生命周期验证用于核对逐模型调用证据',
+    status: 'active'
+  });
+
+  const adapter = {
+    siteLabel: 'scripted-memory',
+    concurrent: true,
+    sourceType: 'cloud',
+    contextMeta: { providerId: 'scripted', modelId: 'm1' },
+    async getStatus() {
+      return { loggedIn: true, pageReady: true, generating: false };
+    },
+    async runToolSession(session) {
+      if (session.question.includes('执行前先核对理解')) {
+        return JSON.stringify({
+          goal: '核对原生记忆证据',
+          deliverables: [],
+          acceptance: ['返回核对结果'],
+          pending: []
+        });
+      }
+      const system = session.system ?? [];
+      assert.ok(system.some(part => part.includes(MEMORY_BLOCK_PREFIX)), '生产原生循环必须收到记忆块');
+      assert.equal(
+        system[system.length - 1]?.includes(MEMORY_BLOCK_PREFIX),
+        true,
+        'Provider 合并 system 后，记忆块必须仍是最后一段'
+      );
+      const providerSystemHash = systemHashFromMessages([
+        { role: 'system', content: system.join('\n\n') }
+      ]);
+      assert.ok(providerSystemHash);
+      for (const callId of ['native-memory-call-1', 'native-memory-call-2']) {
+        session.modelStarted(callId, 'm1');
+        session.modelFinished(callId, { inputTokens: 3, outputTokens: 1 }, undefined, {
+          providerId: 'scripted',
+          modelId: 'm1',
+          systemHash: providerSystemHash,
+          supportsSystemHash: true
+        });
+      }
+      session.saveHistory([
+        { role: 'user', content: session.question },
+        { role: 'assistant', content: '原生记忆证据已核对' }
+      ]);
+      return '原生记忆证据已核对';
+    },
+    cancelWait() {}
+  };
+
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => adapter,
+    emit,
+    dbPath: () => path.join(dir, 'agent-journal.json'),
+    skillContext: () => ({ system: ['技能数据位于记忆之前'], missing: [] }),
+    dynamicToolHints: () => ['动态提示位于记忆之前']
+  });
+
+  setMemoryService(memory);
+  let task;
+  try {
+    task = await orchestrator.submit({
+      prompt: '请核对原生记忆生命周期验证的逐调用证据。',
+      permissionPreset: 'workspace-write',
+      workspaceRoot: workspace,
+      planners: [{ id: 'scripted', label: 'scripted', adapter }]
+    });
+    const deadline = Date.now() + 5000;
+    while (!['completed', 'failed', 'cancelled', 'report_pending', 'blocked', 'interrupted'].includes(tasks.get(task.taskId).status)) {
+      if (Date.now() > deadline) throw new Error(`任务没有收敛：${tasks.get(task.taskId).status}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  } finally {
+    setMemoryService(null);
+  }
+
+  try {
+    const rows = memory.rawStore().listUsage({ taskId: task.taskId });
+    assert.equal(rows.length, 2, '每个真实模型回合都要单独落 usage');
+    assert.deepEqual(rows.map(row => row.callId).sort(), ['native-memory-call-1', 'native-memory-call-2']);
+    for (const row of rows) {
+      assert.equal(row.roundId, tasks.get(task.taskId).currentRoundId);
+      assert.equal(row.status, 'provider-confirmed');
+      assert.equal(row.providerId, 'scripted');
+      assert.equal(row.modelId, 'm1');
+      assert.ok(row.memoryIds.length > 0);
+    }
+  } finally {
+    memory.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('生产原生循环在首个模型回合前失败时只落一条轮级失败证据', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-native-memory-precall-'));
+  const workspace = path.join(dir, 'ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => events.push(event);
+  const tasks = new TaskManager(store, emit);
+  const memory = new MemoryService({ file: path.join(dir, 'memory.sqlite') });
+  memory.remember({
+    kind: 'preference',
+    scope: 'GLOBAL',
+    title: '原生调用前失败验证',
+    content: '原生调用前失败验证必须保留轮级失败证据',
+    status: 'active'
+  });
+
+  const adapter = {
+    siteLabel: 'scripted-precall-failure',
+    concurrent: true,
+    sourceType: 'cloud',
+    contextMeta: { providerId: 'scripted', modelId: 'm1' },
+    async getStatus() {
+      return { loggedIn: true, pageReady: true, generating: false };
+    },
+    async runToolSession(session) {
+      if (session.question.includes('执行前先核对理解')) {
+        return JSON.stringify({
+          goal: '核对调用前失败证据',
+          deliverables: [],
+          acceptance: ['保留失败证据'],
+          pending: []
+        });
+      }
+      throw new Error('provider offline before model call');
+    },
+    cancelWait() {}
+  };
+
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => adapter,
+    emit,
+    dbPath: () => path.join(dir, 'agent-journal.json')
+  });
+
+  setMemoryService(memory);
+  let task;
+  try {
+    task = await orchestrator.submit({
+      prompt: '请核对原生调用前失败验证的轮级证据。',
+      permissionPreset: 'workspace-write',
+      workspaceRoot: workspace,
+      planners: [{ id: 'scripted', label: 'scripted', adapter }]
+    });
+    const deadline = Date.now() + 5000;
+    while (!['completed', 'failed', 'cancelled', 'report_pending', 'blocked', 'interrupted'].includes(tasks.get(task.taskId).status)) {
+      if (Date.now() > deadline) throw new Error(`任务没有收敛：${tasks.get(task.taskId).status}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  } finally {
+    setMemoryService(null);
+  }
+
+  try {
+    const rows = memory.rawStore().listUsage({ taskId: task.taskId });
+    assert.equal(rows.length, 1, '调用前失败只能有一条轮级证据，不能伪造模型调用');
+    const [row] = rows;
+    assert.equal(row.status, 'failed/provider-error');
+    assert.equal(row.providerConfirmed, false);
+    assert.equal(row.taskId, task.taskId);
+    assert.ok(row.roundId, '轮级失败仍要保留真实轮次');
+    assert.equal(row.callId, undefined, '没有 modelStarted 时不能伪造 callId');
+    assert.ok(row.requestId.startsWith('req_'), '轮级失败沿用 attach 时的请求锚点');
+    assert.equal(
+      events.some(event => event.type === 'task.model.call.finished' && event.taskId === task.taskId),
+      false,
+      '模型回合没有开始，就不能写模型调用结束事件'
+    );
+  } finally {
+    memory.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function nativeResumeHarness() {

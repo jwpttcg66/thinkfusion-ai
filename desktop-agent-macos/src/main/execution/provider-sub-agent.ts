@@ -45,9 +45,21 @@ export class ProviderBackedSubAgent implements SubAgent {
   async runToolSession(session: import('../../shared/tool-session').ToolSession): Promise<string> {
     if(!this.provider.toolTurn)throw new Error(`${this.label} 没有原生工具接口，不支持实施`);
     const {runNativeProviderSession}=await import('./native-provider-session');
-    return runNativeProviderSession(session, (history, system, onOutput) =>
-      this.provider.toolTurn!(history, session.tools, this.modelId, session.signal, system, onOutput)
-    );
+    return runNativeProviderSession(session, async (history, system, onOutput) => {
+      const turn = await this.provider.toolTurn!(
+        history,
+        session.tools,
+        this.modelId,
+        session.signal,
+        system,
+        onOutput
+      );
+      return {
+        ...turn,
+        providerId: this.provider.id,
+        supportsSystemHash: this.provider.supportsSystemHash ?? false
+      };
+    });
   }
 
   async health(): Promise<ChannelStatus> {

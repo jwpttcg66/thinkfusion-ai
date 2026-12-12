@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { OllamaProvider } from '../out-test/main/providers/ollama.js';
 import { ProviderError } from '../out-test/main/providers/types.js';
+import { MEMORY_BLOCK_PREFIX, systemHashFromMessages } from '../out-test/shared/memory.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, 'fixtures/ollama');
@@ -223,6 +224,29 @@ test('generate：真实响应里的文本、token 用量、耗时都能读出来
   assert.equal(r.usage.inputTokens, chatOnce.prompt_eval_count);
   assert.equal(r.usage.outputTokens, chatOnce.eval_count);
   assert.equal(typeof r.latencyMs, 'number');
+});
+
+test('原生工具回合从自己拼装的 messages 反抽 L3', async () => {
+  const fetchImpl = makeFetch();
+  const history = [{ role: 'user', content: '查看文件' }];
+  const system = [`${MEMORY_BLOCK_PREFIX}\n- [constraint] 原生工具回合：先查看再回答`];
+  const turn = await provider(fetchImpl).toolTurn(
+    history,
+    [],
+    MODEL,
+    new AbortController().signal,
+    system
+  );
+  assert.equal(
+    turn.systemHash,
+    systemHashFromMessages([{ role: 'system', content: system.join('\n\n') }, ...history])
+  );
+  assert.ok(turn.systemHash);
+  assert.equal(turn.supportsSystemHash, true);
+  assert.deepEqual(chatBodies(fetchImpl)[0].messages[0], {
+    role: 'system',
+    content: system[0]
+  });
 });
 
 test('Ollama 明确回报 done_reason=length 时保留截断事实，不改变既有请求上限', async () => {

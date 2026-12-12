@@ -23,13 +23,27 @@ import {
   type MemorySettings,
   type MemoryUsageEvent
 } from '../../shared/memory';
+import type { MemoryEnhancerAuditEvent } from '../../shared/memory-enhancer';
+import type {
+  GlobalMemoryProvenanceAudit,
+  GlobalMemoryProvenanceClass
+} from '../../shared/memory-api';
+import type { MemoryUsageQuery } from '../../shared/memory-usage-view';
 import type { SubAgentAnswer, SubAgentTask } from '../agents/types';
 import { attachMemory, finalizeInjection, type AttachDeps, type AttachResult, type MemorySourceType } from './inject';
 import type { PendingInjection } from './usage';
 import { migrateLegacy, countOrphanLinks } from './migrate';
-import { candidateToRecordInput, containsSensitive, decideCandidate, type CandidateReason } from './policy';
+import {
+  candidateToRecordInput,
+  containsSensitive,
+  decideCandidate,
+  hasExplicitGlobalScopeEvidence,
+  hasRevisionEvidence,
+  isTaskLocalMemoryText,
+  type CandidateReason
+} from './policy';
 import { extractFromMessage, extractFromTaskReport, type ExtractMessageInput, type ExtractResult, type TaskReportInput } from './extract';
-import { recallMemories } from './recall';
+import { fieldSimilarity, recallMemories, tokenize } from './recall';
 import { degradedStatus, normalizeKey, openMemoryStore, MemoryStore } from './store';
 import type {
   CandidateDecisionResult,
@@ -46,12 +60,141 @@ import type {
   RecordPatch,
   RememberInput
 } from './types';
+import { MEMORY_CONFLICT_HOLD_TAG } from './types';
 
 /** degraded 时的空实现：让注入链路仍能走完（判 skipped），不落库也不抛错。 */
 const NULL_STORE: Pick<MemoryStore, 'allForScopes' | 'upsertUsage'> = {
   allForScopes: () => [],
   upsertUsage: () => undefined
 };
+
+const IMPORT_KINDS = new Set([
+  'preference',
+  'decision',
+  'constraint',
+  'fact',
+  'procedure',
+  'problem_solution',
+  'open_question'
+]);
+const IMPORT_SCOPES = new Set(['GLOBAL', 'PROJECT', 'WORKSPACE']);
+const IMPORT_STATUSES = new Set(['candidate', 'active', 'superseded', 'refuted', 'expired', 'archived']);
+const IMPORT_RISKS = new Set(['low', 'medium', 'high']);
+
+function importedStringArray(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every(item => typeof item === 'string')
+    ? value.map(item => item.trim()).filter(Boolean)
+    : null;
+}
+
+function optionalTimestamp(value: unknown): number | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * 导入不是低层 SQL 恢复：它和新写入走同一套范围、来源、敏感内容与
+ * GLOBAL 证据门槛。单条不合格只跳过该条，并留下可查审计。
+ */
+function prepareImportedRecord(
+  raw: unknown
+): { record: MemoryRecord } | { memoryId?: string; reason: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { reason: 'record-invalid' };
+  const value = raw as Record<string, unknown>;
+  const memoryId = typeof value.memoryId === 'string' ? value.memoryId.trim() : '';
+  const title = typeof value.title === 'string' ? value.title.trim() : '';
+  const content = typeof value.content === 'string' ? value.content.trim() : '';
+  if (!memoryId || !title || !content) return { ...(memoryId ? { memoryId } : {}), reason: 'record-invalid' };
+
+  const kind = typeof value.kind === 'string' && IMPORT_KINDS.has(value.kind) ? value.kind : '';
+  const scope = typeof value.scope === 'string' && IMPORT_SCOPES.has(value.scope) ? value.scope : '';
+  const status = typeof value.status === 'string' && IMPORT_STATUSES.has(value.status) ? value.status : '';
+  const riskLevel = typeof value.riskLevel === 'string' && IMPORT_RISKS.has(value.riskLevel) ? value.riskLevel : '';
+  if (!kind || !scope || !status || !riskLevel) return { memoryId, reason: 'record-invalid' };
+
+  const scopeId = typeof value.scopeId === 'string' ? value.scopeId.trim() : null;
+  if (scopeId === null) return { memoryId, reason: 'scope-invalid' };
+  if (scope === 'GLOBAL' ? scopeId !== '' : !scopeId) return { memoryId, reason: 'scope-invalid' };
+
+  const sourceRefs = importedStringArray(value.sourceRefs);
+  const evidenceRefs = importedStringArray(value.evidenceRefs);
+  const tags = importedStringArray(value.tags);
+  const supersedes = importedStringArray(value.supersedes);
+  const codeRefs = Array.isArray(value.codeRefs)
+    && value.codeRefs.every(item => item && typeof item === 'object' && !Array.isArray(item)
+      && typeof (item as Record<string, unknown>).symbolKey === 'string')
+    ? value.codeRefs as MemoryRecord['codeRefs']
+    : null;
+  if (!sourceRefs || !evidenceRefs || !tags || !supersedes || !codeRefs) {
+    return { memoryId, reason: 'record-invalid' };
+  }
+
+  const confidence = typeof value.confidence === 'number' && Number.isFinite(value.confidence)
+    && value.confidence >= 0 && value.confidence <= 1
+    ? value.confidence
+    : null;
+  const createdAt = optionalTimestamp(value.createdAt);
+  const updatedAt = optionalTimestamp(value.updatedAt);
+  const validFrom = optionalTimestamp(value.validFrom);
+  const expiresAt = optionalTimestamp(value.expiresAt);
+  const lastConfirmedAt = optionalTimestamp(value.lastConfirmedAt);
+  if (confidence === null || createdAt === null || createdAt === undefined
+    || updatedAt === null || updatedAt === undefined
+    || validFrom === null || expiresAt === null || lastConfirmedAt === null) {
+    return { memoryId, reason: 'record-invalid' };
+  }
+  const projectRoot = value.projectRoot === undefined || value.projectRoot === null
+    ? undefined
+    : typeof value.projectRoot === 'string' ? value.projectRoot.trim() : null;
+  const supersededBy = value.supersededBy === undefined || value.supersededBy === null
+    ? undefined
+    : typeof value.supersededBy === 'string' ? value.supersededBy : null;
+  if (projectRoot === null || supersededBy === null) return { memoryId, reason: 'record-invalid' };
+
+  const text = `${title}\n${content}`;
+  if (value.sensitivity === 'sensitive' || containsSensitive(text)) {
+    return { memoryId, reason: 'sensitive-content' };
+  }
+
+  if (status === 'active') {
+    if (confidence < 0.6) return { memoryId, reason: 'low-confidence' };
+    if (riskLevel === 'high') return { memoryId, reason: 'risk-too-high' };
+    if (!sourceRefs.some(ref => !ref.startsWith('scope:'))) return { memoryId, reason: 'source-missing' };
+    if (isTaskLocalMemoryText(text)) return { memoryId, reason: 'task-local' };
+    if (scope === 'GLOBAL' && !hasExplicitGlobalScopeEvidence(text)) {
+      return { memoryId, reason: 'global-scope-unverified' };
+    }
+  }
+
+  return {
+    record: {
+      memoryId,
+      kind: kind as MemoryRecord['kind'],
+      scope: scope as MemoryRecord['scope'],
+      scopeId,
+      ...(projectRoot ? { projectRoot } : {}),
+      title,
+      content,
+      normalizedKey: normalizeKey(title),
+      sourceRefs,
+      evidenceRefs,
+      codeRefs,
+      tags,
+      confidence,
+      status: status as MemoryRecord['status'],
+      riskLevel: riskLevel as MemoryRecord['riskLevel'],
+      sensitivity: 'normal',
+      createdAt,
+      updatedAt,
+      ...(validFrom === undefined ? {} : { validFrom }),
+      ...(expiresAt === undefined ? {} : { expiresAt }),
+      ...(lastConfirmedAt === undefined ? {} : { lastConfirmedAt }),
+      supersedes,
+      ...(supersededBy ? { supersededBy } : {}),
+      schemaVersion: typeof value.schemaVersion === 'number' ? value.schemaVersion : 0
+    }
+  };
+}
 
 export interface AttachExtra {
   sourceType: MemorySourceType;
@@ -294,30 +437,113 @@ export class MemoryService {
     if (!this.canWrite()) {
       return { candidate: null, reason: 'memory-disabled' };
     }
-    // 同一规则明确修订：同 scope + 同标题但内容变了，不能因为 dedupeKey
-    // 相同而被当成旧候选的重复。给修订版一个内容指纹，批准时走 supersede。
+    // 同 scope + 同标题但内容不同，不等于用户修订。先保留候选并判定证据：
+    // 只有明确修订语句或同一任务来源链才允许 supersede；
+    // requiresConfirmation 只表示旧候选待确认，不是用户已经确认。
     const normalizedKey = normalizeKey(input.proposedTitle);
-    const existingActive = this.store!
+    const scopeRecords = this.store!
       .listRecords({
         scope: input.proposedScope,
         scopeId: input.proposedScopeId ?? '',
         status: 'active'
-      })
-      .find(record => record.normalizedKey === normalizedKey);
-    const revision = existingActive && existingActive.content !== input.proposedContent
+      });
+    let existingActive = scopeRecords.find(record => record.normalizedKey === normalizedKey);
+    let revisionTargetId: string | undefined;
+    let possibleRevisionTargets: MemoryRecord[] = existingActive ? [existingActive] : [];
+    const revisionSignal = hasRevisionEvidence(input.proposedContent);
+    if (!existingActive && (revisionSignal || Boolean(input.sourceTaskId))) {
+      const related = scopeRecords
+        .filter(record => record.content !== input.proposedContent)
+        .map(record => ({
+          record,
+          score: Math.max(
+            fieldSimilarity(tokenize(input.proposedTitle), record.title),
+            fieldSimilarity(tokenize(input.proposedContent), record.content)
+          )
+        }))
+        .filter(item => item.score >= 0.35)
+        .sort((left, right) => right.score - left.score);
+      const best = related[0];
+      const second = related[1];
+      const uniqueBest = Boolean(best && (!second || best.score - second.score >= 0.12));
+      if (best && uniqueBest) {
+        existingActive = best.record;
+        revisionTargetId = best.record.memoryId;
+        possibleRevisionTargets = [best.record];
+      } else if (best) {
+        possibleRevisionTargets = related.map(item => item.record);
+      }
+    }
+    const contentChanged = possibleRevisionTargets.some(
+      record => record.content !== input.proposedContent
+    );
+    const sameSourceChain = Boolean(input.sourceTaskId)
+      && possibleRevisionTargets.some(
+        record => record.sourceRefs.includes(`task:${input.sourceTaskId}`)
+      );
+    const revisionConfirmed = contentChanged
+      && (revisionSignal || sameSourceChain);
+    const revisionAmbiguous = !existingActive && possibleRevisionTargets.length > 1;
+    const changeFingerprint = contentChanged
       ? createHash('sha256').update(input.proposedContent).digest('hex').slice(0, 16)
       : null;
-    const dedupeKey = revision ? `${input.dedupeKey}|rev|${revision}` : input.dedupeKey;
+    const dedupeKey = changeFingerprint ? `${input.dedupeKey}|rev|${changeFingerprint}` : input.dedupeKey;
     const { candidate, duplicate } = this.store!.addCandidate({ ...input, dedupeKey, requiresConfirmation: false });
     if (duplicate && candidate.status !== 'pending') return { candidate, reason: 'duplicate' };
-    return this.decideAndSettle(candidate);
+    if (contentChanged && possibleRevisionTargets.length > 0) {
+      if (revisionAmbiguous) {
+        const reason = revisionConfirmed ? 'revision-target-ambiguous' : 'revision-unconfirmed';
+        const skipped = this.skipCandidate(candidate, reason);
+        this.pauseConflictedRecall(possibleRevisionTargets, reason, candidate.candidateId);
+        return skipped;
+      }
+      if (!revisionConfirmed) {
+        const skipped = this.skipCandidate(candidate, 'revision-unconfirmed');
+        this.pauseConflictedRecall(possibleRevisionTargets, 'revision-unconfirmed', candidate.candidateId);
+        return skipped;
+      }
+    }
+    return this.decideAndSettle(candidate, false, revisionConfirmed, revisionTargetId);
+  }
+
+  /** 未决修订不猜测胜者：暂停相关 active 的下一次召回，保留记录和审计。 */
+  private pauseConflictedRecall(
+    records: readonly MemoryRecord[],
+    reason: string,
+    candidateId: string
+  ): void {
+    for (const record of records) {
+      try {
+        if (!record.tags.includes(MEMORY_CONFLICT_HOLD_TAG)) {
+          this.store!.patchRecord(record.memoryId, {
+            tags: [...record.tags, MEMORY_CONFLICT_HOLD_TAG]
+          });
+        }
+        this.store!.recordAudit(
+          'memory.recall-paused',
+          record.memoryId,
+          `${reason}:${candidateId}`
+        );
+      } catch {
+        this.store?.recordAudit(
+          'memory.recall-pause-failed',
+          record.memoryId,
+          `${reason}:${candidateId}`
+        );
+      }
+    }
   }
 
   listCandidates(status: CandidateStatusFilter = 'pending'): MemoryCandidate[] {
     return this.store?.listCandidates(status) ?? [];
   }
 
-  private decideAndSettle(candidate: MemoryCandidate, legacy = false): CandidateDecisionResult {
+  private decideAndSettle(
+    candidate: MemoryCandidate,
+    legacy = false,
+    allowRevision = false,
+    revisionTargetId?: string
+  ): CandidateDecisionResult {
     const decision = decideCandidate({
       reason: candidate.reason as CandidateReason,
       kind: candidate.proposedKind,
@@ -335,7 +561,7 @@ export class MemoryService {
     if (legacy && !this.matchesOriginalUserRule(candidate)) {
       return this.skipCandidate(candidate, 'legacy-source-unverified');
     }
-    return this.writeCandidate(candidate, legacy);
+    return this.writeCandidate(candidate, legacy, allowRevision, revisionTargetId);
   }
 
   private matchesOriginalUserRule(candidate: MemoryCandidate): boolean {
@@ -372,25 +598,38 @@ export class MemoryService {
     return { candidate: settled, reason };
   }
 
-  private writeCandidate(candidate: MemoryCandidate, legacy: boolean): CandidateDecisionResult {
+  private writeCandidate(
+    candidate: MemoryCandidate,
+    legacy: boolean,
+    allowRevision: boolean,
+    revisionTargetId?: string
+  ): CandidateDecisionResult {
     const candidateId = candidate.candidateId;
     const fields = candidateToRecordInput(candidate);
     const tags = [candidate.reason, 'auto-written'];
-    const active = this.store!
+    const activeByKey = this.store!
       .listRecords({
         scope: candidate.proposedScope,
         scopeId: candidate.proposedScopeId,
         status: 'active'
       })
       .find(record => record.normalizedKey === fields.normalizedKey);
+    const active = activeByKey
+      ?? (revisionTargetId ? this.store!.getRecord(revisionTargetId) : null);
     if (active && active.content === fields.content) {
       // 重复表达：已有同一规则的有效版本，不新增第二条。
+      if (active.tags.includes(MEMORY_CONFLICT_HOLD_TAG)) {
+        this.store!.patchRecord(active.memoryId, {
+          tags: active.tags.filter(tag => tag !== MEMORY_CONFLICT_HOLD_TAG)
+        });
+        this.store!.recordAudit('memory.recall-resumed', active.memoryId, candidateId);
+      }
       const approved = this.store!.setCandidateStatus(candidateId, 'approved') ?? candidate;
       this.store!.recordAudit('candidate.approved-existing', active.memoryId, candidateId);
       return { candidate: approved, record: active, reason: 'already-active' };
     }
     if (active && legacy) return this.skipCandidate(candidate, 'legacy-conflicts-with-active');
-    if (active) {
+    if (active && allowRevision) {
       const replaced = this.supersede(active.memoryId, {
         ...fields,
         ...(candidate.projectRoot ? { projectRoot: candidate.projectRoot } : {}),
@@ -405,6 +644,10 @@ export class MemoryService {
         this.store!.recordAudit('candidate.revised', replaced.record.memoryId, candidateId);
         return { candidate: approved, record: replaced.record, reason: 'superseded' };
       }
+    }
+    if (active) {
+      // 没有修订证据时保留旧 active；新候选明确拒绝，不能静默覆盖。
+      return this.skipCandidate(candidate, 'revision-unconfirmed');
     }
     const record = this.store!.createRecord({
       ...fields,
@@ -508,7 +751,9 @@ export class MemoryService {
       else groups.set(key, [record]);
     }
     return [...groups.entries()]
-      .filter(([, list]) => list.length > 1)
+      .filter(([, list]) =>
+        list.length > 1 || list.some(record => record.tags.includes(MEMORY_CONFLICT_HOLD_TAG))
+      )
       .map(([key, list]) => {
         const [scope, scopeId, normalizedKey] = key.split('|');
         return { scope, scopeId, normalizedKey, memoryIds: list.map(r => r.memoryId).sort() };
@@ -521,21 +766,168 @@ export class MemoryService {
     return this.store?.getUsage(requestId) ?? null;
   }
 
-  listUsage(conversationId?: string): MemoryUsageEvent[] {
-    return this.store?.listUsage(conversationId) ?? [];
+  listUsage(query?: string | MemoryUsageQuery): MemoryUsageEvent[] {
+    return this.store?.listUsage(query) ?? [];
   }
 
   listAudit(limit = 50): Array<{ at: number; action: string; memoryId?: string; detail?: string }> {
     return this.store?.listAudit(limit) ?? [];
   }
 
+  /**
+   * 存量 GLOBAL 只读对账。
+   *
+   * 优先回查原用户消息，其次才看历史标签；输出只含 ID、来源类型、标签和时间，
+   * 不复制正文，也不改写记录。无法证明跨项目依据的条目列为待复核。
+   */
+  auditGlobalProvenance(): GlobalMemoryProvenanceAudit {
+    const records = this.store?.listRecords({ scope: 'GLOBAL', status: 'active' }) ?? [];
+    const messageCache = new Map<string, ReturnType<NonNullable<MemoryServiceOptions['sourceMessages']>>>();
+    const messagesFor = (conversationId: string) => {
+      if (!this.sourceMessages) return [];
+      if (!messageCache.has(conversationId)) {
+        try {
+          messageCache.set(conversationId, this.sourceMessages(conversationId));
+        } catch {
+          messageCache.set(conversationId, []);
+        }
+      }
+      return messageCache.get(conversationId) ?? [];
+    };
+
+    const items = records.map(record => {
+      const sourceTypes = [...new Set(record.sourceRefs
+        .map(ref => ref.split(':', 1)[0])
+        .filter((value): value is string => Boolean(value)))].sort();
+      const messageIds = new Set(record.sourceRefs
+        .filter(ref => ref.startsWith('message:'))
+        .map(ref => ref.slice('message:'.length)));
+      const conversationIds = record.sourceRefs
+        .filter(ref => ref.startsWith('conversation:'))
+        .map(ref => ref.slice('conversation:'.length));
+      const evidenceTexts = conversationIds
+        .flatMap(conversationId => messagesFor(conversationId))
+        .filter(message => message.role === 'user' && messageIds.has(message.messageId))
+        .map(message => message.text);
+      const explicitByTag = record.tags.some(tag =>
+        tag === 'explicit-cross-project'
+        || tag === 'personal-default-global'
+        || tag === 'explicit-global-default'
+      );
+      const explicit = explicitByTag
+        || evidenceTexts.some(text => hasExplicitGlobalScopeEvidence(text));
+      const held = record.tags.includes(MEMORY_CONFLICT_HOLD_TAG);
+      const classification: GlobalMemoryProvenanceClass = explicit
+        ? (held ? 'review-required' : 'explicit-global')
+        : record.sourceRefs.length === 0
+          ? 'source-unverified'
+          : (held ? 'review-required' : 'legacy-fallback');
+      return {
+        memoryId: record.memoryId,
+        classification,
+        sourceTypes,
+        sourceRefCount: record.sourceRefs.length,
+        tags: [...record.tags].sort(),
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt
+      };
+    });
+    const count = (classification: GlobalMemoryProvenanceClass) =>
+      items.filter(item => item.classification === classification).length;
+    return {
+      generatedAt: this.now(),
+      total: items.length,
+      explicitGlobal: count('explicit-global'),
+      legacyFallback: count('legacy-fallback'),
+      sourceUnverified: count('source-unverified'),
+      reviewRequired: count('review-required'),
+      items
+    };
+  }
+
+  /** 外部增强器审计：只记标识、范围、工具和结果，不复制事件正文或插件输出。 */
+  recordEnhancerAudit(event: MemoryEnhancerAuditEvent): void {
+    try {
+      const usage = event.usage;
+      this.store?.recordAudit(
+        `enhancer.${usage.operation}.${usage.status}`,
+        undefined,
+        JSON.stringify({
+          usageId: usage.usageId,
+          pluginId: event.pluginId,
+          contractVersion: usage.contractVersion,
+          enhancerId: usage.enhancerId,
+          enhancerVersion: usage.enhancerVersion,
+          scope: usage.scope,
+          tool: event.tool,
+          taskId: usage.taskId,
+          conversationId: usage.conversationId,
+          roundId: usage.roundId,
+          callId: usage.callId,
+          payloadHash: usage.payloadHash,
+          inputItems: usage.inputItems,
+          outputItems: usage.outputItems,
+          acceptedItems: usage.acceptedItems,
+          droppedItems: usage.droppedItems,
+          redacted: usage.redacted,
+          durationMs: usage.durationMs,
+          circuitBefore: event.circuitBefore,
+          circuitAfter: event.circuitAfter
+        })
+      );
+    } catch {
+      // 审计写入失败不能把外部增强器故障扩大成主任务失败。
+    }
+  }
+
   exportAll(): MemoryExport {
     return this.store?.exportAll() ?? { version: 1, exportedAt: this.now(), records: [], candidates: [] };
   }
 
-  importAll(data: MemoryExport): { imported: number; archivedForConflict: number } {
-    if (!this.canWrite()) return { imported: 0, archivedForConflict: 0 };
-    return this.store!.importAll(data);
+  importAll(data: MemoryExport): { imported: number; archivedForConflict: number; skipped: number } {
+    if (!this.canWrite()) return { imported: 0, archivedForConflict: 0, skipped: 0 };
+    if (!data || typeof data !== 'object'
+      || !Array.isArray(data.records) || !Array.isArray(data.candidates)) {
+      throw new Error('记忆导入文件格式无效：缺少 records / candidates 数组');
+    }
+    const records: MemoryRecord[] = [];
+    const skipped: Array<{ memoryId?: string; reason: string }> = [];
+    for (const raw of data.records) {
+      const prepared = prepareImportedRecord(raw);
+      if (!('record' in prepared)) {
+        skipped.push(prepared);
+      } else if (prepared.record.status === 'active' && !this.importedMessageSourcesExist(prepared.record)) {
+        skipped.push({ memoryId: prepared.record.memoryId, reason: 'source-unverified' });
+      } else {
+        records.push(prepared.record);
+      }
+    }
+    for (const item of skipped) {
+      this.store!.recordAudit('export.skipped', item.memoryId, item.reason);
+    }
+    const result = this.store!.importAll({ ...data, records, candidates: [] });
+    return { ...result, skipped: skipped.length };
+  }
+
+  /** 有真实消息库时，导入记录里的 message/conversation 引用必须对得上。 */
+  private importedMessageSourcesExist(record: MemoryRecord): boolean {
+    const messageIds = record.sourceRefs
+      .filter(ref => ref.startsWith('message:'))
+      .map(ref => ref.slice('message:'.length))
+      .filter(Boolean);
+    if (messageIds.length === 0) return true;
+    const conversationIds = record.sourceRefs
+      .filter(ref => ref.startsWith('conversation:'))
+      .map(ref => ref.slice('conversation:'.length))
+      .filter(Boolean);
+    if (!this.sourceMessages) return true;
+    if (conversationIds.length !== 1) return false;
+    try {
+      const known = new Set(this.sourceMessages(conversationIds[0]).map(message => message.messageId));
+      return messageIds.every(id => known.has(id));
+    } catch {
+      return false;
+    }
   }
 
   linksForMemory(memoryId: string): Array<{ symbolKey: string; linkType: string; filePath?: string }> {

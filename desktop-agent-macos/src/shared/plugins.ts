@@ -6,6 +6,8 @@
  * 插件只按 connection id 引用。
  */
 
+import type { MemoryEnhancerPluginDeclaration } from './memory-enhancer';
+
 export type PluginSourceKind = 'directory' | 'package';
 
 export interface PluginPermissions {
@@ -45,6 +47,8 @@ export interface PluginManifest {
   skills: PluginSkillDeclaration[];
   connections?: PluginConnectionDeclaration[];
   features?: PluginFeatureDeclaration[];
+  /** 可选外部记忆增强器；只声明只读工具，不获得 active Memory 写入权。 */
+  memoryEnhancer?: MemoryEnhancerPluginDeclaration;
   permissions: PluginPermissions;
 }
 
@@ -84,6 +88,8 @@ export interface PluginPermissionDelta {
   removedTools: string[];
   filesystemChanged: boolean;
   previousFilesystem?: string;
+  /** 新版本扩大 memoryEnhancer 声明的数据面或外部保留权限。 */
+  memoryEnhancerExpansion?: string[];
 }
 
 export interface PluginInstallResult {

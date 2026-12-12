@@ -51,7 +51,17 @@ import { collectDiffStats, withDiffStats } from './engineering/diff-stats';
 import { applyReviewDispositions, buildReviewMaterial, reviewDecisionInput, type ReviewVerdict } from './engineering/review';
 import { assessExecutionCompletion, verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { getMemoryService } from './memory/runtime';
-import { projectIdForRoot, canonicalProjectRoot } from './memory/project-root';
+import { MEMORY_BLOCK_PREFIX } from '../shared/memory';
+import {
+  finalizeNativeMemoryCall,
+  finalizeNativeMemoryFallback
+} from './memory/native-evidence';
+import {
+  memoryIdentityIssue,
+  proofOfMemoryIdentity,
+  resolveMemoryIdentity
+} from './memory/project-root';
+import type { WorkspaceEntry } from '../shared/workspace';
 import { verificationIsComplete } from '../shared/task-view';
 import { planEvidenceKinds, requestedEvidenceKinds, stepEvidenceKinds } from '../shared/verification-evidence';
 import {
@@ -164,7 +174,11 @@ import { safeEmit } from './model-call-accounting';
 import { decideStepApproval, answerStepQuestion, cancelPlan, resetTaskCancellation } from './agent-manager';
 import type { runTool as runToolDefault } from './agent-manager';
 import { ensureTaskWorktree } from './task-worktree';
-import { runNativeTask, type NativeTaskRunResult } from './execution/native-task-runner';
+import {
+  runNativeTask,
+  type NativeModelCallEvidence,
+  type NativeTaskRunResult
+} from './execution/native-task-runner';
 import { ToolGateway } from './execution/tool-gateway';
 import { buildEvidenceLedger } from '../shared/engineering-evidence';
 import type { ToolCallResult } from '../shared/tool-call';
@@ -353,6 +367,8 @@ export interface OrchestratorDeps {
   planningIdleMs?: number;
   /** E2：把 skillIds 解析成任务冻结的技能版本；缺失/停用应直接报错。 */
   resolveSkills?: (ids: readonly string[], workspaceRoot?: string) => import('../shared/skills').TaskSkillBinding[];
+  /** 记忆身份的唯一工作区清单；缺少它时只使用可从真实目录证明的项目身份。 */
+  workspaces?: () => readonly Pick<WorkspaceEntry, 'workspaceId' | 'root'>[];
   /** E2：按任务冻结版本读出技能正文；缺失的版本要如实返回。 */
   skillContext?: (task: AgentTask) => { system: string[]; missing: string[] };
   /** E3：已连接的对内 MCP 工具契约与 Java 分析优先链路，作为 system 数据注入。 */
@@ -481,6 +497,8 @@ function unresolvedSideEffects(
 export class AgentOrchestrator {
   /** taskIds with an active wait or execution, to prevent double-driving. */
   private busy = new Set<string>();
+  /** 同一任务同一种记忆身份问题只记一次。 */
+  private memoryIdentityNotices = new Set<string>();
   /** 正在恢复的任务；同一任务只允许一个恢复流程（LT-P5-05）。 */
   private resuming = new Set<string>();
   /** 每个任务最后一次收到规划增量的时间；用于「无输出」看门狗。 */
@@ -578,6 +596,36 @@ export class AgentOrchestrator {
   // Entry points
   // -------------------------------------------------------------------------
 
+  private memoryIdentityFor(task: AgentTask, projectRoot = task.workspaceRoot) {
+    const conversation = task.conversationId
+      ? this.deps.store.getConversation(task.conversationId)
+      : null;
+    return resolveMemoryIdentity({
+      workspaceId: conversation?.workspaceId,
+      projectRoot,
+      ...(task.workspaceRoot ? { trustedProjectRoot: task.workspaceRoot } : {}),
+      ...(this.deps.workspaces ? { workspaces: this.deps.workspaces() } : {})
+    });
+  }
+
+  private noteMemoryIdentity(task: AgentTask, projectRoot = task.workspaceRoot): void {
+    const identity = this.memoryIdentityFor(task, projectRoot);
+    const issue = memoryIdentityIssue(identity);
+    if (!issue) return;
+    const key = `${task.taskId}|${issue}`;
+    if (this.memoryIdentityNotices.has(key)) return;
+    this.memoryIdentityNotices.add(key);
+    this.deps.emit({
+      type: 'log',
+      at: Date.now(),
+      taskId: task.taskId,
+      level: identity.project.status === 'conflict' || identity.workspace.status === 'conflict'
+        ? 'warn'
+        : 'info',
+      message: `记忆身份未完整绑定（${issue}）；未证明的项目/工作区 scope 不会进入召回。`
+    });
+  }
+
   /**
    * 任务入口也是用户原话：工程任务不一定经过 ConversationRunner，不能只在
    * 会话消息里抽取。写旁路、失败不影响任务；同一 dedupeKey 由记忆库幂等。
@@ -585,19 +633,27 @@ export class AgentOrchestrator {
   private extractTaskMemory(task: AgentTask): void {
     const service = getMemoryService();
     if (!service || !service.getSettings().enabled) return;
-    const root = task.workspaceRoot;
-    if (!root) return;
-    const conversation = task.conversationId ? this.deps.store.getConversation(task.conversationId) : null;
+    if (!task.conversationId) return;
+    const identity = this.memoryIdentityFor(task);
+    const proof = proofOfMemoryIdentity(identity);
+    this.noteMemoryIdentity(task);
+    if (!proof.projectRoot && !proof.workspaceId) return;
+    const users = this.deps.store
+      .listMessages(task.conversationId)
+      .filter(message => message.role === 'user');
+    const prompt = task.userPrompt.trim();
+    const source = (prompt ? users.find(message => message.text.trim() === prompt) : undefined)
+      ?? [...users].reverse().find(message => message.at <= task.createdAt);
+    if (!source) return;
     void Promise.resolve()
       .then(() => service.extractMessage({
-        conversationId: task.conversationId ?? `task:${task.taskId}`,
-        messageId: `task:${task.taskId}`,
-        text: task.userPrompt,
+        conversationId: task.conversationId!,
+        messageId: source.messageId,
+        text: source.text,
         role: 'user',
-        projectId: projectIdForRoot(root),
-        projectRoot: canonicalProjectRoot(root),
+        ...(proof.projectId ? { projectId: proof.projectId, projectRoot: proof.projectRoot } : {}),
+        ...(proof.workspaceId ? { workspaceId: proof.workspaceId } : {}),
         sourceTaskId: task.taskId,
-        ...(conversation?.workspaceId ? { workspaceId: conversation.workspaceId } : {})
       }))
       .catch(() => undefined);
   }
@@ -863,19 +919,20 @@ export class AgentOrchestrator {
       // 工程原生工具循环也走同一个记忆注入点：只给 Provider 的 system，
       // 网页/CLI 由 attachMemory 判 skipped，不把记忆塞进用户问题。
       const memoryService = getMemoryService();
-      const conversation = task.conversationId
-        ? this.deps.store.getConversation(task.conversationId)
-        : null;
+      const memoryIdentity = this.memoryIdentityFor(task, rootDir);
+      const memoryProof = proofOfMemoryIdentity(memoryIdentity);
+      this.noteMemoryIdentity(task, rootDir);
       const memoryAttach = memoryService?.attach(
         {
           question: input.question,
           stage: 'initial',
           memory: {
             conversationId: task.conversationId ?? `task:${input.taskId}`,
-            projectId: projectIdForRoot(rootDir),
-            ...(conversation?.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
+            ...(memoryProof.projectId ? { projectId: memoryProof.projectId } : {}),
+            ...(memoryProof.workspaceId ? { workspaceId: memoryProof.workspaceId } : {}),
             injectionPoint: 'native-tool-loop',
             taskId: input.taskId,
+            roundId: input.roundId,
             overrideLine: true
           }
         },
@@ -887,6 +944,9 @@ export class AgentOrchestrator {
         }
       );
       let outcome: NativeTaskRunResult;
+      let nativeMemoryCalls = 0;
+      let nativeRunError: string | undefined;
+      const finalizedMemoryCalls = new Set<string>();
       // 技能正文与对内 MCP 工具契约属于本轮 system 数据；技能副本缺失时只记
       // 日志、如实少加载，不用别的版本顶上。
       const skillContext = this.deps.skillContext?.(task) ?? { system: [], missing: [] };
@@ -899,10 +959,18 @@ export class AgentOrchestrator {
           message: `本轮技能未加载：${reason}`
         });
       }
+      const memorySystem = memoryAttach?.task.system ?? [];
+      const memoryTail = memorySystem.length > 0
+        && memorySystem[memorySystem.length - 1].includes(MEMORY_BLOCK_PREFIX)
+        ? memorySystem.slice(-1)
+        : [];
       const systemLines = [
-        ...(memoryAttach?.task.system ?? []),
+        ...memorySystem.slice(0, memorySystem.length - memoryTail.length),
         ...skillContext.system,
-        ...(this.deps.dynamicToolHints?.(task) ?? [])
+        ...(this.deps.dynamicToolHints?.(task) ?? []),
+        // Provider 把 system 段合并成一条消息；记忆块必须是最后一段，
+        // 否则 L3 会把后面的技能/提示也切进哈希，三哈希永远对不上。
+        ...memoryTail
       ];
       try {
         outcome = await runNativeTask({
@@ -937,6 +1005,17 @@ export class AgentOrchestrator {
           // 同一轮里一旦真实证据已经满足目标，就不再执行后续分析工具：
           // 长任务不该因为模型反复「再分析一下」而一直跑下去。
           onProgress: results => this.goalEvidenceSatisfied(input.taskId, results),
+          onModelCallFinished: (call: NativeModelCallEvidence) => {
+            if (finalizedMemoryCalls.has(call.callId)) return;
+            finalizedMemoryCalls.add(call.callId);
+            nativeMemoryCalls += 1;
+            if (!memoryService || !memoryAttach) return;
+            try {
+              finalizeNativeMemoryCall(memoryService, memoryAttach.pending, call);
+            } catch {
+              // 记忆证据是旁路；写失败不能让已经完成的模型调用变成任务失败。
+            }
+          },
           // 执行中插入局部验证：工具结果落库后，如果它是一个真实检查（编译/测试/
           // 运行断言/诊断），影子记录一次「验证 → 回到执行」。当前只记录事实，
           // 不改变工具派发；同轮切换由后续批次接入。
@@ -974,6 +1053,7 @@ export class AgentOrchestrator {
           }
         });
       } catch (error) {
+        nativeRunError = error instanceof Error ? error.message : String(error);
         if (this.taskIsStopping(this.tasks.get(input.taskId).status) || signal.aborted) {
           this.deps.emit({
             type: 'log',
@@ -986,9 +1066,19 @@ export class AgentOrchestrator {
         }
         throw error;
       } finally {
-        // 注入过就落 usage；没有 Provider systemHash 时如实记 injected，不冒充
-        // provider-confirmed。skipped 已在 attach 里落库，这里不会重复写。
-        if (memoryAttach) memoryService?.finalize(memoryAttach.pending, undefined);
+        // 正常路径由每个真实模型回合各自收口。只有调用层在产生任何回合前
+        // 失败/退出时才写轮级兜底，不能拿一次 undefined 覆盖多回合事实。
+        if (memoryAttach && memoryService && nativeMemoryCalls === 0) {
+          try {
+            finalizeNativeMemoryFallback(
+              memoryService,
+              memoryAttach.pending,
+              nativeRunError
+            );
+          } catch {
+            // 同上：记忆审计不能改写任务结果。
+          }
+        }
       }
       this.tasks.updateRound(input.roundId, {
         status: 'answer_ready',

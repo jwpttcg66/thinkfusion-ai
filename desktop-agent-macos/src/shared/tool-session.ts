@@ -4,7 +4,16 @@ import type { CliNativeEvidence } from './cli-events';
 export interface NativeTool { name: string; tool: string; description: string; inputSchema: Record<string, unknown> }
 export interface NativeMessage { role: 'user' | 'assistant' | 'tool'; content: string; reasoning_content?: string; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string; name?: string }
 export type NativeTurnOutput = (chunk: { text?: string; reasoning?: string }) => void;
-export interface NativeTurn { text: string; reasoning?: string; calls: Array<{ id: string; name: string; args: unknown; argumentError?: string }>; usage?: ModelUsage | null; modelId?: string; rawAssistant?: NativeMessage }
+/** 一次原生模型回合可由应用核对的来源与送达信息。 */
+export interface NativeTurnEvidence {
+  providerId?: string;
+  modelId?: string;
+  /** Provider 从本次自己拼装的 messages 反抽出的 L3。 */
+  systemHash?: string;
+  /** Provider 是否声明支持 L3；不支持时只能记 injected。 */
+  supportsSystemHash?: boolean;
+}
+export interface NativeTurn extends NativeTurnEvidence { text: string; reasoning?: string; calls: Array<{ id: string; name: string; args: unknown; argumentError?: string }>; usage?: ModelUsage | null; rawAssistant?: NativeMessage }
 export interface ToolSession {
   /** 当前任务 id；CLI 原生会话按它隔离用户级配置与历史会话。 */
   taskId?: string;
@@ -28,7 +37,7 @@ export interface ToolSession {
   cliEvidence?: (evidence: CliNativeEvidence) => void;
   execute: (name: string, args: unknown, sourceCallId?: string, argumentError?: string) => Promise<unknown>;
   modelStarted: (id: string, modelId?: string) => void;
-  modelFinished: (id: string, usage?: ModelUsage | null, error?: string) => void;
+  modelFinished: (id: string, usage?: ModelUsage | null, error?: string, evidence?: NativeTurnEvidence) => void;
   output: (text: string, reasoning?: string, modelId?: string) => void;
   saveHistory: (history: NativeMessage[]) => void;
   saveSession: (sessionId: string) => void;

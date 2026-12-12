@@ -69,6 +69,37 @@ export function isTaskLocalMemoryText(text: string): boolean {
 }
 
 /**
+ * GLOBAL 的第二种证据：用户自己的默认偏好。
+ *
+ * 不是所有“说得很肯定”的话都能跨项目；只有第一人称默认/习惯，或明确的
+ * 跨项目词，才足以脱离当前项目。普通 durable 文本在缺少项目身份时会被
+ * `global-scope-unverified` 拒绝，而不是被 secret 地放大到所有项目。
+ */
+export function hasExplicitGlobalScopeEvidence(text: string): boolean {
+  if (/(这个项目|本项目|当前项目|这个工作区|本工作区|当前工作区)/i.test(text)) return false;
+  const crossProject = /(所有项目|任何项目|跨项目|不分项目|所有仓库|每个项目|各个项目|全局(?:规则|记忆|偏好|默认|范围|生效)|通用(?:规则|默认|偏好))/i.test(text);
+  if (crossProject) return true;
+
+  const personalDefault = /(?:我|我的)[^。！？!?\n]{0,24}(?:通常|一般|平时|习惯|偏好|喜欢|默认|一直|始终|以后都|一律)/i.test(text);
+  if (personalDefault) return true;
+
+  const communicationDefault = /(?:默认|以后都|往后都|从现在开始|长期|一直|始终|一律)[^。！？!?\n]{0,32}(?:中文|英文|语言|回复|回答|沟通|交流|语气|格式|风格|提交信息|commit\s*message)/i.test(text);
+  if (communicationDefault) return true;
+
+  return /^(?:请)?(?:以后|往后|从现在开始|长期)(?:都|也|一律)?[^。！？!?\n]{0,40}(?:不要|不许|禁止|只能|必须|不得|不允许)/i.test(text);
+}
+
+/** 明确的修订语句；只有它（或同来源链/用户确认）才能自动替代旧版本。 */
+export function hasRevisionEvidence(text: string): boolean {
+  return /(改为|改成|换成|修订为|更新为|调整为|以后改用|不再使用|不再采用|替换为|instead\s+of|replace\s+with|change\s+to)/i.test(text);
+}
+
+/** 工作区规则必须有可验证的 workspaceId；缺失时只留拒绝候选。 */
+export function hasWorkspaceScopeEvidence(text: string, workspaceId?: string): boolean {
+  return /(这个工作区|本工作区|当前工作区)/i.test(text) && Boolean(workspaceId?.trim());
+}
+
+/**
  * 唯一策略入口。
  *
  * 拒绝优先于批准：先看有没有 messageId、有没有密钥、是不是低置信推断。
@@ -94,6 +125,9 @@ export function decideCandidate(input: DecideInput): PolicyDecision {
   const scoped = input.scope === 'GLOBAL'
     || ((input.scope === 'PROJECT' || input.scope === 'WORKSPACE') && Boolean(input.scopeId?.trim()));
   if (!scoped) return { action: 'reject', reason: 'scope-unknown', riskLevel: 'medium' };
+  if (input.scope === 'GLOBAL' && !hasExplicitGlobalScopeEvidence(input.text)) {
+    return { action: 'reject', reason: 'global-scope-unverified', riskLevel: 'medium' };
+  }
   if (isTaskLocalMemoryText(input.text)) {
     return { action: 'reject', reason: 'task-local', riskLevel: 'low' };
   }

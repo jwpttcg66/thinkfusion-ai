@@ -24,6 +24,10 @@ import type {
   PluginVersionRecord,
   PluginView
 } from '../../shared/plugins';
+import {
+  parseMemoryEnhancerDeclaration,
+  type MemoryEnhancerPluginDeclaration
+} from '../../shared/memory-enhancer';
 
 const INDEX_FILE = 'index.json';
 const MAX_VERSIONS = 5;
@@ -238,6 +242,9 @@ function validateManifest(raw: unknown, appVersion: string): PluginManifest {
         : {})
     };
   });
+  const memoryEnhancer = value.memoryEnhancer === undefined
+    ? undefined
+    : parseMemoryEnhancerDeclaration(value.memoryEnhancer, connections, mcpTools);
   return {
     schemaVersion: 1,
     id,
@@ -248,6 +255,7 @@ function validateManifest(raw: unknown, appVersion: string): PluginManifest {
     skills,
     connections,
     features,
+    ...(memoryEnhancer ? { memoryEnhancer } : {}),
     permissions: { mcpTools, filesystem }
   };
 }
@@ -273,6 +281,71 @@ function permissionDelta(previous: PluginPermissions | undefined, next: PluginPe
     filesystemChanged: previous.filesystem !== next.filesystem,
     previousFilesystem: previous.filesystem
   };
+}
+
+function retentionRank(policy: MemoryEnhancerPluginDeclaration['dataPolicy']): number {
+  return policy.retention === 'session' ? 0 : policy.retention + 1;
+}
+
+/**
+ * 只报告会让外部增强器获得更多数据或更长保留期的变化。移除能力、降低上限、
+ * 缩短保留期或收紧删除策略都不要求重新授权。
+ */
+function memoryEnhancerExpansion(
+  previous: MemoryEnhancerPluginDeclaration | undefined,
+  next: MemoryEnhancerPluginDeclaration | undefined
+): string[] {
+  if (!next) return [];
+  if (!previous) {
+    return [
+      '新增外部记忆增强器',
+      ...(next.allowsGlobal ? ['允许 GLOBAL 外发'] : [])
+    ];
+  }
+
+  const reasons: string[] = [];
+  if (previous.id !== next.id) {
+    reasons.push(`增强器 ${previous.id} → ${next.id}`);
+  }
+  if (previous.connectionId !== next.connectionId) {
+    reasons.push(`MCP 连接 ${previous.connectionId} → ${next.connectionId}`);
+  }
+  const previousCapabilities = new Set(previous.capabilities);
+  const addedCapabilities = next.capabilities.filter(item => !previousCapabilities.has(item));
+  if (addedCapabilities.length > 0) {
+    reasons.push(`增强器能力 ${addedCapabilities.join('、')}`);
+  }
+  for (const tool of ['health', 'observe', 'search', 'delete'] as const) {
+    const before = previous.tools[tool];
+    const after = next.tools[tool];
+    if (after && after !== before) {
+      reasons.push(`增强器工具 ${tool}: ${before ?? '未绑定'} → ${after}`);
+    }
+  }
+  if (!previous.allowsGlobal && next.allowsGlobal) {
+    reasons.push('允许 GLOBAL 外发');
+  }
+  if (next.timeoutMs > previous.timeoutMs) {
+    reasons.push(`调用超时 ${String(previous.timeoutMs)}ms → ${String(next.timeoutMs)}ms`);
+  }
+  if (next.maxResults > previous.maxResults) {
+    reasons.push(`最大返回数 ${String(previous.maxResults)} → ${String(next.maxResults)}`);
+  }
+  if (next.maxEventChars > previous.maxEventChars) {
+    reasons.push(`外发长度上限 ${String(previous.maxEventChars)} → ${String(next.maxEventChars)}`);
+  }
+  if (retentionRank(next.dataPolicy) > retentionRank(previous.dataPolicy)) {
+    const label = (policy: MemoryEnhancerPluginDeclaration['dataPolicy']) =>
+      policy.retention === 'session' ? 'session' : `${String(policy.retention)} 天`;
+    reasons.push(`外部保留 ${label(previous.dataPolicy)} → ${label(next.dataPolicy)}`);
+  }
+  if (previous.dataPolicy.deleteOnDisable && !next.dataPolicy.deleteOnDisable) {
+    reasons.push('关闭时不再自动删除外部副本');
+  }
+  if (previous.dataPolicy.externalDeletion === 'tool' && next.dataPolicy.externalDeletion === 'manual') {
+    reasons.push('外部删除从工具改为人工');
+  }
+  return reasons;
 }
 
 
@@ -467,10 +540,19 @@ export class PluginStore {
       const index = this.load();
       const existing = index.plugins.find(item => item.id === manifest.id);
       const previousPermissions = existing?.current.manifest.permissions;
-      const delta = permissionDelta(previousPermissions, manifest.permissions);
+      const memoryExpansion = memoryEnhancerExpansion(
+        existing?.current.manifest.memoryEnhancer,
+        manifest.memoryEnhancer
+      );
+      const baseDelta = permissionDelta(previousPermissions, manifest.permissions);
+      const delta: PluginPermissionDelta = {
+        ...baseDelta,
+        ...(memoryExpansion.length > 0 ? { memoryEnhancerExpansion: memoryExpansion } : {})
+      };
       const needsReview = Boolean(existing && (
         delta.addedTools.length > 0 ||
-        permissionRank(manifest.permissions.filesystem) > permissionRank(existing?.current.manifest.permissions.filesystem ?? 'read-only')
+        permissionRank(manifest.permissions.filesystem) > permissionRank(existing?.current.manifest.permissions.filesystem ?? 'read-only') ||
+        memoryExpansion.length > 0
       ));
       const versions = existing
         ? [versionRecord, ...existing.versions.filter(item => item.fingerprint !== fingerprint)].slice(0, MAX_VERSIONS)
@@ -489,7 +571,15 @@ export class PluginStore {
         ...(needsReview
           ? {
               needsPermissionReview: true,
-              reviewReason: `升级新增权限：${delta.addedTools.join('、') || '文件系统权限'}；确认后才能启用`
+              reviewReason: `升级新增权限或扩大权限：${
+                [
+                  ...delta.addedTools,
+                  ...memoryExpansion,
+                  ...(permissionRank(manifest.permissions.filesystem) > permissionRank(previousPermissions?.filesystem ?? 'read-only')
+                    ? ['文件系统权限']
+                    : [])
+                ].join('、') || '文件系统权限'
+              }；确认后才能启用`
             }
           : {}),
       };

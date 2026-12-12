@@ -3949,6 +3949,13 @@ export default function App() {
               <ProtocolArchive task={activeTask} events={events} />
             )}
 
+            {activeTask && workbenchTab === 'output' && (
+              <MemoryTraceCard
+                taskId={activeTask.taskId}
+                refreshKey={events.length}
+              />
+            )}
+
             {error && <div className="error">{error}</div>}
 
             {notice && <div className="notice">{notice}</div>}
@@ -3986,6 +3993,10 @@ export default function App() {
                   }}
                   onOpenFlow={() => setFlowObservationOpen(true)}
                   onOpenConversation={taskConversation ? () => void selectConversation(taskConversation.conversationId) : undefined}
+                />
+                <MemoryTraceCard
+                  taskId={activeTask.taskId}
+                  refreshKey={events.length}
                 />
                 <details className="card trace-context">
                   <summary>恢复与上下文诊断</summary>
