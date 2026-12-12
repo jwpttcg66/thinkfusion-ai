@@ -400,7 +400,8 @@ export function createTwoHourFixture(root, { features = 120 } = {}) {
     '- `explain(values)`：返回 `Fxxx:` 拼接 rank 结果的 JSON。',
     '',
     '每个模块的参数与预期见对应 `test/fxxx.test.js`。',
-    `每完成 4 个模块运行 \`node scripts/record-checkpoint.mjs NN\`；所有 ${String(checkpointGroups)} 个检查点必须保留。`,
+    '每完成 4 个模块先独立运行 `npm test` 记录真实失败数，再运行 `node scripts/record-checkpoint.mjs NN`；checkpoint 内部的测试不能代替这次独立测试。',
+    `所有 ${String(checkpointGroups)} 个检查点必须保留。`,
     `检查点组号必须从 01 连续递增到 ${String(checkpointGroups).padStart(2, '0')}，每组只记录一次；不得重跑已有组、跳组或补写旧组。`,
     '最后运行 `npm test` 与 `npm run verify:delivery`，真实输出写入 docs/progress.md。',
     ''
@@ -553,9 +554,10 @@ export function twoHourPrompt(features = 120, modulesPerRound = 4) {
     `请完成 docs/requirements.md 里的 F001 到 F${String(features).padStart(3, '0')}，全部是真实工程实现，不得改测试或验收脚本。`,
     '必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。',
     `每个回合最多完成 ${String(modulesPerRound)} 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。`,
+    '每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。',
     `${checkpointCadence} node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。`,
     '检查点组号必须从 01 连续递增；已存在的组不得重跑，不得跳组、越序或补写旧组。',
-    '每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。',
+    '全量测试失败数必须逐步下降，并在最后一组降到 0；每个检查点都必须保留。',
     `全部 ${String(features / 4)} 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。`,
     '不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。'
   ].join('\n');
