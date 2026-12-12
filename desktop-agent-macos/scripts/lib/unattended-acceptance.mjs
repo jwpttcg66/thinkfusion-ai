@@ -140,7 +140,10 @@ function checkpointRun(event, workspace, index, startedArgs = new Map()) {
   const result = event.result && typeof event.result === 'object' ? event.result : {};
   const started = startedArgs.get(`${event.roundId ?? ''}:${event.stepId ?? ''}`);
   const command = String(event.args?.command ?? started?.command ?? result.command ?? '').trim();
-  const match = /^node\s+scripts\/record-checkpoint\.mjs\s+(\d{1,3})$/.exec(command);
+  // 模型常用 `node scripts/record-checkpoint.mjs 01; echo ...` 复核产物。
+  // checkpoint 的来源仍由结构化 CHECKPOINT_* 输出证明，不能因为尾部多了
+  // 只读复核命令就当作没执行。
+  const match = /^node\s+scripts\/record-checkpoint\.mjs\s+(\d{1,3})(?:\s|;|$)/.exec(command);
   if (!match) return null;
   const group = Number(match[1]);
   if (!Number.isInteger(group) || group < 1) return null;
@@ -447,9 +450,9 @@ export function twoHourPrompt(features = 120, modulesPerRound = 4) {
     `请完成 docs/requirements.md 里的 F001 到 F${String(features).padStart(3, '0')}，全部是真实工程实现，不得改测试或验收脚本。`,
     '必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。',
     `每个回合最多完成 ${String(modulesPerRound)} 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。`,
-    `${checkpointCadence} node scripts/record-checkpoint.mjs NN。`,
+    `${checkpointCadence} node scripts/record-checkpoint.mjs NN；这条命令保持独立，不要接管道或其它命令。`,
     '每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。',
-    `全部 ${String(features / 4)} 组完成后，运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。`,
+    `全部 ${String(features / 4)} 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。`,
     '不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。'
   ].join('\n');
 }

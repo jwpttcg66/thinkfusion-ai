@@ -891,14 +891,24 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
 }
 
 function normalizeTestCommand(command: string): string {
-  return command
+  let value = command
     .replace(
       /\s*(?:;|&&)\s*(?:echo|printf)\s+(?:(['"])[^'"]*\1|[^\s;]+)(?:\s+(?:(['"])[^'"]*\2|[^\s;]+))?\s*$/,
       tail => (/\$\?/.test(tail) ? '' : tail)
     )
-    .replace(/\s+2>&1/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/\s+2>&1/g, '');
+  // 日志重定向只是取证方式，不改变“同一条 npm test”。真机每轮把输出写到
+  // /tmp/g01.log、/tmp/g02.log，旧逻辑把条件键改成不同命令，失败数 318→316
+  // 也被当成换了小套件，连续三轮无明显进展后误停长任务。
+  for (let index = 0; index < 4; index += 1) {
+    const next = value
+      .replace(/\s+\d?>\s*(?:"[^"]*"|'[^']*'|\S+)\s*$/g, '')
+      .replace(/\s+\d?>&\d+\s*$/g, '')
+      .trim();
+    if (next === value) break;
+    value = next;
+  }
+  return value.replace(/\s+/g, ' ').trim();
 }
 
 function isTestLikeStep(step: ExecutionReport['results'][number]): boolean {

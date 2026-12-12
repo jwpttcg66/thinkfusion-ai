@@ -579,6 +579,63 @@ test('项内进展：测试命令变了不比较失败数，避免换成小套�
   assert.equal(changed.bestCriteria[0].failedTests, 1, '新条件从自己的 1 重新建立基线');
 });
 
+test('项内进展：同一条测试命令只换日志重定向，失败数下降仍算进展', () => {
+  const firstReport = testReport({
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/f001.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'failed', command: 'npm test > /tmp/g01.log', exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f001.js']
+      }
+    }
+  });
+  const secondReport = testReport({
+    roundId: 'r2',
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/f003.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'failed', command: 'npm test > /tmp/g02.log', exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f003.js']
+      }
+    }
+  });
+  assert.equal(
+    structuredTestFailureCondition(firstReport),
+    structuredTestFailureCondition(secondReport),
+    '日志文件路径不能把同一条 npm test 变成另一种测试条件'
+  );
+  const firstProgress = detectNoProgress({
+    previous: null,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 318, failedTestsKey: structuredTestFailureCondition(firstReport) })]
+  });
+  const secondProgress = detectNoProgress({
+    previous: firstProgress,
+    fingerprint: 'F2',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 316, failedTestsKey: structuredTestFailureCondition(secondReport) })]
+  });
+  assert.equal(secondProgress.progressAdvanced, true);
+  assert.match(secondProgress.progressSummary, /测试失败 318→316/);
+});
+
 function testReport(overrides = {}) {
   return {
     protocol: 'desktop-agent/v1',

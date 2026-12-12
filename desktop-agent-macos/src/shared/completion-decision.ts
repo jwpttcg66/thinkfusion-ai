@@ -10,6 +10,7 @@ import type {
   GoalEvidenceType,
   GoalFitAssessment
 } from './goal-contract';
+import { explicitCommandRequirements } from './explicit-commands';
 
 export type CompletionExit =
   | 'passed'
@@ -186,6 +187,17 @@ export function evidenceNeedForCriterion(criterion: Pick<
     const readIntent = /回读|读取|读|内容|存在|确认|检查|查看|核对/.test(text);
     if (writeIntent) addGroup(['fs.writeFile', 'fs.edit']);
     if (readIntent || !writeIntent) addGroup(['fs.readFile']);
+  }
+  const explicitCommands = explicitCommandRequirements(text);
+  if (explicitCommands.length > 0) {
+    needs.push(
+      `真实执行并通过：${explicitCommands
+        .map(item => item.minRuns > 1
+          ? `${item.label}（至少 ${item.minRuns} 次不同执行）`
+          : item.label)
+        .join('、')}`
+    );
+    addGroup(['shell.run', 'code.run', 'test.run']);
   }
   const textNeedsTest = /npm\s+test|pytest|go\s+test|node\s+--test|测试|test/i.test(text);
   const textNeedsBuild = /build|compile|tsc|mvn|gradle|编译|构建/i.test(text);

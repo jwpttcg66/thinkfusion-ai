@@ -468,3 +468,45 @@ test('生产事件 step.completed 不带 args 时，用 step.started 配对识�
   });
   assert.equal(noStarted.checkpointRuns.length, 0, '没有 started 参数就没有命令来源');
 });
+
+test('checkpoint 命令后接只读复核，结构化 CHECKPOINT_* 输出仍算真实执行', () => {
+  const sha256 = 'b'.repeat(64);
+  const facts = summarizeUnattendedEvidence({
+    task: { taskId: 'checkpoint-suffix', createdAt: 1, status: 'executing' },
+    events: [
+      {
+        type: 'step.started',
+        taskId: 'checkpoint-suffix',
+        roundId: 'round-1',
+        stepId: 'step-1',
+        tool: 'shell.run',
+        args: {
+          command: 'node scripts/record-checkpoint.mjs 02; echo "---"; rtk ls -1 artifacts/'
+        }
+      },
+      {
+        type: 'step.completed',
+        taskId: 'checkpoint-suffix',
+        roundId: 'round-1',
+        stepId: 'step-1',
+        tool: 'shell.run',
+        result: {
+          exitCode: 0,
+          stdout: [
+            'CHECKPOINT_GROUP=2',
+            'CHECKPOINT_FAILED=312',
+            'CHECKPOINT_EXIT_CODE=1',
+            `CHECKPOINT_SHA=${sha256}`,
+            '---',
+            'checkpoint-01.json',
+            'checkpoint-02.json'
+          ].join('\n')
+        }
+      }
+    ]
+  });
+  assert.equal(facts.checkpointRuns.length, 1);
+  assert.equal(facts.checkpointRuns[0].group, 2);
+  assert.equal(facts.checkpointRuns[0].failed, 312);
+  assert.equal(facts.checkpointRuns[0].sha256, sha256);
+});

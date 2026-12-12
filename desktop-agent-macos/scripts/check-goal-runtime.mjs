@@ -1075,3 +1075,312 @@ test('盘上指纹读取只接受工作区内普通文件，缺失与目录都�
   assert.equal(hashes['reports/dir.json'], null);
   assert.deepEqual(readArtifactHashesSync(undefined, goal), {});
 });
+
+function commandStep(stepId, command, status = 'completed', exitCode = 0) {
+  return {
+    stepId,
+    tool: 'shell.run',
+    status,
+    verified: status === 'completed',
+    args: { command },
+    result: { command, exitCode, stdout: status === 'completed' ? 'ok' : '', stderr: '' }
+  };
+}
+
+function checkpointStep(stepId, group, suffix = '') {
+  const id = String(group).padStart(2, '0');
+  return {
+    stepId,
+    tool: 'shell.run',
+    status: 'completed',
+    verified: true,
+    args: { command: `node scripts/record-checkpoint.mjs ${id}${suffix}` },
+    result: {
+      exitCode: 0,
+      stdout: [
+        `CHECKPOINT_GROUP=${group}`,
+        `CHECKPOINT_FAILED=${Math.max(0, 320 - group * 4)}`,
+        'CHECKPOINT_EXIT_CODE=1',
+        `CHECKPOINT_SHA=${'a'.repeat(64)}`
+      ].join('\n'),
+      stderr: ''
+    }
+  };
+}
+
+function longTaskCommandContract() {
+  return goalContractFromPlan({
+    taskId: 'two-hour-gate',
+    userPrompt: [
+      '完成 F001 到 F320，每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN；',
+      '80 组完成后运行 npm test 和 npm run verify:delivery，把真实结果写入 docs/progress.md；',
+      '不得修改测试或验收脚本。'
+    ].join(''),
+    planTitle: '完成 80 组模块并交付',
+    completionCondition: [
+      '每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN；',
+      '80 组完成后运行 npm test 和 npm run verify:delivery，并将真实结果写入 docs/progress.md；',
+      '不得修改测试或验收脚本'
+    ].join(''),
+    at: 1
+  });
+}
+
+test('显式命令未真实通过时 plan-completed 不能把整条标准判成 MET', () => {
+  // 2026-12-12 两小时真机假通过：只跑了 f005/f006 的目标测试，npm test 仍失败，
+  // verify:delivery 没有成功，只有 1/80 检查点；报告却 fullyVerified=true，
+  // plan-completed 直接把整条复合标准判成 MET。
+  const contract = longTaskCommandContract();
+  const early = report({
+    taskId: 'two-hour-gate',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      readbackPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'node --test test/f005.test.js test/f006.test.js', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      { stepId: 'read-script', tool: 'fs.readFile', status: 'completed', args: { path: 'scripts/record-checkpoint.mjs' }, result: { path: 'scripts/record-checkpoint.mjs', content: 'ok' } },
+      { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
+      { stepId: 'npm-test-failed', tool: 'test.run', status: 'failed', args: { command: 'npm test' }, result: { exitCode: 1 }, error: '命令退出码 1' },
+      checkpointStep('checkpoint-01', 1, '; echo "---"'),
+      { stepId: 'targeted', tool: 'test.run', status: 'completed', args: { command: 'node --test test/f005.test.js test/f006.test.js' }, result: { exitCode: 0, stdout: 'ok' } }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: early, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.notEqual(result.criteria[0].status, 'MET');
+  assert.ok(result.links.some(link =>
+    link.criterionId === contract.criteria[0].criterionId
+    && link.evidenceId.includes(':plan-completed')
+    && link.verificationStatus === 'FAILED'
+  ), 'npm test 最后一次失败必须让 plan-completed 变成 FAILED');
+});
+
+test('80 组检查点、npm test 与 verify:delivery 都真实通过后 plan-completed 才成立', () => {
+  const contract = longTaskCommandContract();
+  const results = [
+    { stepId: 'read-script', tool: 'fs.readFile', status: 'completed', args: { path: 'scripts/record-checkpoint.mjs' }, result: { path: 'scripts/record-checkpoint.mjs', content: 'ok' } },
+    { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+    { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
+    ...Array.from({ length: 80 }, (_, index) =>
+      checkpointStep(`checkpoint-${String(index + 1)}`, index + 1, '; echo "---"')
+    ),
+    { stepId: 'npm-test', tool: 'test.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 0, stdout: 'ok' } },
+    commandStep('verify-delivery', 'npm run verify:delivery')
+  ];
+  const complete = report({
+    taskId: 'two-hour-gate',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      readbackPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results
+  });
+  const result = assessReportAgainstGoal({ contract, report: complete, at: 2 });
+  assert.equal(result.criteria[0].status, 'MET', JSON.stringify(result.links));
+  assert.equal(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.criterionId === contract.criteria[0].criterionId
+    && link.evidenceId.includes(':plan-completed')
+    && link.verificationStatus === 'PASSED'
+  ));
+});
+
+test('检查点输出缺结构化退出码字段时不能算真实执行', () => {
+  const contract = longTaskCommandContract();
+  const malformed = checkpointStep('checkpoint-80', 80);
+  malformed.result.stdout = malformed.result.stdout
+    .split('\n')
+    .filter(line => !line.startsWith('CHECKPOINT_EXIT_CODE='))
+    .join('\n');
+  const incomplete = report({
+    taskId: 'two-hour-gate',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      readbackPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
+      ...Array.from({ length: 79 }, (_, index) =>
+        checkpointStep(`checkpoint-${String(index + 1)}`, index + 1)
+      ),
+      malformed,
+      { stepId: 'npm-test', tool: 'test.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 0, stdout: 'ok' } },
+      commandStep('verify-delivery', 'npm run verify:delivery')
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: incomplete, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':plan-completed') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
+test('管道遮蔽退出码的 npm test 不算真实通过', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'pipeline-gate',
+    userPrompt: '运行 npm test 并报告结果',
+    planTitle: '运行测试',
+    completionCondition: '运行 npm test 检查全部通过',
+    at: 1
+  });
+  const piped = report({
+    taskId: 'pipeline-gate',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    },
+    results: [
+      commandStep('piped-test', 'npm test 2>&1 | tail -1'),
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: 'src/a.ts' } }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: piped, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.notEqual(result.criteria[0].status, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':plan-completed') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
+test('显式命令的最新一次失败会推翻更早的成功', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'latest-command',
+    userPrompt: '运行 npm test 并报告结果',
+    planTitle: '运行测试',
+    completionCondition: '运行 npm test 检查全部通过',
+    at: 1
+  });
+  const make = (roundId, command, status, exitCode) => report({
+    taskId: 'latest-command',
+    roundId,
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    },
+    results: [
+      { stepId: `${roundId}-write`, tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: 'src/a.ts' } },
+      { stepId: `${roundId}-test`, tool: 'test.run', status, args: { command }, result: { exitCode }, ...(status === 'failed' ? { error: '命令退出码 1' } : {}) }
+    ]
+  });
+  const result = assessReportsAgainstGoal({
+    contract,
+    reports: [
+      make('r1', 'npm test', 'completed', 0),
+      make('r2', 'npm test', 'failed', 1)
+    ],
+    at: 3
+  });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.notEqual(result.criteria[0].status, 'MET');
+});
+
+test('显式命令后接复核尾巴且回显真实退出码时，仍按真实结果判定', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'prefixed-command',
+    userPrompt: '运行 npm test 并报告结果',
+    planTitle: '运行测试',
+    completionCondition: '运行 npm test 检查全部通过',
+    at: 1
+  });
+  const make = (roundId, exitCode) => report({
+    taskId: 'prefixed-command',
+    roundId,
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    },
+    results: [
+      { stepId: `${roundId}-write`, tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: 'src/a.ts' } },
+      {
+        stepId: `${roundId}-test`,
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test > /tmp/final.log 2>&1; echo "npm_test_exit=$?"; grep -E "fail|tests" /tmp/final.log' },
+        result: { exitCode: 0, stdout: `npm_test_exit=${String(exitCode)}\nℹ fail ${String(exitCode)}` }
+      }
+    ]
+  });
+  const passed = assessReportAgainstGoal({ contract, report: make('r1', 0), at: 2 });
+  assert.equal(passed.criteria[0].status, 'MET', JSON.stringify(passed.links));
+  const failed = assessReportAgainstGoal({ contract, report: make('r2', 1), at: 3 });
+  assert.notEqual(failed.criteria[0].status, 'MET');
+});
+
+test('显式命令补证范围会写出具体命令和最少执行次数', async () => {
+  const { evidenceNeedForCriterion } = await import('../out-test/shared/completion-decision.js');
+  const need = evidenceNeedForCriterion({
+    description: '每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN；80 组完成后运行 npm test 和 npm run verify:delivery',
+    acceptedEvidenceTypes: ['INTEGRATION_RESULT']
+  });
+  assert.match(need.missingObservation, /node scripts\/record-checkpoint\.mjs NN/);
+  assert.match(need.missingObservation, /至少 80 次/);
+  assert.match(need.missingObservation, /npm test/);
+  assert.match(need.missingObservation, /npm run verify:delivery/);
+  assert.ok(need.requiredTools.includes('shell.run'));
+  assert.ok(need.requiredTools.includes('test.run'));
+});

@@ -31,6 +31,13 @@ import {
   pathNeedsReadback,
   pathsInRequirement
 } from '../../shared/completion-decision';
+import {
+  explicitCommandRequirements,
+  matchExplicitCommand,
+  mentionsExplicitCommand,
+  type ExplicitCommandRequirement
+} from '../../shared/explicit-commands';
+import { maskedExitCode } from '../../shared/verification-evidence';
 
 export interface PlanContractInput {
   taskId: string;
@@ -264,6 +271,11 @@ function codePath(path: string): boolean {
 export interface ReportEvidenceInput {
   contract: GoalContract;
   report: ExecutionReport;
+  /**
+   * 与当前报告一起参与收口的全部报告。显式命令的证据按累计执行记录核对，
+   * 不能只看最后一轮是否“计划完成”。
+   */
+  allReports?: readonly ExecutionReport[];
   /** 相对产物路径的解析根；绝对路径只在工作区内才可绑定证据。 */
   workspaceRoot?: string;
   cycleId?: string;
@@ -444,10 +456,184 @@ function deliveredOutputPaths(
   return delivered;
 }
 
+interface CommandAttempt {
+  roundId: string;
+  stepId: string;
+  command: string;
+  outcome: 'passed' | 'failed' | 'unknown';
+  exitCode?: number;
+  group?: string;
+}
+
+function checkpointOutputMatches(result: Record<string, unknown> | null, group: string): boolean {
+  if (!result || !group) return false;
+  const text = [result.stdout, result.stderr]
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n');
+  const field = (name: string): string | null => {
+    const hit = new RegExp(`(?:^|\\n)${name}\\s*=\\s*([^\\n]+)`).exec(text);
+    return hit ? hit[1].trim() : null;
+  };
+  const outputGroup = field('CHECKPOINT_GROUP');
+  const failedField = field('CHECKPOINT_FAILED');
+  const exitCodeField = field('CHECKPOINT_EXIT_CODE');
+  const failed = failedField === null ? Number.NaN : Number(failedField);
+  const exitCode = exitCodeField === null ? Number.NaN : Number(exitCodeField);
+  const sha256 = field('CHECKPOINT_SHA');
+  const expectedGroup = Number(group);
+  const actualGroup = Number(outputGroup);
+  return Number.isInteger(expectedGroup)
+    && Number.isInteger(actualGroup)
+    && actualGroup === expectedGroup
+    && Number.isInteger(failed) && failed >= 0
+    && Number.isInteger(exitCode)
+    && /^[a-f0-9]{64}$/i.test(sha256 ?? '');
+}
+
+/**
+ * 标准点名命令的真实执行记录。
+ *
+ * 管道、分号、命令替换、后台运行等写法会让工具返回的外壳退出码不再属于
+ * 那条命令，这类尝试仍会被记为 UNKNOWN（提醒调用方最后出现过无法确认的
+ * 尝试），但不能算 PASSED。重复命令按参数身份去重，避免同一个 checkpoint
+ * 被重跑多次就算完成多组。
+ */
+function commandAttemptsFor(
+  requirement: ExplicitCommandRequirement,
+  reports: readonly ExecutionReport[]
+): CommandAttempt[] {
+  const attempts: CommandAttempt[] = [];
+  for (const report of reports) {
+    for (const step of report.results) {
+      const command = typeof step.args?.command === 'string' ? step.args.command : '';
+      if (!command || !mentionsExplicitCommand(command, requirement)) continue;
+      const result = step.result && typeof step.result === 'object' && !Array.isArray(step.result)
+        ? step.result as Record<string, unknown>
+        : null;
+      const masked = maskedExitCode(command, result?.stdout, result?.stderr);
+      const rawExitCode = typeof result?.exitCode === 'number' ? result.exitCode : undefined;
+      const exitCode = masked === undefined ? rawExitCode : masked ?? undefined;
+      const match = matchExplicitCommand(command, requirement);
+      let outcome: CommandAttempt['outcome'];
+      if (!match) {
+        outcome = 'unknown';
+      } else if (step.status !== 'completed') {
+        outcome = 'failed';
+      } else if (requirement.id === 'record-checkpoint') {
+        // checkpoint 脚本即使测试失败也会成功写出结构化检查点；标准要求的是
+        // 真实执行并保留 checkpoint，不能因为模型后面接了 `; echo` 就漏记。
+        outcome = checkpointOutputMatches(result, match.group ?? '') ? 'passed' : 'unknown';
+      } else if (match.mode === 'exact') {
+        if (masked === null) outcome = 'unknown';
+        else if (exitCode === undefined) outcome = 'unknown';
+        else outcome = exitCode === 0 ? 'passed' : 'failed';
+      } else {
+        // 前缀形式的命令只有在紧邻的尾巴里显式回显真实退出码时才可信。
+        // `npm test 2>&1 | tail` 或 `verify:delivery | tail` 的管道会遮蔽
+        // 真实结果，必须保持 UNKNOWN。
+        const tail = command.slice(match.end);
+        const beforeExitEcho = tail.split(/(?:;|&&|\n)\s*(?:echo|printf)\b/)[0] ?? tail;
+        const hasExitEcho = /(?:;|&&|\n)\s*(?:echo|printf)\b/.test(tail);
+        if (hasExitEcho && !/[|]/.test(beforeExitEcho) && typeof masked === 'number') {
+          outcome = masked === 0 ? 'passed' : 'failed';
+        } else {
+          outcome = 'unknown';
+        }
+      }
+      attempts.push({
+        roundId: report.roundId,
+        stepId: step.stepId,
+        command,
+        outcome,
+        ...(exitCode === undefined ? {} : { exitCode }),
+        ...(match?.group
+          ? {
+              group: requirement.distinctGroup && Number.isInteger(Number(match.group))
+                ? String(Number(match.group))
+                : match.group
+            }
+          : {})
+      });
+    }
+  }
+  return attempts;
+}
+
+interface ExplicitCommandGate {
+  status: 'PASSED' | 'FAILED' | 'UNKNOWN';
+  reason: string;
+}
+
+/**
+ * 显式命令门禁。
+ *
+ * 标准原文点名的命令必须真实执行并成功；`plan-completed` 只说明执行器认为
+ * 这一轮做完了，不能替代 `npm test`、`npm run verify:delivery` 或 80 组
+ * checkpoint。最后一次尝试失败或无法确认时，即使更早成功过也不能放行。
+ */
+function explicitCommandGate(
+  text: string,
+  reports: readonly ExecutionReport[]
+): ExplicitCommandGate | null {
+  const requirements = explicitCommandRequirements(text);
+  if (requirements.length === 0) return null;
+  const results = requirements.map(requirement => {
+    const attempts = commandAttemptsFor(requirement, reports);
+    if (attempts.length === 0) {
+      return {
+        requirement,
+        status: 'UNKNOWN' as const,
+        reason: `缺少「${requirement.label}」的真实执行记录`
+      };
+    }
+    const latest = attempts[attempts.length - 1];
+    if (latest.outcome === 'failed') {
+      return {
+        requirement,
+        status: 'FAILED' as const,
+        reason: `「${requirement.label}」最后一次退出码 ${String(latest.exitCode ?? '非 0')}`
+      };
+    }
+    if (latest.outcome === 'unknown') {
+      return {
+        requirement,
+        status: 'UNKNOWN' as const,
+        reason: `「${requirement.label}」最后一次结果无法确认（管道/串联或没有退出码）`
+      };
+    }
+    const successCount = requirement.distinctGroup
+      ? new Set(
+          attempts
+            .filter(item => item.outcome === 'passed' && item.group)
+            .map(item => item.group as string)
+        ).size
+      : attempts.filter(item => item.outcome === 'passed').length;
+    if (successCount < requirement.minRuns) {
+      return {
+        requirement,
+        status: 'UNKNOWN' as const,
+        reason: requirement.minRuns > 1
+          ? `「${requirement.label}」仅成功 ${String(successCount)}/${String(requirement.minRuns)} 次不同执行`
+          : `「${requirement.label}」没有成功记录`
+      };
+    }
+    return { requirement, status: 'PASSED' as const, reason: '' };
+  });
+  const failed = results.find(item => item.status === 'FAILED');
+  if (failed) return { status: 'FAILED', reason: failed.reason };
+  const unknown = results.find(item => item.status === 'UNKNOWN');
+  if (unknown) return { status: 'UNKNOWN', reason: unknown.reason };
+  return {
+    status: 'PASSED',
+    reason: `已确认真实执行：${requirements.map(item => item.label).join('、')}`
+  };
+}
+
 export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink[] {
   const at = input.at ?? Date.now();
   const cycleId = input.cycleId ?? `cycle:${input.contract.workId}:1`;
   const report = input.report;
+  const allReports = input.allReports ?? [report];
   const verification = report.verification;
   const checks = verification?.checks;
   const changed = verification?.changedPaths ?? [];
@@ -521,6 +707,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   const deliveredPaths = input.deliveredPaths
     ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest, input.workspaceRoot);
   for (const criterion of input.contract.criteria) {
+    const commandGate = explicitCommandGate(criterion.description, allReports);
     const requiredPaths = pathsInRequirement(criterion.description)
       .map(value => workspaceRelativePath(value, input.workspaceRoot))
       .map(value => resolveRequirementPath(value, touchedPaths));
@@ -546,6 +733,12 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
     for (const item of observed) {
       if (!observationAppliesToCriterion(criterion, item.suffix)) continue;
       let verificationStatus = item.status;
+      if (commandGate && commandGate.status !== 'PASSED') {
+        // 显式命令尚未通过时，同轮的测试/编译/回读/plan-completed 都不能
+        // 单独把整条标准判成满足；plan-completed 显式记为门禁本身的结论，
+        // 让界面看到「缺的正是这条命令」。
+        verificationStatus = item.suffix === 'plan-completed' ? commandGate.status : 'UNKNOWN';
+      }
       if (requiredPaths.length > 0) {
         const pathRelevant = item.type === 'FILE_READBACK'
           || item.type === 'TOOL_RESULT'
@@ -668,6 +861,7 @@ export function assessReportsAgainstGoal(input: {
   const links = input.reports.flatMap(report => evidenceFromReport({
     contract: input.contract,
     report,
+    allReports: input.reports,
     ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
     coveredPaths,
     deliveredPaths,
