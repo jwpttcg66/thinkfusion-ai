@@ -26,7 +26,16 @@ function escapeRegExp(value: string): string {
 
 function negatedBefore(text: string, index: number): boolean {
   const prefix = text.slice(Math.max(0, index - 24), index);
-  return /(?:不要|不用|无需|不需要|禁止|不得|别|勿|without|do\s+not|don't)\s*[^，。；\n]{0,12}$/i.test(prefix);
+  const hit = /(?:不要|不用|无需|不需要|禁止|不得|别|勿|without|do\s+not|don't)\s*([^，。；\n]{0,24})$/i
+    .exec(prefix);
+  if (!hit) return false;
+  const gap = hit[1].trim();
+  // 「不要忘记运行」「不得跳过执行」仍然是正向要求；只有真正表达禁止的
+  // 动词才取消这条显式命令。
+  if (/(?:忘记|忘了|遗漏|漏掉|跳过|forget|skip)/i.test(gap)) return false;
+  return gap === ''
+    || /^(?:再\s*)?(?:运行|执行|跑|调用|使用|用|修改|编辑|删除|删掉|改动|替换|覆盖|重命名|run|execute|invoke|use|edit|delete|modify|change|rename|overwrite)/i
+      .test(gap);
 }
 
 function inferredRuns(text: string): number {
@@ -113,14 +122,14 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
       new RegExp(`\\bnpm\\s+(?:run\\s+)?${escapeRegExp(script)}\\b`, 'i')
     );
   }
-  for (const match of text.matchAll(/\bnode\s+\S*record-checkpoint\.mjs(?:\s+(?:NN|\d{1,3}))?/gi)) {
+  for (const match of text.matchAll(/\bnode\s+(?:\.\/)?scripts\/record-checkpoint\.mjs(?:\s+(?:NN|\d{1,3}))?/gi)) {
     add(
       match.index ?? 0,
       'record-checkpoint',
       'node scripts/record-checkpoint.mjs NN',
-      /^node\s+\S*record-checkpoint\.mjs\s+(\d{1,3})$/i,
-      /^node\s+\S*record-checkpoint\.mjs\s+(\d{1,3})(?=\s*(?:;|&&|\||$))/i,
-      /\bnode\s+\S*record-checkpoint\.mjs\b/i,
+      /^node\s+(?:\.\/)?scripts\/record-checkpoint\.mjs\s+(\d{1,3})$/i,
+      /^node\s+(?:\.\/)?scripts\/record-checkpoint\.mjs\s+(\d{1,3})(?=\s*(?:;|&&|\||$))/i,
+      /\bnode\s+(?:\.\/)?scripts\/record-checkpoint\.mjs\b/i,
       true
     );
   }
@@ -135,12 +144,16 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
     );
   }
   const simple: Array<[RegExp, string, RegExp]> = [
-    [/\bpytest\b/gi, 'pytest', /^pytest\b/i],
+    [/\bpytest(?=\s|$)/gi, 'pytest', /^pytest\b/i],
     [/\bgo\s+test\b/gi, 'go test', /^go\s+test\b/i],
     [/\bcargo\s+(?:test|build|check)\b/gi, 'cargo test/build', /^cargo\s+(?:test|build|check)\b/i],
     [/\btsc(?:\s+--noEmit)?\b/gi, 'tsc', /^tsc\b/i],
     [/\bmvn\s+(?:test|verify|package|install)\b/gi, 'mvn', /^mvn\s+(?:test|verify|package|install)\b/i],
-    [/\bgradlew?\s+\w+/gi, 'gradle', /^gradlew?\s+\w+/i]
+    [/\bgradlew?\s+\w+/gi, 'gradle', /^gradlew?\s+\w+/i],
+    [/\b(?:yarn|pnpm)\s+test\b/gi, 'package-manager test', /^(?:yarn|pnpm)\s+test\b/i],
+    [/\bmake\s+test\b/gi, 'make test', /^make\s+test\b/i],
+    [/\bdotnet\s+test\b/gi, 'dotnet test', /^dotnet\s+test\b/i],
+    [/\b(?:vitest|rspec|phpunit|ctest)\b/gi, 'test command', /^(?:vitest|rspec|phpunit|ctest)\b/i]
   ];
   for (const [scan, label, pattern] of simple) {
     for (const match of text.matchAll(scan)) {
@@ -207,5 +220,30 @@ export function mentionsExplicitCommand(
   command: string,
   requirement: ExplicitCommandRequirement
 ): boolean {
-  return requirement.mention.test(command);
+  const withoutQuoted = command
+    .replace(/'(?:\\.|[^'\\])*'/g, "''")
+    .replace(/"(?:\\.|[^"\\])*"/g, '""');
+  if (!requirement.mention.test(withoutQuoted)) return false;
+  const segments = withoutQuoted.split(/[;\n]|&&|\|\||\|/).map(item => item.trim()).filter(Boolean);
+  return segments.some(segment =>
+    requirement.mention.test(segment)
+    && !/^(?:echo|printf|grep|rg|cat|head|tail|sed|awk|logger)\b/i.test(segment)
+  );
+}
+
+/**
+ * 原有命令的退出码只有在紧邻的 `echo $?` / `printf` 中才可信。
+ *
+ * `npm test; true; echo "$?"` 回显的是 `true` 的 0，不是 npm test 的结果；
+ * 中间任何别的命令都会让这段尾巴不可信。
+ */
+export function immediateExitEchoTail(command: string, commandEnd: number): boolean {
+  let tail = command.slice(commandEnd);
+  const redirect = /^\s*(?:\d?>>?(?!&)\s*(?:"[^"]*"|'[^']*'|\S+)|\d?>&\d+|&>\s*\S+)/;
+  for (let index = 0; index < 4; index += 1) {
+    const hit = redirect.exec(tail);
+    if (!hit) break;
+    tail = tail.slice(hit[0].length);
+  }
+  return /^\s*(?:;\s*|&&\s*|\n\s*)(?:(?:[A-Za-z_]\w*=\$\?\s*;\s*)*)(?:echo|printf)\b/i.test(tail);
 }

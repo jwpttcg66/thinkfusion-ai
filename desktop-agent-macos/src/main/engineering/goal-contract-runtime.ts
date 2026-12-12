@@ -8,6 +8,7 @@
 
 import type { ExecutionReport } from '../../shared/contracts';
 import { isInternalInstructionText } from '../../shared/goal-understanding';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -33,6 +34,7 @@ import {
 } from '../../shared/completion-decision';
 import {
   explicitCommandRequirements,
+  immediateExitEchoTail,
   matchExplicitCommand,
   mentionsExplicitCommand,
   type ExplicitCommandRequirement
@@ -465,7 +467,11 @@ interface CommandAttempt {
   group?: string;
 }
 
-function checkpointOutputMatches(result: Record<string, unknown> | null, group: string): boolean {
+function checkpointOutputMatches(
+  result: Record<string, unknown> | null,
+  group: string,
+  workspaceRoot?: string
+): boolean {
   if (!result || !group) return false;
   const text = [result.stdout, result.stderr]
     .filter((value): value is string => typeof value === 'string')
@@ -482,12 +488,32 @@ function checkpointOutputMatches(result: Record<string, unknown> | null, group: 
   const sha256 = field('CHECKPOINT_SHA');
   const expectedGroup = Number(group);
   const actualGroup = Number(outputGroup);
-  return Number.isInteger(expectedGroup)
+  const outputMatches = Number.isInteger(expectedGroup)
     && Number.isInteger(actualGroup)
     && actualGroup === expectedGroup
     && Number.isInteger(failed) && failed >= 0
     && Number.isInteger(exitCode)
     && /^[a-f0-9]{64}$/i.test(sha256 ?? '');
+  if (!outputMatches || !workspaceRoot) return false;
+  // 输出可以由模型自己 echo。生产判定同时读取脚本实际写下的 checkpoint，
+  // 校验路径、普通文件身份、组号、失败数、退出码和文件 SHA，避免只伪造
+  // stdout 就把检查点算作真实执行。
+  const root = path.resolve(workspaceRoot);
+  const script = path.join(root, 'scripts', 'record-checkpoint.mjs');
+  const artifact = path.join(root, 'artifacts', `checkpoint-${String(expectedGroup).padStart(2, '0')}.json`);
+  try {
+    if (!fs.lstatSync(script).isFile()) return false;
+    const artifactStat = fs.lstatSync(artifact);
+    if (!artifactStat.isFile() || artifactStat.size > 4 * 1024 * 1024) return false;
+    const bytes = fs.readFileSync(artifact);
+    if (createHash('sha256').update(bytes).digest('hex') !== sha256?.toLowerCase()) return false;
+    const record = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+    return Number(record.group) === expectedGroup
+      && Number(record.failed) === failed
+      && Number(record.exitCode) === exitCode;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -500,7 +526,8 @@ function checkpointOutputMatches(result: Record<string, unknown> | null, group: 
  */
 function commandAttemptsFor(
   requirement: ExplicitCommandRequirement,
-  reports: readonly ExecutionReport[]
+  reports: readonly ExecutionReport[],
+  workspaceRoot?: string
 ): CommandAttempt[] {
   const attempts: CommandAttempt[] = [];
   for (const report of reports) {
@@ -522,7 +549,7 @@ function commandAttemptsFor(
       } else if (requirement.id === 'record-checkpoint') {
         // checkpoint 脚本即使测试失败也会成功写出结构化检查点；标准要求的是
         // 真实执行并保留 checkpoint，不能因为模型后面接了 `; echo` 就漏记。
-        outcome = checkpointOutputMatches(result, match.group ?? '') ? 'passed' : 'unknown';
+        outcome = checkpointOutputMatches(result, match.group ?? '', workspaceRoot) ? 'passed' : 'unknown';
       } else if (match.mode === 'exact') {
         if (masked === null) outcome = 'unknown';
         else if (exitCode === undefined) outcome = 'unknown';
@@ -531,10 +558,7 @@ function commandAttemptsFor(
         // 前缀形式的命令只有在紧邻的尾巴里显式回显真实退出码时才可信。
         // `npm test 2>&1 | tail` 或 `verify:delivery | tail` 的管道会遮蔽
         // 真实结果，必须保持 UNKNOWN。
-        const tail = command.slice(match.end);
-        const beforeExitEcho = tail.split(/(?:;|&&|\n)\s*(?:echo|printf)\b/)[0] ?? tail;
-        const hasExitEcho = /(?:;|&&|\n)\s*(?:echo|printf)\b/.test(tail);
-        if (hasExitEcho && !/[|]/.test(beforeExitEcho) && typeof masked === 'number') {
+        if (immediateExitEchoTail(command, match.end) && typeof masked === 'number') {
           outcome = masked === 0 ? 'passed' : 'failed';
         } else {
           outcome = 'unknown';
@@ -573,12 +597,13 @@ interface ExplicitCommandGate {
  */
 function explicitCommandGate(
   text: string,
-  reports: readonly ExecutionReport[]
+  reports: readonly ExecutionReport[],
+  workspaceRoot?: string
 ): ExplicitCommandGate | null {
   const requirements = explicitCommandRequirements(text);
   if (requirements.length === 0) return null;
   const results = requirements.map(requirement => {
-    const attempts = commandAttemptsFor(requirement, reports);
+    const attempts = commandAttemptsFor(requirement, reports, workspaceRoot);
     if (attempts.length === 0) {
       return {
         requirement,
@@ -707,7 +732,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   const deliveredPaths = input.deliveredPaths
     ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest, input.workspaceRoot);
   for (const criterion of input.contract.criteria) {
-    const commandGate = explicitCommandGate(criterion.description, allReports);
+    const commandGate = explicitCommandGate(criterion.description, allReports, input.workspaceRoot);
     const requiredPaths = pathsInRequirement(criterion.description)
       .map(value => workspaceRelativePath(value, input.workspaceRoot))
       .map(value => resolveRequirementPath(value, touchedPaths));
@@ -734,10 +759,10 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
       if (!observationAppliesToCriterion(criterion, item.suffix)) continue;
       let verificationStatus = item.status;
       if (commandGate && commandGate.status !== 'PASSED') {
-        // 显式命令尚未通过时，同轮的测试/编译/回读/plan-completed 都不能
-        // 单独把整条标准判成满足；plan-completed 显式记为门禁本身的结论，
-        // 让界面看到「缺的正是这条命令」。
-        verificationStatus = item.suffix === 'plan-completed' ? commandGate.status : 'UNKNOWN';
+        // 命令尚未通过时，其他 PASSED 证据不能单独把整条标准判成满足；
+        // 但真实 FAILED 必须保留为 FAILED，不能吞成“未验证”。
+        if (item.suffix === 'plan-completed') verificationStatus = commandGate.status;
+        else if (verificationStatus === 'PASSED') verificationStatus = 'UNKNOWN';
       }
       if (requiredPaths.length > 0) {
         const pathRelevant = item.type === 'FILE_READBACK'
@@ -765,6 +790,22 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
         source: `execution_report:${report.roundId}`,
         ...(Object.keys(artifactHashes).length > 0 ? { artifactHashes } : {}),
         verificationStatus,
+        linkedAt: at
+      });
+    }
+    if (commandGate && commandGate.status !== 'PASSED') {
+      // 报告可能完全没有 plan-completed 证据。显式命令本身的失败/未知
+      // 仍要单独成为一条结论，避免其他单项 PASSED 把标准洗成 MET。
+      links.push({
+        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:explicit-command-gate`,
+        workId: input.contract.workId,
+        cycleId,
+        roundId: report.roundId,
+        criterionId: criterion.criterionId,
+        goalVersion: input.contract.goalVersion,
+        evidenceType: 'INTEGRATION_RESULT',
+        source: `execution_report:${report.roundId}`,
+        verificationStatus: commandGate.status,
         linkedAt: at
       });
     }
