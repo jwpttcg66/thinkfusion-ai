@@ -134,6 +134,19 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
   assert.deepEqual(outcome.reasons.filter(reason => reason.includes('未齐全')), []);
 });
 
+test('未计划的辅助脚本执行在后继写源码后过期，不阻断用户只要求的测试', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: 'src/a.js', created: true }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'node scripts/record-checkpoint.mjs 01' }),
+    step('fs.writeFile', 'completed', { path: 'src/b.js', created: true }, { path: 'src/b.js' }),
+    step('test.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' })
+  ], { plannedKinds: requestedEvidenceKinds('完成实现后运行 npm test 验证') });
+  assert.equal(outcome.checks.run.stale, true, '辅助脚本本身确实跑在最后一次源码修改之前');
+  assert.equal(outcome.checks.tests.status, 'passed');
+  assert.equal(outcome.fullyVerified, true, '未计划的辅助 run 不能冒充要求的测试，也不应把测试结果拖成过期');
+  assert.doesNotMatch(outcome.reasons.join('；'), /运行证据已过期/);
+});
+
 test('编译与测试分开记：typecheck 归 compile，npm test 归 tests', () => {
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'a.ts' }),

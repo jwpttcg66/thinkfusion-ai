@@ -536,22 +536,22 @@ async function waitUntilStopped(
   return reconcileMeta(meta);
 }
 
-export async function killJob(
-  grant: TaskGrant,
+async function terminateJob(
+  taskId: string,
   args: { id: string; signal?: 'TERM' | 'KILL' }
 ) {
-  let meta = await reconcileMeta(await readMeta(grant.taskId, args.id));
+  let meta = await reconcileMeta(await readMeta(taskId, args.id));
   if (meta.status === 'running' || meta.status === 'starting') {
     const refreshed = await processIdentityWithRetry(meta.pid, 3, 20);
     if (refreshed && refreshed !== meta.processIdentity) {
-      meta = await updateMeta(meta.taskId, meta.id, {
+      meta = await updateMeta(taskId, meta.id, {
         processIdentity: refreshed,
         reconciledAt: Date.now()
       });
     }
   }
   if (identityReused(meta)) {
-    meta = await updateMeta(meta.taskId, meta.id, {
+    meta = await updateMeta(taskId, meta.id, {
       status: 'lost',
       reconciledAt: Date.now()
     });
@@ -563,7 +563,7 @@ export async function killJob(
   if (!meta.pgid) throw new Error('这个作业还在启动，尚未记录进程组；请稍后重试');
 
   const requested = args.signal ?? 'TERM';
-  meta = await updateMeta(meta.taskId, meta.id, {
+  meta = await updateMeta(taskId, meta.id, {
     killRequestedAt: meta.killRequestedAt ?? Date.now(),
     killSignal: requested,
     reconciledAt: Date.now()
@@ -572,19 +572,19 @@ export async function killJob(
   let delivered = await sendGroupSignal(meta, requested);
   let finalSignal: 'TERM' | 'KILL' = requested;
   if (!delivered) {
-    const latest = await reconcileMeta(await readMeta(grant.taskId, meta.id));
+    const latest = await reconcileMeta(await readMeta(taskId, meta.id));
     if (latest.status !== 'running' && latest.status !== 'starting') {
       throw new Error('进程已经退出');
     }
     throw new Error('无法向作业进程组发送终止信号');
   }
-  meta = await updateMeta(meta.taskId, meta.id, {
+  meta = await updateMeta(taskId, meta.id, {
     killDeliveredAt: Date.now(),
     reconciledAt: Date.now()
   });
 
   meta = await waitUntilStopped(
-    grant.taskId,
+    taskId,
     meta.id,
     requested === 'KILL' ? KILL_GRACE_MS : TERM_GRACE_MS
   );
@@ -595,7 +595,7 @@ export async function killJob(
       reconciledAt: Date.now()
     });
     delivered = (await sendGroupSignal(meta, 'KILL')) || delivered;
-    meta = await waitUntilStopped(grant.taskId, meta.id, KILL_GRACE_MS);
+    meta = await waitUntilStopped(taskId, meta.id, KILL_GRACE_MS);
   }
 
   const stillRunning = meta.status === 'running' || meta.status === 'starting';
@@ -613,6 +613,50 @@ export async function killJob(
     stillRunning,
     confirmedStopped: !stillRunning
   };
+}
+
+export async function killJob(
+  grant: TaskGrant,
+  args: { id: string; signal?: 'TERM' | 'KILL' }
+) {
+  return terminateJob(grant.taskId, args);
+}
+
+/**
+ * 任务取消时收掉这个任务留下的后台作业。
+ *
+ * 作业是 detached 的，Runtime 的任务取消消息不能只让下一轮别再派发；已经
+ * 启动的构建/测试必须先终止。没有正在运行的作业时静默完成，避免取消一个
+ * 已经结束的任务反而报错。
+ */
+export async function cancelTaskJobs(
+  taskId: string,
+  signal: 'TERM' | 'KILL' = 'TERM'
+): Promise<{ cancelled: number; failed: Array<{ id: string; error: string }> }> {
+  const dir = jobsDirForTask(taskId);
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const ids = names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5));
+  let cancelled = 0;
+  const failed: Array<{ id: string; error: string }> = [];
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    let pending = 0;
+    for (const id of ids) {
+      try {
+        const meta = await reconcileMeta(await readMeta(taskId, id));
+        if (meta.status !== 'running' && meta.status !== 'starting') continue;
+        pending += 1;
+        await terminateJob(taskId, { id, signal });
+        cancelled += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/进程已经退出|作业不存在/.test(message)) failed.push({ id, error: message });
+      }
+    }
+    if (pending === 0) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return { cancelled, failed };
 }
 
 /** 日志超过上限时只保留尾部，避免长作业把磁盘写满。 */

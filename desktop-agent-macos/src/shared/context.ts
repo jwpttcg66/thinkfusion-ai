@@ -247,8 +247,9 @@ export interface SideEffectEntry {
   /** 逐路径核对条件；缺省时按 `paths` 全部存在处理（兼容旧账本）。 */
   checks?: SideEffectCheck[];
   /**
-   * 这条记录只来自 Runtime 的派发意图，主进程还没看到 step.started。
-   * 用它把「派发前崩溃、可以安全重试」和「工具已执行、结果未知」分开。
+   * 这条记录只有动作意图，没有成功结果：可能来自 Runtime 派发意图，
+   * 也可能只有 `step.started`。内容 hash 对上才算完成；仍是写前版本
+   * 只能说明可安全重试，其余保持待核对。
    */
   intent?: boolean;
   /** 核对结果：文件内容 hash 与记录一致（不是只看路径存在）。 */

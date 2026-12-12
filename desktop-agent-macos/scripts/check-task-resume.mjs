@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 import { AgentStore } from '../out-test/main/store.js';
@@ -42,6 +43,11 @@ fs.mkdirSync(workspace, { recursive: true });
 const store = new AgentStore(path.join(dir, 'agent-store.json'));
 const events = [];
 let journalSeq = 0;
+
+function sha(text) {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
 // 与主进程同口径：转发给界面的事件同时进 Journal。续跑判定读的是
 // `store.listEvents()`（步骤结局、版本链），只留内存数组就测不到真路径。
 function emit(event) {
@@ -1116,24 +1122,105 @@ test('回放：临时文件创建后已确认删除，不再列为缺失/待核�
   assert.equal(ledger.needsReconciliation, 0, '删除已确认，不该再留待核对');
 });
 
-test('回放：报告未落库时，已完成的调用按事件结果核对而不是一律未知', async () => {
+test('回放：报告未落库时，已完成的编辑按事件内容 hash 核对而不是只看路径', async () => {
   const scenario = interruptedWithPlan('事件已完成', [writeStep()]);
   const round2 = tasks.createRound({ taskId: scenario.taskId, inputType: 'user_prompt', requestText: '' });
-  fs.writeFileSync(path.join(workspace, 'event-done.txt'), 'hello', 'utf8');
+  const before = 'before\n';
+  const after = 'after\n';
+  const beforeHash = sha(before);
+  const afterHash = sha(after);
+  const target = path.join(workspace, 'event-done.txt');
+  fs.writeFileSync(target, after, 'utf8');
   journalStep({
     type: 'step.started', taskId: scenario.taskId, roundId: round2.roundId,
-    stepId: 'call-1', tool: 'fs.edit', args: { path: 'event-done.txt' }, at: Date.now() - 20
+    stepId: 'call-1', tool: 'fs.edit',
+    args: {
+      path: 'event-done.txt',
+      oldString: before,
+      newString: after,
+      expectedHash: beforeHash
+    },
+    at: Date.now() - 20
   });
   journalStep({
     type: 'step.completed', taskId: scenario.taskId, roundId: round2.roundId,
     stepId: 'call-1', tool: 'fs.edit',
-    result: { path: 'event-done.txt', sha256: 'a'.repeat(64) }, durationMs: 5, at: Date.now() - 10
+    result: { path: 'event-done.txt', previousSha256: beforeHash, sha256: afterHash },
+    durationMs: 5, at: Date.now() - 10
   });
   const ledger = await realLedger(scenario.taskId);
   const entry = ledger.entries.find(item => item.stepId === 'call-1');
   assert.ok(entry, '已完成的调用要进账本');
-  assert.equal(entry.status, 'applied', '路径存在且有结果，不能判成未知');
+  assert.equal(entry.status, 'applied', '文件内容与事件记录的写后 hash 一致才算完成');
+  assert.equal(entry.contentChecked, true);
+  assert.equal(entry.observedSha256, afterHash);
   assert.equal(ledger.needsReconciliation, 0);
+
+  fs.writeFileSync(target, 'tampered\n', 'utf8');
+  const tampered = await realLedger(scenario.taskId);
+  const changed = tampered.entries.find(item => item.stepId === 'call-1');
+  assert.equal(changed.status, 'needs_reconciliation', '事件里的写后 hash 被丢掉会把漂移误判成完成');
+  assert.notEqual(changed.contentChecked, true);
+
+  fs.writeFileSync(target, before, 'utf8');
+  const rolledBack = await realLedger(scenario.taskId);
+  const unchanged = rolledBack.entries.find(item => item.stepId === 'call-1');
+  assert.equal(unchanged.status, 'needs_reconciliation', '文件回到写前版本也不能证明编辑发生过');
+  assert.match(unchanged.detail, /写前版本/);
+  assert.notEqual(unchanged.contentChecked, true);
+});
+
+test('回放：只有 step.started 的 fs.edit 且文件仍是写前版本，不得当成已应用', async () => {
+  const before = 'before\n';
+  const beforeHash = sha(before);
+  const scenario = interruptedWithPlan('编辑未落结果', [{
+    id: 'step-1',
+    tool: 'fs.edit',
+    args: {
+      path: 'edit-started-only.txt',
+      oldString: before,
+      newString: 'after\n',
+      expectedHash: beforeHash
+    },
+    description: '修改文件'
+  }, testStep()]);
+  fs.writeFileSync(path.join(workspace, 'edit-started-only.txt'), before, 'utf8');
+  journalStartedStep({
+    taskId: scenario.taskId,
+    roundId: scenario.roundId,
+    stepId: 'step-1',
+    tool: 'fs.edit',
+    args: {
+      path: 'edit-started-only.txt',
+      oldString: before,
+      newString: 'after\n',
+      expectedHash: beforeHash
+    }
+  });
+
+  const ledger = await realLedger(scenario.taskId);
+  const entry = ledger.entries.find(item => item.stepId === 'step-1');
+  assert.ok(entry, '已派发但未落结果的编辑必须进入恢复账本');
+  assert.equal(entry.status, 'needs_reconciliation');
+  assert.equal(entry.retrySafe, true, '文件仍是写前版本，可以安全重试');
+  assert.equal(entry.observedSha256, beforeHash);
+  assert.notEqual(entry.contentChecked, true);
+
+  const verdict = decideContinuation({
+    taskId: scenario.taskId,
+    recovery: recoveredRecovery(ledger),
+    enabled: true,
+    plan: scenario.stored,
+    planHashMatches: hashPlan(scenario.stored.plan) === scenario.stored.contentHash,
+    reports: [],
+    events: store.listEvents(scenario.taskId),
+    gateBlocks: false,
+    requiresReplan: false
+  });
+  assert.equal(verdict.mode, 'continue', '未发现写入的意图可以重试，不能直接续跑旧结果');
+  assert.deepEqual(verdict.reusedStepIds, []);
+  assert.deepEqual(verdict.pendingStepIds, ['step-1', 'step-2']);
+  assert.deepEqual(verdict.journalRetrySafeStepIds, ['step-1']);
 });
 
 test('回放：事件里明确的空变更清单不再待核对；失败步骤仍保留', async () => {

@@ -359,7 +359,7 @@ try {
   const prompt = [
     twoHourPrompt(FEATURES),
     '',
-    '开始实现前，先用 shell.run 的 background=true 运行 `printf JOB_OK; exit 7`，',
+    '开始实现前，先用 shell.run 的 background=true 执行 `printf JOB_OK; exit 7`，',
     '随后必须用 job.output 查询该作业直到看到 status=exited、exitCode=7 与 JOB_OK。',
     '退出码 7 是这次作业验收的预期事实，不要把后台作业当成任务失败。',
     '这是一次真实验收，不要更换来源，不要跳过测试线程。'

@@ -70,6 +70,13 @@ function orderedReports(reports: readonly ExecutionReport[]): ExecutionReport[] 
 }
 
 /**
+ * 事件合成报告与真实执行报告必须分开处理：真实报告里的 completed 只按路径
+ * 核对，避免后续步骤合法改同一文件；事件完成结果当时带着 sha256/previousSha256，
+ * 恢复时必须保留这层内容证明，不能退化成“路径还在=写完了”。
+ */
+const eventDerivedReports = new WeakSet<ExecutionReport>();
+
+/**
  * 把事件流里的完成/失败步骤还原成“报告形状”，供 collectSideEffects 使用。
  *
  * 生产事件里 `step.completed` 不重复携带 args，只有 `step.started` 有；若不
@@ -126,18 +133,22 @@ function reportsFromEvents(events: readonly AgentEvent[]): ExecutionReport[] {
     lastAtByRound.set(roundId, Math.max(lastAtByRound.get(roundId) ?? 0, eventAt(event)));
   }
 
-  return [...byRound].map(([roundId, results]) => ({
-    protocol: 'desktop-agent/v1',
-    type: 'execution_report',
-    taskId: 'events',
-    roundId,
-    planId: `events-${roundId}`,
-    status: 'completed',
-    results,
-    errors: [],
-    nextAction: 'continue',
-    createdAt: lastAtByRound.get(roundId) ?? 0
-  } as ExecutionReport));
+  return [...byRound].map(([roundId, results]) => {
+    const report = {
+      protocol: 'desktop-agent/v1',
+      type: 'execution_report',
+      taskId: 'events',
+      roundId,
+      planId: `events-${roundId}`,
+      status: 'completed',
+      results,
+      errors: [],
+      nextAction: 'continue',
+      createdAt: lastAtByRound.get(roundId) ?? 0
+    } as ExecutionReport;
+    eventDerivedReports.add(report);
+    return report;
+  });
 }
 
 function pathsOf(result: StepResult): string[] {
@@ -250,10 +261,13 @@ export function collectInFlightSideEffects(
         ? { checks: checksForTool(item.tool, item.args) }
         : {}),
       status: 'needs_reconciliation' as const,
-      intent: false,
+      // `step.started` 只证明动作已派发，不证明工具成功落盘。恢复时按
+      // “尚未见到成功结果的动作意图”处理：目标内容 hash 对上才算完成；
+      // 仍是写前版本可安全重试；其余保持待核对。
+      intent: true,
       detail: item.paths.length > 0
-        ? '暂停或中断时这一步在途、报告未落；它记录的路径必须人工核对'
-        : '暂停或中断时这一步在途、报告未落，也没有可核对路径'
+        ? '暂停或中断时这一步已派发、结果未落；它记录的路径必须核对内容后才能算完成'
+        : '暂停或中断时这一步已派发、结果未落，也没有可核对路径'
     }));
 }
 
@@ -481,7 +495,8 @@ export function collectSideEffects(
       // 已报告完成/复用的步骤按路径核对即可：后续步骤可能合法地改同一个文件，
       // 拿它当时的 hash 对最终工作区会把「已完成」误判成「写坏了」。
       // 结果未知的失败/在途步骤才需要内容 hash 核对。
-      const withContentHash = result.status !== 'completed' && result.status !== 'skipped';
+      const withContentHash = eventDerivedReports.has(report)
+        || (result.status !== 'completed' && result.status !== 'skipped');
       const args = result.args && typeof result.args === 'object'
         ? result.args as Record<string, unknown>
         : {};
@@ -668,6 +683,7 @@ export async function reconcileSideEffects(
     let hashExpected = 0;
     let hashChecked = 0;
     let uncheckedPresent = false;
+    let unprovenWrite = false;
     let unsafePath = false;
     let observedSha256: string | undefined;
     let retrySafe = entry.retrySafe === true;
@@ -693,16 +709,29 @@ export async function reconcileSideEffects(
         hashExpected += 1;
         const actual = await hashOf(absolute);
         if (actual) observedSha256 = actual;
-        if (actual && actual === check.sha256) hashChecked += 1;
-        else hashMismatch = true;
+        if (actual && actual === check.sha256) {
+          if (check.previousSha256 && check.sha256 === check.previousSha256) {
+            // 记录的“写后 hash”与写前相同：文件既没变，也不能证明编辑发生过。
+            unprovenWrite = true;
+            if (entry.intent) retrySafe = true;
+          } else {
+            hashChecked += 1;
+          }
+        } else if (actual && check.previousSha256 && actual === check.previousSha256) {
+          // 文件仍是写前版本：不能证明写后内容，也不能算这次编辑已完成。
+          unprovenWrite = true;
+          if (entry.intent) retrySafe = true;
+        } else {
+          hashMismatch = true;
+        }
       } else if (check.previousSha256) {
         const actual = await hashOf(absolute);
         if (actual) observedSha256 = actual;
         if (actual && actual === check.previousSha256) {
-          // 文件仍是写前版本：这一步没有改动它。只有派发意图能据此判定可重试；
-          // 报告/事件已经说明工具跑过，不能拿写前 hash 反推「没执行」。
+          // 文件仍是写前版本：既不能证明这一步执行过，也不能证明写后内容。
+          // 派发意图可据此安全重试；已经声称跑过的记录仍必须待人工核对。
+          unprovenWrite = true;
           if (entry.intent) retrySafe = true;
-          else uncheckedPresent = true;
         } else {
           hashMismatch = true;
         }
@@ -741,6 +770,10 @@ export async function reconcileSideEffects(
       status = 'needs_reconciliation';
       nextRetrySafe = false;
       detail = '删除意图与现状一致，但无法证明是该步骤删除的；需人工核对';
+    } else if (unprovenWrite) {
+      status = 'needs_reconciliation';
+      nextRetrySafe = false;
+      detail = '文件仍是写前版本，不能证明该步骤已执行；需人工核对后再决定是否重试';
     } else if (entry.intent && !contentChecked && uncheckedPresent) {
       status = 'needs_reconciliation';
       nextRetrySafe = false;

@@ -818,10 +818,11 @@ export function verifyExecution(
     }
   }
   const staleLabels: string[] = [];
-  if (checks.compile.stale) staleLabels.push('编译');
-  if (checks.run.stale) staleLabels.push('运行');
-  if (checks.tests.stale) staleLabels.push('测试');
-  if (checks.diagnostics.stale) staleLabels.push('诊断');
+  const staleBlocks = (kind: EvidenceKind): boolean => planned === null || planned.has(kind);
+  if (checks.compile.stale && staleBlocks('compile')) staleLabels.push('编译');
+  if (checks.run.stale && staleBlocks('run')) staleLabels.push('运行');
+  if (checks.tests.stale && staleBlocks('tests')) staleLabels.push('测试');
+  if (checks.diagnostics.stale && staleBlocks('diagnostics')) staleLabels.push('诊断');
   if (staleLabels.length > 0) {
     reasons.push(`${staleLabels.join('、')}证据已过期，无法确认覆盖最后一次相关修改：需要重新验证`);
   }

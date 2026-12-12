@@ -315,6 +315,7 @@ import { fsExtraTools } from '../out/agent/tools/fs-extra.js';
 import { systemTools } from '../out/agent/tools/system.js';
 import { webFetch, isFetchableUrl } from '../out/agent/tools/web-fetch.js';
 import {
+  cancelTaskJobs,
   jobOutput,
   jobsDirForTask,
   killJob,
@@ -635,6 +636,35 @@ test('后台作业按任务隔离：别的任务不能读、列或杀', async ()
     await assert.rejects(() => killJob(b, { id: job.id }), /不存在或不属于当前任务/);
     const stopped = await killJob(a, { id: job.id, signal: 'KILL' });
     assert.equal(stopped.confirmedStopped, true);
+  } finally {
+    await cleanupJobs(a);
+    await cleanupJobs(b);
+  }
+});
+
+test('任务取消会收掉该任务所有运行中的后台作业，不碰别的任务', async () => {
+  const a = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-cancel-owner-${randomBytes(4).toString('hex')}`
+  });
+  const b = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-cancel-other-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const first = await startJob(a, { command: 'sleep 30', cwd: root });
+    const second = await startJob(a, {
+      command: `trap '' TERM; while :; do sleep 0.2; done`,
+      cwd: root
+    });
+    const other = await startJob(b, { command: 'sleep 30', cwd: root });
+
+    const stopped = await cancelTaskJobs(a.taskId, 'TERM');
+    assert.ok(stopped.cancelled >= 2, JSON.stringify(stopped));
+    assert.deepEqual(stopped.failed, []);
+    const jobs = await listJobs(a);
+    assert.equal(jobs.find(job => job.id === first.id)?.status, 'killed');
+    assert.equal(jobs.find(job => job.id === second.id)?.status, 'killed');
+    const untouched = await jobOutput(b, { id: other.id });
+    assert.equal(untouched.running, true, '取消 A 不能误杀 B 的作业');
   } finally {
     await cleanupJobs(a);
     await cleanupJobs(b);
