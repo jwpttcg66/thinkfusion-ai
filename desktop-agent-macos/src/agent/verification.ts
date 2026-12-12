@@ -192,6 +192,8 @@ export interface ExecutionVerification {
   verified: boolean;
   /** 改了代码时，计划要求（或实际执行过）的检查都通过才为 true。 */
   fullyVerified: boolean;
+  /** 本轮用户/计划明确要求的检查类别；跨轮收口只看这些类别的过期。 */
+  plannedKinds?: EvidenceKind[];
   /** 为什么没算过（或为什么算过）；给界面与报告直接用。 */
   reasons: string[];
   changedFiles: number;
@@ -906,6 +908,7 @@ export function verifyExecution(
   return {
     verified: !cliObservationIncomplete && failedWrites.length === 0 && !failedCheckWithoutWrite && unresolvedChecks.length === 0 && (!wroteAnything || anyCheckPassed),
     fullyVerified,
+    plannedKinds: planned ? [...planned] : undefined,
     reasons,
     // 兼容旧报告：这是「成功写了几次」；外部 Agent 按改动文件数计。
     changedFiles: completedWrites.length + externalChanged.length,

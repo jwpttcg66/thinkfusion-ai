@@ -202,7 +202,9 @@ function conditionsFor(input: AcceptanceInput): AcceptanceCondition[] {
 
   if (report.verification) {
     const verification = report.verification;
-    const merged = mergedChecksAcrossReports(reports);
+    const merged = mergedChecksAcrossReports(reports, {
+      requiredKinds: report.verification.plannedKinds
+    });
     const failedLabels = ([
       ['compile', '编译'],
       ['run', '运行'],
@@ -243,7 +245,9 @@ function conditionsFor(input: AcceptanceInput): AcceptanceCondition[] {
 
     // 老报告没有 checks 时不凭空造出「未执行」的检查项，保持原行为。
     if (verification.checks) {
-      const checks = mergedChecksAcrossReports(reports);
+      const checks = mergedChecksAcrossReports(reports, {
+        requiredKinds: report.verification.plannedKinds
+      });
       conditions.push(
         checkCondition('check:compile', '编译', checks.compile, refs),
         checkCondition('check:run', '运行', checks.run ?? { status: 'skipped' }, refs),

@@ -67,12 +67,17 @@ export async function openApp({
   livenessTimeoutMs = 5_000,
   allowStaleBuild = process.env.PROBE_ALLOW_STALE_BUILD === '1'
 } = {}) {
-  const response = await fetch(endpoint);
-  if (!response.ok) throw new Error(`CDP ${endpoint} 返回 ${response.status}`);
-  const targets = await response.json();
-  const target = findAppTarget(targets);
-  if (!target) throw new Error(`CDP ${endpoint} 没有 ThinkFusion 渲染进程`);
-  const cdp = await connect(target);
+  const resolveTarget = async () => {
+    const response = await fetch(endpoint);
+    if (!response.ok) throw new Error(`CDP ${endpoint} 返回 ${response.status}`);
+    const targets = await response.json();
+    const target = findAppTarget(targets);
+    if (!target) throw new Error(`CDP ${endpoint} 没有 ThinkFusion 渲染进程`);
+    return target;
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const target = await resolveTarget();
+  let cdp = await connect(target);
   try {
     const alive = await cdp.evaluate('1+1', livenessTimeoutMs);
     if (alive !== 2) throw new Error(`渲染进程无响应（1+1=${JSON.stringify(alive)}）`);
@@ -84,13 +89,56 @@ export async function openApp({
         '请重启 dev:local 后重试（确需豁免设 PROBE_ALLOW_STALE_BUILD=1）。'
       );
     }
-    const call = (method, arg) => {
+    // 真机长任务收口时，Chromium 偶发直接收掉页面 CDP WebSocket；页面本身
+    // 没有重载（performance.timeOrigin 不变）。只读调用必须能重连后继续，
+    // 否则会把真实完成/终态误记成探针失败。写操作不在这一层自动重试，
+    // 避免重复提交、暂停或取消。
+    let reconnecting = null;
+    const reconnect = async () => {
+      if (reconnecting) return reconnecting;
+      reconnecting = (async () => {
+        let lastError = null;
+        for (let attempt = 0; attempt < 12; attempt += 1) {
+          try {
+            const next = await connect(await resolveTarget());
+            const nextAlive = await next.evaluate('1+1', livenessTimeoutMs);
+            if (nextAlive !== 2) {
+              next.close();
+              throw new Error(`重连后渲染进程无响应（1+1=${JSON.stringify(nextAlive)}）`);
+            }
+            const previous = cdp;
+            cdp = next;
+            try { previous.close(); } catch { /* 旧连接已经断开 */ }
+            return;
+          } catch (error) {
+            lastError = error;
+            await wait(Math.min(2_000, 200 * (attempt + 1)));
+          }
+        }
+        throw new Error(`CDP 重连失败：${lastError instanceof Error ? lastError.message : String(lastError)}`);
+      })().finally(() => { reconnecting = null; });
+      return reconnecting;
+    };
+    const call = async (method, arg) => {
       const expression = arg === undefined
         ? `window.agentAPI.${method}()`
         : `window.agentAPI.${method}(${JSON.stringify(arg)})`;
-      return cdp.evaluate(expression, evalTimeoutMs);
+      try {
+        return await cdp.evaluate(expression, evalTimeoutMs);
+      } catch (error) {
+        if (!/CDP socket closed/.test(String(error))) throw error;
+        await reconnect();
+        return cdp.evaluate(expression, evalTimeoutMs);
+      }
     };
-    return { cdp, call, endpoint, target, version, close: () => cdp.close() };
+    return {
+      get cdp() { return cdp; },
+      call,
+      endpoint,
+      target,
+      version,
+      close: () => cdp.close()
+    };
   } catch (error) {
     cdp.close();
     throw error;

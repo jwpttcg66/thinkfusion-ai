@@ -1988,6 +1988,12 @@ export interface ExecutionReport {
      * 旧报告没有这个字段，读取方回退到 checks 现算。
      */
     fullyVerified?: boolean;
+    /**
+     * 本轮用户/计划明确要求的检查类别。跨轮收口时，只有这里点名的检查
+     * 过期才阻断；辅助脚本（例如 record-checkpoint）过期不能被读成
+     * “用户要求的程序运行没有复验”。老报告没有这个字段，按旧口径处理。
+     */
+    plannedKinds?: Array<'compile' | 'run' | 'tests' | 'diagnostics'>;
     reasons: string[];
     changedFiles: number;
     changedPaths?: string[];

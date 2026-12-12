@@ -142,9 +142,11 @@ test('未计划的辅助脚本执行在后继写源码后过期，不阻断用�
     step('test.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' })
   ], { plannedKinds: requestedEvidenceKinds('完成实现后运行 npm test 验证') });
   assert.equal(outcome.checks.run.stale, true, '辅助脚本本身确实跑在最后一次源码修改之前');
+  assert.deepEqual(outcome.plannedKinds, ['tests'], '用户只要求测试，辅助脚本不能扩成运行要求');
   assert.equal(outcome.checks.tests.status, 'passed');
   assert.equal(outcome.fullyVerified, true, '未计划的辅助 run 不能冒充要求的测试，也不应把测试结果拖成过期');
   assert.doesNotMatch(outcome.reasons.join('；'), /运行证据已过期/);
+  assert.equal(verificationIsComplete(outcome), true, '界面完成判定也必须忽略未计划辅助 run 的过期');
 });
 
 test('编译与测试分开记：typecheck 归 compile，npm test 归 tests', () => {
