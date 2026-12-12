@@ -126,6 +126,11 @@ export interface PreparedContext {
   overflow?: boolean;
   /** 压缩失败/超容量原因；成功时为 undefined。 */
   compactionFailure?: string;
+  /**
+   * 本次已提交的摘要。调用方若把历史换成 retainedEventIds 对应的子集，
+   * 必须同时把这份摘要注入新的模型输入，不能只保留“压缩成功”状态。
+   */
+  summary?: ContextSummary;
 }
 
 export type CheckpointStatus = 'prepared' | 'committed' | 'failed';
@@ -220,6 +225,15 @@ export interface ContextOwnerFile {
 export type SideEffectStatus = 'applied' | 'missing' | 'needs_reconciliation';
 
 /**
+ * 恢复对账后的稳定结论。
+ *
+ * `status` 仍保留旧的 applied/missing/needs_reconciliation 三态以兼容历史账本；
+ * `resolution` 把“已完成、确认未执行、冲突、未知”固定成可机读的四态，
+ * 界面和恢复门禁不必再靠 detail 文本猜。
+ */
+export type SideEffectResolution = 'completed' | 'not_executed' | 'conflict' | 'unknown';
+
+/**
  * 一条路径核对项。
  *
  * 只记路径存不存在不够：`fs.writeFile` 可能写成功但结果没落库，路径在、
@@ -247,8 +261,9 @@ export interface SideEffectEntry {
   /** 逐路径核对条件；缺省时按 `paths` 全部存在处理（兼容旧账本）。 */
   checks?: SideEffectCheck[];
   /**
-   * 这条记录只来自 Runtime 的派发意图，主进程还没看到 step.started。
-   * 用它把「派发前崩溃、可以安全重试」和「工具已执行、结果未知」分开。
+   * 这条记录只有动作意图，没有成功结果：可能来自 Runtime 派发意图，
+   * 也可能只有 `step.started`。内容 hash 对上才算完成；仍是写前版本
+   * 只能说明可安全重试，其余保持待核对。
    */
   intent?: boolean;
   /** 核对结果：文件内容 hash 与记录一致（不是只看路径存在）。 */
@@ -257,6 +272,8 @@ export interface SideEffectEntry {
   observedSha256?: string;
   /** 确定没有副作用、可以安全重试（只对未派发/未改动文件的意图成立）。 */
   retrySafe?: boolean;
+  /** 对账后的稳定结论；未对账的历史账本可以没有。 */
+  resolution?: SideEffectResolution;
 }
 
 export interface SideEffectLedger {
@@ -264,6 +281,8 @@ export interface SideEffectLedger {
   applied: number;
   missing: number;
   needsReconciliation: number;
+  /** 四态结论计数；旧账本/旧测试不带时读取方按 entries 现算。 */
+  resolutions?: Record<SideEffectResolution, number>;
   checkedAt: number;
 }
 

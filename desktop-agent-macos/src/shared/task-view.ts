@@ -42,6 +42,8 @@ export interface TaskView {
     verified: boolean;
     /** 代码改动时，编译/运行/测试/诊断四项都通过；旧报告缺失时回退现算。 */
     fullyVerified?: boolean;
+    /** 本轮计划明确要求的检查类别；跨轮收口时只让这些类别的过期证据阻断。 */
+    plannedKinds?: Array<'compile' | 'run' | 'tests' | 'diagnostics'>;
     reasons: string[];
     changedFiles: number;
     changedPaths?: string[];
@@ -351,13 +353,18 @@ export function diagnosticsOfReport(report: unknown): TaskView['diagnostics'] {
 export function verificationIsComplete(verification: TaskView['verification']): boolean {
   if (!verification) return false;
   const staleChecks = verification.checks;
+  const plannedKinds = verification.plannedKinds
+    ? new Set(verification.plannedKinds)
+    : null;
   // 证据过期（先跑检查、后改源代码）不能算通过：状态可能还是 passed，
   // 但它验的不是最终这一版（FV-02）。必须在读取 fullyVerified 之前判断。
+  // 新报告带 plannedKinds 时，只拦计划要求的类别：辅助脚本（例如
+  // record-checkpoint）被归成 run 后过期，不是用户要求的运行证据。
   if (staleChecks && (
-    staleChecks.compile?.stale ||
-    staleChecks.run?.stale ||
-    staleChecks.tests?.stale ||
-    staleChecks.diagnostics?.stale
+    (staleChecks.compile?.stale && (!plannedKinds || plannedKinds.has('compile'))) ||
+    (staleChecks.run?.stale && (!plannedKinds || plannedKinds.has('run'))) ||
+    (staleChecks.tests?.stale && (!plannedKinds || plannedKinds.has('tests'))) ||
+    (staleChecks.diagnostics?.stale && (!plannedKinds || plannedKinds.has('diagnostics')))
   )) {
     return false;
   }

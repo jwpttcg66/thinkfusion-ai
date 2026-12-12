@@ -13,6 +13,21 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
 > 缺证据时标“未确认”，不要从目录、类型或任务书标题推断完成。
 
+2026-12-13 单模型长任务整体实施：
+- `IMPLEMENTED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批集成、回归、构建、
+  短程真机预检）。任务分支 `task/single-model-long-task`，验收提交 `b47b882`；
+  完整 `npm run verify` 主批次 814/814、记忆专项 213/213，0 失败。
+- 真实 Electron 重启 A/B 验收 24/24、0 失败：应用退出期间后台作业继续运行，
+  重启后按同一 job id 与 PID/PGID 接回；应用缺席期间自然结束的作业只报告
+  `lost`、空退出码与空结束时间，不伪造成功。`stopA/stopB.groupGone=true`，
+  `finalListeners=[]`，探针任务、夹具、作业目录与进程组均清理。
+- 真机发现并修复后台作业/作业查询被误记为无路径未知副作用；现在由 job store
+  对账，未确认停止的 `job.kill` 仍保留待核对。按新方案继续的错误信息会列出
+  具体工具与路径，不再只用“没有检查点指针”掩盖真正阻断项。
+- 两小时无人值守转入独立专项执行，不能由本条目代替其 120 分钟有效执行跨度结论。
+- 验收报告：[single-model-long-task-20261212](verification/reports/single-model-long-task-20261212.md)；
+  重启证据：[real-job-restart-20261213](verification/evidence/single-model/real-job-restart-20261213/live.json)。
+
 2026-12-12 全局记忆 GM01～GM05 专项：
 - `IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）；未 VERIFIED`。范围身份、
   写入治理、修订冲突、保守窗口预算、工程逐请求证据、编程经验生成、记忆中心和

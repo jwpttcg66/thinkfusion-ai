@@ -192,6 +192,8 @@ export interface ExecutionVerification {
   verified: boolean;
   /** 改了代码时，计划要求（或实际执行过）的检查都通过才为 true。 */
   fullyVerified: boolean;
+  /** 本轮用户/计划明确要求的检查类别；跨轮收口只看这些类别的过期。 */
+  plannedKinds?: EvidenceKind[];
   /** 为什么没算过（或为什么算过）；给界面与报告直接用。 */
   reasons: string[];
   changedFiles: number;
@@ -199,6 +201,13 @@ export interface ExecutionVerification {
   changedPaths: string[];
   /** 写后真正读回过的路径（模型回读或应用回读）；老报告没有这个字段。 */
   readbackPaths?: string[];
+  /**
+   * 本轮报告明确写出的产物内容指纹。
+   *
+   * 报告落库时把当时的工作区版本一起保存，之后收口/恢复即使进程重启，
+   * 也能用旧版本对照当前盘，而不是把已经漂移的外来内容当成报告证据。
+   */
+  artifactHashes?: Record<string, string>;
   /** V1.2：结构化检查结果。老报告没有这个字段，读取方按缺失处理。 */
   checks: VerificationChecks;
   /** 任务级仍未通过的检查；空轮只记「本轮未复验」，不能清掉。 */
@@ -811,10 +820,11 @@ export function verifyExecution(
     }
   }
   const staleLabels: string[] = [];
-  if (checks.compile.stale) staleLabels.push('编译');
-  if (checks.run.stale) staleLabels.push('运行');
-  if (checks.tests.stale) staleLabels.push('测试');
-  if (checks.diagnostics.stale) staleLabels.push('诊断');
+  const staleBlocks = (kind: EvidenceKind): boolean => planned === null || planned.has(kind);
+  if (checks.compile.stale && staleBlocks('compile')) staleLabels.push('编译');
+  if (checks.run.stale && staleBlocks('run')) staleLabels.push('运行');
+  if (checks.tests.stale && staleBlocks('tests')) staleLabels.push('测试');
+  if (checks.diagnostics.stale && staleBlocks('diagnostics')) staleLabels.push('诊断');
   if (staleLabels.length > 0) {
     reasons.push(`${staleLabels.join('、')}证据已过期，无法确认覆盖最后一次相关修改：需要重新验证`);
   }
@@ -898,6 +908,7 @@ export function verifyExecution(
   return {
     verified: !cliObservationIncomplete && failedWrites.length === 0 && !failedCheckWithoutWrite && unresolvedChecks.length === 0 && (!wroteAnything || anyCheckPassed),
     fullyVerified,
+    plannedKinds: planned ? [...planned] : undefined,
     reasons,
     // 兼容旧报告：这是「成功写了几次」；外部 Agent 按改动文件数计。
     changedFiles: completedWrites.length + externalChanged.length,

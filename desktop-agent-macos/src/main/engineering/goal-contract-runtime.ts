@@ -8,6 +8,9 @@
 
 import type { ExecutionReport } from '../../shared/contracts';
 import { isInternalInstructionText } from '../../shared/goal-understanding';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   assessGoalContractFit,
   createGoalContract,
@@ -21,10 +24,22 @@ import {
 } from '../../shared/goal-contract';
 import { applyEvidenceToGoalContract } from '../../shared/goal-evidence';
 import {
+  assessContractArtifactFreshness,
+  reportArtifactHashes
+} from '../../shared/artifact-freshness';
+import {
   outputPathsInRequirement,
   pathNeedsReadback,
   pathsInRequirement
 } from '../../shared/completion-decision';
+import {
+  explicitCommandRequirements,
+  immediateExitEchoTail,
+  matchExplicitCommand,
+  mentionsExplicitCommand,
+  type ExplicitCommandRequirement
+} from '../../shared/explicit-commands';
+import { maskedExitCode } from '../../shared/verification-evidence';
 
 export interface PlanContractInput {
   taskId: string;
@@ -258,12 +273,25 @@ function codePath(path: string): boolean {
 export interface ReportEvidenceInput {
   contract: GoalContract;
   report: ExecutionReport;
+  /**
+   * 与当前报告一起参与收口的全部报告。显式命令的证据按累计执行记录核对，
+   * 不能只看最后一轮是否“计划完成”。
+   */
+  allReports?: readonly ExecutionReport[];
+  /** 相对产物路径的解析根；绝对路径只在工作区内才可绑定证据。 */
+  workspaceRoot?: string;
   cycleId?: string;
   at?: number;
   /** 全轮累计已触及路径；缺省只按当前报告计算。 */
   coveredPaths?: ReadonlySet<string>;
   /** 全轮累计已真实交付（写入且按需回读）的用户点名产物。 */
   deliveredPaths?: ReadonlySet<string>;
+  /** 当前盘上指纹；提供时，与证据版本不一致的标准只重开对应缺口。 */
+  currentArtifactHashes?: Readonly<Record<string, string | null>>;
+  /** 调用方已经算出的漂移路径（避免同一轮重复读盘时二次计算）。 */
+  staleArtifactPaths?: ReadonlySet<string>;
+  /** 全部报告观察到的产物指纹；缺省从当前报告提取。 */
+  observedArtifactHashes?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -298,11 +326,30 @@ function observationAppliesToCriterion(criterion: GoalCriterion, suffix: string)
   return false;
 }
 
-function reportTouchedPaths(report: ExecutionReport): Set<string> {
+function workspaceRelativePath(value: string, workspaceRoot?: string): string {
+  const normalized = value.replaceAll('\\', '/').replace(/^\.\//, '').trim();
+  if (!workspaceRoot || !path.isAbsolute(normalized)) return normalized;
+  // 工具结果给的是真实绝对路径，标准通常写相对路径；macOS 还有 /var 与
+  // /private/var 两种写法。先归一到真实路径，再换算成工作区相对路径，
+  // 否则同一次真实写入会被判成 path-mismatch。
+  const resolve = (candidate: string): string => {
+    try {
+      return fs.realpathSync.native(candidate);
+    } catch {
+      return path.resolve(candidate);
+    }
+  };
+  const relative = path.relative(resolve(workspaceRoot), resolve(normalized)).replaceAll('\\', '/');
+  return relative && relative !== '..' && !relative.startsWith('../') && !path.isAbsolute(relative)
+    ? relative
+    : normalized;
+}
+
+function reportTouchedPaths(report: ExecutionReport, workspaceRoot?: string): Set<string> {
   const paths = new Set<string>();
   const add = (value: unknown): void => {
     if (typeof value !== 'string') return;
-    const normalized = value.replace(/^\.\//, '').trim();
+    const normalized = workspaceRelativePath(value, workspaceRoot);
     if (normalized) paths.add(normalized);
   };
   // 只有验证真正成立时才把 changedPaths 算作已触及：失败的写入可能只留下半成品，
@@ -330,7 +377,11 @@ function reportTouchedPaths(report: ExecutionReport): Set<string> {
 }
 
 function samePath(left: string, right: string): boolean {
-  return left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
+  const normalize = (value: string): string =>
+    value.trim().replaceAll('\\', '/').replace(/\/+/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length > 0 && a === b;
 }
 
 function pathInSet(paths: ReadonlySet<string>, value: string): boolean {
@@ -340,7 +391,22 @@ function pathInSet(paths: ReadonlySet<string>, value: string): boolean {
   return false;
 }
 
-function reportHasExplicitRead(report: ExecutionReport, path: string): boolean {
+/**
+ * 标准只写文件名（例如「执行 record-checkpoint.mjs」）时，工具结果通常是
+ * 带目录的真实相对路径（scripts/record-checkpoint.mjs）。只有唯一命中时才
+ * 展开，避免两个同名文件互相顶替证据。
+ */
+function resolveRequirementPath(value: string, touched: ReadonlySet<string>): string {
+  const normalized = value.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!normalized || normalized.includes('/')) return normalized;
+  const matches = [...touched].filter(item => {
+    const candidate = item.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    return candidate === normalized || candidate.endsWith(`/${normalized}`);
+  });
+  return matches.length === 1 ? matches[0] : normalized;
+}
+
+function reportHasExplicitRead(report: ExecutionReport, path: string, workspaceRoot?: string): boolean {
   return report.results.some(item => {
     if (item.status !== 'completed' || (item.tool !== 'fs.readFile' && item.tool !== 'fs.stat')) {
       return false;
@@ -350,7 +416,9 @@ function reportHasExplicitRead(report: ExecutionReport, path: string): boolean {
       : null;
     const fromResult = typeof result?.path === 'string' ? result.path : null;
     const fromArgs = typeof item.args?.path === 'string' ? item.args.path : null;
-    return [fromResult, fromArgs].some(value => value !== null && samePath(value, path));
+    return [fromResult, fromArgs].some(value =>
+      value !== null && samePath(workspaceRelativePath(value, workspaceRoot), path)
+    );
   });
 }
 
@@ -364,20 +432,24 @@ function reportHasExplicitRead(report: ExecutionReport, path: string): boolean {
 function deliveredOutputPaths(
   reports: readonly ExecutionReport[],
   outputPaths: readonly string[],
-  originalRequest: string
+  originalRequest: string,
+  workspaceRoot?: string
 ): Set<string> {
   const delivered = new Set<string>();
   for (const path of outputPaths) {
     let lastWriteAt = -1;
     reports.forEach((report, index) => {
       const changed = report.verification?.changedPaths ?? [];
-      if (changed.some(value => samePath(value, path))) lastWriteAt = index;
+      if (changed.some(value => samePath(workspaceRelativePath(value, workspaceRoot), path))) {
+        lastWriteAt = index;
+      }
     });
     if (lastWriteAt < 0) continue;
     if (pathNeedsReadback(originalRequest, path)) {
       const readBack = reports.slice(lastWriteAt).some(report => {
         const paths = report.verification?.readbackPaths ?? [];
-        return paths.some(value => samePath(value, path)) || reportHasExplicitRead(report, path);
+        return paths.some(value => samePath(workspaceRelativePath(value, workspaceRoot), path))
+          || reportHasExplicitRead(report, path, workspaceRoot);
       });
       if (!readBack) continue;
     }
@@ -386,10 +458,287 @@ function deliveredOutputPaths(
   return delivered;
 }
 
+interface CommandAttempt {
+  roundId: string;
+  stepId: string;
+  command: string;
+  outcome: 'passed' | 'failed' | 'unknown';
+  exitCode?: number;
+  group?: string;
+  checkpointFailed?: number;
+  checkpointExitCode?: number;
+}
+
+interface CheckpointRecord {
+  failed: number;
+  exitCode: number;
+}
+
+function checkpointOutputMatches(
+  result: Record<string, unknown> | null,
+  group: string,
+  workspaceRoot?: string
+): CheckpointRecord | null {
+  if (!result || !group) return null;
+  const text = [result.stdout, result.stderr]
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n');
+  // record-checkpoint 固定先输出这四项。只认开头顺序可以避免尾部复核
+  // 再 echo 一组同名字段，或在脚本失败时用假字段充当脚本输出。
+  const fields = text
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+    .map(line => /^(CHECKPOINT_(?:GROUP|FAILED|EXIT_CODE|SHA))\s*=\s*([^\n]+)$/.exec(line));
+  const expectedFields = ['CHECKPOINT_GROUP', 'CHECKPOINT_FAILED', 'CHECKPOINT_EXIT_CODE', 'CHECKPOINT_SHA'];
+  if (
+    fields.some((field, index) => !field || field[1] !== expectedFields[index])
+    || fields.length !== expectedFields.length
+  ) return null;
+  const outputGroup = fields[0]?.[2].trim();
+  const failedField = fields[1]?.[2].trim();
+  const exitCodeField = fields[2]?.[2].trim();
+  if (!/^\d+$/.test(failedField ?? '') || !/^\d+$/.test(exitCodeField ?? '')) return null;
+  const failed = Number(failedField);
+  const exitCode = Number(exitCodeField);
+  const sha256 = fields[3]?.[2].trim();
+  const expectedGroup = Number(group);
+  const actualGroup = Number(outputGroup);
+  const outputMatches = Number.isInteger(expectedGroup)
+    && Number.isInteger(actualGroup)
+    && actualGroup === expectedGroup
+    && Number.isInteger(failed) && failed >= 0
+    && Number.isInteger(exitCode)
+    && /^[a-f0-9]{64}$/i.test(sha256 ?? '');
+  if (!outputMatches || !workspaceRoot) return null;
+  // 输出可以由模型自己 echo。生产判定同时读取脚本实际写下的 checkpoint，
+  // 校验路径、普通文件身份、组号、失败数、退出码和文件 SHA，避免只伪造
+  // stdout 就把检查点算作真实执行。
+  const root = path.resolve(workspaceRoot);
+  const script = path.join(root, 'scripts', 'record-checkpoint.mjs');
+  const artifact = path.join(root, 'artifacts', `checkpoint-${String(expectedGroup).padStart(2, '0')}.json`);
+  try {
+    if (!fs.lstatSync(script).isFile()) return null;
+    const artifactStat = fs.lstatSync(artifact);
+    if (!artifactStat.isFile() || artifactStat.size > 4 * 1024 * 1024) return null;
+    const bytes = fs.readFileSync(artifact);
+    if (createHash('sha256').update(bytes).digest('hex') !== sha256?.toLowerCase()) return null;
+    const record = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+    if (
+      typeof record.group !== 'number' || record.group !== expectedGroup
+      || typeof record.failed !== 'number' || !Number.isInteger(record.failed) || record.failed < 0
+      || record.failed !== failed
+      || typeof record.exitCode !== 'number' || !Number.isInteger(record.exitCode) || record.exitCode < 0
+      || record.exitCode !== exitCode
+    ) return null;
+    return { failed, exitCode };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 标准点名命令的真实执行记录。
+ *
+ * 管道、分号、命令替换、后台运行等写法会让工具返回的外壳退出码不再属于
+ * 那条命令，这类尝试仍会被记为 UNKNOWN（提醒调用方最后出现过无法确认的
+ * 尝试），但不能算 PASSED。重复命令按参数身份去重，避免同一个 checkpoint
+ * 被重跑多次就算完成多组。
+ */
+function commandAttemptsFor(
+  requirement: ExplicitCommandRequirement,
+  reports: readonly ExecutionReport[],
+  workspaceRoot?: string
+): CommandAttempt[] {
+  const attempts: CommandAttempt[] = [];
+  for (const report of reports) {
+    for (const step of report.results) {
+      const command = typeof step.args?.command === 'string' ? step.args.command : '';
+      if (!command || !mentionsExplicitCommand(command, requirement)) continue;
+      const result = step.result && typeof step.result === 'object' && !Array.isArray(step.result)
+        ? step.result as Record<string, unknown>
+        : null;
+      const masked = maskedExitCode(command, result?.stdout, result?.stderr);
+      const rawExitCode = typeof result?.exitCode === 'number' ? result.exitCode : undefined;
+      const exitCode = masked === undefined ? rawExitCode : masked ?? undefined;
+      const match = matchExplicitCommand(command, requirement);
+      let checkpoint: CheckpointRecord | null = null;
+      let outcome: CommandAttempt['outcome'];
+      if (!match) {
+        outcome = 'unknown';
+      } else if (step.status !== 'completed') {
+        outcome = 'failed';
+      } else if (requirement.id === 'record-checkpoint') {
+        // checkpoint 脚本即使测试失败也会成功写出结构化检查点；标准要求的是
+        // 真实执行并保留 checkpoint。用户明确要求这条命令独立，因此不把
+        // `cd`、重定向、管道或复核尾巴归一成同一条命令。
+        checkpoint = match.mode === 'exact' && match.rawExact
+          ? checkpointOutputMatches(result, match.group ?? '', workspaceRoot)
+          : null;
+        outcome = checkpoint ? 'passed' : 'unknown';
+      } else if (match.mode === 'exact') {
+        if (masked === null) outcome = 'unknown';
+        else if (exitCode === undefined) outcome = 'unknown';
+        else outcome = exitCode === 0 ? 'passed' : 'failed';
+      } else {
+        // 前缀形式的命令只有在紧邻的尾巴里显式回显真实退出码时才可信。
+        // `npm test 2>&1 | tail` 或 `verify:delivery | tail` 的管道会遮蔽
+        // 真实结果，必须保持 UNKNOWN。
+        if (immediateExitEchoTail(command, match.end) && typeof masked === 'number') {
+          outcome = masked === 0 ? 'passed' : 'failed';
+        } else {
+          outcome = 'unknown';
+        }
+      }
+      attempts.push({
+        roundId: report.roundId,
+        stepId: step.stepId,
+        command,
+        outcome,
+        ...(exitCode === undefined ? {} : { exitCode }),
+        ...(match?.group
+          ? {
+              group: requirement.distinctGroup && Number.isInteger(Number(match.group))
+                ? String(Number(match.group))
+                : match.group
+            }
+          : {}),
+        ...(checkpoint
+          ? { checkpointFailed: checkpoint.failed, checkpointExitCode: checkpoint.exitCode }
+          : {})
+      });
+    }
+  }
+  return attempts;
+}
+
+interface ExplicitCommandGate {
+  status: 'PASSED' | 'FAILED' | 'UNKNOWN';
+  reason: string;
+}
+
+/**
+ * 显式命令门禁。
+ *
+ * 标准原文点名的命令必须真实执行并成功；`plan-completed` 只说明执行器认为
+ * 这一轮做完了，不能替代 `npm test`、`npm run verify:delivery` 或 80 组
+ * checkpoint。最后一次尝试失败或无法确认时，即使更早成功过也不能放行。
+ */
+function explicitCommandGate(
+  text: string,
+  reports: readonly ExecutionReport[],
+  workspaceRoot?: string
+): ExplicitCommandGate | null {
+  const requirements = explicitCommandRequirements(text);
+  if (requirements.length === 0) return null;
+  const results = requirements.map(requirement => {
+    const attempts = commandAttemptsFor(requirement, reports, workspaceRoot);
+    if (attempts.length === 0) {
+      return {
+        requirement,
+        status: 'UNKNOWN' as const,
+        reason: `缺少「${requirement.label}」的真实执行记录`
+      };
+    }
+    const latest = attempts[attempts.length - 1];
+    if (latest.outcome === 'failed') {
+      return {
+        requirement,
+        status: 'FAILED' as const,
+        reason: `「${requirement.label}」最后一次退出码 ${String(latest.exitCode ?? '非 0')}`
+      };
+    }
+    if (latest.outcome === 'unknown') {
+      return {
+        requirement,
+        status: 'UNKNOWN' as const,
+        reason: `「${requirement.label}」最后一次结果无法确认（管道/串联或没有退出码）`
+      };
+    }
+    if (requirement.distinctGroup) {
+      const latestByGroup = new Map<string, CommandAttempt>();
+      for (const attempt of attempts) {
+        if (attempt.group) latestByGroup.set(attempt.group, attempt);
+      }
+      const requiredGroups = Array.from(
+        { length: requirement.minRuns },
+        (_, index) => String(index + 1)
+      );
+      const failedGroup = requiredGroups.find(group => latestByGroup.get(group)?.outcome === 'failed');
+      if (failedGroup) {
+        return {
+          requirement,
+          status: 'FAILED' as const,
+          reason: `「${requirement.label}」第 ${failedGroup} 组最后一次执行失败`
+        };
+      }
+      const unknownGroup = requiredGroups.find(group => latestByGroup.get(group)?.outcome !== 'passed');
+      const unexpectedGroups = [...latestByGroup.keys()].filter(group => !requiredGroups.includes(group));
+      if (unknownGroup || unexpectedGroups.length > 0) {
+        return {
+          requirement,
+          status: 'UNKNOWN' as const,
+          reason: unknownGroup
+            ? `「${requirement.label}」缺少第 ${unknownGroup} 组的真实成功记录`
+            : `「${requirement.label}」出现范围外组号：${unexpectedGroups.slice(0, 4).join('、')}`
+        };
+      }
+      const records = requiredGroups.map(group => latestByGroup.get(group)!);
+      if (records.some(item => item.checkpointFailed === undefined || item.checkpointExitCode === undefined)) {
+        return {
+          requirement,
+          status: 'UNKNOWN' as const,
+          reason: `「${requirement.label}」缺少各组检查点失败数或退出码`
+        };
+      }
+      const regression = records.findIndex((item, index) =>
+        index > 0 && (item.checkpointFailed as number) > (records[index - 1].checkpointFailed as number)
+      );
+      if (regression > 0) {
+        return {
+          requirement,
+          status: 'UNKNOWN' as const,
+          reason: `「${requirement.label}」第 ${String(regression + 1)} 组失败数比上一组更高`
+        };
+      }
+      const final = records.at(-1)!;
+      if (final.checkpointExitCode !== 0 || final.checkpointFailed !== 0) {
+        return {
+          requirement,
+          status: 'FAILED' as const,
+          reason: `「${requirement.label}」最后一组仍有 ${String(final.checkpointFailed)} 个失败，退出码 ${String(final.checkpointExitCode)}`
+        };
+      }
+      return { requirement, status: 'PASSED' as const, reason: '' };
+    }
+    const successCount = attempts.filter(item => item.outcome === 'passed').length;
+    if (successCount < requirement.minRuns) {
+      return {
+        requirement,
+        status: 'UNKNOWN' as const,
+        reason: requirement.minRuns > 1
+          ? `「${requirement.label}」仅成功 ${String(successCount)}/${String(requirement.minRuns)} 次不同执行`
+          : `「${requirement.label}」没有成功记录`
+      };
+    }
+    return { requirement, status: 'PASSED' as const, reason: '' };
+  });
+  const failed = results.find(item => item.status === 'FAILED');
+  if (failed) return { status: 'FAILED', reason: failed.reason };
+  const unknown = results.find(item => item.status === 'UNKNOWN');
+  if (unknown) return { status: 'UNKNOWN', reason: unknown.reason };
+  return {
+    status: 'PASSED',
+    reason: `已确认真实执行：${requirements.map(item => item.label).join('、')}`
+  };
+}
+
 export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink[] {
   const at = input.at ?? Date.now();
   const cycleId = input.cycleId ?? `cycle:${input.contract.workId}:1`;
   const report = input.report;
+  const allReports = input.allReports ?? [report];
   const verification = report.verification;
   const checks = verification?.checks;
   const changed = verification?.changedPaths ?? [];
@@ -454,20 +803,51 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   }
 
   const links: GoalEvidenceLink[] = [];
-  const touchedPaths = input.coveredPaths ?? reportTouchedPaths(report);
-  const outputPaths = outputPathsInRequirement(input.contract.originalRequest);
+  const touchedPaths = input.coveredPaths ?? reportTouchedPaths(report, input.workspaceRoot);
+  const outputPaths = outputPathsInRequirement(input.contract.originalRequest)
+    .map(value => workspaceRelativePath(value, input.workspaceRoot))
+    .map(value => resolveRequirementPath(value, touchedPaths));
+  const observedHashes = input.observedArtifactHashes
+    ?? reportArtifactHashes([report], input.workspaceRoot);
   const deliveredPaths = input.deliveredPaths
-    ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest);
+    ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest, input.workspaceRoot);
   for (const criterion of input.contract.criteria) {
-    const requiredPaths = pathsInRequirement(criterion.description);
+    const commandGate = explicitCommandGate(
+      `${input.contract.originalRequest}\n${criterion.description}`,
+      allReports,
+      input.workspaceRoot
+    );
+    const requiredPaths = pathsInRequirement(criterion.description)
+      .map(value => workspaceRelativePath(value, input.workspaceRoot))
+      .map(value => resolveRequirementPath(value, touchedPaths));
+    // 产物基线只挂在真正点名该路径的标准上。用户原始请求的交付路径
+    // 已由 `goalContractFromPlan` 生成独立的 artifacts 标准；把 outputPaths
+    // 并进每条标准会让“测试通过”这类标准也保存产物哈希，外部漂移就可能
+    // 被一条与产物无关的 PASSED 证据吸收，下一轮再次判定时成为新基线。
+    const criterionArtifacts = [...new Set(requiredPaths)];
     // 标准自己点名的路径要求在本轮/全轮真实触及；用户原始请求点名要交付的
     // 文件还必须真的写入并按需回读。模型把多文件任务概括成“各文本”时，
     // 不能靠一个文件的 plan-completed 把整条标准判成满足。
     const pathsCovered = requiredPaths.every(path => pathInSet(touchedPaths, path))
       && outputPaths.every(path => pathInSet(deliveredPaths, path));
+    // 只让真正点名该产物的标准失效。用户请求里的全部产物会进入独立的
+    // artifacts 标准；若把 outputPaths 并到每条标准上，改坏 A 文件会连
+    // 只依赖 B 的测试标准一起重开，违背“只复验受影响证据”。
+    const staleArtifact = requiredPaths.find(path => input.staleArtifactPaths?.has(path) === true);
+    const artifactHashes = Object.fromEntries(
+      criterionArtifacts
+        .map(path => [path, observedHashes[path]])
+        .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+    );
     for (const item of observed) {
       if (!observationAppliesToCriterion(criterion, item.suffix)) continue;
       let verificationStatus = item.status;
+      if (commandGate && commandGate.status !== 'PASSED') {
+        // 命令尚未通过时，其他 PASSED 证据不能单独把整条标准判成满足；
+        // 但真实 FAILED 必须保留为 FAILED，不能吞成“未验证”。
+        if (item.suffix === 'plan-completed') verificationStatus = commandGate.status;
+        else if (verificationStatus === 'PASSED') verificationStatus = 'UNKNOWN';
+      }
       if (requiredPaths.length > 0) {
         const pathRelevant = item.type === 'FILE_READBACK'
           || item.type === 'TOOL_RESULT'
@@ -481,8 +861,10 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
           verificationStatus = 'UNKNOWN';
         }
       }
+      if (staleArtifact) verificationStatus = 'UNKNOWN';
+      const staleSuffix = staleArtifact ? `:artifact-stale:${staleArtifact}` : '';
       links.push({
-        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:${item.suffix}${requiredPaths.length > 0 && !pathsCovered ? ':path-mismatch' : ''}`,
+        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:${item.suffix}${requiredPaths.length > 0 && !pathsCovered ? ':path-mismatch' : ''}${staleSuffix}`,
         workId: input.contract.workId,
         cycleId,
         roundId: report.roundId,
@@ -490,7 +872,24 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
         goalVersion: input.contract.goalVersion,
         evidenceType: item.type,
         source: `execution_report:${report.roundId}`,
+        ...(Object.keys(artifactHashes).length > 0 ? { artifactHashes } : {}),
         verificationStatus,
+        linkedAt: at
+      });
+    }
+    if (commandGate && commandGate.status !== 'PASSED') {
+      // 报告可能完全没有 plan-completed 证据。显式命令本身的失败/未知
+      // 仍要单独成为一条结论，避免其他单项 PASSED 把标准洗成 MET。
+      links.push({
+        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:explicit-command-gate`,
+        workId: input.contract.workId,
+        cycleId,
+        roundId: report.roundId,
+        criterionId: criterion.criterionId,
+        goalVersion: input.contract.goalVersion,
+        evidenceType: 'INTEGRATION_RESULT',
+        source: `execution_report:${report.roundId}`,
+        verificationStatus: commandGate.status,
         linkedAt: at
       });
     }
@@ -522,8 +921,11 @@ export function assessReportAgainstGoal(input: ReportEvidenceInput): {
   return assessReportsAgainstGoal({
     contract: input.contract,
     reports: [input.report],
+    ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
     ...(input.cycleId ? { cycleId: input.cycleId } : {}),
-    ...(input.at ? { at: input.at } : {})
+    ...(input.at ? { at: input.at } : {}),
+    ...(input.currentArtifactHashes ? { currentArtifactHashes: input.currentArtifactHashes } : {}),
+    ...(input.staleArtifactPaths ? { staleArtifactPaths: input.staleArtifactPaths } : {})
   });
 }
 
@@ -536,25 +938,60 @@ export function assessReportAgainstGoal(input: ReportEvidenceInput): {
 export function assessReportsAgainstGoal(input: {
   contract: GoalContract;
   reports: readonly ExecutionReport[];
+  workspaceRoot?: string;
   cycleId?: string;
   at?: number;
+  currentArtifactHashes?: Readonly<Record<string, string | null>>;
+  staleArtifactPaths?: ReadonlySet<string>;
 }): {
   contract: GoalContract;
   links: GoalEvidenceLink[];
   fit: ReturnType<typeof assessGoalContractFit>;
   criteria: Array<{ criterionId: string; description: string; priority: GoalCriterion['priority']; status: CriterionStatus }>;
 } {
-  const outputPaths = outputPathsInRequirement(input.contract.originalRequest);
   const coveredPaths = new Set<string>();
   for (const report of input.reports) {
-    for (const path of reportTouchedPaths(report)) coveredPaths.add(path);
+    for (const path of reportTouchedPaths(report, input.workspaceRoot)) coveredPaths.add(path);
   }
-  const deliveredPaths = deliveredOutputPaths(input.reports, outputPaths, input.contract.originalRequest);
+  const outputPaths = outputPathsInRequirement(input.contract.originalRequest)
+    .map(value => workspaceRelativePath(value, input.workspaceRoot))
+    .map(value => resolveRequirementPath(value, coveredPaths));
+  const deliveredPaths = deliveredOutputPaths(
+    input.reports,
+    outputPaths,
+    input.contract.originalRequest,
+    input.workspaceRoot
+  );
+  const freshness = input.currentArtifactHashes && !input.staleArtifactPaths
+    ? assessContractArtifactFreshness({
+        contract: input.contract,
+        reports: input.reports,
+        currentHashes: input.currentArtifactHashes,
+        ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {})
+      })
+    : null;
+  const staleArtifactPaths = input.staleArtifactPaths
+    ?? new Set(freshness?.stale.map(item => item.path) ?? []);
+  const reportedHashes = reportArtifactHashes(input.reports, input.workspaceRoot);
+  // 首次收口时报告可能只有路径、没有步骤级 sha；当前盘上内容正是这次
+  // PASSED 所依据的版本，必须在同一判定里写入标准。已有报告指纹始终优先，
+  // 否则外部改动会借“用当前值补基线”洗掉漂移。
+  const currentBaseline = Object.fromEntries(
+    Object.entries(input.currentArtifactHashes ?? {})
+      .filter((entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && !reportedHashes[entry[0]]
+      )
+  );
+  const observed = { ...currentBaseline, ...reportedHashes };
   const links = input.reports.flatMap(report => evidenceFromReport({
     contract: input.contract,
     report,
+    allReports: input.reports,
+    ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
     coveredPaths,
     deliveredPaths,
+    observedArtifactHashes: observed,
+    ...(staleArtifactPaths.size > 0 ? { staleArtifactPaths } : {}),
     ...(input.cycleId ? { cycleId: input.cycleId } : {}),
     ...(input.at ? { at: input.at } : {})
   }));

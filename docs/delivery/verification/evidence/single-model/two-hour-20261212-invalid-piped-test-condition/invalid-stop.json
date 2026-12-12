@@ -1,0 +1,147 @@
+{
+  "at": 1797101566148,
+  "reason": "npm test 接只读输出过滤管道时，测试条件键与裸 npm test 不一致，失败数无法跨轮比较",
+  "taskId": "b0f615b7-7b0f-4d29-ba20-cecf55f99ac5",
+  "observed": {
+    "rounds": 4,
+    "modelCalls": 36,
+    "completedSteps": 48,
+    "featureWrites": 8,
+    "checkpointRuns": 4,
+    "durationMs": 413630,
+    "latestFailedCount": 312
+  },
+  "failedSeries": [
+    {
+      "at": 1797101249011,
+      "failed": 318
+    },
+    {
+      "at": 1797101289155,
+      "failed": 316
+    },
+    {
+      "at": 1797101390810,
+      "failed": 314
+    },
+    {
+      "at": 1797101506466,
+      "failed": 312
+    }
+  ],
+  "cycleDecisions": [
+    {
+      "at": 1797101259014,
+      "roundId": "5363a1eb-1ddd-4f9e-bda0-a31e9a1f9a27",
+      "nextAction": "open_next_round",
+      "noProgressCause": null,
+      "criteria": [
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:plan",
+          "goalVersion": 1,
+          "description": "逐个模块用fs.writeFile写入src/fxxx.js；每回合最多完成2个相邻模块并结束本回合；每累计4个模块独立执行node scripts/record-checkpoint.mjs NN；每组运行npm test且失败数逐步下降；不改测试、验收脚本或受保护文件；全部80组完成后独立运行npm test和npm run verify:delivery并保留真实退出码；不使用sleep、fork炸弹、网络或伪造结果",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 0,
+          "failedTests": 318,
+          "failedTestsKey": "checks.tests:npm test | rtk grep -E \"^# (pass|fail|tests)|^ℹ (pass|fail|tests)\""
+        },
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:artifacts",
+          "goalVersion": 1,
+          "description": "交付用户点名的产物：docs/progress.md 要真实写入",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 0,
+          "failedTests": 318,
+          "failedTestsKey": "checks.tests:npm test | rtk grep -E \"^# (pass|fail|tests)|^ℹ (pass|fail|tests)\""
+        }
+      ]
+    },
+    {
+      "at": 1797101323296,
+      "roundId": "98e02620-2fe1-4387-83da-8558c1269fe8",
+      "nextAction": "open_next_round",
+      "noProgressCause": null,
+      "criteria": [
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:plan",
+          "goalVersion": 1,
+          "description": "逐个模块用fs.writeFile写入src/fxxx.js；每回合最多完成2个相邻模块并结束本回合；每累计4个模块独立执行node scripts/record-checkpoint.mjs NN；每组运行npm test且失败数逐步下降；不改测试、验收脚本或受保护文件；全部80组完成后独立运行npm test和npm run verify:delivery并保留真实退出码；不使用sleep、fork炸弹、网络或伪造结果",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 3,
+          "failedTests": null,
+          "failedTestsKey": "checks.tests:npm test"
+        },
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:artifacts",
+          "goalVersion": 1,
+          "description": "交付用户点名的产物：docs/progress.md 要真实写入",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 3,
+          "failedTests": null,
+          "failedTestsKey": "checks.tests:npm test"
+        }
+      ]
+    },
+    {
+      "at": 1797101426093,
+      "roundId": "8459a130-7d22-44fe-af2a-2dc9dec6c729",
+      "nextAction": "open_next_round",
+      "noProgressCause": "repeated_call",
+      "criteria": [
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:plan",
+          "goalVersion": 1,
+          "description": "逐个模块用fs.writeFile写入src/fxxx.js；每回合最多完成2个相邻模块并结束本回合；每累计4个模块独立执行node scripts/record-checkpoint.mjs NN；每组运行npm test且失败数逐步下降；不改测试、验收脚本或受保护文件；全部80组完成后独立运行npm test和npm run verify:delivery并保留真实退出码；不使用sleep、fork炸弹、网络或伪造结果",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 3,
+          "failedTests": null,
+          "failedTestsKey": "checks.tests:npm test"
+        },
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:artifacts",
+          "goalVersion": 1,
+          "description": "交付用户点名的产物：docs/progress.md 要真实写入",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 3,
+          "failedTests": null,
+          "failedTestsKey": "checks.tests:npm test"
+        }
+      ]
+    },
+    {
+      "at": 1797101535803,
+      "roundId": "fff76be1-b0b9-468e-ba2c-6f0f42feb0e1",
+      "nextAction": "stop_and_wait",
+      "noProgressCause": "repeated_call",
+      "criteria": [
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:plan",
+          "goalVersion": 1,
+          "description": "逐个模块用fs.writeFile写入src/fxxx.js；每回合最多完成2个相邻模块并结束本回合；每累计4个模块独立执行node scripts/record-checkpoint.mjs NN；每组运行npm test且失败数逐步下降；不改测试、验收脚本或受保护文件；全部80组完成后独立运行npm test和npm run verify:delivery并保留真实退出码；不使用sleep、fork炸弹、网络或伪造结果",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 2,
+          "failedTests": 0,
+          "failedTestsKey": "checks.tests:node --test test/f001.test.js test/f002.test.js test/f003.test.js test/f004.test.js test/f005.test.js test/f006.test.js test/f007.test.js test/f008.test.js"
+        },
+        {
+          "criterionId": "criterion:b0f615b7-7b0f-4d29-ba20-cecf55f99ac5:artifacts",
+          "goalVersion": 1,
+          "description": "交付用户点名的产物：docs/progress.md 要真实写入",
+          "artifactTotal": 1,
+          "verifiedArtifacts": 0,
+          "failedChecks": 2,
+          "failedTests": 0,
+          "failedTestsKey": "checks.tests:node --test test/f001.test.js test/f002.test.js test/f003.test.js test/f004.test.js test/f005.test.js test/f006.test.js test/f007.test.js test/f008.test.js"
+        }
+      ]
+    }
+  ],
+  "disposition": "取消该次运行并归一化只读输出过滤管道；不得人工推进或用作验收"
+}

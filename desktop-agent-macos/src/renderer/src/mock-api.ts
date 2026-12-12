@@ -678,6 +678,18 @@ export function createMockApi(): AgentApi {
     },
     chooseDirectory: async () => '/Users/example/workspace',
     getPlatform: async () => 'darwin',
+    getRuntimeInfo: async () => ({
+      appVersion: 'preview',
+      packaged: false,
+      userData: '/tmp/thinkfusion-preview',
+      appData: '/tmp',
+      resourcesPath: '/tmp/thinkfusion-preview',
+      electron: 'preview',
+      chrome: 'preview',
+      node: 'preview',
+      platform: 'darwin',
+      arch: 'arm64'
+    }),
     getDeepSeekStatus: async (): Promise<DeepSeekStatus> => ({
       url: 'https://chat.deepseek.com/',
       pageReady: true,

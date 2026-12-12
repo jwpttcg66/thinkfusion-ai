@@ -69,6 +69,15 @@ export interface MergedEvidenceCheck {
   detail?: string;
 }
 
+export interface MergeChecksOptions {
+  /**
+   * 本轮计划明确要求的检查类别。给了这个集合时，只有集合内的过期检查
+   * 才算“执行过但未复验”；辅助脚本的过期 run 不阻断收口。
+   * 老报告没有这个字段时传 undefined，保持旧口径。
+   */
+  requiredKinds?: readonly EvidenceCheckKind[];
+}
+
 /**
  * 跨轮合并检查结论。
  *
@@ -80,9 +89,11 @@ export interface MergedEvidenceCheck {
  * 工具调用、全部 skipped，最后一轮把失败证据冲掉，任务被判完成。
  */
 export function mergedChecksAcrossReports(
-  reports: readonly ExecutionReport[]
+  reports: readonly ExecutionReport[],
+  options: MergeChecksOptions = {}
 ): Record<EvidenceCheckKind, MergedEvidenceCheck> {
   const latest = reports.length > 0 ? reports[reports.length - 1].verification?.checks : undefined;
+  const requiredKinds = options.requiredKinds ? new Set(options.requiredKinds) : null;
   const kinds: readonly EvidenceCheckKind[] = ['compile', 'run', 'tests', 'diagnostics'];
   const merged = {} as Record<EvidenceCheckKind, MergedEvidenceCheck>;
   for (const kind of kinds) {
@@ -91,9 +102,22 @@ export function mergedChecksAcrossReports(
     // 就会把「测试从未在最终代码上重跑」冲掉，任务被误判通过（真机 2026-12-09）。
     const executed = [...reports].reverse()
       .map(report => report.verification?.checks?.[kind] as MergedEvidenceCheck | undefined)
-      .find(check => check && (check.status === 'passed' || check.status === 'failed' || check.stale === true));
+      .find(check => {
+        if (!check) return false;
+        if (check.status === 'passed' || check.status === 'failed') return true;
+        // stale 的辅助 run（record-checkpoint 等）不是用户要求的检查：
+        // 它的过期只说明脚本跑在写源码之前，不能把最终测试收口拖成未验证。
+        if (check.stale !== true) return false;
+        return requiredKinds === null || requiredKinds.has(kind);
+      });
     const fallback = latest?.[kind] as MergedEvidenceCheck | undefined;
-    merged[kind] = executed ?? fallback ?? { status: 'skipped' };
+    // 最新一轮的辅助 run 也可能自己就是 stale（例如检查点脚本跑在最后一次
+    // 源码修改之前）。计划没要求这一类时，它只是辅助动作，不能在跨轮合并里
+    // 变成“用户要求的运行没有复验”。
+    const usableFallback = fallback?.stale === true && requiredKinds !== null && !requiredKinds.has(kind)
+      ? { status: 'skipped' as const }
+      : fallback;
+    merged[kind] = executed ?? usableFallback ?? { status: 'skipped' };
   }
   return merged;
 }
@@ -118,7 +142,9 @@ export function deliveryFromReport(
       : report.status === 'failed'
         ? 'FAILED'
         : 'PENDING';
-  const merged = reports && reports.length > 1 ? mergedChecksAcrossReports(reports) : null;
+  const merged = reports && reports.length > 1
+    ? mergedChecksAcrossReports(reports, { requiredKinds: report.verification?.plannedKinds })
+    : null;
   const checks = merged ?? report.verification?.checks;
   const anyFailed = Boolean(
     checks && (

@@ -1988,11 +1988,19 @@ export interface ExecutionReport {
      * 旧报告没有这个字段，读取方回退到 checks 现算。
      */
     fullyVerified?: boolean;
+    /**
+     * 本轮用户/计划明确要求的检查类别。跨轮收口时，只有这里点名的检查
+     * 过期才阻断；辅助脚本（例如 record-checkpoint）过期不能被读成
+     * “用户要求的程序运行没有复验”。老报告没有这个字段，按旧口径处理。
+     */
+    plannedKinds?: Array<'compile' | 'run' | 'tests' | 'diagnostics'>;
     reasons: string[];
     changedFiles: number;
     changedPaths?: string[];
     /** 写后真正读回过的路径；老报告没有，读取方按缺失处理。 */
     readbackPaths?: string[];
+    /** 报告形成时的产物内容指纹；用于重启后的工作区漂移复核。 */
+    artifactHashes?: Record<string, string>;
     /**
      * 真实改动量（阶段 B3）：由主进程在读报告形成阶段跑 `git diff --numstat`
      * 得到，不是从路径数组推算的。老报告没有这两个字段。
@@ -2216,7 +2224,19 @@ export type AgentEvent = AgentEventBase &
         removedMembers?: Array<{ id: string; label?: string; why: string }>;
       }
     | { type: 'round.started'; taskId: string; roundId: string; roundNumber: number; inputType: AgentRound['inputType']; modelCallId?: string }
-    | { type: 'round.answer'; taskId: string; roundId: string; text: string; modelCallId?: string; purpose?: ModelCallPurpose }
+    | {
+        type: 'round.answer';
+        taskId: string;
+        roundId: string;
+        text: string;
+        modelCallId?: string;
+        purpose?: ModelCallPurpose;
+        /**
+         * 这次回答所属的目标版本。目标在模型生成期间被修订时，迟到回答
+         * 仍要留下它实际依据的版本，不能按“当前版本”补写。
+         */
+        goalVersion?: number;
+      }
     | { type: 'round.delta'; taskId: string; roundId: string; streamId?: string; modelCallId?: string; text?: string; reasoning?: string; reset?: boolean; mode?: 'snapshot' | 'delta'; providerId?: string; modelId?: string; purpose?: ModelCallPurpose }
     /**
      * 并行参与本轮提问的成员（主导之外的模型 / CLI / 网页通道）。
@@ -2370,6 +2390,11 @@ export type AgentEvent = AgentEventBase &
         callId?: string;
         tool: string;
         error: string;
+        /**
+         * 失败命令仍可能带真实输出和退出码。执行结论以 error 为准，
+         * result 只作为可核对证据，不能因为失败就把 stdout/stderr 丢掉。
+         */
+        result?: unknown;
         args?: Record<string, unknown>;
         /** 本步耗时；审批被拒时没有执行，通常为 0。 */
         durationMs?: number;
@@ -3111,6 +3136,8 @@ export type AgentEvent = AgentEventBase &
         activeRunId?: string;
         /** 没有检查点能力（测试宿主）时如实写明，不假装已落盘。 */
         unavailableReason?: string;
+        /** 快照差属于哪一轮；恢复对账时不能把后续轮次的空快照套到旧轮上。 */
+        roundId?: string;
         /**
          * 本轮开始到暂停时的真实工作区差集（来自应用自己的快照，不是模型自述）。
          * 恢复时用它核对没有路径记录的在途调用：差集为空＝没有发生写入。
@@ -4438,6 +4465,22 @@ export interface AgentApi {
   setPermissionPreset(preset: PermissionPreset): Promise<{ preset: PermissionPreset; approvalPolicy: 'ask' }>;
   chooseDirectory(): Promise<string | null>;
   getPlatform(): Promise<string>;
+  /**
+   * 当前运行实例的实际版本与默认目录。长任务验收必须记录真实运行信息，
+   * 不能从源码常量或命令行参数猜默认数据目录。
+   */
+  getRuntimeInfo(): Promise<{
+    appVersion: string;
+    packaged: boolean;
+    userData: string;
+    appData: string;
+    resourcesPath: string;
+    electron: string;
+    chrome: string;
+    node: string;
+    platform: string;
+    arch: string;
+  }>;
   getDeepSeekStatus(): Promise<DeepSeekStatus>;
   /**
    * Read one channel's page. Without an id it reads the planning channel —

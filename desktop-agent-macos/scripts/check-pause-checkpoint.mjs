@@ -95,12 +95,60 @@ function upsertWorkTask(taskId, revision) {
 }
 
 test('暂停：先到请求态/停止中，检查点记录目标版本、任务树与副作用缺口', async () => {
-  const task = tasks.create({ prompt: '暂停检查点', permissionPreset: 'workspace-write', workspaceRoot: workspace });
+  const task = tasks.create({
+    prompt: '暂停检查点',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    goalCriteria: ['交付 done.txt']
+  });
   tasks.transition(task.taskId, 'planning');
   upsertWorkTask(task.taskId, 3);
+  tasks.patch(task.taskId, {
+    executionPolicy: {
+      version: 1,
+      profile: 'single-model',
+      selectedSourceId: 'opencode-go:deepseek-v4.1-flash',
+      origin: 'submission'
+    },
+    goalContract: {
+      goalId: task.goalId,
+      workId: task.taskId,
+      originalRequest: task.userPrompt,
+      dimensions: [],
+      criteria: [{
+        criterionId: 'c1',
+        goalId: task.goalId,
+        goalVersion: 1,
+        description: '交付 done.txt',
+        source: 'USER_EXPLICIT',
+        priority: 'MUST',
+        verificationMethod: '文件回读',
+        acceptanceThreshold: 'done.txt 存在',
+        status: 'UNVERIFIED',
+        evidenceRefs: ['file:done.txt'],
+        updatedAt: Date.now()
+      }],
+      goalVersion: 1,
+      status: 'ACTIVE',
+      assumptions: [],
+      openQuestions: ['是否需要保留旧产物'],
+      blockingRisks: ['恢复前必须确认写入没有重复'],
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    }
+  });
   fs.writeFileSync(path.join(workspace, 'done.txt'), 'done', 'utf8');
   store.insertReport(reportFor(task.taskId, 's1', 'fs.writeFile', { path: 'done.txt' }));
   store.insertReport(reportFor(task.taskId, 's2', 'shell.run', { command: 'echo hi' }));
+  emit({
+    type: 'step.completed',
+    at: Date.now(),
+    taskId: task.taskId,
+    roundId: 'round:s1',
+    stepId: 's1',
+    tool: 'fs.writeFile',
+    result: { path: 'done.txt', sha256: 'a'.repeat(64) }
+  });
 
   await orchestrator().pause(task.taskId);
 
@@ -134,8 +182,37 @@ test('暂停：先到请求态/停止中，检查点记录目标版本、任务�
   assert.equal(current.activeRunId, checkpoint.runId);
   assert.ok(checkpoint.summary.constraints.some(line => line.includes('目标版本 v1')));
   assert.ok(checkpoint.summary.constraints.some(line => line.includes('任务树 revision 3')));
+  assert.ok(checkpoint.summary.constraints.some(line =>
+    line.includes('来源：opencode-go:deepseek-v4.1-flash')
+  ));
+  assert.ok(checkpoint.summary.constraints.some(line =>
+    line.includes('执行策略：profile=single-model')
+  ));
+  assert.ok(checkpoint.summary.constraints.some(line =>
+    line.includes('权限档：workspace-write') && line.includes('允许工具')
+  ));
+  assert.ok(checkpoint.summary.constraints.some(line =>
+    line.includes('目标契约：ACTIVE') && line.includes('未完成 1 项')
+  ));
   assert.ok(checkpoint.summary.openIssues.some(line => line.includes('needs_reconciliation')));
+  assert.ok(checkpoint.summary.openIssues.some(line =>
+    line.includes('验收项 UNVERIFIED') && line.includes('交付 done.txt')
+  ));
+  assert.ok(checkpoint.summary.openIssues.some(line =>
+    line.includes('目标待澄清') && line.includes('是否需要保留旧产物')
+  ));
   assert.ok(checkpoint.summary.evidence.some(item => item.path === 'done.txt'));
+  assert.ok(checkpoint.summary.evidence.some(item =>
+    item.kind === 'assertion' && item.ref === 'goal:c1:file:done.txt'
+  ));
+  assert.ok(checkpoint.summary.evidence.some(item =>
+    item.kind === 'assertion' && item.ref === 'report:round:s1'
+  ));
+  assert.ok(checkpoint.summary.completed.some(item =>
+    item.text.includes('fs.writeFile') && item.eventIds.length === 1
+  ));
+  assert.ok(checkpoint.evidenceRefs.length > 0);
+  assert.ok(checkpoint.evidenceRefs.includes('goal:c1:file:done.txt'));
 });
 
 test('取消：先到请求态/取消中，再落检查点并结束', async () => {
@@ -211,7 +288,10 @@ test('未落报告的在途写操作也算副作用缺口，不能因为报告�
   assert.ok(pausedEvent?.needsReconciliation >= 1);
   const current = tasks.get(task.taskId);
   const checkpoint = await checkpointStore.find(taskContextOwner(current), current.checkpointId);
-  assert.ok(checkpoint.summary.openIssues.some(line => line.includes('在途')));
+  assert.ok(
+    checkpoint.summary.openIssues.some(line => line.includes('在途')),
+    JSON.stringify(checkpoint.summary.openIssues)
+  );
 });
 
 test('暂停：Runtime 已落派发意图但主事件未到，也要写进检查点', async () => {
@@ -371,7 +451,7 @@ test('既没有指针字段也没有检查点事件：判 none，不凭空造指
   assert.ok(result.reason);
 });
 
-test('进程重启收敛：暂停中间态转 interrupted，取消中间态转 cancelled', () => {
+test('进程重启收敛：暂停与取消中间态都转可恢复 interrupted', () => {
   const pausing = tasks.create({ prompt: '退出时暂停中', permissionPreset: 'read-only' });
   tasks.transition(pausing.taskId, 'planning');
   tasks.transition(pausing.taskId, 'pause_requested');
@@ -384,7 +464,8 @@ test('进程重启收敛：暂停中间态转 interrupted，取消中间态转 c
 
   assert.ok(tasks.reconcileInterrupted() >= 2);
   assert.equal(tasks.get(pausing.taskId).status, 'interrupted');
-  assert.equal(tasks.get(cancelling.taskId).status, 'cancelled');
+  assert.equal(tasks.get(cancelling.taskId).status, 'interrupted');
+  assert.match(tasks.get(cancelling.taskId).error, /取消未确认/);
 });
 
 function pausedMidPlan(name, steps, executed) {

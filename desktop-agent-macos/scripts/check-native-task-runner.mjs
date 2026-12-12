@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runNativeTask } from '../out-test/main/execution/native-task-runner.js';
 import { cliBridgeTools } from '../out-test/main/execution/cli-tool-bridge.js';
+import { DefaultContextManager } from '../out-test/main/context/manager.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -17,6 +18,77 @@ function planner(run) {
     contextMeta: { providerId: 'fake', modelId: 'fake-1' },
     runToolSession: run
   };
+}
+
+function contextSummary() {
+  return {
+    goal: '完成长任务',
+    constraints: ['保持同一来源'],
+    assumptions: [],
+    completed: [],
+    decisions: [],
+    evidence: [],
+    openIssues: [],
+    currentStep: null,
+    nextActions: ['继续'],
+    risks: [],
+    stopConditions: []
+  };
+}
+
+function compactingManager(events) {
+  const commits = [];
+  const manager = new DefaultContextManager({
+    onEvent: input => events.push({
+      type: 'context.event',
+      at: Date.now(),
+      event: input.type,
+      taskId: input.owner.taskId,
+      context: input.payload
+    }),
+    compaction: {
+      triggerAfter: 20,
+      retainRecent: 8,
+      summarize: async () => ({
+        summary: contextSummary(),
+        summaryHash: 'sha256:test-summary',
+        sourceEventIds: [],
+        modelId: 'fake-1'
+      }),
+      commit: async input => {
+        commits.push(input);
+        return {
+          checkpointId: `cp-${String(commits.length)}`,
+          retainedEventIds: input.retainedEventIds,
+          eventPersisted: false
+        };
+      }
+    }
+  });
+  return { manager, commits };
+}
+
+function pairedHistory(rounds, prefix = 'h') {
+  const history = [{ role: 'user', content: '开始长任务' }];
+  for (let index = 0; index < rounds; index += 1) {
+    const callId = `${prefix}-${String(index)}`;
+    history.push({
+      role: 'assistant',
+      content: `第 ${String(index)} 回合`,
+      tool_calls: [{
+        id: callId,
+        type: 'function',
+        function: { name: 'fs_readFile', arguments: JSON.stringify({ path: `f${String(index)}.txt` }) }
+      }]
+    });
+    history.push({
+      role: 'tool',
+      tool_call_id: callId,
+      name: 'fs_readFile',
+      content: JSON.stringify({ content: `结果 ${String(index)}`, sha256: 'x' })
+    });
+  }
+  return history;
 }
 
 async function fixture() {
@@ -62,6 +134,7 @@ test('原生循环：读→写→结果回模型，事件与真实结果分开',
     taskId: 't1',
     runId: 'run1',
     roundId: 'round1',
+    goalVersion: 7,
     question: '把 a.txt 改成 after',
     rootDir: root,
     grant,
@@ -87,7 +160,11 @@ test('原生循环：读→写→结果回模型，事件与真实结果分开',
   assert.equal(calls[1].args.expectedHash, hash('before'));
   assert.ok(events.some(event => event.type === 'task.model.call.started' && event.purpose === 'tool_loop'));
   assert.ok(events.some(event => event.type === 'task.model.call.finished' && event.status === 'completed'));
-  assert.ok(events.some(event => event.type === 'round.answer' && event.text === '已改为 after'));
+  assert.ok(events.some(event =>
+    event.type === 'round.answer'
+    && event.text === '已改为 after'
+    && event.goalVersion === 7
+  ));
 });
 
 test('网关拒绝后模型收到真实错误，工具没有执行', async () => {
@@ -235,4 +312,127 @@ test('目标证据已满足：后续分析工具不再执行，模型收到明�
   assert.equal(secondResult?.errorCode, 'GOAL_EVIDENCE_SATISFIED', JSON.stringify(secondResult));
   assert.match(secondResult?.error ?? '', /目标证据已满足/);
   assert.ok(!calls.some(call => call.args?.path === 'b.txt'), '满足目标后不能再执行写文件');
+});
+
+test('原生循环轮边界压缩：摘要注入、工具调用成对、检查点先落盘', async () => {
+  const { root, grant, runTool } = await fixture();
+  const events = [];
+  const { manager, commits } = compactingManager(events);
+  const checkpoints = [];
+  let seenHistory = null;
+  let seenSystem = null;
+  await runNativeTask({
+    taskId: 'ctx-native',
+    runId: 'run-ctx-native',
+    roundId: 'round-1',
+    question: '继续长任务',
+    system: ['系统规则'],
+    rootDir: root,
+    grant,
+    contextManager: manager,
+    planner: planner(async session => {
+      seenHistory = structuredClone(session.history);
+      seenSystem = [...(session.system ?? [])];
+      return '已继续';
+    }),
+    history: pairedHistory(26),
+    dbPath: path.join(root, 'journal.json'),
+    emit: event => events.push(event),
+    signal: new AbortController().signal,
+    runTool,
+    onCheckpoint: checkpoint => checkpoints.push(checkpoint)
+  });
+
+  assert.equal(commits.length, 1);
+  assert.ok(checkpoints.length >= 1, '压缩后的历史必须先落任务检查点');
+  assert.ok(checkpoints[0].history.length < 54, JSON.stringify(checkpoints[0].history.length));
+  assert.ok(seenHistory.length < 54, `模型仍收到完整历史：${String(seenHistory.length)}`);
+  assert.match(seenSystem.join('\n'), /上下文压缩摘要/);
+  assert.match(seenSystem.join('\n'), /完成长任务/);
+  for (let index = 0; index < seenHistory.length; index += 1) {
+    const message = seenHistory[index];
+    if (message.role === 'tool') {
+      assert.equal(seenHistory[index - 1]?.role, 'assistant', `工具结果前缺少调用：${String(index)}`);
+      assert.ok(
+        seenHistory[index - 1].tool_calls?.some(call => call.id === message.tool_call_id),
+        `工具结果与调用 id 不成对：${String(index)}`
+      );
+    }
+  }
+  assert.ok(events.some(event =>
+    event.type === 'context.event' && event.event === 'context.compaction.committed'
+  ));
+});
+
+test('原生循环连续压缩：第二轮增长后还能再次提交，摘要持续保留', async () => {
+  const { root, grant, runTool } = await fixture();
+  const events = [];
+  const { manager, commits } = compactingManager(events);
+  const systems = [];
+  const histories = [];
+  const run = async history => {
+    await runNativeTask({
+      taskId: 'ctx-native-repeat',
+      runId: 'run-ctx-native-repeat',
+      roundId: `round-${String(commits.length + 1)}`,
+      question: '继续',
+      system: ['系统规则'],
+      rootDir: root,
+      grant,
+      contextManager: manager,
+      planner: planner(async session => {
+        systems.push([...(session.system ?? [])]);
+        histories.push(structuredClone(session.history));
+        return '已继续';
+      }),
+      history,
+      dbPath: path.join(root, 'journal.json'),
+      emit: event => events.push(event),
+      signal: new AbortController().signal,
+      runTool
+    });
+  };
+  await run(pairedHistory(26, 'first'));
+  const firstCompacted = histories[0];
+  const secondInput = [
+    // 第二轮必须比第一次压缩时的输入更长，才代表“增长后再次压缩”。
+    // 12 对调用折成组后仍低于 triggerAfter，会让用例验证不到生产分支。
+    ...pairedHistory(30, 'second'),
+    ...firstCompacted.filter(message => message.role !== 'user')
+  ];
+  await run(secondInput);
+  assert.equal(commits.length, 2, '第二轮历史增长后必须再次压缩');
+  assert.match(systems[1].join('\n'), /上下文压缩摘要/);
+});
+
+test('原生循环历史未成对：拒绝压缩并保留原历史，不发送残缺工具调用', async () => {
+  const { root, grant, runTool } = await fixture();
+  const events = [];
+  const { manager, commits } = compactingManager(events);
+  let seenHistory = null;
+  const malformed = pairedHistory(26, 'bad');
+  malformed.splice(1, 1);
+  await runNativeTask({
+    taskId: 'ctx-native-bad',
+    runId: 'run-ctx-native-bad',
+    roundId: 'round-1',
+    question: '继续',
+    rootDir: root,
+    grant,
+    contextManager: manager,
+    planner: planner(async session => {
+      seenHistory = structuredClone(session.history);
+      return '保留原历史';
+    }),
+    history: malformed,
+    dbPath: path.join(root, 'journal.json'),
+    emit: event => events.push(event),
+    signal: new AbortController().signal,
+    runTool
+  });
+  assert.equal(commits.length, 0);
+  assert.equal(seenHistory.length, malformed.length);
+  assert.ok(events.some(event =>
+    event.type === 'log' && /不压缩/.test(event.message ?? '')
+  ));
 });

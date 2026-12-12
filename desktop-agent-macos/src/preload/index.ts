@@ -333,6 +333,7 @@ const api: AgentApi = {
   setPermissionPreset: (preset: PermissionPreset) => ipcRenderer.invoke('permission:set', preset),
   chooseDirectory: () => ipcRenderer.invoke('agent:choose-directory'),
   getPlatform: () => ipcRenderer.invoke('app:platform'),
+  getRuntimeInfo: () => ipcRenderer.invoke('app:runtime-info'),
   getDeepSeekStatus: (): Promise<DeepSeekStatus> => ipcRenderer.invoke('deepseek:status'),
   getDeepSeekDiagnostics: (sourceId?: string) => ipcRenderer.invoke('deepseek:diagnose', sourceId),
   getAccessibilitySnapshot: () => ipcRenderer.invoke('ax:snapshot'),

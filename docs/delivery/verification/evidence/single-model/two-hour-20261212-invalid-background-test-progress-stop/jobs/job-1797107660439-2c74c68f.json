@@ -1,0 +1,23 @@
+{
+  "id": "job-1797107660439-2c74c68f",
+  "taskId": "9d1ddfaf-3db6-40c8-b5c3-e1da5bcafc46",
+  "rootDir": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261212/workspace",
+  "command": "npm test",
+  "cwd": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261212/workspace",
+  "pid": 55966,
+  "pgid": 55966,
+  "processIdentity": "Sun Dec 13 04:34:20 2026",
+  "startedAt": 1797107660439,
+  "logPath": "/Users/yalla/Library/Application Support/ThinkFusion/jobs/task-dd5c041ba0d25da32ad93e19/job-1797107660439-2c74c68f.log",
+  "status": "exited",
+  "exitCode": 1,
+  "exitSignal": null,
+  "finishedAt": 1797107663889,
+  "leaderExitedAt": 1797107663885,
+  "killRequestedAt": null,
+  "killSignal": null,
+  "killDeliveredAt": null,
+  "reconciledAt": 1797107663889,
+  "sandboxed": true,
+  "sandboxReason": "sandbox-exec 生效，只能写授权目录与系统临时目录"
+}

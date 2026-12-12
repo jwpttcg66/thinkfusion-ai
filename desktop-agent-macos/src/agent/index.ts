@@ -10,6 +10,7 @@ import {
   subscribeTerminal
 } from './tools/terminal';
 import { cancelAllCliRuns, cancelCliRuns, cliProcessEnv } from './tools/cli-agent';
+import { cancelTaskJobs } from './tools/jobs';
 import { openDb } from './db';
 import { assertGrant } from './policy';
 import { localCapabilities, type AskUserInput, type AskUserOutcome, type LocalStepOutcome } from './local-plugins';
@@ -222,14 +223,20 @@ port.on('message', (event: { data: unknown }) => {
   if (!message || typeof message !== 'object') return;
 
   if (message.type === 'task.cancel' && typeof message.taskId === 'string') {
-    cancelled.add(message.taskId);
+    const taskId = message.taskId;
+    cancelled.add(taskId);
     // 取消不只是「下一次循环别再执行」：正在跑的 CLI 进程组也要真的停。
-    cancelCliRuns(message.taskId);
-    rejectPending(message.taskId, '任务已取消，这一步没有执行');
-    rejectPendingQuestions(message.taskId, 'cancelled');
+    cancelCliRuns(taskId);
+    // 后台作业是 detached 的，任务取消也必须收掉；它没有 pending 工具调用时
+    // 仍可能正在跑构建或测试并继续写文件。
+    const jobsStopped = cancelTaskJobs(taskId).catch(() => undefined);
+    rejectPending(taskId, '任务已取消，这一步没有执行');
+    rejectPendingQuestions(taskId, 'cancelled');
     // 主进程要等这个回执才改「已暂停/已取消」。有步骤正在跑时，回执要等
     // 这一步真正收尾（工具已中断并回报）后再发，不能只确认「请求收到了」。
-    if (!activeSteps.has(message.taskId)) ackCancel(message.taskId);
+    if (!activeSteps.has(taskId)) {
+      void jobsStopped.finally(() => ackCancel(taskId));
+    }
     return;
   }
 
@@ -555,6 +562,10 @@ async function runSingleTool(message: {
           callId,
           tool: canonical,
           error: outcome.failure,
+          // 失败的测试/命令同样要留下真实 stdout、stderr 与退出码；
+          // 只有错误摘要无法核对全量测试失败数，也无法从事件层证明
+          // `npm test` 与 checkpoint 记录的是同一次事实。
+          result: outcome.result,
           args: recordedArgs,
           durationMs
         });

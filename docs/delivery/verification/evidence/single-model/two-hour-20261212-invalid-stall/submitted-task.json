@@ -1,0 +1,146 @@
+{
+  "taskId": "ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+  "title": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…",
+  "userPrompt": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN。\n每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。\n全部 80 组完成后，运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+  "status": "planning",
+  "permissionPreset": "danger-full-access",
+  "workspaceRoot": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261212/workspace",
+  "goalId": "goal:ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+  "goalVersion": 1,
+  "planDebate": "off",
+  "debateAgentIds": [
+    "opencode-go:deepseek-v4.1-flash"
+  ],
+  "executionPolicy": {
+    "version": 1,
+    "profile": "single-model",
+    "selectedSourceId": "opencode-go:deepseek-v4.1-flash",
+    "origin": "preference"
+  },
+  "executionEngine": "single-tool-loop/v1",
+  "origin": {
+    "kind": "desktop",
+    "callerId": "desktop"
+  },
+  "createdAt": 1797094139422,
+  "updatedAt": 1797094148506,
+  "budget": {},
+  "modelCallAccountingVersion": 1,
+  "maxSteps": 30,
+  "timeoutMs": 600000,
+  "codingState": "ANALYZING",
+  "currentRoundId": "b4d30521-b045-4b43-9c27-2bc10c8e9199",
+  "nativeActions": [
+    {
+      "actionId": "action:ed2745fa-fa35-4829-8ff1-d3f4c301edc0:initial:ed2745fa-fa35-4829-8ff1-d3f4c301edc0:v1",
+      "taskId": "ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+      "goalVersion": 1,
+      "sourceId": "opencode-go:deepseek-v4.1-flash",
+      "permissionPreset": "danger-full-access",
+      "trigger": {
+        "kind": "initial",
+        "id": "ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+        "at": 1797094139611
+      },
+      "roundId": "b4d30521-b045-4b43-9c27-2bc10c8e9199",
+      "requestText": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN。\n每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。\n全部 80 组完成后，运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+      "state": "dispatching",
+      "preparedAt": 1797094139612,
+      "dispatchStartedAt": 1797094148506
+    }
+  ],
+  "goalContract": {
+    "goalId": "goal:ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+    "workId": "ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+    "originalRequest": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN。\n每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。\n全部 80 组完成后，运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+    "dimensions": [
+      {
+        "kind": "USER_INTENT",
+        "text": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN。\n每组都要运行 npm test 并保留真实 checkpoint；失败数必须逐步下降。\n全部 80 组完成后，运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+        "source": "USER_EXPLICIT",
+        "confidence": 1,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797094148160
+      },
+      {
+        "kind": "DESIRED_OUTCOME",
+        "text": "按 docs/requirements.md 真实实现 F001 到 F320 的全部工程模块，并遵守分回合、检查点与测试验收流程。",
+        "source": "MODEL_INFERRED",
+        "confidence": 0.6,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797094148160
+      },
+      {
+        "kind": "GOAL_VALUE",
+        "text": "",
+        "source": "UNRESOLVED",
+        "confidence": 0,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797094148160
+      },
+      {
+        "kind": "SUCCESS_CRITERIA",
+        "text": "不修改测试或验收脚本，不修改受保护文件；逐模块用 fs.writeFile 写入 src/fxxx.js，禁止 shell 脚本批量生成；每个回合最多完成 2 个相邻模块，不提前完成后续模块；每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN；每组都运行 npm test 并保留真实 checkpoint，失败数逐步下降；全部 80 组完成后运行 npm test 与 npm run verify:delivery，并把真实结果写入 docs/progress.md；不使用 sleep、fork 炸弹、网络或伪造结果拖延",
+        "source": "MODEL_INFERRED",
+        "confidence": 0.7,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797094148160
+      },
+      {
+        "kind": "IMPLICIT_CONSTRAINT",
+        "text": "工程执行约束由 TaskGrant/审批决定",
+        "source": "SYSTEM_CONSTRAINT",
+        "confidence": 1,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797094148160
+      },
+      {
+        "kind": "FEASIBILITY",
+        "text": "以 Runtime 实际执行为准",
+        "source": "UNRESOLVED",
+        "confidence": 0,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797094148160
+      }
+    ],
+    "criteria": [
+      {
+        "criterionId": "criterion:ed2745fa-fa35-4829-8ff1-d3f4c301edc0:plan",
+        "goalId": "goal:ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+        "goalVersion": 1,
+        "description": "不修改测试或验收脚本，不修改受保护文件；逐模块用 fs.writeFile 写入 src/fxxx.js，禁止 shell 脚本批量生成；每个回合最多完成 2 个相邻模块，不提前完成后续模块；每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN；每组都运行 npm test 并保留真实 checkpoint，失败数逐步下降；全部 80 组完成后运行 npm test 与 npm run verify:delivery，并把真实结果写入 docs/progress.md；不使用 sleep、fork 炸弹、网络或伪造结果拖延",
+        "source": "MODEL_INFERRED",
+        "priority": "MUST",
+        "verificationMethod": "执行报告中的测试/编译/运行/诊断或非代码回读证据",
+        "acceptanceThreshold": "存在与该标准匹配的 PASSED 证据，且没有 FAILED 证据",
+        "status": "PENDING",
+        "evidenceRefs": [],
+        "acceptedEvidenceTypes": [
+          "INTEGRATION_RESULT",
+          "FILE_READBACK",
+          "TOOL_RESULT"
+        ],
+        "updatedAt": 1797094148160
+      }
+    ],
+    "goalVersion": 1,
+    "status": "ACTIVE",
+    "assumptions": [],
+    "openQuestions": [],
+    "blockingRisks": [],
+    "createdAt": 1797094148160,
+    "updatedAt": 1797094148160
+  }
+}

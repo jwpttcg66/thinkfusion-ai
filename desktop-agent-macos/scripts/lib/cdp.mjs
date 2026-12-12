@@ -53,7 +53,14 @@ export async function connect(target) {
     else entry.resolve(message.result);
   });
 
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', event => {
+    // 真机长任务里偶发连接被对端收掉；把关闭码留出来，才能区分页面重载、
+    // 进程退出和传输层断开，而不是只看到一句 socket closed。
+    if (event.code !== 1000) {
+      console.error(
+        `[cdp] socket closed code=${event.code} reason=${event.reason || '(none)'} clean=${String(event.wasClean)}`
+      );
+    }
     for (const entry of pending.values()) entry.reject(new Error('CDP socket closed'));
     pending.clear();
   });

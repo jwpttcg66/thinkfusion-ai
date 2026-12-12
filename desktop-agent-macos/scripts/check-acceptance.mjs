@@ -414,6 +414,106 @@ test('过期测试没有被后轮重跑：验收仍是缺口，不因为别的�
   assert.equal(out.conditions.find(item => item.id === 'verification')?.status, 'unverified');
 });
 
+test('未计划的辅助 run 过期不阻断最终测试收口', () => {
+  const first = report({ roundId: 'r1' });
+  first.verification = {
+    verified: true,
+    fullyVerified: true,
+    plannedKinds: ['tests'],
+    reasons: [],
+    changedFiles: 1,
+    changedPaths: ['src/b.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: {
+        status: 'skipped',
+        stale: true,
+        exitCode: 0,
+        command: 'node scripts/record-checkpoint.mjs 02'
+      },
+      tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/b.js']
+    }
+  };
+  const second = report({ roundId: 'r2', results: [] });
+  second.verification = {
+    verified: true,
+    fullyVerified: true,
+    plannedKinds: ['tests'],
+    reasons: ['本轮没有写操作，无需验证'],
+    changedFiles: 0,
+    changedPaths: [],
+    checks: {
+      compile: { status: 'skipped' },
+      run: { status: 'skipped' },
+      tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: []
+    }
+  };
+  const out = evaluateAcceptance({
+    status: 'report_pending',
+    reports: [first, second],
+    goalFit: 'MET',
+    review: CLEAN_REVIEW,
+    now: 2000
+  });
+  assert.equal(out.verdict, 'passed', JSON.stringify(out.conditions));
+  assert.equal(out.conditions.find(item => item.id === 'check:run')?.status, 'not_applicable');
+  assert.equal(out.unmet.length, 0);
+});
+
+test('最后一轮自身带未计划辅助 run 过期，验收仍通过', () => {
+  const first = report({ roundId: 'r1' });
+  first.verification = {
+    verified: true,
+    fullyVerified: true,
+    plannedKinds: ['tests'],
+    reasons: [],
+    changedFiles: 1,
+    changedPaths: ['src/b.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: { status: 'skipped' },
+      tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/b.js']
+    }
+  };
+  const last = report({ roundId: 'r2', results: [] });
+  last.verification = {
+    verified: true,
+    fullyVerified: true,
+    plannedKinds: ['tests'],
+    reasons: [],
+    changedFiles: 1,
+    changedPaths: ['src/b.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: {
+        status: 'skipped',
+        stale: true,
+        exitCode: 0,
+        command: 'node scripts/record-checkpoint.mjs 02'
+      },
+      tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/b.js']
+    }
+  };
+  const out = evaluateAcceptance({
+    status: 'report_pending',
+    reports: [first, last],
+    goalFit: 'MET',
+    review: CLEAN_REVIEW,
+    now: 3000
+  });
+  assert.equal(out.verdict, 'passed', JSON.stringify(out.conditions));
+  assert.equal(out.conditions.find(item => item.id === 'check:run')?.status, 'not_applicable');
+  assert.equal(out.unmet.length, 0);
+});
+
 test('目标物只列真正写过的内容：列目录输出里的既有文件不算交付', () => {
   const conclusion = buildConclusion(
     [

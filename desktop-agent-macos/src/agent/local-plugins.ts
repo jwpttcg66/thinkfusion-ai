@@ -213,9 +213,9 @@ const PLUGINS = [
   local('system.info', async (args, ctx) => ok(await systemTools.info(ctx.grant, args))),
   local('process.list', async (args, ctx) => ok(await systemTools.processList(ctx.grant, args))),
   local('process.kill', async (args, ctx) => ok(await systemTools.processKill(ctx.grant, args))),
-  local('job.list', async () => ok({ jobs: await listJobs() })),
-  local('job.output', async args => ok(await jobOutput(args))),
-  local('job.kill', async args => ok(await killJob(args))),
+  local('job.list', async (_args, ctx) => ok({ jobs: await listJobs(ctx.grant) })),
+  local('job.output', async (args, ctx) => ok(await jobOutput(ctx.grant, args))),
+  local('job.kill', async (args, ctx) => ok(await killJob(ctx.grant, args))),
   local('web.fetch', async args => ok(await webFetch(args))),
   // 搜到 0 条不记失败：这是「没资料」，不是「操作失败」。后面的 web.fetch
   // 或换词再搜仍然值得执行，原样把空结果交给模型。

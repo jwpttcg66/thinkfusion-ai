@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  collectJournalSideEffects,
   collectReportedAndInFlightSideEffects,
   collectSideEffects,
   reconcileSideEffects
@@ -105,6 +106,83 @@ test('副作用核对：存在=applied，缺失=missing，无路径=needs_reconc
   assert.equal(ledger.missing, 1);
   assert.ok(ledger.needsReconciliation >= 1);
   assert.equal(ledger.applied + ledger.missing + ledger.needsReconciliation, ledger.entries.length);
+});
+
+test('后台作业与 job 查询由 job store 对账，不产生未知副作用', async () => {
+  const jobReport = report({
+    results: [
+      {
+        stepId: 's-background',
+        tool: 'shell.run',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { command: 'node heartbeat.js', background: true },
+        result: {
+          command: 'node heartbeat.js',
+          exitCode: null,
+          job: { id: 'job-restart', pid: 4242, pgid: 4242, status: 'running' }
+        }
+      },
+      {
+        stepId: 's-output',
+        tool: 'job.output',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { id: 'job-restart' },
+        result: { id: 'job-restart', status: 'running', output: 'HEARTBEAT 2' }
+      },
+      {
+        stepId: 's-kill',
+        tool: 'job.kill',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { id: 'job-restart', signal: 'TERM' },
+        result: { id: 'job-restart', confirmedStopped: true, stillRunning: false }
+      }
+    ],
+    verification: {
+      verified: true,
+      reasons: [],
+      changedFiles: 0,
+      changedPaths: []
+    }
+  });
+  const entries = collectSideEffects([jobReport], '/workspace');
+  assert.equal(entries.length, 0, '可追踪的后台作业不应进入无路径未知账本');
+  const ledger = await reconcileSideEffects(entries, { workspaceRoot: '/workspace' });
+  assert.equal(ledger.needsReconciliation, 0);
+  assert.equal(ledger.applied, 0);
+
+  const inFlight = collectReportedAndInFlightSideEffects({
+    reports: [],
+    events: [{
+      type: 'step.started',
+      at: 1,
+      taskId: 't1',
+      roundId: 'round-1',
+      stepId: 'background-started',
+      tool: 'shell.run',
+      args: { command: 'node heartbeat.js', background: true }
+    }],
+    workspaceRoot: '/workspace'
+  });
+  assert.equal(inFlight.length, 0, '后台作业在途由 Runtime journal/job store 接回');
+
+  const journal = collectJournalSideEffects(normalizeAgentJournalSteps([{
+    id: 'background-journal',
+    task_id: 't1',
+    step_id: 'background-started',
+    round_id: 'round-1',
+    plan_id: 'plan-1',
+    tool: 'shell.run',
+    args_json: JSON.stringify({ command: 'node heartbeat.js', background: true }),
+    status: 'RUNNING',
+    started_at: 1
+  }]));
+  assert.equal(journal.length, 0, 'journal 里的后台作业意图不能变成无路径未知缺口');
 });
 
 test('写操作核对：内容 hash 不一致不能 applied；删除/移动按目标语义核对', async () => {

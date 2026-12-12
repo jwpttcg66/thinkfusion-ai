@@ -73,6 +73,8 @@ export interface GoalEvidenceLink {
   evidenceType: GoalEvidenceType;
   source: string;
   contentHash?: string;
+  /** 这条证据覆盖的产物在判定时的内容指纹；用于后续工作区漂移复核。 */
+  artifactHashes?: Record<string, string>;
   verificationStatus: 'PENDING' | 'PASSED' | 'FAILED' | 'UNKNOWN';
   linkedAt: number;
 }
@@ -90,6 +92,13 @@ export interface GoalCriterion {
   evidenceRefs: string[];
   /** 该 Criterion 接受的证据类型；缺省不限制，但仍排除 MODEL_CLAIM 单独成立。 */
   acceptedEvidenceTypes?: GoalEvidenceType[];
+  /**
+   * 最近一次通过证据绑定的产物内容指纹。
+   *
+   * 只保存在标准上，不另建版本库；后续收口或恢复时按当前盘上内容重算，
+   * 对不上就只重开这一条标准，其他仍有效的成果继续复用。
+   */
+  artifactHashes?: Record<string, string>;
   waiver?: { authorizedBy: string; reason: string; at: number };
   updatedAt: number;
 }

@@ -141,6 +141,8 @@ export interface WorkDecisionRef {
    * 评审处置类决定没有这个字段——它不是一次循环判定，别拿空字符串冒充。
    */
   nextAction?: string;
+  /** 本轮可核验的项内进展；只在没有增量时不写。 */
+  progressSummary?: string;
 }
 
 /**
@@ -166,6 +168,8 @@ export function cycleDecisionText(decision: WorkDecisionRef | null): string {
     ?? decision.nextAction;
   return `最近一次周期判定：${decision.decisionType} · ${action}${
     decision.rationale ? `｜${decision.rationale}` : ''
+  }${
+    decision.progressSummary ? `｜进展：${decision.progressSummary}` : ''
   }`;
 }
 
@@ -833,6 +837,7 @@ export function projectDecisionsFromEvents(input: {
       decision: event.decisionType,
       rationale: event.reason,
       nextAction: event.nextAction,
+      ...(event.progress?.progressSummary ? { progressSummary: event.progress.progressSummary } : {}),
       eventAt: event.at
     }));
   return [...reviewDecisions, ...cycleDecisions];

@@ -64,6 +64,7 @@ export interface ContextManagerOptions {
       runId: string;
       history: ContextHistoryItem[];
       evidenceRefs: string[];
+      providerId: string;
       modelId: string;
     }) => Promise<{
       summary: ContextSummary;
@@ -106,6 +107,8 @@ export class DefaultContextManager implements ContextManager {
   private readonly last = new Map<string, LastContext>();
   /** 上次成功压缩时的历史条数；避免每个请求都重复摘要旧历史。 */
   private readonly compactedAt = new Map<string, number>();
+  /** 当前 run 已提交的摘要；续轮和恢复后的 prepare 都要继续把它送入模型。 */
+  private readonly summaryByRun = new Map<string, ContextSummary>();
 
   constructor(private readonly options: ContextManagerOptions = {}) {
     this.estimator = options.estimator ?? new TokenEstimator();
@@ -118,6 +121,8 @@ export class DefaultContextManager implements ContextManager {
     systemLines: string[];
   }> {
     const extras = this.options.extrasOf?.(input) ?? {};
+    const compactionKey = `${contextOwnerKey(input.owner)}:${input.runId}`;
+    const carriedSummary = this.summaryByRun.get(compactionKey);
     const maxToolResultChars = Math.max(200, this.options.compaction?.maxToolResultChars ?? 4_000);
     // 先裁剪大输出再估算/摘要：摘要模型不该先吃一遍完整 stdout，再让人去裁剪。
     const prunedInput = pruneContextHistory(input.history, { maxResultChars: maxToolResultChars });
@@ -125,7 +130,9 @@ export class DefaultContextManager implements ContextManager {
     const buildInput: ContextBuildInput = {
       ...input,
       history,
-      ...(extras.summary ? { summary: extras.summary } : {}),
+      ...(extras.summary || carriedSummary
+        ? { summary: extras.summary ?? JSON.stringify(carriedSummary) }
+        : {}),
       ...(extras.memory && extras.memory.length > 0 ? { memory: extras.memory } : {}),
       ...(extras.retainedEventIds ? { retainedEventIds: extras.retainedEventIds } : {})
     };
@@ -160,11 +167,11 @@ export class DefaultContextManager implements ContextManager {
     let decision = decideBudget(budget);
     let compactionStatus: PreparedContext['compactionStatus'] = 'not-needed';
     let checkpointId: string | undefined;
+    let compactedSummary: ContextSummary | undefined = carriedSummary;
     let overflow: boolean | undefined;
     let compactionFailure: string | undefined;
 
     const compaction = this.options.compaction;
-    const compactionKey = `${contextOwnerKey(input.owner)}:${input.runId}`;
     const grownSinceCompaction = input.history.length - (this.compactedAt.get(compactionKey) ?? 0);
     const wantsCompaction = Boolean(compaction) && (
       (input.history.length > (compaction?.triggerAfter ?? 24)
@@ -200,6 +207,7 @@ export class DefaultContextManager implements ContextManager {
             runId: input.runId,
             history: compressible,
             evidenceRefs: input.evidenceRefs,
+            providerId: input.providerId,
             modelId: input.modelId
           });
           this.options.onEvent?.({
@@ -247,6 +255,8 @@ export class DefaultContextManager implements ContextManager {
           });
           if (!committed) throw new Error('检查点未提交');
           checkpointId = committed.checkpointId;
+          compactedSummary = summarized.summary;
+          this.summaryByRun.set(compactionKey, summarized.summary);
           const tokensBefore = estimated;
           built = trial;
           estimated = trialEstimated;
@@ -402,7 +412,8 @@ export class DefaultContextManager implements ContextManager {
       contextWindow: normalized.contextWindow,
       compactionStatus,
       ...(overflow ? { overflow } : {}),
-      ...(compactionFailure ? { compactionFailure } : {})
+      ...(compactionFailure ? { compactionFailure } : {}),
+      ...(compactedSummary ? { summary: compactedSummary } : {})
     };
 
     return {
@@ -425,7 +436,11 @@ export class DefaultContextManager implements ContextManager {
 
   async recover(input: { owner: PrepareContextInput['owner']; runId: string }): Promise<PreparedContext | null> {
     if (!this.options.recover) return null;
-    return this.options.recover(input);
+    const recovered = await this.options.recover(input);
+    if (recovered?.summary) {
+      this.summaryByRun.set(`${contextOwnerKey(input.owner)}:${input.runId}`, recovered.summary);
+    }
+    return recovered;
   }
 
   /** 供调用方/测试读取预算决策；不持久化。 */

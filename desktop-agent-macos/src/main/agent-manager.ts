@@ -448,8 +448,7 @@ export async function cancelPlan(
   waitMs = 5000
 ): Promise<{ sent: boolean; confirmed: boolean }> {
   const runner = child;
-  const hasPendingTool = [...pendingTools.values()].some(item => item.taskId === taskId);
-  if (!runner || !hasPendingTool) {
+  if (!runner) {
     return { sent: false, confirmed: false };
   }
   const confirmed = await new Promise<boolean>(resolve => {

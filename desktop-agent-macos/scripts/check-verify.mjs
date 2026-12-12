@@ -134,6 +134,21 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
   assert.deepEqual(outcome.reasons.filter(reason => reason.includes('未齐全')), []);
 });
 
+test('未计划的辅助脚本执行在后继写源码后过期，不阻断用户只要求的测试', () => {
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: 'src/a.js', created: true }, { path: 'src/a.js' }),
+    step('shell.run', 'completed', { exitCode: 0 }, { command: 'node scripts/record-checkpoint.mjs 01' }),
+    step('fs.writeFile', 'completed', { path: 'src/b.js', created: true }, { path: 'src/b.js' }),
+    step('test.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' })
+  ], { plannedKinds: requestedEvidenceKinds('完成实现后运行 npm test 验证') });
+  assert.equal(outcome.checks.run.stale, true, '辅助脚本本身确实跑在最后一次源码修改之前');
+  assert.deepEqual(outcome.plannedKinds, ['tests'], '用户只要求测试，辅助脚本不能扩成运行要求');
+  assert.equal(outcome.checks.tests.status, 'passed');
+  assert.equal(outcome.fullyVerified, true, '未计划的辅助 run 不能冒充要求的测试，也不应把测试结果拖成过期');
+  assert.doesNotMatch(outcome.reasons.join('；'), /运行证据已过期/);
+  assert.equal(verificationIsComplete(outcome), true, '界面完成判定也必须忽略未计划辅助 run 的过期');
+});
+
 test('编译与测试分开记：typecheck 归 compile，npm test 归 tests', () => {
   const outcome = verifyExecution([
     step('fs.edit', 'completed', { path: 'a.ts' }),
@@ -776,6 +791,33 @@ test('退出码回显没有标签且写进文件：同样不能按外壳 0 通�
 test('正常的 echo 回显仍读回真实退出码', () => {
   assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', ''), 1);
   assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=0', ''), 0);
+});
+
+test('同一退出码标签出现多次时保持未知，不拿最后一条假 0 判通过', () => {
+  assert.equal(
+    maskedExitCode('npm test; echo "EXIT=$?"; echo "EXIT=0"', 'EXIT=1\nEXIT=0', ''),
+    null
+  );
+  assert.equal(
+    maskedExitCode('npm test; echo "EXIT=$?" "EXIT=0"', 'EXIT=1 EXIT=0', ''),
+    null
+  );
+  assert.equal(
+    maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', 'EXIT=0'),
+    null
+  );
+  assert.equal(
+    maskedExitCode('npm test; echo "A=$?"; echo "B=$?"', 'A=1\nB=0', ''),
+    null
+  );
+  assert.equal(
+    maskedExitCode(
+      'npm test; echo "$HOME EXIT=$?"',
+      'false # $HOME EXIT=0\n/Users/me EXIT=1',
+      ''
+    ),
+    null
+  );
 });
 
 test('退出码回显夹在中间（后面还有命令）：仍读回真实值，不按外壳 0 通过', () => {

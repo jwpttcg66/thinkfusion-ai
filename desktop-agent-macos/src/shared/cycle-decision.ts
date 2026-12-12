@@ -9,11 +9,15 @@
  */
 
 import type {
+  GoalCriterion,
   GoalContract,
   GoalContractStatus,
+  GoalEvidenceLink,
   GoalFitAssessment
 } from './goal-contract';
 import type { DeliveryState } from './goal-contract';
+import type { ExecutionReport } from './contracts';
+import { pathsInRequirement } from './completion-decision';
 // 预算的算法只有一个（task-budget.ts），判定只转述它的结论：超限的维度与那句「轮数 3/3」
 // 由门禁算，判定不重算——两处各算一次就会出现在一处放行、另一处拦下的分叉。
 import type { BudgetDimension } from './task-budget';
@@ -124,6 +128,22 @@ export interface CycleProgress {
   repeatLimit?: number;
   /** 本轮采用的标准停滞阈值，与 repeatLimit 同理由随进展落进事件（M3-2 的回退开关）。 */
   criteriaLimit?: number;
+  /** 本份进展属于哪一版目标；旧事件没有这个字段，不能拿它给新版本作证。 */
+  goalVersion?: number;
+  /** 当前验收项进展的稳定签名，用于核对这一轮到底有没有项内改善。 */
+  progressKey?: string;
+  /** 当前各验收项的可核验进展（产物、失败检查、结构化测试失败数）。 */
+  criteria?: CriterionProgressValue[];
+  /** 每个验收项历史最佳值；只做单调比较，不用原始输出或文件哈希冒充进展。 */
+  bestCriteria?: CriterionProgressValue[];
+  /** 当前值相对历史最佳的差值与改善标记。 */
+  criterionDeltas?: CriterionProgressDelta[];
+  /** 本轮发生单调改善的验收项 id。 */
+  improvedCriteria?: string[];
+  /** 本轮项内进展是否足以否定空转；只来自上面的可核验增量。 */
+  progressAdvanced?: boolean;
+  /** 给人看的一句进展摘要；没有可识别增量时为空。 */
+  progressSummary?: string;
   /**
    * 连续被判定为空转的轮数（0＝这一轮有前进）。
    *
@@ -132,6 +152,42 @@ export interface CycleProgress {
    * 空转就能改口为停下等人。
    */
   noProgressStreak?: number;
+}
+
+/**
+ * 一个验收项的进展观测。
+ *
+ * 只收能跨轮稳定比较的量：已核验产物数、同一条件下失败检查数、
+ * 可识别测试框架报告的结构化失败数。没有产物路径时就不拿文件哈希凑数。
+ */
+export interface CriterionProgressValue {
+  criterionId: string;
+  goalVersion: number;
+  description: string;
+  /** 标准明确点名的产物总数；没有点名路径时为 0。 */
+  artifactTotal: number;
+  /** 到当前轮为止已由真实写入选出、且验证成立并核对的产物数。 */
+  verifiedArtifacts: number;
+  /** 当前轮与该验收项关联的 FAILED 证据条数。 */
+  failedChecks: number;
+  /** 可识别的结构化测试失败数；无法可靠解析时为 null，绝不猜。 */
+  failedTests: number | null;
+  /** 产生 failedTests 的同一测试条件键；换命令后不比较失败数。 */
+  failedTestsKey: string | null;
+}
+
+/** 当前值相对历史最佳的差值与改善结论。负的失败数差值表示改善。 */
+export interface CriterionProgressDelta {
+  criterionId: string;
+  goalVersion: number;
+  description: string;
+  verifiedArtifactsBefore: number;
+  failedChecksBefore: number;
+  failedTestsBefore: number | null;
+  artifactDelta: number;
+  failedChecksDelta: number;
+  failedTestsDelta: number | null;
+  improved: boolean;
 }
 
 export const EMPTY_CYCLE_PROGRESS: CycleProgress = {
@@ -620,6 +676,10 @@ export function detectNoProgress(input: {
   previous: CycleProgress | null;
   fingerprint: string;
   criterionKey: string;
+  /** 本份观测对应的目标版本；与上一轮不同则显式重置项内最佳值。 */
+  goalVersion?: number;
+  /** 当前各验收项的进展观测；老调用方不传时保持原判定。 */
+  criteria?: readonly CriterionProgressValue[];
   /** 同一证据指纹连续重复几轮算空转；调大即等效关闭这条判定。 */
   repeatLimit?: number;
   /** 未满足标准集合连续几轮不变算停滞；调大即等效关闭这条判定。 */
@@ -628,15 +688,81 @@ export function detectNoProgress(input: {
   const previous = input.previous ?? EMPTY_CYCLE_PROGRESS;
   const repeatLimit = input.repeatLimit ?? DEFAULT_NO_PROGRESS_REPEAT_LIMIT;
   const criteriaLimit = input.criteriaLimit ?? DEFAULT_NO_PROGRESS_CRITERIA_LIMIT;
-  const sameEvidence = Boolean(input.fingerprint) && previous.fingerprint === input.fingerprint;
-  const sameCriteria = Boolean(input.criterionKey) && previous.criterionKey === input.criterionKey;
+  // 上一份事件没有版本字段时只为 v1 兼容；v2 起一律视为版本变化并重置。
+  const legacyV1 = input.goalVersion === 1 && previous.goalVersion === undefined;
+  const versionChanged = input.goalVersion !== undefined
+    && !legacyV1
+    && input.goalVersion !== previous.goalVersion;
+  const sameEvidence = !versionChanged
+    && Boolean(input.fingerprint)
+    && previous.fingerprint === input.fingerprint;
+  const comparableBest = !versionChanged;
+  const bestBefore = new Map<string, CriterionProgressValue>();
+  if (comparableBest) {
+    for (const item of previous.bestCriteria ?? previous.criteria ?? []) {
+      bestBefore.set(criterionProgressKey(item), item);
+    }
+  }
+  const criteria = [...(input.criteria ?? [])].map(item => ({ ...item }));
+  const bestCriteria: CriterionProgressValue[] = [];
+  const criterionDeltas: CriterionProgressDelta[] = [];
+  for (const current of criteria) {
+    const before = bestBefore.get(criterionProgressKey(current));
+    const best = before
+      ? {
+          ...current,
+          artifactTotal: Math.max(before.artifactTotal, current.artifactTotal),
+          verifiedArtifacts: Math.max(before.verifiedArtifacts, current.verifiedArtifacts),
+          failedChecks: Math.min(before.failedChecks, current.failedChecks),
+          failedTests: minimumNullable(before.failedTests, current.failedTests)
+        }
+      : { ...current };
+    bestCriteria.push(best);
+    const artifactDelta = current.verifiedArtifacts - (before?.verifiedArtifacts ?? current.verifiedArtifacts);
+    const failedChecksDelta = current.failedChecks - (before?.failedChecks ?? current.failedChecks);
+    const testConditionSame = Boolean(
+      before
+      && before.failedTestsKey
+      && before.failedTestsKey === current.failedTestsKey
+    );
+    const comparableBefore = testConditionSame ? before : undefined;
+    const failedTestsDelta = comparableBefore
+      && comparableBefore.failedTests !== null
+      && current.failedTests !== null
+      ? current.failedTests - comparableBefore.failedTests
+      : null;
+    if (!testConditionSame) {
+      best.failedTests = current.failedTests;
+      best.failedTestsKey = current.failedTestsKey;
+    }
+    criterionDeltas.push({
+      criterionId: current.criterionId,
+      goalVersion: current.goalVersion,
+      description: current.description,
+      verifiedArtifactsBefore: before?.verifiedArtifacts ?? current.verifiedArtifacts,
+      failedChecksBefore: before?.failedChecks ?? current.failedChecks,
+      failedTestsBefore: before?.failedTests ?? current.failedTests,
+      artifactDelta,
+      failedChecksDelta,
+      failedTestsDelta,
+      improved: artifactDelta > 0 || failedChecksDelta < 0 || (failedTestsDelta !== null && failedTestsDelta < 0)
+    });
+  }
+  const improvedCriteria = criterionDeltas
+    .filter(item => item.improved)
+    .map(item => item.criterionId);
+  const progressAdvanced = improvedCriteria.length > 0;
+  const sameCriteria = !progressAdvanced
+    && Boolean(input.criterionKey)
+    && previous.criterionKey === input.criterionKey;
   const repeated = sameEvidence ? previous.repeated + 1 : 0;
   const criteriaStreak = sameCriteria ? (previous.criteriaStreak ?? 0) + 1 : 0;
   // 判定口径与 `isNoProgress` 必须同源，否则「进展状态说空转、决策函数说没空转」。
-  const noProgress = repeated >= repeatLimit || criteriaStreak >= criteriaLimit;
+  const noProgress = !progressAdvanced && (repeated >= repeatLimit || criteriaStreak >= criteriaLimit);
   return {
     fingerprint: input.fingerprint,
     criterionKey: input.criterionKey,
+    ...(input.goalVersion !== undefined ? { goalVersion: input.goalVersion } : {}),
     repeated,
     criteriaStreak,
     // 两个阈值都跟着进展一起落进事件：判定口径从此可核对、可重放，重启或改配置后
@@ -644,13 +770,27 @@ export function detectNoProgress(input: {
     repeatLimit,
     criteriaLimit,
     criterionStalled: criteriaStreak >= criteriaLimit,
-    noProgressStreak: noProgress ? (previous.noProgressStreak ?? 0) + 1 : 0
+    noProgressStreak: noProgress ? (previous.noProgressStreak ?? 0) + 1 : 0,
+    ...(criteria.length > 0
+      ? {
+          progressKey: cycleFingerprint(criteria),
+          criteria,
+          bestCriteria,
+          criterionDeltas,
+          improvedCriteria,
+          progressAdvanced,
+          ...(progressAdvanced
+            ? { progressSummary: criterionProgressSummary(criterionDeltas) }
+            : {})
+        }
+      : {})
   };
 }
 
 /** 判定「这一轮是不是空转」的口径：重复轮数阈值 + 标准集合停滞都来自同一份进展状态。 */
 export function isNoProgress(progress: CycleProgress): boolean {
-  return progress.repeated >= (progress.repeatLimit ?? 2) || progress.criterionStalled;
+  return progress.progressAdvanced !== true
+    && (progress.repeated >= (progress.repeatLimit ?? 2) || progress.criterionStalled);
 }
 
 /**
@@ -663,10 +803,385 @@ export function openCriteriaKey(contract: GoalContract | null | undefined): stri
   if (!contract) return '';
   return cycleFingerprint(
     contract.criteria
-      .filter(item => item.status === 'UNMET' || item.status === 'PARTIAL' || item.status === 'UNVERIFIED')
-      .map(item => item.description.trim())
-      .sort()
+      .filter(item =>
+        item.status === 'PENDING'
+        || item.status === 'UNMET'
+        || item.status === 'PARTIAL'
+        || item.status === 'UNVERIFIED'
+      )
+      .map(item => ({
+        goalVersion: item.goalVersion ?? contract.goalVersion ?? 1,
+        criterionId: item.criterionId,
+        description: item.description.trim()
+      }))
+      .sort((left, right) =>
+        `${left.goalVersion}:${left.criterionId}:${left.description}`
+          .localeCompare(`${right.goalVersion}:${right.criterionId}:${right.description}`)
+      )
   );
+}
+
+function criterionProgressKey(item: Pick<CriterionProgressValue, 'goalVersion' | 'criterionId'>): string {
+  return `${String(item.goalVersion)}:${item.criterionId}`;
+}
+
+function minimumNullable(left: number | null, right: number | null): number | null {
+  if (left === null) return right;
+  if (right === null) return left;
+  return Math.min(left, right);
+}
+
+function samePath(left: string, right: string): boolean {
+  const normalize = (value: string): string =>
+    value.trim().replaceAll('\\', '/').replace(/\/+/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  const a = normalize(left);
+  const b = normalize(right);
+  // 只认同一个工作区相对路径。不能用 basename/后缀合并：`out.json` 与
+  // `src/out.json` 是两个产物，否则改错文件也会被当成目标产物进展。
+  return a.length > 0 && a === b;
+}
+
+/**
+ * 从测试输出中读取可识别的结构化失败数。
+ *
+ * 只认测试框架明确输出的数字（Node test 的 `ℹ fail N`、Jest/Vitest/pytest
+ * 的 `N failed`、Go 的 `--- FAIL:`）。识别不到就返回 null：这一层不能把
+ * “看起来像有一条失败”猜成 1，否则会把同一失败的不同文案当成进展。
+ */
+export function structuredTestFailureCount(report: ExecutionReport): number | null {
+  const checks = report.verification?.checks;
+  const steps = [...report.results];
+  const isFullSuite = (command: unknown): boolean =>
+    typeof command === 'string' && isFullTestCommand(command);
+  const isCheckpointSuite = (command: unknown): boolean =>
+    typeof command === 'string'
+    && /^node\s+scripts\/record-checkpoint\.mjs(?:\s|$)/i.test(command.trim());
+  let sawFullSuite = false;
+  // 全量测试优先于验收器的 checks.tests。真机一轮可以先跑 npm test，再跑
+  // 两模块定向测试；前者给出 320→318 的项内进展，后者只是 fail 0。旧逻辑
+  // 先读 checks.tests 的定向结果，会把同一个验收项切成不同测试条件并误停。
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    const command = typeof step.args?.command === 'string' ? step.args.command : '';
+    const checkpointSuite = isCheckpointSuite(command);
+    if (!isTestLikeStep(step) && !checkpointSuite) continue;
+    if (!isFullSuite(command) && !checkpointSuite) continue;
+    if (!checkpointSuite) sawFullSuite = true;
+    const result = step.result && typeof step.result === 'object'
+      ? step.result as { stdout?: unknown; stderr?: unknown }
+      : null;
+    const output = [result?.stdout, result?.stderr]
+      .filter((value): value is string => typeof value === 'string')
+      .join('\n');
+    const count = failureCountInText(output);
+    if (count !== null) return count;
+    const logPaths = redirectedLogPaths(command);
+    if (logPaths.length === 0) continue;
+    for (const later of steps.slice(index + 1)) {
+      const laterCommand = typeof later.args?.command === 'string'
+        ? later.args.command
+        : '';
+      if (!logPaths.some(logPath => laterCommand.includes(logPath))) continue;
+      const laterResult = later.result && typeof later.result === 'object'
+        ? later.result as { stdout?: unknown; stderr?: unknown }
+        : null;
+      const laterOutput = [laterResult?.stdout, laterResult?.stderr]
+        .filter((value): value is string => typeof value === 'string')
+        .join('\n');
+      const laterCount = failureCountInText(laterOutput);
+      if (laterCount !== null) return laterCount;
+    }
+  }
+  // 本轮存在全量测试但取不到可识别数字时，不能退回 checks.tests 的定向
+  // 小套件数字。否则同一条标准会在“全量 318”和“定向 0”之间切换条件。
+  if (sawFullSuite) return null;
+
+  const direct = checks?.tests?.output || checks?.tests?.detail;
+  const fromCheck = direct ? failureCountInText(direct) : null;
+  if (fromCheck !== null) return fromCheck;
+
+  const checkCommand = checks?.tests?.command?.trim();
+  if (checkCommand) {
+    const wanted = normalizeTestCommand(checkCommand);
+    for (let index = steps.length - 1; index >= 0; index -= 1) {
+      const step = steps[index];
+      if (!isTestLikeStep(step)) continue;
+      const command = typeof step.args?.command === 'string' ? step.args.command : '';
+      if (normalizeTestCommand(command) !== wanted) continue;
+      const result = step.result && typeof step.result === 'object'
+        ? step.result as { stdout?: unknown; stderr?: unknown }
+        : null;
+      const output = [result?.stdout, result?.stderr]
+        .filter((value): value is string => typeof value === 'string')
+        .join('\n');
+      const count = failureCountInText(output);
+      if (count !== null) return count;
+      const logPaths = redirectedLogPaths(command);
+      if (logPaths.length === 0) continue;
+      for (const later of steps.slice(index + 1)) {
+        const laterCommand = typeof later.args?.command === 'string'
+          ? later.args.command
+          : '';
+        if (!logPaths.some(logPath => laterCommand.includes(logPath))) continue;
+        const laterResult = later.result && typeof later.result === 'object'
+          ? later.result as { stdout?: unknown; stderr?: unknown }
+          : null;
+        const laterOutput = [laterResult?.stdout, laterResult?.stderr]
+          .filter((value): value is string => typeof value === 'string')
+          .join('\n');
+        const laterCount = failureCountInText(laterOutput);
+        if (laterCount !== null) return laterCount;
+      }
+    }
+    return null;
+  }
+
+  const stepTexts: string[] = [];
+  for (const step of steps.reverse()) {
+    if (!isTestLikeStep(step)) continue;
+    const result = step.result && typeof step.result === 'object'
+      ? step.result as { stdout?: unknown; stderr?: unknown }
+      : null;
+    if (typeof result?.stdout === 'string') stepTexts.push(result.stdout);
+    if (typeof result?.stderr === 'string') stepTexts.push(result.stderr);
+  }
+  for (const text of stepTexts) {
+    const count = failureCountInText(text);
+    if (count !== null) return count;
+  }
+  return null;
+}
+
+function redirectedLogPaths(command: string): string[] {
+  const paths = new Set<string>();
+  for (const match of command.matchAll(/(?:^|\s)\d?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
+    const value = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (!value || value === '/dev/null' || value === '/dev/stdout' || value === '/dev/stderr') continue;
+    paths.add(value);
+  }
+  return [...paths];
+}
+
+/**
+ * 结构化测试失败数的条件键。
+ *
+ * 只有同一条测试命令下比较才有意义；从「八个失败的大套件」换到「一个失败的小套件」
+ * 不是进展。没有可核对命令时返回 null，失败数只记录不参与改善判定。
+ */
+export function structuredTestFailureCondition(report: ExecutionReport): string | null {
+  const checksCommand = report.verification?.checks?.tests?.command?.trim();
+  if (checksCommand && isFullTestCommand(checksCommand)) {
+    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+  }
+  for (const step of [...report.results].reverse()) {
+    if (!isTestLikeStep(step)) continue;
+    const args = step.args ?? {};
+    const command = typeof args.command === 'string' ? args.command.trim() : '';
+    if (!isFullTestCommand(command)) continue;
+    const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
+    return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
+  }
+  if (checksCommand) return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+  for (const step of [...report.results].reverse()) {
+    if (!isTestLikeStep(step)) continue;
+    const args = step.args ?? {};
+    const command = typeof args.command === 'string' ? args.command.trim() : '';
+    if (!command) continue;
+    const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
+    return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
+  }
+  return null;
+}
+
+function isFullTestCommand(command: string): boolean {
+  return /^npm\s+(?:run\s+)?test$/i.test(normalizeTestCommand(command));
+}
+
+function normalizeTestCommand(command: string): string {
+  let value = command
+    // `npm test > log; echo "$?"; grep ... log` 是合法的真实退出码取证：
+    // echo 紧跟在测试之后读取 $?，后续只读日志。先去掉这段证据尾巴，
+    // 再把重定向和只读管道归一成同一条 npm test。
+    .replace(
+      /\s*;\s*echo\s+(?:"[^"]*\$\?[^"]*"|'[^']*\$\?[^']*'|[^;]*\$\?[^;]*)(?:\s*;\s*(?:rtk\s+)?(?:grep|rg|tail|head|sed|awk|cut|sort|uniq|wc|cat|ls|stat)\b[^;]*)*\s*$/i,
+      ''
+    )
+    .replace(
+      /\s*(?:;|&&)\s*(?:echo|printf)\s+(?:(['"])[^'"]*\1|[^\s;]+)(?:\s+(?:(['"])[^'"]*\2|[^\s;]+))?\s*$/,
+      tail => (/\$\?/.test(tail) ? '' : tail)
+    )
+    .replace(/\s+2>&1/g, '');
+  const outputFilter = /^\s*(?:rtk\s+)?(?:grep|rg|tail|head|sed|awk|cut|sort|uniq|wc|cat)\b/i;
+  for (;;) {
+    const pipeline = firstUnquotedPipe(value);
+    if (pipeline < 0 || !outputFilter.test(value.slice(pipeline + 1))) break;
+    value = value.slice(0, pipeline);
+  }
+  // 日志重定向只是取证方式，不改变“同一条 npm test”。真机每轮把输出写到
+  // /tmp/g01.log、/tmp/g02.log，旧逻辑把条件键改成不同命令，失败数 318→316
+  // 也被当成换了小套件，连续三轮无明显进展后误停长任务。
+  for (let index = 0; index < 4; index += 1) {
+    const next = value
+      .replace(/\s+\d?>\s*(?:"[^"]*"|'[^']*'|\S+)\s*$/g, '')
+      .replace(/\s+\d?>&\d+\s*$/g, '')
+      .trim();
+    if (next === value) break;
+    value = next;
+  }
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function firstUnquotedPipe(value: string): number {
+  let quote: '"' | "'" | null = null;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (char === '\\') {
+      index += 1;
+      continue;
+    }
+    if (quote) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === '|') return index;
+  }
+  return -1;
+}
+
+function isTestLikeStep(step: ExecutionReport['results'][number]): boolean {
+  const command = typeof step.args?.command === 'string' ? step.args.command : '';
+  return step.tool === 'test.run'
+    || /(?:^|[\s;&|])(?:npm|pnpm|yarn|npx|node|pytest|go|cargo|mvn|gradle)\b.*(?:test|spec)|(?:jest|vitest|mocha|pytest)/i
+      .test(command)
+    || step.tool === 'shell.run' && /\btest\b/i.test(command);
+}
+
+function failureCountInText(text: string): number | null {
+  const patterns: RegExp[] = [
+    /ℹ\s*fail\s+(\d+)\b/i,
+    /\bCHECKPOINT_FAILED\s*=\s*(\d+)\b/i,
+    /\b(?:tests?|test files?|suites?)\s*:\s*(\d+)\s+failed\b/i,
+    /\b(\d+)\s+(?:tests?|specs?)\s+failed\b/i,
+    /\b(\d+)\s+failed\s*,?\s*(?:\d+\s+passed|\d+\s+skipped|$)/im,
+    /\bfail(?:ed|ing)?\s*[:=]\s*(\d+)\b/i,
+    /\b(\d+)\s+failing\b/i
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const count = Number(match[1]);
+    if (Number.isInteger(count) && count >= 0) return count;
+  }
+  const goFailures = text.match(/^\s*--- FAIL:\s+\S+/gm)?.length ?? 0;
+  return goFailures > 0 ? goFailures : null;
+}
+
+/**
+ * 把目标契约、全轮证据和当前报告折成逐验收项进展。
+ *
+ * 证据映射沿用 GoalContract：failedChecks 只数当前轮与该 Criterion 关联的
+ * FAILED 链接；测试失败数只在标准接受测试/集成证据，或本轮确有针对它的
+ * TEST_RESULT 链接时挂上去。没有命名产物的标准不拿文件哈希冒充产物进展。
+ */
+export function criterionProgressFromEvidence(input: {
+  contract: GoalContract | null | undefined;
+  links: readonly GoalEvidenceLink[];
+  reports: readonly ExecutionReport[];
+  currentReport: ExecutionReport;
+}): CriterionProgressValue[] {
+  const contract = input.contract;
+  if (!contract) return [];
+  const testFailures = structuredTestFailureCount(input.currentReport);
+  const testFailureKey = structuredTestFailureCondition(input.currentReport);
+  const currentRoundFailures = input.links.filter(link =>
+    link.roundId === input.currentReport.roundId
+    && link.verificationStatus === 'FAILED'
+  );
+  const currentRoundLinks = input.links.filter(link => link.roundId === input.currentReport.roundId);
+  return contract.criteria.map((criterion: GoalCriterion) => {
+    const goalVersion = criterion.goalVersion ?? contract.goalVersion ?? 1;
+    const paths = [...new Set(pathsInRequirement(criterion.description))];
+    // 产物只从该 Criterion、该目标版本真正 PASSED 的报告里数；目标升版后旧版本
+    // 报告不能继续给新版本凑产物，迟到证据也不能混进新基线。
+    const passedRounds = new Set(input.links
+      .filter(link =>
+        link.criterionId === criterion.criterionId
+        && link.goalVersion === goalVersion
+        && link.verificationStatus === 'PASSED'
+        && typeof link.roundId === 'string'
+      )
+      .map(link => link.roundId as string));
+    const verifiedPaths = new Set<string>();
+    for (const report of input.reports) {
+      if (!passedRounds.has(report.roundId) || report.verification?.verified !== true) continue;
+      for (const path of report.verification.changedPaths ?? []) {
+        const normalized = path.replace(/^\.\//, '').trim();
+        if (normalized) verifiedPaths.add(normalized);
+      }
+    }
+    const verifiedArtifacts = paths.filter(path =>
+      [...verifiedPaths].some(candidate => samePath(candidate, path))
+    ).length;
+    const failedChecks = new Set(currentRoundFailures
+      .filter(link =>
+        link.criterionId === criterion.criterionId && link.goalVersion === goalVersion
+      )
+      .map(link => link.evidenceId)).size;
+    const testRelevant = criterion.acceptedEvidenceTypes?.some(type =>
+      type === 'TEST_RESULT' || type === 'INTEGRATION_RESULT'
+    )
+      // 计划标准经常同时点名「测试」和「运行」，因此只得到
+      // INTEGRATION_RESULT；这不能让同一套 npm test 的失败数从项内进展里
+      // 消失。描述明确要求测试时，失败数也是这条标准自己的可核对进展。
+      || /npm\s+test|pytest|go\s+test|node\s+--test|测试|test/i.test(criterion.description)
+      || currentRoundLinks.some(link =>
+        link.criterionId === criterion.criterionId
+        && link.goalVersion === goalVersion
+        && link.evidenceType === 'TEST_RESULT'
+      );
+    return {
+      criterionId: criterion.criterionId,
+      goalVersion,
+      description: criterion.description,
+      artifactTotal: paths.length,
+      verifiedArtifacts,
+      failedChecks,
+      failedTests: testRelevant ? testFailures : null,
+      failedTestsKey: testRelevant ? testFailureKey : null
+    };
+  });
+}
+
+/** 把进展增量写成界面可直接显示的一句；没有可核验增量时返回空串。 */
+export function criterionProgressSummary(deltas: readonly CriterionProgressDelta[]): string {
+  return deltas
+    .filter(item => item.improved)
+    .map(item => {
+      const parts: string[] = [];
+      if (item.artifactDelta > 0) {
+        parts.push(`新增核验产物 ${String(item.artifactDelta)} 个`);
+      }
+      if (item.failedChecksDelta < 0) {
+        parts.push(
+          `失败检查 ${String(item.failedChecksBefore)}→${String(
+            item.failedChecksBefore + item.failedChecksDelta
+          )}`
+        );
+      }
+      if (item.failedTestsDelta !== null && item.failedTestsDelta < 0) {
+        parts.push(
+          `测试失败 ${String(item.failedTestsBefore)}→${String(
+            (item.failedTestsBefore ?? 0) + item.failedTestsDelta
+          )}`
+        );
+      }
+      return `${item.description}：${parts.join('，')}`;
+    })
+    .join('；');
 }
 
 /**

@@ -835,6 +835,100 @@ test('过期检查没有被后轮替代：跨轮合并保留 stale，交付结�
   assert.equal(deliveryFromReport(third, 'UNKNOWN', [first, second, third]).verification, 'PASSED');
 });
 
+test('未计划的辅助 run 过期不阻断最终测试收口', () => {
+  const first = report();
+  first.verification = {
+    verified: true,
+    fullyVerified: true,
+    plannedKinds: ['tests'],
+    reasons: [],
+    changedFiles: 1,
+    changedPaths: ['src/b.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: {
+        status: 'skipped',
+        stale: true,
+        exitCode: 0,
+        command: 'node scripts/record-checkpoint.mjs 02'
+      },
+      tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/b.js']
+    }
+  };
+  const second = report({
+    roundId: 'round-2',
+    results: [],
+    evidence: { refs: [] },
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      plannedKinds: ['tests'],
+      reasons: ['本轮没有写操作，无需验证'],
+      changedFiles: 0,
+      changedPaths: [],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  });
+  const merged = mergedChecksAcrossReports([first, second], { requiredKinds: ['tests'] });
+  assert.equal(merged.run.stale, undefined, '辅助 run 不在计划要求里，过期不能算未复验');
+  assert.equal(deliveryFromReport(second, 'UNKNOWN', [first, second]).verification, 'PASSED');
+});
+
+test('最后一轮自身带未计划辅助 run 过期，仍按最终测试收口', () => {
+  const first = report();
+  first.verification = {
+    verified: true,
+    fullyVerified: true,
+    plannedKinds: ['tests'],
+    reasons: [],
+    changedFiles: 1,
+    changedPaths: ['src/b.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: { status: 'skipped' },
+      tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/b.js']
+    }
+  };
+  const last = report({
+    roundId: 'round-2',
+    results: [],
+    evidence: { refs: [] },
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      plannedKinds: ['tests'],
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/b.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: {
+          status: 'skipped',
+          stale: true,
+          exitCode: 0,
+          command: 'node scripts/record-checkpoint.mjs 02'
+        },
+        tests: { status: 'passed', exitCode: 0, command: 'npm test' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/b.js']
+      }
+    }
+  });
+  const merged = mergedChecksAcrossReports([first, last], { requiredKinds: ['tests'] });
+  assert.equal(merged.run.stale, undefined, '最后一轮的辅助 run 过期也不能变成未复验的运行要求');
+  assert.equal(deliveryFromReport(last, 'UNKNOWN', [first, last]).verification, 'PASSED');
+});
+
 test('修复轮点明必须重跑的命令，不用别的检查替代', () => {
   const broken = report();
   broken.verification = {

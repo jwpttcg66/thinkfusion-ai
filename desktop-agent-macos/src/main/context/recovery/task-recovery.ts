@@ -177,18 +177,34 @@ export async function recoverTaskContext(
   const taskEvents = deps.eventsForTask?.(task.taskId) ?? [];
   // 暂停时应用已算过本轮快照差并落进事件：恢复沿用同一份观测，
   // 不重新推断，也不因为进程重启而丢失。
-  const observedChanges = [...taskEvents].reverse().reduce<string[] | undefined>((found, event) => {
+  const observed = [...taskEvents].reverse().reduce<{
+    roundId: string | null;
+    changes: string[];
+  } | undefined>((found, event) => {
     if (found) return found;
     if (event.type !== 'context.checkpoint.paused') return found;
-    return Array.isArray(event.roundChangedPaths) ? event.roundChangedPaths : found;
+    if (!Array.isArray(event.roundChangedPaths)) return found;
+    return {
+      roundId: event.roundId ?? null,
+      changes: event.roundChangedPaths
+    };
   }, undefined);
   const ledger = await reconcileSideEffects(
     collectReportedAndInFlightSideEffects({
       reports,
       events: taskEvents,
-      journalSteps
+      journalSteps,
+      workspaceRoot: task.workspaceRoot
     }),
-    { workspaceRoot: task.workspaceRoot, ...(observedChanges ? { observedChanges } : {}) }
+    {
+      workspaceRoot: task.workspaceRoot,
+      ...(observed
+        ? {
+            observedChanges: observed.changes,
+            observedRoundId: observed.roundId
+          }
+        : {})
+    }
   );
   const journal = journalSteps.length > 0
     ? { steps: journalSteps, completed: completedFromJournal(journalSteps, ledger) }

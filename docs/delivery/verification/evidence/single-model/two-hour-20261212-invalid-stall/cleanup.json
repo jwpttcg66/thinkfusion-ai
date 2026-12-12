@@ -1,0 +1,11 @@
+{
+  "taskId": "ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+  "at": "2026-12-12T17:06:24.504Z",
+  "before": {
+    "taskId": "ed2745fa-fa35-4829-8ff1-d3f4c301edc0",
+    "status": "report_pending",
+    "updatedAt": 1797094584076
+  },
+  "after": null,
+  "removed": true
+}

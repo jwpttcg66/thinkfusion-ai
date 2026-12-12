@@ -1,0 +1,23 @@
+{
+  "id": "job-1797115567355-0063e13a",
+  "taskId": "9a670a2a-4f5d-463f-b4e7-493f4ec49e49",
+  "rootDir": "/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-real-job-a-1WcuIq",
+  "command": "sh '/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-real-job-a-1WcuIq/heartbeat.sh'",
+  "cwd": "/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-real-job-a-1WcuIq",
+  "pid": 34811,
+  "pgid": 34811,
+  "processIdentity": "Sun Dec 13 06:46:07 2026",
+  "startedAt": 1797115567355,
+  "logPath": "/Users/yalla/Library/Application Support/ThinkFusion/jobs/task-93aea93ba3af0b960e9e9e60/job-1797115567355-0063e13a.log",
+  "status": "killed",
+  "exitCode": null,
+  "exitSignal": null,
+  "finishedAt": 1797115613006,
+  "leaderExitedAt": null,
+  "killRequestedAt": 1797115612997,
+  "killSignal": "TERM",
+  "killDeliveredAt": 1797115613002,
+  "reconciledAt": 1797115613006,
+  "sandboxed": true,
+  "sandboxReason": "sandbox-exec 生效，只能写授权目录与系统临时目录"
+}

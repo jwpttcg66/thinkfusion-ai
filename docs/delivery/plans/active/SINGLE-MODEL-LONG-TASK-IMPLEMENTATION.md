@@ -1,6 +1,22 @@
 # ThinkFusion 单模型长任务实施计划书
 
-2026-12-12 · 待评审 · 源码核对基线 `a7a2455`，交付时本地 `main` 为 `6cdeff6`，期间仅新增全局记忆专项计划文档。
+2026-12-13 · 已实施 · 源码核对基线 `a7a2455`，合并目标本地 `main` 为 `6f23bc5`。
+
+## 执行状态（2026-12-13）
+
+`COMPLETED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批的集成、回归、构建、
+短程真机预检）。两小时无人值守按独立专项继续执行，不计入本次通过结论。
+
+- 分支 `task/single-model-long-task`，验收提交 `b47b882`；完整
+  `npm run verify` 主批次 814/814、记忆专项 213/213，0 失败。
+- 真实 Electron 重启 A/B 验收 24/24，0 失败；应用退出期间后台作业继续运行，
+  重启后按原 job id、PID/PGID 接回，场景 B 自然结束只报告 `lost`，不伪造退出码。
+- 真机中发现并修复后台作业被误记为无路径未知副作用的问题；恢复错误现在列出
+  具体待核对工具与路径。
+- 验收报告：[single-model-long-task-20261212](../../verification/reports/single-model-long-task-20261212.md)；
+  重启证据：[real-job-restart-20261213](../../verification/evidence/single-model/real-job-restart-20261213/live.json)。
+- 两小时专项：[SINGLE-MODEL-TWO-HOUR-ACCEPTANCE.md](SINGLE-MODEL-TWO-HOUR-ACCEPTANCE.md)
+  为后续独立门禁；本计划不替它宣告通过。
 
 ## 1. 目标与范围
 

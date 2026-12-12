@@ -22,6 +22,7 @@ import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 import { AgentStore } from '../out-test/main/store.js';
 import { TaskManager } from '../out-test/main/task-manager.js';
 import { AgentOrchestrator } from '../out-test/main/orchestrator.js';
+import { ProviderError } from '../out-test/main/providers/types.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -80,6 +81,27 @@ test('网页源没打开停在「受阻」：要的是拨开关，不是重新�
   assert.match(driver, /if \(closed\) throw new Error\(closed\);/);
 });
 
+test('来源限流/不可用停在可恢复侧，不把任务判死', () => {
+  const unavailable = [
+    new ProviderError('busy', '上游拒绝，原因没写状态码', 'cloud:test'),
+    new ProviderError('busy', '云端限流（429）：rate limit', 'cloud:test'),
+    new ProviderError('unavailable', '来源暂时不可用', 'cloud:test'),
+    new ProviderError('unavailable', '云端服务错误 503：busy', 'cloud:test'),
+    new Error('HTTP 503 Service Unavailable'),
+    new Error('rate limit exceeded')
+  ];
+  for (const error of unavailable) {
+    const verdict = classifyFault(error);
+    assert.equal(verdict.kind, 'source_unavailable', error.message);
+    assert.equal(verdict.status, 'blocked', error.message);
+    assert.match(verdict.howBack, /继续任务/);
+  }
+
+  const network = classifyFault(new ProviderError('unavailable', '连不上 https://api.example.test', 'cloud:test'));
+  assert.equal(network.kind, 'channel_timeout');
+  assert.equal(network.status, 'interrupted');
+});
+
 test('计划不能用停在「受阻」，不是判死', () => {
   const verdict = classifyFault(new PlanUnusableError('计划校验失败：steps.0：Unrecognized key(s) in object'));
   assert.equal(verdict.kind, 'plan_unusable');
@@ -93,8 +115,10 @@ test('与通道无关的异常照旧判失败', () => {
 });
 
 test('用户正在暂停/取消时，异常不许顶掉用户选的结局', () => {
-  assert.equal(stopIntent('cancelling'), 'cancelled');
-  assert.equal(stopIntent('cancel_requested'), 'cancelled');
+  // 取消请求没有 Runtime 回执时只能算“停止未确认”，异常落可恢复中断态；
+  // 只有 cancel() 拿到确认后才能写终态 cancelled。
+  assert.equal(stopIntent('cancelling'), 'interrupted');
+  assert.equal(stopIntent('cancel_requested'), 'interrupted');
   assert.equal(stopIntent('pausing'), 'paused');
   assert.equal(stopIntent('pause_requested'), 'paused');
   assert.equal(stopIntent('executing'), null);
@@ -285,6 +309,70 @@ test('用户取消执行后审核时，审核信号必须被 abort，收尾不�
   assert.ok(reviewSignal, '编排器必须把取消信号传给审核依赖');
   assert.equal(reviewSignal.aborted, true);
   assert.equal(tasks.get(task.taskId).status, 'cancelled');
+});
+
+test('取消已送达但未确认停止：停在可恢复中断态，不冒充已取消', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'tf-fault-cancel-unconfirmed-'));
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => {
+    events.push(event);
+    if (event.taskId) store.appendEvent({ ...event, eventId: `ev_${String(events.length)}`, runId: event.taskId });
+  };
+  const tasks = new TaskManager(store, emit);
+  const orch = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => ({ cancelWait: () => {} }),
+    emit,
+    dbPath: () => path.join(dir, 'journal.json'),
+    cancelPlan: async () => ({ sent: true, confirmed: false })
+  });
+  const task = tasks.create({ prompt: '取消未确认', permissionPreset: 'read-only', workspaceRoot: dir });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'executing');
+  tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: 'x' });
+
+  await orch.cancel(task.taskId);
+
+  const stopped = tasks.get(task.taskId);
+  assert.equal(stopped.status, 'interrupted');
+  assert.equal(stopped.resumeStatus, 'executing');
+  assert.match(stopped.error, /取消未确认/);
+  assert.equal(events.filter(event => event.type === 'task.cancelled').length, 0);
+  assert.ok(events.some(event =>
+    event.type === 'context.checkpoint.paused'
+    && event.reason === 'cancel'
+    && event.taskId === task.taskId
+  ));
+});
+
+test('取消已确认停止：仍按用户选择落 cancelled', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'tf-fault-cancel-confirmed-'));
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => {
+    events.push(event);
+    if (event.taskId) store.appendEvent({ ...event, eventId: `ev_${String(events.length)}`, runId: event.taskId });
+  };
+  const tasks = new TaskManager(store, emit);
+  const orch = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => ({ cancelWait: () => {} }),
+    emit,
+    dbPath: () => path.join(dir, 'journal.json'),
+    cancelPlan: async () => ({ sent: true, confirmed: true })
+  });
+  const task = tasks.create({ prompt: '取消确认', permissionPreset: 'read-only', workspaceRoot: dir });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'executing');
+  tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: 'x' });
+
+  await orch.cancel(task.taskId);
+
+  assert.equal(tasks.get(task.taskId).status, 'cancelled');
+  assert.equal(events.filter(event => event.type === 'task.cancelled').length, 1);
 });
 
 test('存储：解释停止原因的事件不被 800 条窗口挤掉', () => {
