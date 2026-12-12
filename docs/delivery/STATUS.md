@@ -1,8 +1,8 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。当前 `main` 基线为 `f8b04d5`（2026-12-12，OpenIDEA MCP
-接入合入点）；全局记忆 GM01～GM05 在 `task/global-memory-engine` 工作树完成，
-尚未合入 `main`。
+**唯一当前状态来源**。本轮从 `main@f8b04d5`（2026-12-12，OpenIDEA MCP 接入合入点）
+创建 `task/global-memory-engine` 分支；全局记忆 GM01～GM05 已完成并合入 `main`
+（实现 `eb50979`，合并 `b4d2b62`）。
 P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普通问答与工程生命周期解耦，
 以及提交转交/原对话流式追加/协作判断状态三项后续修复均已合入 `main`。
 历史调用链审计仍以 `main@0cf8dda` 为观察基线，该 SHA 保留在审计文档内，不在此处充当当前实现基线。

@@ -4,8 +4,8 @@
 
 - 分支：`task/global-memory-engine`
 - 基线：`main@f8b04d5`
-- 工作树：`/Users/yalla/data/localLab/thinkfusion-ai-global-memory`
-- 合并状态：未合入 `main`；当前改动尚未 commit
+- 实现提交：`eb50979`
+- 合并状态：已合入 `main`（合并提交 `b4d2b62`）
 - 结论：`IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）；未 VERIFIED`
 
 本报告区分契约、自动化、生产接线和默认数据目录真机四层证据。自动化通过或宿主

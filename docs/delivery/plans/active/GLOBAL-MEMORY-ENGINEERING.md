@@ -1,8 +1,8 @@
 # ThinkFusion 全局记忆专项实施计划书
 
 日期 2026-12-12
-源码核对基线 开工核对为 `main@f8b04d5`；本轮实现位于 `task/global-memory-engine`
-工作树，未改写 `main` 历史
+源码核对基线 开工核对为 `main@f8b04d5`；本轮实现分支 `task/global-memory-engine`
+已通过 `eb50979` 合入 `main`（合并 `b4d2b62`）
 状态 2026-12-12：GM01～GM04 与 GM05 宿主连接治理
 `IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）`；默认数据目录真机验收已完成。
 真实外部服务未接入，因此专项整体仍不标 `VERIFIED`
@@ -321,9 +321,10 @@ interface MemoryEnhancer {
 
 ## 11. 实施记录与当前结论（2026-12-12）
 
-本轮从最新本地 `main`（`f8b04d5`）创建 `task/global-memory-engine` 工作树实施，未改写
-`main` 历史。内部 `memory.sqlite` 仍是唯一长期事实源；外部增强器只获得 candidate /
-lookup 契约，没有 active 写入、问题改写、system 注入或执行证据能力。
+本轮从最新本地 `main`（`f8b04d5`）创建 `task/global-memory-engine` 分支实施，实现提交
+`eb50979` 已合并为 `main@b4d2b62`。内部 `memory.sqlite` 仍是唯一长期事实源；外部
+增强器只获得 candidate / lookup 契约，没有 active 写入、问题改写、system 注入或
+执行证据能力。
 
 | 工单 | 当前状态 | 已落地内容 |
 | --- | --- | --- |
