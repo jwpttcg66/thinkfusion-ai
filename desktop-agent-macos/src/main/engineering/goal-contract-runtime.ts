@@ -21,6 +21,10 @@ import {
 } from '../../shared/goal-contract';
 import { applyEvidenceToGoalContract } from '../../shared/goal-evidence';
 import {
+  assessContractArtifactFreshness,
+  reportArtifactHashes
+} from '../../shared/artifact-freshness';
+import {
   outputPathsInRequirement,
   pathNeedsReadback,
   pathsInRequirement
@@ -258,12 +262,20 @@ function codePath(path: string): boolean {
 export interface ReportEvidenceInput {
   contract: GoalContract;
   report: ExecutionReport;
+  /** 相对产物路径的解析根；绝对路径只在工作区内才可绑定证据。 */
+  workspaceRoot?: string;
   cycleId?: string;
   at?: number;
   /** 全轮累计已触及路径；缺省只按当前报告计算。 */
   coveredPaths?: ReadonlySet<string>;
   /** 全轮累计已真实交付（写入且按需回读）的用户点名产物。 */
   deliveredPaths?: ReadonlySet<string>;
+  /** 当前盘上指纹；提供时，与证据版本不一致的标准只重开对应缺口。 */
+  currentArtifactHashes?: Readonly<Record<string, string | null>>;
+  /** 调用方已经算出的漂移路径（避免同一轮重复读盘时二次计算）。 */
+  staleArtifactPaths?: ReadonlySet<string>;
+  /** 全部报告观察到的产物指纹；缺省从当前报告提取。 */
+  observedArtifactHashes?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -330,7 +342,11 @@ function reportTouchedPaths(report: ExecutionReport): Set<string> {
 }
 
 function samePath(left: string, right: string): boolean {
-  return left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
+  const normalize = (value: string): string =>
+    value.trim().replaceAll('\\', '/').replace(/\/+/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length > 0 && a === b;
 }
 
 function pathInSet(paths: ReadonlySet<string>, value: string): boolean {
@@ -456,15 +472,27 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   const links: GoalEvidenceLink[] = [];
   const touchedPaths = input.coveredPaths ?? reportTouchedPaths(report);
   const outputPaths = outputPathsInRequirement(input.contract.originalRequest);
+  const observedHashes = input.observedArtifactHashes
+    ?? reportArtifactHashes([report], input.workspaceRoot);
   const deliveredPaths = input.deliveredPaths
     ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest);
   for (const criterion of input.contract.criteria) {
     const requiredPaths = pathsInRequirement(criterion.description);
+    const criterionArtifacts = [...new Set([...requiredPaths, ...outputPaths])];
     // 标准自己点名的路径要求在本轮/全轮真实触及；用户原始请求点名要交付的
     // 文件还必须真的写入并按需回读。模型把多文件任务概括成“各文本”时，
     // 不能靠一个文件的 plan-completed 把整条标准判成满足。
     const pathsCovered = requiredPaths.every(path => pathInSet(touchedPaths, path))
       && outputPaths.every(path => pathInSet(deliveredPaths, path));
+    // 只让真正点名该产物的标准失效。用户请求里的全部产物会进入独立的
+    // artifacts 标准；若把 outputPaths 并到每条标准上，改坏 A 文件会连
+    // 只依赖 B 的测试标准一起重开，违背“只复验受影响证据”。
+    const staleArtifact = requiredPaths.find(path => input.staleArtifactPaths?.has(path) === true);
+    const artifactHashes = Object.fromEntries(
+      criterionArtifacts
+        .map(path => [path, observedHashes[path]])
+        .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+    );
     for (const item of observed) {
       if (!observationAppliesToCriterion(criterion, item.suffix)) continue;
       let verificationStatus = item.status;
@@ -481,8 +509,10 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
           verificationStatus = 'UNKNOWN';
         }
       }
+      if (staleArtifact) verificationStatus = 'UNKNOWN';
+      const staleSuffix = staleArtifact ? `:artifact-stale:${staleArtifact}` : '';
       links.push({
-        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:${item.suffix}${requiredPaths.length > 0 && !pathsCovered ? ':path-mismatch' : ''}`,
+        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:${item.suffix}${requiredPaths.length > 0 && !pathsCovered ? ':path-mismatch' : ''}${staleSuffix}`,
         workId: input.contract.workId,
         cycleId,
         roundId: report.roundId,
@@ -490,6 +520,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
         goalVersion: input.contract.goalVersion,
         evidenceType: item.type,
         source: `execution_report:${report.roundId}`,
+        ...(Object.keys(artifactHashes).length > 0 ? { artifactHashes } : {}),
         verificationStatus,
         linkedAt: at
       });
@@ -522,8 +553,11 @@ export function assessReportAgainstGoal(input: ReportEvidenceInput): {
   return assessReportsAgainstGoal({
     contract: input.contract,
     reports: [input.report],
+    ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
     ...(input.cycleId ? { cycleId: input.cycleId } : {}),
-    ...(input.at ? { at: input.at } : {})
+    ...(input.at ? { at: input.at } : {}),
+    ...(input.currentArtifactHashes ? { currentArtifactHashes: input.currentArtifactHashes } : {}),
+    ...(input.staleArtifactPaths ? { staleArtifactPaths: input.staleArtifactPaths } : {})
   });
 }
 
@@ -536,8 +570,11 @@ export function assessReportAgainstGoal(input: ReportEvidenceInput): {
 export function assessReportsAgainstGoal(input: {
   contract: GoalContract;
   reports: readonly ExecutionReport[];
+  workspaceRoot?: string;
   cycleId?: string;
   at?: number;
+  currentArtifactHashes?: Readonly<Record<string, string | null>>;
+  staleArtifactPaths?: ReadonlySet<string>;
 }): {
   contract: GoalContract;
   links: GoalEvidenceLink[];
@@ -550,11 +587,35 @@ export function assessReportsAgainstGoal(input: {
     for (const path of reportTouchedPaths(report)) coveredPaths.add(path);
   }
   const deliveredPaths = deliveredOutputPaths(input.reports, outputPaths, input.contract.originalRequest);
+  const freshness = input.currentArtifactHashes && !input.staleArtifactPaths
+    ? assessContractArtifactFreshness({
+        contract: input.contract,
+        reports: input.reports,
+        currentHashes: input.currentArtifactHashes,
+        ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {})
+      })
+    : null;
+  const staleArtifactPaths = input.staleArtifactPaths
+    ?? new Set(freshness?.stale.map(item => item.path) ?? []);
+  const reportedHashes = reportArtifactHashes(input.reports, input.workspaceRoot);
+  // 首次收口时报告可能只有路径、没有步骤级 sha；当前盘上内容正是这次
+  // PASSED 所依据的版本，必须在同一判定里写入标准。已有报告指纹始终优先，
+  // 否则外部改动会借“用当前值补基线”洗掉漂移。
+  const currentBaseline = Object.fromEntries(
+    Object.entries(input.currentArtifactHashes ?? {})
+      .filter((entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && !reportedHashes[entry[0]]
+      )
+  );
+  const observed = { ...currentBaseline, ...reportedHashes };
   const links = input.reports.flatMap(report => evidenceFromReport({
     contract: input.contract,
     report,
+    ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}),
     coveredPaths,
     deliveredPaths,
+    observedArtifactHashes: observed,
+    ...(staleArtifactPaths.size > 0 ? { staleArtifactPaths } : {}),
     ...(input.cycleId ? { cycleId: input.cycleId } : {}),
     ...(input.at ? { at: input.at } : {})
   }));

@@ -87,7 +87,20 @@ export function applyCriterionEvidence(
     .filter(link => accepted(criterion, link) && link.verificationStatus === 'PASSED')
     .map(link => link.evidenceId);
   const evidenceRefs = [...new Set([...criterion.evidenceRefs, ...passed])];
-  return { ...criterion, status, evidenceRefs, updatedAt: at };
+  const artifactHashes = Object.assign(
+    {},
+    criterion.artifactHashes ?? {},
+    ...relevantLinks(criterion, links)
+      .filter(link => accepted(criterion, link) && link.verificationStatus === 'PASSED')
+      .map(link => link.artifactHashes ?? {})
+  );
+  return {
+    ...criterion,
+    status,
+    evidenceRefs,
+    ...(Object.keys(artifactHashes).length > 0 ? { artifactHashes } : {}),
+    updatedAt: at
+  };
 }
 
 /** 用证据链接重新计算整个契约的 Goal Fit；不改变未关联证据。 */

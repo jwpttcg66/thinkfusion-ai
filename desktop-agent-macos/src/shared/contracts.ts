@@ -1993,6 +1993,8 @@ export interface ExecutionReport {
     changedPaths?: string[];
     /** 写后真正读回过的路径；老报告没有，读取方按缺失处理。 */
     readbackPaths?: string[];
+    /** 报告形成时的产物内容指纹；用于重启后的工作区漂移复核。 */
+    artifactHashes?: Record<string, string>;
     /**
      * 真实改动量（阶段 B3）：由主进程在读报告形成阶段跑 `git diff --numstat`
      * 得到，不是从路径数组推算的。老报告没有这两个字段。
@@ -3111,6 +3113,8 @@ export type AgentEvent = AgentEventBase &
         activeRunId?: string;
         /** 没有检查点能力（测试宿主）时如实写明，不假装已落盘。 */
         unavailableReason?: string;
+        /** 快照差属于哪一轮；恢复对账时不能把后续轮次的空快照套到旧轮上。 */
+        roundId?: string;
         /**
          * 本轮开始到暂停时的真实工作区差集（来自应用自己的快照，不是模型自述）。
          * 恢复时用它核对没有路径记录的在途调用：差集为空＝没有发生写入。

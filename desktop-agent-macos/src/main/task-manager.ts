@@ -493,6 +493,52 @@ export class TaskManager {
     return nextAction;
   }
 
+  /**
+   * 把一次已写派发意图、但经 journal/文件核对确认没有副作用的动作重新武装。
+   *
+   * 不能直接复用 `updateNativeActionState`：重新武装必须同时把计数落盘，
+   * 否则进程再次在同一窗口崩溃时会被无限重试。每个动作只给一次机会。
+   */
+  rearmNativeActionAfterSafeRecovery(input: {
+    taskId: string;
+    actionId: string;
+    reason: string;
+  }): NativeActionRecord | null {
+    const current = this.get(input.taskId);
+    const action = (current.nativeActions ?? []).find(item => item.actionId === input.actionId);
+    if (!action) return null;
+    if (action.state !== 'dispatching' && action.state !== 'unknown') return null;
+    if ((action.safeRecoveryAttempts ?? 0) >= 1) return null;
+    const at = Date.now();
+    const nextAction: NativeActionRecord = {
+      ...action,
+      state: 'prepared',
+      dispatchStartedAt: undefined,
+      safeRecoveryAttempts: (action.safeRecoveryAttempts ?? 0) + 1,
+      lastSafeRecoveryAt: at
+    };
+    const next: AgentTask = {
+      ...current,
+      nativeActions: (current.nativeActions ?? []).map(item =>
+        item.actionId === input.actionId ? nextAction : item
+      ),
+      updatedAt: at
+    };
+    this.store.commitTaskAndRound(next);
+    this.emit({ type: 'task.updated', at, task: next });
+    this.emit({
+      type: 'task.next_action.updated',
+      at,
+      taskId: input.taskId,
+      actionId: input.actionId,
+      state: 'prepared',
+      roundId: action.roundId,
+      goalVersion: action.goalVersion,
+      reason: input.reason
+    });
+    return nextAction;
+  }
+
   updateNativeActionState(input: {
     taskId: string;
     actionId: string;

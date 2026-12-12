@@ -64,6 +64,14 @@ export interface NativeActionRecord {
   state: NativeActionState;
   preparedAt: number;
   dispatchStartedAt?: number;
+  /**
+   * 派发意图经副作用核对确认“确实没执行”后，自动重新武装的次数。
+   *
+   * 只允许一次：同一次动作反复崩溃不能无限重试；第二次仍无法证明执行结果时
+   * 留在 unknown，等人核对。
+   */
+  safeRecoveryAttempts?: number;
+  lastSafeRecoveryAt?: number;
   settledAt?: number;
   settlement?: NativeActionSettlement;
 }

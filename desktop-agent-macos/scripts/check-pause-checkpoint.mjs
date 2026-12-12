@@ -211,7 +211,10 @@ test('未落报告的在途写操作也算副作用缺口，不能因为报告�
   assert.ok(pausedEvent?.needsReconciliation >= 1);
   const current = tasks.get(task.taskId);
   const checkpoint = await checkpointStore.find(taskContextOwner(current), current.checkpointId);
-  assert.ok(checkpoint.summary.openIssues.some(line => line.includes('在途')));
+  assert.ok(
+    checkpoint.summary.openIssues.some(line => line.includes('在途')),
+    JSON.stringify(checkpoint.summary.openIssues)
+  );
 });
 
 test('暂停：Runtime 已落派发意图但主事件未到，也要写进检查点', async () => {

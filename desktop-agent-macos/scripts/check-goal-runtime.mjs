@@ -3,6 +3,10 @@
  * Run: npm run test:goal-runtime
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { parseGoalUnderstanding } from '../out-test/shared/goal-understanding.js';
 import { evidenceNeedForCriterion } from '../out-test/shared/completion-decision.js';
@@ -14,6 +18,7 @@ import {
   goalContractFromPlan,
   statusForFit
 } from '../out-test/main/engineering/goal-contract-runtime.js';
+import { readArtifactHashesSync } from '../out-test/main/engineering/artifact-hashes.js';
 
 function report(overrides = {}) {
   return {
@@ -852,4 +857,139 @@ test('少写一个文件导致整轮未验证时，已写好的其他产物仍�
   const after = assessReportsAgainstGoal({ contract: multi, reports: [first, second], at: 3 });
   assert.equal(after.fit.fit, 'MET');
   assert.ok(after.criteria.every(item => item.status === 'MET'));
+});
+
+test('工作区漂移穿透收口：只重开被改坏或删除的产物标准', () => {
+  const prompt = '创建 reports/a.json 并回读；创建 reports/b.json 并回读。';
+  const goal = goalContractFromPlan({
+    taskId: 'freshness',
+    userPrompt: prompt,
+    planTitle: '生成两份报告',
+    goalCriteria: [
+      'reports/a.json 写入后回读一致',
+      'reports/b.json 写入后回读一致'
+    ],
+    at: 1
+  });
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const hashes = {
+    'reports/a.json': hash('{"a":1}'),
+    'reports/b.json': hash('{"b":2}')
+  };
+  const completed = report({
+    taskId: 'freshness',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 2,
+      changedPaths: Object.keys(hashes),
+      readbackPaths: Object.keys(hashes),
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped' },
+        changedFiles: Object.keys(hashes)
+      }
+    },
+    results: Object.entries(hashes).flatMap(([artifact, sha256], index) => ([
+      {
+        stepId: `w${index}`,
+        tool: 'fs.writeFile',
+        status: 'completed',
+        verified: true,
+        args: { path: artifact },
+        result: { path: artifact, sha256 }
+      },
+      {
+        stepId: `r${index}`,
+        tool: 'fs.readFile',
+        status: 'completed',
+        verified: true,
+        args: { path: artifact },
+        result: { path: artifact, sha256, content: '{}' }
+      }
+    ]))
+  });
+
+  const fresh = assessReportsAgainstGoal({
+    contract: goal,
+    reports: [completed],
+    currentArtifactHashes: hashes,
+    at: 2
+  });
+  assert.equal(
+    fresh.criteria.find(item => item.criterionId.endsWith(':user:1'))?.status,
+    'MET'
+  );
+  assert.equal(
+    fresh.criteria.find(item => item.criterionId.endsWith(':user:2'))?.status,
+    'MET'
+  );
+
+  const changed = assessReportsAgainstGoal({
+    contract: goal,
+    reports: [completed],
+    currentArtifactHashes: {
+      ...hashes,
+      'reports/b.json': hash('{"b":"externally-changed"}')
+    },
+    at: 3
+  });
+  assert.equal(
+    changed.criteria.find(item => item.criterionId.endsWith(':user:1'))?.status,
+    'MET',
+    'B 漂移不能把仍然一致的 A 一起重开'
+  );
+  assert.equal(
+    changed.criteria.find(item => item.criterionId.endsWith(':user:2'))?.status,
+    'UNVERIFIED'
+  );
+  assert.notEqual(changed.fit.fit, 'MET');
+  assert.ok(changed.links.some(link =>
+    link.criterionId.endsWith(':user:2') && link.evidenceId.includes(':artifact-stale:reports/b.json')
+  ));
+  assert.equal(
+    changed.links.some(link =>
+      link.criterionId.endsWith(':user:1') && link.evidenceId.includes(':artifact-stale:reports/b.json')
+    ),
+    false
+  );
+
+  const missing = assessReportsAgainstGoal({
+    contract: goal,
+    reports: [completed],
+    currentArtifactHashes: {
+      ...hashes,
+      'reports/a.json': null
+    },
+    at: 4
+  });
+  assert.equal(
+    missing.criteria.find(item => item.criterionId.endsWith(':user:1'))?.status,
+    'UNVERIFIED'
+  );
+});
+
+test('盘上指纹读取只接受工作区内普通文件，缺失与目录都返回 null', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-artifact-hashes-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'reports'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'reports/a.json'), '{"ok":true}\n', 'utf8');
+  fs.mkdirSync(path.join(root, 'reports/dir.json'), { recursive: true });
+  const goal = goalContractFromPlan({
+    taskId: 'hash-reader',
+    userPrompt: '创建 reports/a.json、reports/missing.json 与 reports/dir.json',
+    planTitle: '读取产物版本',
+    at: 1
+  });
+  const hashes = readArtifactHashesSync(root, goal);
+  assert.equal(
+    hashes['reports/a.json'],
+    createHash('sha256').update('{"ok":true}\n').digest('hex')
+  );
+  assert.equal(hashes['reports/missing.json'], null);
+  assert.equal(hashes['reports/dir.json'], null);
+  assert.deepEqual(readArtifactHashesSync(undefined, goal), {});
 });

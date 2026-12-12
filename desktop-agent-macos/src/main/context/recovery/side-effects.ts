@@ -16,7 +16,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import type { AgentEvent, ExecutionReport, StepResult } from '../../../shared/contracts';
+import {
+  MUTATING_TOOLS,
+  type AgentEvent,
+  type ExecutionReport,
+  type StepResult
+} from '../../../shared/contracts';
 import type {
   SideEffectCheck,
   SideEffectEntry,
@@ -25,7 +30,6 @@ import type {
 import type { AgentJournalStep } from './agent-journal';
 import {
   checksForTool,
-  OPAQUE_WRITE_TOOLS,
   PATH_WRITE_TOOLS,
   pathsFromArgs,
   sideEffectKey
@@ -33,8 +37,155 @@ import {
 
 export { sideEffectKey } from './side-effect-expectations';
 
+/**
+ * `MUTATING_TOOLS` 是审批与 Runtime 共用的副作用全集。恢复不能只认识
+ * `PATH_WRITE_TOOLS`/`OPAQUE_WRITE_TOOLS`：`computer.click`、`mcp.call`、
+ * `app.open` 等没有工作区文件路径，却同样可能改变外部世界，未核对时
+ * 绝不能放行自动重试。
+ */
+const MUTATING_TOOL_SET = new Set<string>(MUTATING_TOOLS);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function eventAt(event: AgentEvent): number {
+  return typeof event.at === 'number' && Number.isFinite(event.at) ? event.at : 0;
+}
+
+function stepKey(value: { roundId?: string; stepId: string }): string {
+  return `${value.roundId ?? ''}:${value.stepId}`;
+}
+
+/**
+ * 报告和事件合成时间线必须有同一个稳定排序。只按 `createdAt` 排序时，
+ * 同一毫秒的多份报告会保留调用方顺序，逆序输入就会得到不同账本。
+ */
+function orderedReports(reports: readonly ExecutionReport[]): ExecutionReport[] {
+  return [...reports].sort((left, right) =>
+    left.createdAt - right.createdAt
+    || left.roundId.localeCompare(right.roundId)
+    || left.planId.localeCompare(right.planId)
+  );
+}
+
+/**
+ * 把事件流里的完成/失败步骤还原成“报告形状”，供 collectSideEffects 使用。
+ *
+ * 生产事件里 `step.completed` 不重复携带 args，只有 `step.started` 有；若不
+ * 配对，`fs.remove` 的完成事件会被误判成“没有路径、但做过写操作”。同时
+ * 只有 started 的步骤仍会留给 collectInFlightSideEffects，不会丢在合成阶段。
+ */
+function reportsFromEvents(events: readonly AgentEvent[]): ExecutionReport[] {
+  const started = new Map<string, { args: Record<string, unknown>; roundId: string }>();
+  const orderedEvents = [...events]
+    .map((event, index) => ({ event, index }))
+    .sort((left, right) =>
+      eventAt(left.event) - eventAt(right.event) || left.index - right.index
+    )
+    .map(item => item.event);
+
+  for (const event of orderedEvents) {
+    if (event.type !== 'step.started') continue;
+    started.set(stepKey(event), {
+      args: isRecord(event.args) ? event.args : {},
+      roundId: event.roundId ?? ''
+    });
+  }
+
+  const byRound = new Map<string, StepResult[]>();
+  const lastAtByRound = new Map<string, number>();
+  for (const event of orderedEvents) {
+    if (event.type !== 'step.completed' && event.type !== 'step.failed') continue;
+    const roundId = event.roundId ?? '';
+    const raw = event as unknown as Record<string, unknown>;
+    const paired = started.get(stepKey(event));
+    const args = isRecord(raw.args)
+      ? raw.args
+      : paired?.args ?? {};
+    const result = isRecord(raw.result) ? raw.result : {};
+    // 没有 started 事件时，结果里的 path 仍是可核对的真实写入目标。尤其
+    // fs.remove/fs.move 的“删除”语义不能只看 path 存在，而要看 absent。
+    const effectiveArgs = { ...args };
+    if (PATH_WRITE_TOOLS.has(event.tool) && pathsFromArgs(effectiveArgs).length === 0
+      && typeof result.path === 'string' && result.path.trim()) {
+      effectiveArgs.path = result.path;
+    }
+    const list = byRound.get(roundId) ?? [];
+    list.push({
+      stepId: event.stepId,
+      tool: event.tool,
+      status: event.type === 'step.completed' ? 'completed' : 'failed',
+      verified: false,
+      durationMs: typeof raw.durationMs === 'number' ? raw.durationMs : 0,
+      args: effectiveArgs,
+      ...(raw.result !== undefined ? { result: raw.result } : {}),
+      ...(typeof raw.error === 'string' && raw.error ? { error: raw.error } : {})
+    } as StepResult);
+    byRound.set(roundId, list);
+    lastAtByRound.set(roundId, Math.max(lastAtByRound.get(roundId) ?? 0, eventAt(event)));
+  }
+
+  return [...byRound].map(([roundId, results]) => ({
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: 'events',
+    roundId,
+    planId: `events-${roundId}`,
+    status: 'completed',
+    results,
+    errors: [],
+    nextAction: 'continue',
+    createdAt: lastAtByRound.get(roundId) ?? 0
+  } as ExecutionReport));
+}
+
 function pathsOf(result: StepResult): string[] {
   return pathsFromArgs(result.args ?? {});
+}
+
+/**
+ * 同一工作区路径的身份。
+ *
+ * 报告、事件和快照可能一处写绝对路径、一处写工作区相对路径，这种同一文件
+ * 必须能合并；但两个不同的相对路径（`src/tmp.txt` 与 `tmp.txt`）绝不能按
+ * 后缀当成同一文件——否则删除 `tmp.txt` 会把 `src/tmp.txt` 的真实写入从
+ * 恢复账本里抹掉。
+ */
+export function sameWorkspacePath(
+  left: string,
+  right: string,
+  workspaceRoot?: string
+): boolean {
+  const normalize = (value: string): string => {
+    const normalized = value.replace(/\\/g, '/').replace(/\/+/g, '/');
+    const trimmed = path.posix.normalize(normalized).replace(/\/+$/, '').replace(/^\.\//, '');
+    return trimmed === '.' ? '' : trimmed;
+  };
+  const a = normalize(left);
+  const b = normalize(right);
+  if (!a || !b) return a === b;
+  const absolute = (value: string): boolean =>
+    value.startsWith('/') || /^[A-Za-z]:\//.test(value);
+  const root = workspaceRoot ? normalize(workspaceRoot) : '';
+  if (root && absolute(root)) {
+    const toRelative = (value: string): string | null => {
+      if (!absolute(value)) {
+        return value === '..' || value.startsWith('../') ? null : value;
+      }
+      if (value === root) return '';
+      return value.startsWith(`${root}/`) ? value.slice(root.length + 1) : null;
+    };
+    const relativeLeft = toRelative(a);
+    const relativeRight = toRelative(b);
+    return relativeLeft !== null
+      && relativeRight !== null
+      && relativeLeft.length > 0
+      && relativeLeft === relativeRight;
+  }
+  // 没有工作区根时只能认同一条规范化路径。不能靠后缀把任意绝对路径
+  // 和工作区相对路径合并；那会把无关文件当成同一产物。
+  return a === b;
 }
 
 /**
@@ -64,13 +215,17 @@ export function collectInFlightSideEffects(
   for (const event of events) {
     if (event.type !== 'step.started') continue;
     const tool = String(event.tool);
-    if (!PATH_WRITE_TOOLS.has(tool) && !OPAQUE_WRITE_TOOLS.has(tool)) continue;
+    if (!MUTATING_TOOL_SET.has(tool)) continue;
+    const pathTool = PATH_WRITE_TOOLS.has(tool);
     started.set(keyOf(event), {
       stepId: event.stepId,
       roundId: event.roundId ?? '',
       tool,
       args: event.args ?? {},
-      paths: pathsFromArgs(event.args)
+      // 只有工作区路径工具才把 args.path 当文件目标；app.open、computer.*、
+      // term.* 的 path/target 可能是应用、终端或任意外部对象，不能按工作区
+      // 文件存在性判定副作用已完成。
+      paths: pathTool ? pathsFromArgs(event.args) : []
     });
   }
 
@@ -91,7 +246,7 @@ export function collectInFlightSideEffects(
       ...(item.roundId ? { roundId: item.roundId } : {}),
       tool: item.tool,
       paths: item.paths,
-      ...(checksForTool(item.tool, item.args).length > 0
+      ...(PATH_WRITE_TOOLS.has(item.tool) && checksForTool(item.tool, item.args).length > 0
         ? { checks: checksForTool(item.tool, item.args) }
         : {}),
       status: 'needs_reconciliation' as const,
@@ -113,42 +268,18 @@ export function collectInFlightSideEffects(
  */
 export function collectEventSideEffects(
   events: readonly AgentEvent[],
-  reported: readonly SideEffectEntry[] = []
+  reported: readonly SideEffectEntry[] = [],
+  reports: readonly ExecutionReport[] = [],
+  workspaceRoot?: string
 ): SideEffectEntry[] {
-  const byRound = new Map<string, StepResult[]>();
-  for (const event of events) {
-    if (event.type !== 'step.completed' && event.type !== 'step.failed') continue;
-    const roundId = event.roundId ?? '';
-    const list = byRound.get(roundId) ?? [];
-    // step.failed 没有 args/result 字段：只保留失败事实，路径按未知处理。
-    const raw = event as unknown as Record<string, unknown>;
-    list.push({
-      stepId: event.stepId,
-      tool: event.tool,
-      status: event.type === 'step.completed' ? 'completed' : 'failed',
-      verified: false,
-      durationMs: typeof raw.durationMs === 'number' ? raw.durationMs : 0,
-      args: raw.args && typeof raw.args === 'object' ? raw.args as Record<string, unknown> : {},
-      ...(raw.result !== undefined ? { result: raw.result } : {}),
-      ...(typeof raw.error === 'string' && raw.error ? { error: raw.error } : {})
-    } as StepResult);
-    byRound.set(roundId, list);
-  }
-  if (byRound.size === 0) return [];
-  const synthetic: ExecutionReport[] = [...byRound].map(([roundId, results]) => ({
-    protocol: 'desktop-agent/v1',
-    type: 'execution_report',
-    taskId: 'events',
-    roundId,
-    planId: `events-${roundId}`,
-    status: 'completed',
-    results,
-    errors: [],
-    nextAction: 'continue',
-    createdAt: 0
-  }));
+  const synthetic = reportsFromEvents(events);
+  if (synthetic.length === 0) return [];
   const known = new Set(reported.map(sideEffectKey));
-  return collectSideEffects(synthetic).filter(entry => !known.has(sideEffectKey(entry)));
+  // 和报告放在同一条时间序列里再算「最后一次写入/删除」：只看事件自己的
+  // 合成报告，会把「报告写了 A、随后事件里删掉 A」误判成缺失。这里不能
+  // 把原报告条目再拼回来；combined 的最终状态就是唯一来源。
+  return collectSideEffects([...reports, ...synthetic], workspaceRoot)
+    .filter(entry => !known.has(sideEffectKey(entry)));
 }
 
 /**
@@ -160,19 +291,37 @@ export function collectEventSideEffects(
 export function collectReportedAndInFlightSideEffects(input: {
   reports: readonly ExecutionReport[];
   events: readonly AgentEvent[];
+  workspaceRoot?: string;
   /**
    * Runtime journal 里的派发意图/失败行。只补主事件流看不到的窗口：
    * 同一 roundId+stepId 已经有报告或 step.started 时以主 Journal 为准。
    */
   journalSteps?: readonly AgentJournalStep[];
 }): SideEffectEntry[] {
-  const entries = collectSideEffects(input.reports);
-  const fromEvents = collectEventSideEffects(input.events, entries);
-  const merged = [...entries, ...fromEvents, ...collectInFlightSideEffects(input.events, [...entries, ...fromEvents])];
+  const synthetic = reportsFromEvents(input.events);
+  // 报告与事件必须先合并，再由 collectSideEffects 统一计算 supersession。
+  // 旧实现先算报告条目、再过滤事件条目、最后把原报告条目拼回来，导致
+  // 「报告写 -> 事件删」仍保留 missing 的旧写入。
+  const combined = [...input.reports, ...synthetic];
+  const entries = collectSideEffects(combined, input.workspaceRoot);
+  const settledKeys = new Set<string>();
+  for (const report of combined) {
+    for (const result of report.results) {
+      if (result.status === 'completed' || (result.status === 'skipped' && result.reusedFrom)) {
+        settledKeys.add(stepKey({ roundId: report.roundId, stepId: result.stepId }));
+      }
+    }
+  }
+  for (const event of input.events) {
+    if (event.type === 'step.completed') settledKeys.add(stepKey(event));
+  }
+  const merged = [...entries, ...collectInFlightSideEffects(input.events, entries)];
   if (!input.journalSteps || input.journalSteps.length === 0) return merged;
   const known = new Set(merged.map(sideEffectKey));
   const fromJournal = collectJournalSideEffects(input.journalSteps)
-    .filter(entry => !known.has(sideEffectKey(entry)));
+    // COMPLETED 事件即使明确 changedPaths=[]，也证明这一步已经结算；
+    // 旧 journal 的 RUNNING 行不能再次变成在途缺口。
+    .filter(entry => !known.has(sideEffectKey(entry)) && !settledKeys.has(sideEffectKey(entry)));
   return [...merged, ...fromJournal];
 }
 
@@ -187,10 +336,14 @@ export function collectJournalSideEffects(
   steps: readonly AgentJournalStep[]
 ): SideEffectEntry[] {
   return steps
-    .filter(step => step.status !== 'COMPLETED')
+    .filter(step =>
+      step.status !== 'COMPLETED'
+      && MUTATING_TOOL_SET.has(step.tool)
+    )
     .map(step => {
-      const paths = pathsFromArgs(step.args);
-      const checks = checksForTool(step.tool, step.args, step.result);
+      const pathTool = PATH_WRITE_TOOLS.has(step.tool);
+      const paths = pathTool ? pathsFromArgs(step.args) : [];
+      const checks = pathTool ? checksForTool(step.tool, step.args, step.result) : [];
       return {
         stepId: step.stepId,
         ...(step.roundId ? { roundId: step.roundId } : {}),
@@ -219,7 +372,7 @@ export function lastPathEvents(reports: readonly ExecutionReport[]): Map<string,
   const last = new Map<string, { kind: 'write' | 'delete'; order: number }>();
   const norm = (value: string): string => value.replace(/\\/g, '/');
   let order = 0;
-  for (const report of reports) {
+  for (const report of orderedReports(reports)) {
     for (const result of report.results) {
       order += 1;
       if (result.status !== 'completed') continue;
@@ -232,7 +385,8 @@ export function lastPathEvents(reports: readonly ExecutionReport[]): Map<string,
         typeof args[key] === 'string' && args[key] ? norm(String(args[key])) : null;
       const mark = (file: string, kind: 'write' | 'delete') => last.set(file, { kind, order });
       if (tool === 'fs.remove') {
-        const target = pathOf('path') ?? pathOf('file') ?? pathOf('filePath');
+        const target = pathOf('path') ?? pathOf('file') ?? pathOf('filePath')
+          ?? (typeof rawResult.path === 'string' && rawResult.path ? norm(rawResult.path) : null);
         if (target) mark(target, 'delete');
       } else if (tool === 'fs.move') {
         const from = pathOf('from') ?? pathOf('source') ?? pathOf('path');
@@ -259,30 +413,29 @@ export function lastPathEvents(reports: readonly ExecutionReport[]): Map<string,
 }
 
 /** 从全部轮次报告提取待核对项；同一 step 只保留一条。 */
-export function collectSideEffects(reports: readonly ExecutionReport[]): SideEffectEntry[] {
+export function collectSideEffects(
+  reports: readonly ExecutionReport[],
+  workspaceRoot?: string
+): SideEffectEntry[] {
   const entries = new Map<string, SideEffectEntry>();
   const reportPaths = new Set<string>();
+  const ordered = orderedReports(reports);
   // 某条路径的最后一次事件是「删除」时，早先的写入和报告里的路径不再算「缺失」；
   // 删除之后又重新创建的文件最后一次是「写入」，照常核对。
-  const last = lastPathEvents(reports);
-  // 同一文件可能一处记相对路径、一处记绝对路径（工具参数与结果不同来源）。
-  // 按「相等或以 / 结尾」匹配，取匹配事件里最新的一条。
-  const samePath = (left: string, right: string): boolean => {
-    const a = left.replace(/\\/g, '/');
-    const b = right.replace(/\\/g, '/');
-    return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
-  };
+  const last = lastPathEvents(ordered);
   const superseded = (file: string, order: number): boolean => {
     let latest: { kind: 'write' | 'delete'; order: number } | null = null;
     for (const [eventPath, event] of last) {
-      if (!samePath(eventPath, file)) continue;
+      if (!sameWorkspacePath(eventPath, file, workspaceRoot)) continue;
       if (!latest || event.order > latest.order) latest = event;
     }
-    return Boolean(latest && latest.kind === 'delete' && latest.order > order);
+    // 后续写入同样会取代之前的删除：删除后重建的文件最终存在，旧删除
+    // 条目若保留下来，reconcile 会拿 absent 去撞一个真实存在的文件。
+    return Boolean(latest && latest.order > order);
   };
   let order = 0;
 
-  for (const report of reports) {
+  for (const report of ordered) {
     // 报告级路径按本轮开始时的序号判：同一轮里的删除也能把它消掉。
     const reportOrder = order;
     for (const result of report.results) {
@@ -298,14 +451,21 @@ export function collectSideEffects(reports: readonly ExecutionReport[]): SideEff
         : null;
       // 事件里的完成结果常常只有 result.path（没有 args）：它同样是写过的路径。
       const resultPath = typeof rawResult?.path === 'string' && rawResult.path ? [rawResult.path] : [];
-      const allPaths = [...new Set([...pathsOf(result), ...resultPath, ...(reportedChanges ?? [])])];
+      const pathMutating = PATH_WRITE_TOOLS.has(tool);
+      const mutating = MUTATING_TOOL_SET.has(tool);
+      // 不在 PATH_WRITE_TOOLS 的工具，args 里的 path 可能只是应用路径、
+      // 终端目标或命令文本，不能拿它冒充工作区文件。只有执行结果明确给出
+      // changedPaths 时，才把它绑定成可核对的路径。
+      const allPaths = [...new Set([
+        ...(pathMutating ? pathsOf(result) : []),
+        ...(pathMutating ? resultPath : []),
+        ...(reportedChanges ?? [])
+      ])];
       const paths = allPaths.filter(file => !superseded(file, stepOrder));
-      const writes = PATH_WRITE_TOOLS.has(tool);
-      const opaque = OPAQUE_WRITE_TOOLS.has(tool);
       for (const file of paths) reportPaths.add(file);
       // 只读工具即使带 path 也不是副作用；把 fs.readFile 当写操作会让
       // 恢复报告凭空多出 missing。
-      if (!writes && !opaque) continue;
+      if (!mutating) continue;
       // 暂停/取消时没轮到的步骤会以 skipped + 原参数落进报告（见 agent 主循环）。
       // 这一步本轮没动过手，把它的目标路径当成「记录过的改动已消失」判成 missing，
       // 等于用一份根本没执行的清单挡住续跑——M2-2 真机上「暂停→重启」必然重规划。
@@ -322,12 +482,27 @@ export function collectSideEffects(reports: readonly ExecutionReport[]): SideEff
       // 拿它当时的 hash 对最终工作区会把「已完成」误判成「写坏了」。
       // 结果未知的失败/在途步骤才需要内容 hash 核对。
       const withContentHash = result.status !== 'completed' && result.status !== 'skipped';
-      const checks = checksForTool(
-        tool,
-        result.args ?? {},
-        withContentHash ? result.result : undefined,
-        { contentHash: withContentHash }
-      );
+      const args = result.args && typeof result.args === 'object'
+        ? result.args as Record<string, unknown>
+        : {};
+      // 对只带 result.path 的旧事件/报告补上路径条件；否则 fs.remove
+      // 会退化成“present”，把真实删除误报成 missing。
+      const argsForChecks = { ...args };
+      if (pathMutating && pathsFromArgs(argsForChecks).length === 0
+        && typeof rawResult?.path === 'string' && rawResult.path) {
+        argsForChecks.path = rawResult.path;
+      }
+      const checks = pathMutating
+        ? checksForTool(
+            tool,
+            argsForChecks,
+            withContentHash ? result.result : undefined,
+            { contentHash: withContentHash }
+          )
+        : (reportedChanges ?? []).map(path => ({
+            path,
+            expectation: 'present' as const
+          }));
       entries.set(key, {
         stepId: result.stepId,
         roundId: report.roundId,
@@ -379,14 +554,28 @@ export interface ReconcileSideEffectsOptions {
    * 非空时不推断是哪一步写的，仍保留待核对。
    */
   observedChanges?: readonly string[];
+  /**
+   * `observedChanges` 属于哪一轮。旧恢复只看最后一份暂停快照，却把它套到所有
+   * 历史写操作上，后续轮次空快照会误清上一轮的真实未知副作用。
+   * `undefined` 为旧调用兼容（不按轮次过滤）；`null` 表示无法确认轮次，
+   * 此时不应用快照结论。
+   */
+  observedRoundId?: string | null;
   /** 测试注入；默认读取文件系统。 */
   exists?: (absolutePath: string) => Promise<boolean>;
   /** 测试注入；默认读取文件并算 sha256。读不到返回 null。 */
   hashOf?: (absolutePath: string) => Promise<string | null>;
 }
 
-function resolvePath(workspaceRoot: string | undefined, file: string): string {
-  return path.isAbsolute(file) || !workspaceRoot ? file : path.join(workspaceRoot, file);
+function resolvePath(workspaceRoot: string | undefined, file: string): string | null {
+  if (!workspaceRoot) return file;
+  const root = path.resolve(workspaceRoot);
+  const absolute = path.isAbsolute(file) ? path.resolve(file) : path.resolve(root, file);
+  const relative = path.relative(root, absolute);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return null;
+  }
+  return absolute;
 }
 
 async function defaultExists(absolutePath: string): Promise<boolean> {
@@ -428,21 +617,37 @@ export async function reconcileSideEffects(
   const exists = options.exists ?? defaultExists;
   const hashOf = options.hashOf ?? defaultHashOf;
   const checked: SideEffectEntry[] = [];
+  const observedRoundId = options.observedRoundId;
+  const inObservedRound = (entry: SideEffectEntry): boolean => {
+    if (observedRoundId === undefined) return true;
+    return observedRoundId !== null && entry.roundId === observedRoundId;
+  };
   // 有路径记录的条目能解释本轮观测到的改动；解释不了的才可能来自无路径调用。
   const knownPaths = entries
+    .filter(inObservedRound)
     .flatMap(entry => checksOf(entry).map(check => check.path));
-  const sameFile = (left: string, right: string): boolean => {
-    const a = left.replace(/\\/g, '/');
-    const b = right.replace(/\\/g, '/');
-    return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
-  };
   const unexplained = (options.observedChanges ?? [])
-    .filter(change => !knownPaths.some(known => sameFile(known, change)));
+    .filter(change => !knownPaths.some(known =>
+      sameWorkspacePath(known, change, options.workspaceRoot)
+    ));
   const noUnexplainedChange = options.observedChanges !== undefined && unexplained.length === 0;
   for (const entry of entries) {
     const checks = checksOf(entry);
     if (checks.length === 0) {
-      if (noUnexplainedChange) {
+      // 无路径的副作用（点击、打开应用、MCP、终端、进程信号等）即使工作区
+      // 快照为空也不能证明“没发生”。空快照只对工作区文件有解释力。
+      if (MUTATING_TOOL_SET.has(entry.tool)) {
+        const generic = '这一步可能改变工作区外的状态，但没有可核对路径；不能按空快照放行或自动重试';
+        const source = entry.detail?.trim() ?? '';
+        checked.push({
+          ...entry,
+          status: 'needs_reconciliation',
+          retrySafe: false,
+          // 保留来源说明，同时补上统一恢复口径：暂停时它可能是“在途、报告
+          // 未落”，恢复时仍要知道为什么空快照不能证明没有副作用。
+          detail: source && source !== generic ? `${source}；${generic}` : generic
+        });
+      } else if (noUnexplainedChange && inObservedRound(entry)) {
         checked.push({
           ...entry,
           status: 'applied',
@@ -463,12 +668,17 @@ export async function reconcileSideEffects(
     let hashExpected = 0;
     let hashChecked = 0;
     let uncheckedPresent = false;
+    let unsafePath = false;
     let observedSha256: string | undefined;
     let retrySafe = entry.retrySafe === true;
     let onlyAbsentChecks = true;
 
     for (const check of checks) {
       const absolute = resolvePath(options.workspaceRoot, check.path);
+      if (absolute === null) {
+        unsafePath = true;
+        continue;
+      }
       const present = await exists(absolute);
       if (check.expectation === 'absent') {
         if (present) absentButPresent = true;
@@ -506,7 +716,11 @@ export async function reconcileSideEffects(
     let detail: string;
     let nextRetrySafe = retrySafe;
 
-    if (hashMismatch || absentButPresent) {
+    if (unsafePath) {
+      status = 'needs_reconciliation';
+      nextRetrySafe = false;
+      detail = '记录路径越出当前工作区，不能读取或重放该副作用';
+    } else if (hashMismatch || absentButPresent) {
       status = 'needs_reconciliation';
       nextRetrySafe = false;
       detail = hashMismatch

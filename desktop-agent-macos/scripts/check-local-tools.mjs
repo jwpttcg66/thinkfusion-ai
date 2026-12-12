@@ -15,7 +15,7 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -39,7 +39,7 @@ writeFileSync(join(root, 'src', 'deep', 'nested.ts'), 'export const nested = 1;\
 writeFileSync(join(root, 'docs', 'guide.md'), '指南\n');
 after(() => rmSync(base, { recursive: true, force: true }));
 
-function grant(preset, tools) {
+function grant(preset, tools, overrides = {}) {
   return {
     taskId: 'task-local-tools',
     permissionPreset: preset,
@@ -48,7 +48,8 @@ function grant(preset, tools) {
     allowedTools: tools,
     expiresAt: Date.now() + 60_000,
     maxSteps: 10,
-    grantVersion: 1
+    grantVersion: 1,
+    ...overrides
   };
 }
 
@@ -63,6 +64,17 @@ function planWith(step) {
     steps: [step],
     completion: { condition: '命令真的执行过' }
   };
+}
+
+async function cleanupJobs(g) {
+  const jobs = await listJobs(g).catch(() => []);
+  for (const job of jobs) {
+    if (job.status === 'running' || job.status === 'starting') {
+      await killJob(g, { id: job.id, signal: 'KILL' }).catch(() => undefined);
+    }
+  }
+  await new Promise(resolve => setTimeout(resolve, 100));
+  rmSync(jobsDirForTask(g.taskId), { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -302,7 +314,14 @@ test('打开工作区外的路径会被拒', async () => {
 import { fsExtraTools } from '../out/agent/tools/fs-extra.js';
 import { systemTools } from '../out/agent/tools/system.js';
 import { webFetch, isFetchableUrl } from '../out/agent/tools/web-fetch.js';
-import { jobOutput, killJob, listJobs, startJob } from '../out/agent/tools/jobs.js';
+import {
+  jobOutput,
+  jobsDirForTask,
+  killJob,
+  listJobs,
+  pruneJobs,
+  startJob
+} from '../out/agent/tools/jobs.js';
 
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -559,33 +578,252 @@ test('抓取前先拒本机、私网与非 http 协议', async () => {
 // ---------------------------------------------------------------------------
 
 test('后台作业：启动、读输出、列出来、结束后拒绝 kill', async () => {
-  const g = grant('workspace-write', ['shell.run']);
-  const job = await startJob(g, { command: 'echo job-hello; sleep 0.2', cwd: root });
-  assert.match(job.id, /^job-/);
-  assert.ok(job.pid && job.pid > 0);
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-basic-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(g, { command: 'echo job-hello; sleep 0.2', cwd: root });
+    assert.match(job.id, /^job-/);
+    assert.ok(job.pid && job.pid > 0);
+    assert.equal(job.taskId, g.taskId);
+    assert.equal(job.rootDir, root);
 
-  await new Promise(resolve => setTimeout(resolve, 600));
-  const output = await jobOutput({ id: job.id });
-  assert.match(output.output, /job-hello/);
-  assert.equal(output.running, false);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const output = await jobOutput(g, { id: job.id });
+    assert.match(output.output, /job-hello/);
+    assert.equal(output.running, false);
+    assert.equal(output.exitCode, 0);
+    assert.ok(output.finishedAt > 0);
+    assert.equal(output.cwd, realpathSync(root));
+    assert.equal(typeof output.sandbox, 'boolean');
 
-  const jobs = await listJobs();
-  assert.ok(jobs.some(item => item.id === job.id));
-  await assert.rejects(() => killJob({ id: job.id }), /已经退出/);
-
-  // 作业元数据与日志是本次测试产生的，删掉。
-  rmSync(job.logPath, { force: true });
-  rmSync(join(jobsDirForTest(), `${job.id}.json`), { force: true });
+    const jobs = await listJobs(g);
+    assert.ok(jobs.some(item => item.id === job.id));
+    await assert.rejects(() => killJob(g, { id: job.id }), /已经退出/);
+    const afterKillAttempt = await jobOutput(g, { id: job.id });
+    assert.equal(
+      afterKillAttempt.status,
+      'exited',
+      '自然退出不能因为有过 kill 意图就改记成 killed'
+    );
+  } finally {
+    await cleanupJobs(g);
+  }
 });
 
 test('后台作业的 id 不能被用来读别的文件', async () => {
-  await assert.rejects(() => jobOutput({ id: '../../etc/passwd' }), /格式不正确/);
-  await assert.rejects(() => killJob({ id: 'job-../x' }), /格式不正确/);
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-id-${randomBytes(4).toString('hex')}`
+  });
+  await assert.rejects(() => jobOutput(g, { id: '../../etc/passwd' }), /格式不正确/);
+  await assert.rejects(() => killJob(g, { id: 'job-../x' }), /格式不正确/);
+  await cleanupJobs(g);
 });
 
-function jobsDirForTest() {
-  return join(homedir(), 'Library', 'Application Support', 'ThinkFusion', 'jobs');
-}
+test('后台作业按任务隔离：别的任务不能读、列或杀', async () => {
+  const a = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-owner-${randomBytes(4).toString('hex')}`
+  });
+  const b = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-other-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(a, { command: 'sleep 2', cwd: root });
+    assert.equal((await listJobs(a)).some(item => item.id === job.id), true);
+    assert.equal((await listJobs(b)).some(item => item.id === job.id), false);
+    await assert.rejects(() => jobOutput(b, { id: job.id }), /不存在或不属于当前任务/);
+    await assert.rejects(() => killJob(b, { id: job.id }), /不存在或不属于当前任务/);
+    const stopped = await killJob(a, { id: job.id, signal: 'KILL' });
+    assert.equal(stopped.confirmedStopped, true);
+  } finally {
+    await cleanupJobs(a);
+    await cleanupJobs(b);
+  }
+});
+
+test('leader 退出但后代还在同一进程组：作业仍显示 running，kill 能收净', async () => {
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-descendant-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(g, {
+      command: '(sleep 3) & echo child-started',
+      cwd: root
+    });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const running = await jobOutput(g, { id: job.id });
+    assert.match(running.output, /child-started/);
+    assert.equal(running.running, true, 'leader 已退出，但后代还在；不能报告作业已结束');
+    assert.equal(running.finishedAt, null);
+    const stopped = await killJob(g, { id: job.id, signal: 'KILL' });
+    assert.equal(stopped.stillRunning, false);
+    assert.equal(stopped.confirmedStopped, true);
+  } finally {
+    await cleanupJobs(g);
+  }
+});
+
+test('抗 TERM 的作业升级到 KILL，只有进程组收净才算停止', async () => {
+  const g = grant('danger-full-access', ['shell.run'], {
+    taskId: `task-job-term-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(g, {
+      command: `trap '' TERM; while :; do sleep 0.2; done`,
+      cwd: root
+    });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const stopped = await killJob(g, { id: job.id, signal: 'TERM' });
+    assert.equal(stopped.signal, 'TERM');
+    assert.equal(stopped.finalSignal, 'KILL');
+    assert.equal(stopped.confirmedStopped, true);
+    assert.equal(stopped.status, 'killed');
+  } finally {
+    await cleanupJobs(g);
+  }
+});
+
+test('退出码并发对账不丢失：多次输出与列表都读到同一个结果', async () => {
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-race-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(g, { command: 'printf done; exit 7', cwd: root });
+    const deadline = Date.now() + 5000;
+    let output;
+    while (Date.now() < deadline) {
+      output = await jobOutput(g, { id: job.id });
+      if (!output.running) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(output.running, false);
+    assert.equal(output.exitCode, 7);
+    assert.match(output.output, /done/);
+    const reads = await Promise.all(Array.from({ length: 20 }, (_, index) =>
+      index % 2 === 0 ? jobOutput(g, { id: job.id }) : listJobs(g)
+    ));
+    for (const item of reads) {
+      const row = Array.isArray(item) ? item.find(entry => entry.id === job.id) : item;
+      assert.equal(row.exitCode, 7);
+      assert.ok(row.finishedAt > 0);
+    }
+  } finally {
+    await cleanupJobs(g);
+  }
+});
+
+test('多轮快速自然退出：不会因身份探测竞态误记 lost 或丢失退出码', async () => {
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-fast-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    for (let index = 0; index < 24; index += 1) {
+      const job = await startJob(g, { command: 'true', cwd: root });
+      const deadline = Date.now() + 3000;
+      let output = await jobOutput(g, { id: job.id });
+      while (output.running && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        output = await jobOutput(g, { id: job.id });
+      }
+      assert.equal(output.running, false, `第 ${index + 1} 个快速作业仍在运行`);
+      assert.equal(output.status, 'exited', `第 ${index + 1} 个快速作业被误记为 ${output.status}`);
+      assert.equal(output.exitCode, 0, `第 ${index + 1} 个快速作业缺少退出码`);
+      assert.ok(output.finishedAt > 0, `第 ${index + 1} 个快速作业缺少结束时间`);
+    }
+  } finally {
+    await cleanupJobs(g);
+  }
+});
+
+test('Runtime 死亡后的无退出码记录：恢复为 lost，不假装 running 或成功', async () => {
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-lost-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(g, { command: 'sleep 0.1', cwd: root });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const file = join(jobsDirForTask(g.taskId), `${job.id}.json`);
+    const meta = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({
+      ...meta,
+      pid: 999_999_999,
+      pgid: 999_999_999,
+      processIdentity: null,
+      status: 'running',
+      exitCode: null,
+      exitSignal: null,
+      finishedAt: null
+    }));
+    const output = await jobOutput(g, { id: job.id });
+    assert.equal(output.running, false);
+    assert.equal(output.status, 'lost');
+    assert.equal(output.exitCode, null);
+    assert.equal(output.finishedAt, null);
+  } finally {
+    await cleanupJobs(g);
+  }
+});
+
+test('元数据里的 logPath 不可信：输出只从本任务派生路径读取', async () => {
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-logpath-${randomBytes(4).toString('hex')}`
+  });
+  try {
+    const job = await startJob(g, { command: 'echo trusted-log', cwd: root });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const file = join(jobsDirForTask(g.taskId), `${job.id}.json`);
+    const meta = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...meta, logPath: '/etc/hosts' }));
+    const output = await jobOutput(g, { id: job.id });
+    assert.match(output.output, /trusted-log/);
+    assert.doesNotMatch(output.output, /localhost/);
+  } finally {
+    await cleanupJobs(g);
+  }
+});
+
+test('保留策略只清理本任务已终态作业，unknown/running 保留', async () => {
+  const g = grant('workspace-write', ['shell.run'], {
+    taskId: `task-job-retention-${randomBytes(4).toString('hex')}`
+  });
+  const dir = jobsDirForTask(g.taskId);
+  mkdirSync(dir, { recursive: true });
+  const base = {
+    taskId: g.taskId,
+    rootDir: root,
+    command: 'true',
+    cwd: root,
+    pid: null,
+    pgid: null,
+    processIdentity: null,
+    logPath: '/tmp/untrusted.log',
+    exitCode: 0,
+    exitSignal: null,
+    sandboxed: false
+  };
+  const files = [
+    ['job-1700000000000-aaaaaaaa', { ...base, status: 'exited', startedAt: 1, finishedAt: 2 }],
+    ['job-1700000000001-bbbbbbbb', { ...base, status: 'killed', startedAt: 2, finishedAt: 3 }],
+    ['job-1700000000002-cccccccc', { ...base, status: 'running', startedAt: 3, finishedAt: null, exitCode: null }]
+  ];
+  try {
+    for (const [id, meta] of files) {
+      writeFileSync(join(dir, `${id}.json`), JSON.stringify({ id, ...meta }));
+      writeFileSync(join(dir, `${id}.log`), 'x');
+    }
+    const removed = await pruneJobs(g, {
+      now: Date.now() + 10_000,
+      maxAgeMs: 1,
+      maxEntries: 50
+    });
+    assert.equal(removed, 2);
+    assert.equal(existsSync(join(dir, `${files[0][0]}.json`)), false);
+    assert.equal(existsSync(join(dir, `${files[1][0]}.json`)), false);
+    assert.equal(existsSync(join(dir, `${files[2][0]}.json`)), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 // ---------------------------------------------------------------------------
 // 11. 联网搜索

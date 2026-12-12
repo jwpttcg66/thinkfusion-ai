@@ -67,10 +67,16 @@ import {
   goalContractFromPlan,
   sanitizeStoredGoalContract
 } from './engineering/goal-contract-runtime';
+import { readArtifactHashesSync } from './engineering/artifact-hashes';
+import {
+  artifactHashesFromAppReads,
+  artifactHashesFromResults
+} from '../shared/artifact-freshness';
 import type { CycleDecisionInput, CycleDecisionResult, CycleNoProgressLimits, CycleProgress, GceCycleStage } from '../shared/cycle-decision';
 import {
   cycleFingerprint,
   cycleNoProgressLimits,
+  criterionProgressFromEvidence,
   CYCLE_NO_PROGRESS_CAUSE_TEXT,
   decideCycleAction,
   deriveCycleDiagnosis,
@@ -186,7 +192,10 @@ import {
   type GoalEvidenceGap
 } from '../shared/completion-decision';
 
-const GRANT_TTL_MS = 30 * 60 * 1000;
+// 一轮工具循环可能包含长时间构建/测试和后台作业查询；30 分钟会在任务仍在
+// 执行时把授权耗尽。授权仍按任务、权限档和工具清单受限，这里只放宽单轮
+// 有效期，让已授权作业不会因为等待而失去可控入口。
+const GRANT_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** 现有调用点没有显式触发原因时，按前后阶段给一个能核对的说法。 */
 function defaultStageTrigger(
@@ -464,18 +473,49 @@ function artifactPathsInCriteria(criteria: readonly string[]): string[] {
 
 /** 恢复门禁：账本里结果未知或产物缺失的条目；这些操作不能自动重放。 */
 function unresolvedSideEffects(
-  ledger: { entries?: Array<{ tool: string; paths?: string[]; status: string; detail?: string }>; needsReconciliation?: number; missing?: number } | null | undefined
+  ledger: {
+    entries?: Array<{ tool: string; paths?: string[]; status: string; detail?: string; retrySafe?: boolean }>;
+    needsReconciliation?: number;
+    missing?: number;
+  } | null | undefined
 ): { count: number; items: Array<{ tool: string; paths: string[]; detail: string }> } {
   if (!ledger) return { count: 0, items: [] };
   const items = (ledger.entries ?? [])
-    .filter(entry => entry.status === 'needs_reconciliation' || entry.status === 'missing')
+    .filter(entry =>
+      (entry.status === 'needs_reconciliation' || entry.status === 'missing')
+      && entry.retrySafe !== true
+    )
     .map(entry => ({
       tool: entry.tool,
       paths: Array.isArray(entry.paths) ? entry.paths : [],
       detail: entry.detail ?? (entry.status === 'missing' ? '产物已不存在' : '结果未知，需要核对')
     }));
-  const count = Math.max(items.length, (ledger.needsReconciliation ?? 0) + (ledger.missing ?? 0));
+  const retrySafeFlagged = (ledger.entries ?? [])
+    .filter(entry =>
+      (entry.status === 'needs_reconciliation' || entry.status === 'missing')
+      && entry.retrySafe === true
+    ).length;
+  const reportedCount = Math.max(
+    0,
+    (ledger.needsReconciliation ?? 0) + (ledger.missing ?? 0) - retrySafeFlagged
+  );
+  const count = Math.max(items.length, reportedCount);
   return { count, items };
+}
+
+/**
+ * 同一个下一动作的恢复账本是否全部证明“未产生副作用”。
+ *
+ * 空账本不算证明：没有 journal/步骤事实时，不能仅凭“没找到报告”就重放。
+ * 只有该轮至少有一条 intent 核对记录，且每条都明确 retrySafe，才允许重试一次。
+ */
+function actionHasSafeRecovery(
+  ledger: SideEffectLedger | null | undefined,
+  roundId: string
+): boolean {
+  if (!ledger) return false;
+  const entries = ledger.entries.filter(entry => entry.roundId === roundId);
+  return entries.length > 0 && entries.every(entry => entry.retrySafe === true);
 }
 
 export class AgentOrchestrator {
@@ -1398,6 +1438,15 @@ export class AgentOrchestrator {
       currentRoundId: roundId,
       ...(appReads.length > 0 ? { appReads } : {})
     });
+    const artifactHashes = {
+      // 应用回读只能补没有写结果时的基线；同一路径若既有真实写指纹又有
+      // 轮末回读，写指纹必须赢。否则外部漂移后再回读会把漂移洗成新基线。
+      ...artifactHashesFromAppReads(task.workspaceRoot, appReads),
+      ...artifactHashesFromResults(stepResults, task.workspaceRoot)
+    };
+    if (Object.keys(artifactHashes).length > 0) {
+      verification.artifactHashes = artifactHashes;
+    }
     const completion = assessExecutionCompletion(stepResults, verification, {
       // 用户明确要截图时，截图失败是交付缺口，不能因为「已有写文件+测试」被当成辅助失败忽略。
       // 原生截图有两个真实工具：screen.capture 与 computer.screenshot，二者都算。
@@ -1969,7 +2018,13 @@ export class AgentOrchestrator {
     const latest = reports.length > 0 ? reports[reports.length - 1] : null;
     const contract = task.goalContract ?? null;
     const assessment = contract && reports.length > 0
-      ? assessReportsAgainstGoal({ contract, reports, at: Date.now() })
+      ? assessReportsAgainstGoal({
+          contract,
+          reports,
+          workspaceRoot: task.workspaceRoot,
+          currentArtifactHashes: readArtifactHashesSync(task.workspaceRoot, contract),
+          at: Date.now()
+        })
       : null;
     const reviewEvent = [...this.deps.store.listEvents(taskId)].reverse()
       .find((event): event is Extract<AgentEvent, { type: 'review.ready' }> =>
@@ -2420,6 +2475,8 @@ export class AgentOrchestrator {
     const assessment = assessReportsAgainstGoal({
       contract,
       reports: [...previousReports, report],
+      workspaceRoot: task.workspaceRoot,
+      currentArtifactHashes: readArtifactHashesSync(task.workspaceRoot, contract),
       at: Date.now()
     });
     if (assessment.fit.fit !== 'MET') return null;
@@ -2523,6 +2580,21 @@ export class AgentOrchestrator {
     taskId: string,
     instruction: string
   ): Promise<{ roundId: string; roundNumber: number; fromStatus: AgentTask['status']; status: AgentTask['status'] }> {
+    if (this.busy.has(taskId) || this.resuming.has(taskId)) {
+      throw new Error('任务正在执行或恢复中，不能并发按新方案继续');
+    }
+    this.resuming.add(taskId);
+    try {
+      return await this.resumeWithInstructionBody(taskId, instruction);
+    } finally {
+      this.resuming.delete(taskId);
+    }
+  }
+
+  private async resumeWithInstructionBody(
+    taskId: string,
+    instruction: string
+  ): Promise<{ roundId: string; roundNumber: number; fromStatus: AgentTask['status']; status: AgentTask['status'] }> {
     const task = this.tasks.get(taskId);
     if (task.executionEngine !== 'single-tool-loop/v1') {
       throw new Error('旧执行引擎留下的任务只能查看历史；请新建任务重新授权后再按新方案继续。');
@@ -2540,15 +2612,14 @@ export class AgentOrchestrator {
     // 暂停/中断后按新方案继续，也必须先核对上一段执行的副作用（AGENTS §10、ADR 0021）：
     // 在途写入的结果未知时直接重规划，等于让模型在不确定的磁盘状态上继续写。
     // 这里与 `resume()` 共用同一份恢复判定，不另写一套。
-    if (this.deps.contextRecovery && (fromStatus === 'interrupted' || fromStatus === 'paused')) {
+    if (this.deps.contextRecovery) {
       const reports = this.deps.store.allReportsFor(taskId);
       const recovery = await this.deps.contextRecovery(task, reports);
-      const ledger = recovery?.ledger;
-      const unresolved = ledger ? ledger.needsReconciliation + ledger.missing : 0;
-      if (recovery?.status === 'stale' || recovery?.status === 'blocked' || unresolved > 0) {
+      const unresolved = unresolvedSideEffects(recovery?.ledger);
+      if (recovery?.status === 'stale' || recovery?.status === 'blocked' || unresolved.count > 0) {
         const reason = recovery?.reason
-          ?? (unresolved > 0
-            ? `上次执行有 ${String(unresolved)} 个操作结果未知或产物缺失`
+          ?? (unresolved.count > 0
+            ? `上次执行有 ${String(unresolved.count)} 个操作结果未知或产物缺失`
             : '上次执行的结果还没有核对完');
         this.deps.emit({
           type: 'context.event',
@@ -2680,6 +2751,8 @@ export class AgentOrchestrator {
       ? assessReportsAgainstGoal({
           contract,
           reports: allReports.length > 0 ? allReports : [updated],
+          workspaceRoot: task.workspaceRoot,
+          currentArtifactHashes: readArtifactHashesSync(task.workspaceRoot, contract),
           at: Date.now()
         })
       : null;
@@ -2740,7 +2813,12 @@ export class AgentOrchestrator {
     // 检查点，恢复时直接续跑。
     const journal = await readAgentJournal(this.deps.dbPath());
     const journalSteps = selectJournalStepsForTask(journal.steps, task);
-    const entries = collectReportedAndInFlightSideEffects({ reports, events, journalSteps });
+    const entries = collectReportedAndInFlightSideEffects({
+      reports,
+      events,
+      journalSteps,
+      workspaceRoot: task.workspaceRoot
+    });
     // 本轮快照差：应用自己观测到的真实改动，不靠模型自述。
     // 差集为空时，没有路径记录的在途调用可以确认没有发生写入。
     let roundChangedPaths: string[] | undefined;
@@ -2758,7 +2836,12 @@ export class AgentOrchestrator {
     }
     const ledger = await reconcileSideEffects(entries, {
       workspaceRoot: task.workspaceRoot,
-      ...(roundChangedPaths !== undefined ? { observedChanges: roundChangedPaths } : {})
+      ...(roundChangedPaths !== undefined
+        ? {
+            observedChanges: roundChangedPaths,
+            observedRoundId: task.currentRoundId ?? null
+          }
+        : {})
     });
     const taskRevision = Math.max(0, ...[...rebuildWorkTasksFromEvents(
       taskId, events
@@ -2790,6 +2873,7 @@ export class AgentOrchestrator {
       goalVersion: task.goalVersion ?? 1,
       taskRevision,
       needsReconciliation: ledger.needsReconciliation,
+      ...(task.currentRoundId ? { roundId: task.currentRoundId } : {}),
       ...(roundChangedPaths !== undefined ? { roundChangedPaths } : {}),
       // 完整指针进事件流：任务字段丢了（旧库、半套写入、宿主没走 Journal 事务）
       // 恢复时还能从事件里重建，不必把已落盘的检查点判成不存在。
@@ -3037,8 +3121,16 @@ export class AgentOrchestrator {
       const gateConsumed = [...resumeEvents].reverse().some(event =>
         event.type === 'version.consistency' && event.actedOnReplan === true && event.at >= lastGoalEventAt
       );
-      const needsReplan = versionChain.requiresReplan || goalRecovery.status === 'needs_replan';
-      const gateBlocks = needsReplan && !gateConsumed;
+      const recoveryRequiresReplan = recovery?.status === 'needs_replan';
+      const recoveryRequiresContextRefresh = recovery?.status === 'needs_context_refresh';
+      const needsReplan = versionChain.requiresReplan
+        || goalRecovery.status === 'needs_replan'
+        || recoveryRequiresReplan;
+      // 恢复函数自己给出的 needs_replan 不能被历史 version.consistency 记录
+      // “消费”掉：它描述的是当前检查点/授权已经失效，每次普通继续都必须重新
+      // 拦下。要换方案只能走 resumeWithInstruction，明确创建一次新尝试。
+      const gateBlocks = (needsReplan && (!gateConsumed || recoveryRequiresReplan))
+        || recoveryRequiresContextRefresh;
       this.deps.emit({
         type: 'version.consistency',
         at: Date.now(),
@@ -3047,11 +3139,11 @@ export class AgentOrchestrator {
         issues: versionChain.issues,
         inheritable: versionChain.inheritable,
         expired: versionChain.expired,
-        requiresReplan: versionChain.requiresReplan,
-        requiresContextRefresh: versionChain.requiresContextRefresh,
+        requiresReplan: needsReplan,
+        requiresContextRefresh: versionChain.requiresContextRefresh || recoveryRequiresContextRefresh,
         notes: versionChain.notes,
         sources: versionSources,
-        actedOnReplan: gateBlocks
+        actedOnReplan: gateBlocks && !recoveryRequiresContextRefresh
       });
       if (goalRecovery.status === 'needs_replan') {
         this.deps.emit({
@@ -3065,11 +3157,17 @@ export class AgentOrchestrator {
         this.tasks.patch(taskId, { goalContract: undefined });
       }
       if (gateBlocks) {
-        const reason = `旧目标计划未执行：${
+        const gateReason = recoveryRequiresContextRefresh
+          ? '工程上下文已过期，必须先重新采集，不能派发已有动作'
+          : recoveryRequiresReplan
+            ? '恢复核对要求按当前目标/授权重新规划，不能续跑已有动作'
+            : '旧目标计划未执行';
+        const reason = `${gateReason}：${
           versionChain.issues.map(item => `[${item.layer}] ${item.reason}`).join('；')
           || goalRecovery.reasons.join('；')
+          || recovery?.reason
           || '目标契约已过期'
-        }；等待确认后按新目标重规划`;
+        }；请按新的处理方案继续，系统不会派发旧动作`;
         this.tasks.transition(taskId, 'blocked', { error: reason, resumeStatus: undefined });
         this.deps.emit({
           type: 'log',
@@ -3129,7 +3227,8 @@ export class AgentOrchestrator {
       const active = activeNativeAction(resumable.nativeActions);
       if (active) {
         const actionReport = reports.find(item => item.roundId === active.roundId) ?? null;
-        if (active.state === 'dispatching' && actionReport) {
+        let safeRetryExhausted = false;
+        if ((active.state === 'dispatching' || active.state === 'unknown') && actionReport) {
           this.tasks.updateNativeActionState({
             taskId,
             actionId: active.actionId,
@@ -3143,11 +3242,37 @@ export class AgentOrchestrator {
             at: Date.now(),
             taskId,
             level: 'info',
-            message: `恢复对账：下一动作 ${active.actionId} 已有报告 ${actionReport.roundId}；` +
+              message: `恢复对账：下一动作 ${active.actionId}（${active.state}）已有报告 ${actionReport.roundId}；` +
               '不再调用执行器，只重建报告与收口判定。'
           });
           await this.continueAfterReport(taskId, actionReport, this.lastReviewFor(taskId));
           return;
+        }
+        if (
+          (active.state === 'dispatching' || active.state === 'unknown')
+          && actionHasSafeRecovery(recovery?.ledger, active.roundId)
+        ) {
+          const rearmed = this.tasks.rearmNativeActionAfterSafeRecovery({
+            taskId,
+            actionId: active.actionId,
+            reason: '恢复核对确认该动作没有产生副作用，允许安全重试一次'
+          });
+          if (rearmed) {
+            this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
+            announceResumeStages(active.roundId);
+            this.deps.emit({
+              type: 'log',
+              at: Date.now(),
+              taskId,
+              level: 'info',
+              message: `恢复对账：下一动作 ${active.actionId} 的 ${String(
+                recovery?.ledger?.entries.filter(entry => entry.roundId === active.roundId).length ?? 0
+              )} 条副作用记录均确认未执行，重新武装后只重试这一次。`
+            });
+            this.launchNativeAction(taskId, active.actionId);
+            return;
+          }
+          safeRetryExhausted = true;
         }
         if (active.state === 'prepared') {
           this.tasks.transition(taskId, 'planning', { resumeStatus: undefined, error: undefined });
@@ -3169,12 +3294,17 @@ export class AgentOrchestrator {
             taskId,
             actionId: active.actionId,
             state: 'unknown',
-            reason: '进程在写派发意图后退出，且没有找到该动作对应的报告'
+            reason: safeRetryExhausted
+              ? '安全重试已经用过一次，进程再次在派发后退出；不再自动重放'
+              : '进程在写派发意图后退出，且没有找到该动作对应的报告'
           });
         }
         throw new Error(
           `下一动作 ${active.actionId} 可能已经派发，但没有找到对应报告；` +
-          '系统不会重复调用执行器。请先核对这次执行的实际结果；' +
+          (safeRetryExhausted
+            ? '该动作的安全重试机会已经用完，系统不会再次调用执行器。'
+            : '系统不会重复调用执行器。') +
+          '请先核对这次执行的实际结果；' +
           '要按新的处理方案继续，请在任务里写明下一步，由「按新方案继续」作为新尝试开始。'
         );
       }
@@ -3772,11 +3902,24 @@ export class AgentOrchestrator {
    * 空转判定要是只活在内存里，进程重启一次就把「同一件事已经重复三轮」忘了，
    * 又会开始烧轮次预算——M2-2 的续跑路径正需要这一点。
    */
-  private lastCycleProgress(events: readonly AgentEvent[], taskId: string): CycleProgress | null {
-    const last = [...events]
-      .reverse()
-      .find(event => event.type === 'cycle.decision.created' && event.taskId === taskId);
-    return last?.type === 'cycle.decision.created' ? last.progress : null;
+  private lastCycleProgress(
+    events: readonly AgentEvent[],
+    taskId: string,
+    goalVersion?: number
+  ): CycleProgress | null {
+    const candidates = [...events].reverse().filter(
+      (event): event is Extract<AgentEvent, { type: 'cycle.decision.created' }> =>
+        event.type === 'cycle.decision.created' && event.taskId === taskId
+    );
+    const last = candidates.find(event => {
+      if (!event.progress) return false;
+      if (goalVersion === undefined) return true;
+      // 目标升版后旧版本的最佳值不能给新版本作证；只给早期没有版本字段的
+      // v1 任务留兼容读取，v2 起必须精确匹配。
+      return event.progress.goalVersion === goalVersion
+        || (goalVersion === 1 && event.progress.goalVersion === undefined);
+    });
+    return last?.type === 'cycle.decision.created' ? (last.progress ?? null) : null;
   }
 
   /**
@@ -4460,6 +4603,11 @@ export class AgentOrchestrator {
       ? assessReportsAgainstGoal({
           contract: goalContract,
           reports: goalReports.length > 0 ? goalReports : [report],
+          workspaceRoot: task.workspaceRoot,
+          currentArtifactHashes: readArtifactHashesSync(
+            this.tasks.get(taskId).workspaceRoot,
+            goalContract
+          ),
           at: Date.now()
         })
       : null;
@@ -4561,12 +4709,20 @@ export class AgentOrchestrator {
       repeatedCommands: repeats.length
     });
     const limits = cycleNoProgressLimits(this.deps.noProgressLimits?.() ?? null);
+    const goalVersion = liveContract?.goalVersion ?? currentTask.goalVersion;
     const progress = detectNoProgress({
-      previous: this.lastCycleProgress(priorEvents, taskId),
+      previous: this.lastCycleProgress(priorEvents, taskId, goalVersion),
       fingerprint: cycleFingerprint(evidenceFacts(report)),
       criterionKey: openCriteriaKey(liveContract),
+      ...(goalVersion !== undefined ? { goalVersion } : {}),
       repeatLimit: limits.repeatLimit,
-      criteriaLimit: limits.criteriaLimit
+      criteriaLimit: limits.criteriaLimit,
+      criteria: criterionProgressFromEvidence({
+        contract: liveContract,
+        links: goalAssessment?.links ?? [],
+        reports,
+        currentReport: report
+      })
     });
     const cycleDecision = this.decideAndEmit(
       taskId,

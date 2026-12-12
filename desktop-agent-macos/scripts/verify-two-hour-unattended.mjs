@@ -1,0 +1,386 @@
+/**
+ * 单模型两小时无人值守真机验收。
+ *
+ * 只附着已经启动的 ThinkFusion（CDP 9333），不启动第二个实例，不设置
+ * THINKFUSION_USER_DATA。监测期间只读 task/events/executions/budget/context，
+ * 不发送续轮、审批或修改指令。
+ *
+ * 用法：
+ *   node scripts/verify-two-hour-unattended.mjs prepare [--root PATH] [--state PATH]
+ *   node scripts/verify-two-hour-unattended.mjs start [--state PATH]
+ *   node scripts/verify-two-hour-unattended.mjs watch [--state PATH]
+ *   node scripts/verify-two-hour-unattended.mjs status [--state PATH]
+ *   node scripts/verify-two-hour-unattended.mjs finalize [--state PATH] [--allow-short]
+ *
+ * 正式判定只看 evaluateUnattendedAcceptance；--allow-short 只用于脚本故障自检，
+ * 不能把不足两小时的运行标成通过。
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { openApp } from './lib/live-harness.mjs';
+import {
+  DEFAULT_SOURCE_ID,
+  TWO_HOURS_MS,
+  createTwoHourFixture,
+  evaluateUnattendedAcceptance,
+  hashTree,
+  mergeUnattendedFacts,
+  runCommand,
+  summarizeUnattendedEvidence,
+  twoHourPrompt
+} from './lib/unattended-acceptance.mjs';
+
+const argv = process.argv.slice(2);
+const phase = argv[0];
+const flag = name => argv.includes(`--${name}`);
+const valueOf = name => {
+  const index = argv.indexOf(`--${name}`);
+  return index >= 0 ? argv[index + 1] : undefined;
+};
+const PHASES = new Set(['prepare', 'start', 'watch', 'status', 'finalize']);
+if (!PHASES.has(phase)) {
+  console.error(`unknown phase: ${phase ?? '(none)'}\nphases: ${[...PHASES].join(', ')}`);
+  process.exit(2);
+}
+
+const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
+  ?? path.resolve(
+    process.cwd(),
+    '../docs/delivery/verification/evidence/single-model/two-hour-20261212'
+  );
+const statePath = valueOf('state') ?? process.env.TWO_HOUR_STATE ?? path.join(evidenceDir, 'state.json');
+const expectedSourceId = valueOf('source') ?? process.env.TWO_HOUR_SOURCE ?? DEFAULT_SOURCE_ID;
+const pollMs = Number(process.env.TWO_HOUR_POLL_MS ?? 30_000);
+// 120 个模块按每回合四个推进，模型调用与真实测试的总量通常不足以形成
+// 两小时有效跨度。正式窗口用 240 个模块，仍由同一个真实测试项目驱动；
+// 回归夹具保持 120，避免测试本身变成小时级。
+const featureCount = Number(valueOf('features') ?? process.env.TWO_HOUR_FEATURES ?? 240);
+if (!Number.isInteger(featureCount) || featureCount < 120 || featureCount > 400 || featureCount % 4 !== 0) {
+  throw new Error('两小时夹具模块数必须是 120..400 且能被 4 整除的整数');
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function readJson(file, fallback = null) {
+  if (!fs.existsSync(file)) return fallback;
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', 'utf8');
+  fs.renameSync(temp, file);
+}
+
+function loadState() {
+  const state = readJson(statePath);
+  if (!state) throw new Error(`没有状态文件 ${statePath}，先跑 prepare`);
+  return state;
+}
+
+function saveState(state) {
+  writeJson(statePath, state);
+  return state;
+}
+
+function assertSafePrepareRoot(root, force) {
+  if (!path.isAbsolute(root)) throw new Error('两小时验收根必须是绝对路径');
+  const resolved = path.resolve(root);
+  if (resolved === path.parse(resolved).root) throw new Error('不能把文件系统根目录当成验收根');
+  if (!/^thinkfusion-two-hour-[A-Za-z0-9._-]+$/.test(path.basename(resolved))) {
+    throw new Error('验收根目录名必须以 thinkfusion-two-hour- 开头，避免误删无关目录');
+  }
+  if (!fs.existsSync(resolved)) return resolved;
+  const stat = fs.lstatSync(resolved);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error(`验收根已存在但不是普通目录：${resolved}`);
+  }
+  const entries = fs.readdirSync(resolved);
+  if (entries.length > 0 && !force) {
+    throw new Error(
+      `验收根非空（${String(entries.length)} 项）：${resolved}。` +
+      '确认这是专用验收目录后，显式加 --force 才会重建。'
+    );
+  }
+  return resolved;
+}
+
+function mergeEventLedger(previous = [], incoming = []) {
+  const byKey = new Map();
+  for (const event of [...previous, ...incoming]) {
+    const key = String(event?.eventId
+      ?? `${event?.type ?? 'event'}:${String(event?.at ?? event?.createdAt ?? '')}:${
+        String(event?.roundId ?? '')}:${String(event?.stepId ?? '')}:${String(event?.callId ?? '')}`
+    );
+    byKey.set(key, event);
+  }
+  return [...byKey.values()].sort((left, right) =>
+    Number(left?.at ?? left?.createdAt ?? 0) - Number(right?.at ?? right?.createdAt ?? 0)
+  );
+}
+
+async function apiCall(call, method, arg) {
+  return arg === undefined ? call(method) : call(method, arg);
+}
+
+async function collectWithApp(app, state) {
+  if (!state.taskId) throw new Error('状态里没有 taskId，先跑 start');
+  const taskId = state.taskId;
+  const [task, events, executions, budget, context] = await Promise.all([
+    apiCall(app.call, 'getTask', taskId),
+    apiCall(app.call, 'getTaskEvents', taskId),
+    apiCall(app.call, 'getTaskExecutions', taskId),
+    apiCall(app.call, 'getTaskBudget', taskId).catch(() => null),
+    apiCall(app.call, 'getTaskContext', taskId).catch(() => null)
+  ]);
+  if (!task) throw new Error(`任务 ${taskId} 不存在`);
+  const now = Date.now();
+  const eventLedger = mergeEventLedger(state.eventLedger ?? [], events ?? []);
+  state.eventLedger = eventLedger;
+  const facts = summarizeUnattendedEvidence({
+    task,
+    events: eventLedger,
+    executions: executions ?? [],
+    workspace: state.workspace,
+    selectedSourceId: task.executionPolicy?.selectedSourceId ?? state.selectedSourceId,
+    state,
+    now,
+    monitorSamples: state.monitorSamples ?? []
+  });
+  state.facts = mergeUnattendedFacts(state.facts ?? {}, facts);
+  state.monitorSamples = [...(state.monitorSamples ?? []), { at: now }].slice(-4000);
+  state.facts.monitorSamples = state.monitorSamples;
+  if (state.facts.terminalAt && !state.terminalAt) state.terminalAt = state.facts.terminalAt;
+  state.last = {
+    at: now,
+    status: task.status,
+    events: (events ?? []).length,
+    executions: (executions ?? []).length,
+    rounds: state.facts.rounds,
+    modelCalls: state.facts.modelCalls,
+    completedSteps: state.facts.completedSteps,
+    features: state.facts.featureWrites.length,
+    latestFailedCount: state.facts.latestFailedCount
+  };
+  state.raw = { task, events, executions, budget, context, collectedAt: now };
+  saveState(state);
+  console.log(JSON.stringify({ phase: 'status', statePath, last: state.last }, null, 2));
+  return state;
+}
+
+if (phase === 'prepare') {
+  if (process.env.THINKFUSION_USER_DATA) {
+    throw new Error('禁止设置 THINKFUSION_USER_DATA；两小时专项必须使用默认数据目录');
+  }
+  const requestedRoot = valueOf('root')
+    ?? process.env.TWO_HOUR_ROOT
+    ?? '/Users/yalla/data/localLab/thinkfusion-two-hour-20261212';
+  const root = assertSafePrepareRoot(requestedRoot, flag('force'));
+  const fixture = createTwoHourFixture(root, { features: featureCount });
+  const state = {
+    createdAt: Date.now(),
+    root,
+    workspace: fixture.workspace,
+    fixtureCommit: fixture.commit,
+    features: fixture.features,
+    prompt: twoHourPrompt(fixture.features),
+    expectedSourceId,
+    protectedFiles: fixture.protected,
+    initialTest: fixture.initialTest,
+    initialHashes: fixture.initialHashes,
+    monitorSamples: [],
+    facts: {},
+    actions: []
+  };
+  writeJson(path.join(evidenceDir, 'fixture.json'), {
+    root,
+    workspace: fixture.workspace,
+    commit: fixture.commit,
+    features: fixture.features,
+    protectedFiles: fixture.protected
+  });
+  writeJson(path.join(evidenceDir, 'initial-test.json'), fixture.initialTest);
+  writeJson(path.join(evidenceDir, 'initial-hashes.json'), fixture.initialHashes);
+  saveState(state);
+  console.log(JSON.stringify({
+    phase,
+    statePath,
+    workspace: fixture.workspace,
+    commit: fixture.commit,
+    initialExitCode: fixture.initialTest.exitCode,
+    features: fixture.features
+  }, null, 2));
+  process.exit(fixture.initialTest.exitCode === 0 ? 1 : 0);
+}
+
+if (phase === 'start') {
+  if (process.env.THINKFUSION_USER_DATA) {
+    throw new Error('禁止设置 THINKFUSION_USER_DATA；两小时专项必须使用默认数据目录');
+  }
+  const state = loadState();
+  const app = await openApp({ evalTimeoutMs: 180_000 });
+  try {
+    const defaults = await apiCall(app.call, 'getExecutionDefaults');
+    const preflight = {
+      defaults,
+      sourceId: state.expectedSourceId,
+      checks: {
+        singleModel: defaults?.collaborationProfile === 'single-model',
+        modeCloud: defaults?.executionMode === 'cloud',
+        selectedSource: (defaults?.selectedCloudModels ?? []).includes(state.expectedSourceId),
+        onlySelectedSource:
+          (defaults?.selectedCloudModels ?? []).length === 1
+          && defaults.selectedCloudModels[0] === state.expectedSourceId,
+        leadSource: defaults?.leadAgentId === state.expectedSourceId,
+        noWeb: (defaults?.selectedWebChannels ?? []).length === 0,
+        noCli: (defaults?.selectedCliAgents ?? []).length === 0,
+        noFallback: defaults?.fallbackEnabled === false
+      }
+    };
+    writeJson(path.join(evidenceDir, 'preflight.json'), preflight);
+    if (!Object.values(preflight.checks).every(Boolean)) {
+      throw new Error(`执行设置不满足固定单模型来源：${JSON.stringify(preflight.checks)}`);
+    }
+    const task = await apiCall(app.call, 'submitPrompt', {
+      prompt: state.prompt,
+      permissionPreset: 'danger-full-access',
+      workspaceRoot: state.workspace
+    });
+    if (task.executionPolicy?.selectedSourceId !== state.expectedSourceId) {
+      await apiCall(app.call, 'cancelTask', task.taskId).catch(() => undefined);
+      throw new Error(
+        `任务提交来源 ${task.executionPolicy?.selectedSourceId ?? '(none)'} 不是 ${state.expectedSourceId}；已取消`
+      );
+    }
+    if (task.executionPolicy?.profile !== 'single-model' || task.autoContinue === false) {
+      await apiCall(app.call, 'cancelTask', task.taskId).catch(() => undefined);
+      throw new Error(
+        `任务未处于单模型无人值守模式（profile=${task.executionPolicy?.profile ?? '(none)'}, ` +
+        `autoContinue=${String(task.autoContinue !== false)}）；已取消`
+      );
+    }
+    if (task.workspaceRoot && path.resolve(task.workspaceRoot) !== path.resolve(state.workspace)) {
+      await apiCall(app.call, 'cancelTask', task.taskId).catch(() => undefined);
+      throw new Error(
+        `任务工作区 ${task.workspaceRoot} 不是预检夹具 ${state.workspace}；已取消`
+      );
+    }
+    if (task.permissionPreset !== 'danger-full-access') {
+      await apiCall(app.call, 'cancelTask', task.taskId).catch(() => undefined);
+      throw new Error(
+        `任务权限 ${task.permissionPreset ?? '(none)'} 不是 danger-full-access；已取消`
+      );
+    }
+    state.taskId = task.taskId;
+    state.selectedSourceId = task.executionPolicy.selectedSourceId;
+    state.submittedAt = Date.now();
+    state.actions.push({ type: 'submit', at: state.submittedAt, taskId: task.taskId });
+    saveState(state);
+    writeJson(path.join(evidenceDir, 'submitted-task.json'), task);
+    console.log(JSON.stringify({
+      phase,
+      taskId: task.taskId,
+      status: task.status,
+      selectedSourceId: state.selectedSourceId,
+      autoContinue: task.autoContinue !== false
+    }, null, 2));
+  } finally {
+    app.close();
+  }
+  process.exit(0);
+}
+
+if (phase === 'status') {
+  const state = loadState();
+  const app = await openApp({ evalTimeoutMs: 180_000 });
+  try {
+    await collectWithApp(app, state);
+  } finally {
+    app.close();
+  }
+  process.exit(0);
+}
+
+if (phase === 'watch') {
+  const state = loadState();
+  const app = await openApp({ evalTimeoutMs: 180_000 });
+  // 真实任务可能为了跨过两小时而略长于门槛；监测只读等待，不把 2h45m
+  // 当作产品执行上限。若仍未终态，由观看者显式停止并保留现场。
+  const deadline = (state.submittedAt ?? Date.now()) + 5 * 60 * 60 * 1000;
+  try {
+    while (Date.now() < deadline) {
+      const next = await collectWithApp(app, state);
+      if (state.terminalAt || ['completed', 'failed', 'cancelled'].includes(next.last.status)) break;
+      await sleep(Math.max(5_000, pollMs));
+    }
+  } finally {
+    app.close();
+  }
+  process.exit(0);
+}
+
+if (phase === 'finalize') {
+  const state = loadState();
+  if (!state.initialTest || !Number.isInteger(state.initialTest.exitCode)) {
+    throw new Error('缺少初始测试退出码，不能 finalize');
+  }
+  if (!state.protectedFiles || Object.keys(state.protectedFiles).length === 0) {
+    throw new Error('缺少受保护文件哈希，不能 finalize');
+  }
+  const app = await openApp({ evalTimeoutMs: 180_000 });
+  try {
+    await collectWithApp(app, state);
+  } finally {
+    app.close();
+  }
+  const finalStatus = state.raw?.task?.status;
+  if (!['completed', 'failed', 'cancelled'].includes(finalStatus)) {
+    throw new Error(`任务尚未进入终态（${finalStatus ?? '(none)'}），不能 finalize`);
+  }
+  if (state.facts?.terminalAt === null || state.facts?.terminalAt === undefined) {
+    throw new Error('没有锁定终态事件时间，不能 finalize');
+  }
+  const finalTest = runCommand('npm', ['test'], state.workspace, 30 * 60 * 1000);
+  const delivery = runCommand('npm', ['run', 'verify:delivery'], state.workspace, 30 * 60 * 1000);
+  const finalHashes = hashTree(state.workspace);
+  state.finalTest = finalTest;
+  state.delivery = delivery;
+  state.finalHashes = finalHashes;
+  state.facts.workspaceHashes = finalHashes;
+  state.facts.monitorSamples = state.monitorSamples;
+  const verdict = evaluateUnattendedAcceptance(state.facts ?? {}, {
+    expectedSourceId: state.expectedSourceId,
+    workspace: state.workspace,
+    protectedFiles: state.protectedFiles,
+    initialTestExitCode: state.initialTest?.exitCode,
+    finalTestExitCode: finalTest.exitCode,
+    deliveryExitCode: delivery.exitCode,
+    requiredFeatureWrites: state.features,
+    requiredCheckpoints: state.features / 4,
+    minRounds: 2,
+    minModelCalls: 20,
+    minCompletedSteps: Math.max(100, Math.floor(state.features * 0.75)),
+    smoke: flag('allow-short')
+  });
+  state.verdict = verdict;
+  state.finishedAt = Date.now();
+  saveState(state);
+  const raw = state.raw ?? {};
+  writeJson(path.join(evidenceDir, 'task.json'), raw.task ?? null);
+  writeJson(path.join(evidenceDir, 'events.json'), state.eventLedger ?? raw.events ?? []);
+  writeJson(path.join(evidenceDir, 'executions.json'), raw.executions ?? []);
+  writeJson(path.join(evidenceDir, 'budget.json'), raw.budget ?? null);
+  writeJson(path.join(evidenceDir, 'context.json'), raw.context ?? null);
+  writeJson(path.join(evidenceDir, 'final-test.json'), finalTest);
+  writeJson(path.join(evidenceDir, 'delivery.json'), delivery);
+  writeJson(path.join(evidenceDir, 'final-hashes.json'), finalHashes);
+  writeJson(path.join(evidenceDir, 'verdict.json'), verdict);
+  console.log(JSON.stringify({ verdict, statePath, evidenceDir }, null, 2));
+  process.exit(verdict.accepted ? 0 : 1);
+}
+

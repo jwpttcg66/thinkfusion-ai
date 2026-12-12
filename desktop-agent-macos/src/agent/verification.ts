@@ -199,6 +199,13 @@ export interface ExecutionVerification {
   changedPaths: string[];
   /** 写后真正读回过的路径（模型回读或应用回读）；老报告没有这个字段。 */
   readbackPaths?: string[];
+  /**
+   * 本轮报告明确写出的产物内容指纹。
+   *
+   * 报告落库时把当时的工作区版本一起保存，之后收口/恢复即使进程重启，
+   * 也能用旧版本对照当前盘，而不是把已经漂移的外来内容当成报告证据。
+   */
+  artifactHashes?: Record<string, string>;
   /** V1.2：结构化检查结果。老报告没有这个字段，读取方按缺失处理。 */
   checks: VerificationChecks;
   /** 任务级仍未通过的检查；空轮只记「本轮未复验」，不能清掉。 */

@@ -17,6 +17,7 @@ import test from 'node:test';
 import {
   cycleFingerprint,
   cycleNoProgressLimits,
+  criterionProgressFromEvidence,
   decideCycleAction,
   deriveCycleDiagnosis,
   deriveNoProgressCause,
@@ -24,7 +25,9 @@ import {
   isNoProgress,
   legacyDecisionOf,
   openCriteriaKey,
-  resolveNoProgressLimits
+  resolveNoProgressLimits,
+  structuredTestFailureCondition,
+  structuredTestFailureCount
 } from '../out-test/shared/cycle-decision.js';
 
 const CLEAN_REVIEW = { needsFix: false, blockingIssues: 0, unresolved: 0 };
@@ -345,19 +348,436 @@ test('进展：标准集合变化后停滞计数归零', () => {
 
 test('未满足标准集合：变了就不算停滞', () => {
   const contract = {
+    goalVersion: 1,
     criteria: [
-      { criterionId: 'c1', description: '编译通过', status: 'MET' },
-      { criterionId: 'c2', description: '测试全绿', status: 'UNMET' }
+      { criterionId: 'c1', description: '编译通过', status: 'MET', goalVersion: 1 },
+      { criterionId: 'c2', description: '测试全绿', status: 'UNMET', goalVersion: 1 }
     ]
   };
   const key = openCriteriaKey(contract);
   assert.ok(key);
-  assert.notEqual(key, openCriteriaKey({ criteria: [...contract.criteria, { criterionId: 'c3', description: '文档更新', status: 'PARTIAL' }] }));
+  assert.notEqual(key, openCriteriaKey({
+    ...contract,
+    criteria: [...contract.criteria, { criterionId: 'c3', description: '文档更新', status: 'PARTIAL', goalVersion: 1 }]
+  }));
   assert.equal(openCriteriaKey(null), '');
   assert.equal(
-    openCriteriaKey({ criteria: [contract.criteria[1], { criterionId: 'c2b', description: '编译通过', status: 'MET' }] }),
+    openCriteriaKey({ ...contract, criteria: [...contract.criteria].reverse() }),
     key,
-    '集合只看仍未满足的那几条，顺序无关'
+    '集合顺序无关'
+  );
+  assert.notEqual(
+    openCriteriaKey({
+      ...contract,
+      criteria: [...contract.criteria, { criterionId: 'c3', description: '仍待补证', status: 'PENDING', goalVersion: 1 }]
+    }),
+    key,
+    'PENDING 也属于未完成标准'
+  );
+  assert.equal(
+    openCriteriaKey({
+      ...contract,
+      criteria: [contract.criteria[0], { ...contract.criteria[1], status: 'PARTIAL' }]
+    }),
+    key,
+    '仅状态标签来回变化不能自己洗掉停滞计数，改善必须由可核验增量证明'
+  );
+  assert.notEqual(
+    openCriteriaKey({
+      ...contract,
+      goalVersion: 2,
+      criteria: contract.criteria.map(item => ({ ...item, goalVersion: 2 }))
+    }),
+    key,
+    '目标版本必须进入签名'
+  );
+});
+
+function criterionValue(overrides = {}) {
+  return {
+    criterionId: 'c1',
+    goalVersion: 1,
+    description: '测试全绿',
+    artifactTotal: 0,
+    verifiedArtifacts: 0,
+    failedChecks: 1,
+    failedTests: 8,
+    failedTestsKey: 'checks.tests:npm test',
+    ...overrides
+  };
+}
+
+test('项内进展：同一验收项测试失败 8→3→1 不误判空转', () => {
+  const key = openCriteriaKey({
+    goalVersion: 1,
+    criteria: [{ criterionId: 'c1', goalVersion: 1, description: '测试全绿', status: 'UNMET' }]
+  });
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'same-evidence',
+    criterionKey: key,
+    goalVersion: 1,
+    criteria: [criterionValue()]
+  });
+  const second = detectNoProgress({
+    previous: first,
+    fingerprint: 'same-evidence',
+    criterionKey: key,
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 3 })]
+  });
+  assert.equal(second.progressAdvanced, true);
+  assert.equal(second.criterionStalled, false);
+  assert.equal(second.improvedCriteria.includes('c1'), true);
+  assert.match(second.progressSummary, /测试失败 8→3/);
+  assert.equal(isNoProgress(second), false, '失败数在下降，不能因为证据指纹相同就停');
+
+  const third = detectNoProgress({
+    previous: second,
+    fingerprint: 'same-evidence',
+    criterionKey: key,
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 1 })]
+  });
+  assert.equal(third.progressAdvanced, true);
+  assert.equal(isNoProgress(third), false);
+  assert.equal(third.bestCriteria[0].failedTests, 1, '最佳值取历史最小失败数');
+  assert.match(third.progressSummary, /测试失败 3→1/);
+});
+
+test('项内进展：持平或反弹仍然会停，不拿历史增量洗白本轮', () => {
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 3 })]
+  });
+  const same = detectNoProgress({
+    previous: first,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 3 })]
+  });
+  const held = detectNoProgress({
+    previous: same,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 3 })]
+  });
+  assert.equal(held.progressAdvanced, false);
+  assert.equal(isNoProgress(held), true);
+
+  const rebound = detectNoProgress({
+    previous: first,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 4 })]
+  });
+  assert.equal(rebound.progressAdvanced, false);
+  assert.equal(rebound.bestCriteria[0].failedTests, 3);
+});
+
+test('项内进展：产物逐个核验可继续，失败检查数下降也算改善', () => {
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({
+      artifactTotal: 5,
+      verifiedArtifacts: 1,
+      failedChecks: 2,
+      failedTests: null
+    })]
+  });
+  const second = detectNoProgress({
+    previous: first,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({
+      artifactTotal: 5,
+      verifiedArtifacts: 3,
+      failedChecks: 1,
+      failedTests: null
+    })]
+  });
+  assert.equal(second.progressAdvanced, true);
+  assert.equal(isNoProgress(second), false);
+  assert.match(second.progressSummary, /新增核验产物 2 个/);
+  assert.match(second.progressSummary, /失败检查 2→1/);
+});
+
+test('项内进展：目标升版显式重置，旧版最佳值不能进入新版本', () => {
+  const v1 = detectNoProgress({
+    previous: null,
+    fingerprint: 'F',
+    criterionKey: 'v1',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 1 })]
+  });
+  const v2 = detectNoProgress({
+    previous: v1,
+    fingerprint: 'F',
+    criterionKey: 'v2',
+    goalVersion: 2,
+    criteria: [criterionValue({ goalVersion: 2, failedTests: 8 })]
+  });
+  assert.equal(v2.goalVersion, 2);
+  assert.equal(v2.progressAdvanced, false);
+  assert.equal(v2.bestCriteria[0].failedTests, 8, '新版本的最高基线必须重新从 8 开始');
+});
+
+test('项内进展：旧 v1 事件可兼容读取，旧事件字段缺失不报错', () => {
+  const legacy = {
+    fingerprint: 'F',
+    repeated: 0,
+    criterionStalled: false,
+    criteria: [criterionValue({ failedTests: 1 })]
+    // 故意不写 goalVersion / bestCriteria / progressKey：模拟旧事件。
+  };
+  const v1 = detectNoProgress({
+    previous: legacy,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 3 })]
+  });
+  assert.equal(v1.progressAdvanced, false);
+  assert.equal(v1.bestCriteria[0].failedTests, 1, 'v1 旧事件的最佳值仍可参与比较');
+
+  const v2 = detectNoProgress({
+    previous: legacy,
+    fingerprint: 'F',
+    criterionKey: 'K2',
+    goalVersion: 2,
+    criteria: [criterionValue({ goalVersion: 2, failedTests: 9 })]
+  });
+  assert.equal(v2.bestCriteria[0].failedTests, 9, 'v2 不能继承没有版本字段的旧进度');
+});
+
+test('项内进展：测试命令变了不比较失败数，避免换成小套件冒充改善', () => {
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 8, failedTestsKey: 'checks.tests:npm test -- a' })]
+  });
+  const changed = detectNoProgress({
+    previous: first,
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 1, failedTestsKey: 'checks.tests:npm test -- b' })]
+  });
+  assert.equal(changed.progressAdvanced, false);
+  assert.equal(changed.bestCriteria[0].failedTests, 1, '新条件从自己的 1 重新建立基线');
+});
+
+function testReport(overrides = {}) {
+  return {
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: 't',
+    roundId: 'r',
+    planId: 'p',
+    status: 'completed',
+    results: [],
+    errors: [],
+    nextAction: 'continue',
+    createdAt: 1,
+    ...overrides
+  };
+}
+
+test('结构化测试失败数：只认明确数字，解析不到就是 null', () => {
+  assert.equal(structuredTestFailureCount(testReport({
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', output: 'ℹ fail 8\nℹ tests 12' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  })), 8);
+  assert.equal(structuredTestFailureCount(testReport({
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', output: 'Tests:       3 failed, 9 passed' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  })), 3);
+  assert.equal(structuredTestFailureCount(testReport({
+    verification: {
+      verified: false,
+      reasons: ['测试失败但没有结构化输出'],
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', output: 'AssertionError: expected true' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  })), null);
+  assert.equal(structuredTestFailureCondition(testReport({
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 0,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', command: 'npm   test', output: 'ℹ fail 1' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  })), 'checks.tests:npm test');
+});
+
+test('逐验收项进展：只数真实核验产物和本轮失败证据', () => {
+  const report = testReport({
+    roundId: 'r2',
+    createdAt: 2,
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['dist/b.json'],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', output: 'ℹ fail 3' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['dist/b.json']
+      }
+    }
+  });
+  const passed = testReport({
+    roundId: 'r1',
+    verification: {
+      verified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['dist/a.json'],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'passed' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['dist/a.json']
+      }
+    }
+  });
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '生成两个文件并测试通过',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c1',
+      goalId: 'g',
+      goalVersion: 1,
+      description: 'dist/a.json、dist/b.json 均交付且测试全绿',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '测试',
+      acceptanceThreshold: '通过',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['FILE_READBACK', 'TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  const links = [
+    {
+      evidenceId: 'e-pass', workId: 't', cycleId: 'c', roundId: 'r1', criterionId: 'c1',
+      goalVersion: 1, evidenceType: 'FILE_READBACK', source: 'execution_report:r1',
+      verificationStatus: 'PASSED', linkedAt: 1
+    },
+    {
+      evidenceId: 'e-fail', workId: 't', cycleId: 'c', roundId: 'r2', criterionId: 'c1',
+      goalVersion: 1, evidenceType: 'TEST_RESULT', source: 'execution_report:r2',
+      verificationStatus: 'FAILED', linkedAt: 2
+    }
+  ];
+  const values = criterionProgressFromEvidence({
+    contract,
+    links,
+    reports: [passed, report],
+    currentReport: report
+  });
+  assert.equal(values[0].artifactTotal, 2);
+  assert.equal(values[0].verifiedArtifacts, 1, '只认与该验收项和目标版本绑定的已核验产物');
+  assert.equal(values[0].failedChecks, 1);
+  assert.equal(values[0].failedTests, 3);
+
+  const v2 = criterionProgressFromEvidence({
+    contract: {
+      ...contract,
+      goalVersion: 2,
+      criteria: contract.criteria.map(item => ({ ...item, goalVersion: 2 }))
+    },
+    links,
+    reports: [passed, report],
+    currentReport: report
+  });
+  assert.equal(v2[0].verifiedArtifacts, 0, 'v1 已核验产物不能给 v2 冒充进展');
+
+  const sameSuffixReport = testReport({
+    roundId: 'r3',
+    createdAt: 3,
+    verification: {
+      verified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/out.json'],
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'passed' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/out.json']
+      }
+    }
+  });
+  const sameSuffix = criterionProgressFromEvidence({
+    contract: {
+      ...contract,
+      originalRequest: '生成 out.json',
+      criteria: contract.criteria.map(item => ({ ...item, description: 'out.json' }))
+    },
+    links: [{
+      ...links[0],
+      roundId: 'r3',
+      source: 'execution_report:r3'
+    }],
+    reports: [sameSuffixReport],
+    currentReport: sameSuffixReport
+  });
+  assert.equal(
+    sameSuffix[0].verifiedArtifacts,
+    0,
+    'src/out.json 不能冒充根目录 out.json'
   );
 });
 
@@ -557,6 +977,53 @@ test('判定句：只认带落点的循环判定，取最近一条', async () =>
     .includes('action_not_in_enum'), '枚举新增成员时界面要暴露原始值，不能显示成空白');
 });
 
+test('判定句与事件投影带上项内进展，界面不用自己重算', async () => {
+  const { cycleDecisionText, projectDecisionsFromEvents } = await import('../out-test/shared/goal-driven-cycle.js');
+  const progress = detectNoProgress({
+    previous: detectNoProgress({
+      previous: null,
+      fingerprint: 'F',
+      criterionKey: 'K',
+      goalVersion: 1,
+      criteria: [criterionValue({ failedTests: 8 })]
+    }),
+    fingerprint: 'F',
+    criterionKey: 'K',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 3 })]
+  });
+  const decisions = projectDecisionsFromEvents({
+    workId: 'w',
+    cycleId: 'c',
+    events: [{
+      type: 'cycle.decision.created',
+      at: 10,
+      taskId: 'w',
+      workId: 'w',
+      cycleId: 'c',
+      roundId: 'r2',
+      decisionType: 'REPAIR',
+      reason: '测试仍在失败',
+      evidenceRefs: [],
+      nextAction: 'open_next_round',
+      requiresUser: false,
+      targetStage: 'IMPLEMENTATION',
+      diagnosis: 'implementation',
+      progress,
+      noProgressCause: null,
+      goalFit: null,
+      budget: {
+        atMaxRounds: false,
+        exceeded: [],
+        unknowns: [],
+        roundUsed: 2,
+        roundLimit: 10
+      }
+    }]
+  });
+  assert.match(cycleDecisionText(decisions[0]), /进展：测试全绿：测试失败 8→3/);
+});
+
 // --- 源码守卫：双轨必须真的并成一套，光看函数测试证明不了调用点 ---------------------
 
 test('守卫：简化版四出口已删除', () => {
@@ -604,6 +1071,16 @@ test('守卫：反空转真的接进了执行层（阈值、分类、指令三�
   assert.equal((orch.match(/code\.split\(':'\)\[0\]/g) ?? []).length, 1, '归一化错误码的地方不止一处');
   assert.match(orch, /deriveNoProgressCause\(\{[\s\S]{0,240}errorCodes,/, '分类没有复用归一化后的错误码');
   assert.ok(orch.includes('noProgressCause: decision.noProgressCause'), '事件记的不是判定真正用上的分类');
+  assert.match(
+    orch,
+    /lastCycleProgress\(priorEvents, taskId, goalVersion\)/,
+    '读取上一轮进展没有按当前目标版本隔离'
+  );
+  assert.match(
+    orch,
+    /goalVersion === 1 && event\.progress\.goalVersion === undefined/,
+    '旧事件兼容没有限定在 v1，v2 可能继承旧版停滞计数'
+  );
   // 原生主链不再拼「下一轮计划请求」；空转分类只通过事件与统一决策生效。
   // 旧提示词注入删除后，禁止它从 protocol 回落。
   assert.doesNotMatch(orch, /buildReportPrompt|idleSection/, '空转仍在往旧计划提示里拼指令');

@@ -24,13 +24,17 @@ import {
   mergeReusedResults
 } from '../out-test/main/context/recovery/continuation.js';
 import {
+  collectJournalSideEffects,
   collectReportedAndInFlightSideEffects,
-  reconcileSideEffects
+  reconcileSideEffects,
+  sameWorkspacePath
 } from '../out-test/main/context/recovery/side-effects.js';
 import {
   completedFromJournal,
   normalizeAgentJournalSteps
 } from '../out-test/main/context/recovery/agent-journal.js';
+import { recoverTaskContext } from '../out-test/main/context/recovery/task-recovery.js';
+import { MUTATING_TOOLS } from '../out-test/shared/contracts.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-resume-'));
 const workspace = path.join(dir, 'ws');
@@ -221,6 +225,341 @@ test('并发恢复保护：同一任务第二次继续被拒绝', async () => {
   assert.equal(tasks.get(task.taskId).status, 'interrupted');
 });
 
+test('生产 resume：可安全重试的派发意图不再被 missing 计数误挡', async () => {
+  const task = tasks.create({
+    prompt: '派发前崩溃',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'interrupted');
+  const questions = [];
+  const orch = orchestrator({
+    contextRecovery: async () => recoveredRecovery({
+      entries: [{
+        stepId: 'step-1',
+        roundId: 'round-1',
+        tool: 'fs.writeFile',
+        paths: ['not-created.txt'],
+        status: 'missing',
+        retrySafe: true,
+        intent: true,
+        detail: '派发意图已落库，但目标路径不存在；未发现写入，可安全重试'
+      }],
+      applied: 0,
+      missing: 1,
+      needsReconciliation: 0,
+      checkedAt: Date.now()
+    }),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async session => {
+        questions.push(session.question);
+        return '安全重试';
+      }
+    })
+  });
+
+  await orch.resume(task.taskId);
+  for (let i = 0; i < 40 && questions.length === 0; i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(questions.length, 1, 'retrySafe 的 missing 必须真的能通过生产 resume 门禁');
+});
+
+test('生产 resume：已派发动作只在确认无副作用时自动重试一次', async () => {
+  const task = tasks.create({
+    prompt: '同一动作安全重试只能一次',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const prepared = tasks.prepareNativeAction({
+    taskId: task.taskId,
+    trigger: { kind: 'resume', id: 'safe-retry-active', at: Date.now() },
+    inputType: 'user_prompt',
+    requestText: task.userPrompt,
+    permissionPreset: task.permissionPreset
+  });
+  assert.ok(tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId));
+  tasks.transition(task.taskId, 'interrupted');
+
+  const ledger = {
+    entries: [{
+      stepId: 'step-safe',
+      roundId: prepared.round.roundId,
+      tool: 'fs.writeFile',
+      paths: ['never-created.txt'],
+      status: 'missing',
+      retrySafe: true,
+      intent: true,
+      detail: '派发意图存在，目标文件未创建，journal 证明工具未开始'
+    }],
+    applied: 0,
+    missing: 1,
+    needsReconciliation: 0,
+    checkedAt: Date.now()
+  };
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => recoveredRecovery(ledger),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应直接执行；runNativeRound 已被替换'
+    })
+  });
+  orch.runNativeRound = async input => {
+    launched.push(input);
+    assert.equal(
+      tasks.getNativeAction(task.taskId, prepared.action.actionId)?.state,
+      'prepared'
+    );
+    assert.ok(
+      tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId),
+      '模拟重新武装后的动作已派发，随后进程再次退出'
+    );
+  };
+
+  await orch.resume(task.taskId);
+  assert.equal(launched.length, 1);
+  assert.equal(
+    tasks.getNativeAction(task.taskId, prepared.action.actionId)?.safeRecoveryAttempts,
+    1
+  );
+  assert.equal(tasks.get(task.taskId).status, 'planning');
+
+  tasks.transition(task.taskId, 'interrupted');
+  await assert.rejects(() => orch.resume(task.taskId), /安全重试|不会再次调用执行器/);
+  assert.equal(launched.length, 1, '第二次恢复不能再次重放同一动作');
+  assert.equal(
+    tasks.get(task.taskId).status,
+    'interrupted',
+    '重试额度用完后停在原状态等人工核对'
+  );
+});
+
+test('恢复要求重规划：已准备动作不得派发，任务进入 blocked 等待新方案', async () => {
+  const task = tasks.create({
+    prompt: '恢复要求重规划',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const prepared = tasks.prepareNativeAction({
+    taskId: task.taskId,
+    trigger: { kind: 'resume', id: 'needs-replan-prepared', at: Date.now() },
+    inputType: 'user_prompt',
+    requestText: task.userPrompt,
+    permissionPreset: task.permissionPreset
+  });
+  tasks.transition(task.taskId, 'interrupted');
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => ({
+      status: 'needs_replan',
+      reason: '派发时的授权或来源已经变化',
+      ledger: { entries: [], applied: 0, missing: 0, needsReconciliation: 0, checkedAt: Date.now() }
+    }),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应执行'
+    })
+  });
+  orch.runNativeRound = async input => { launched.push(input); };
+
+  await orch.resume(task.taskId);
+  assert.equal(launched.length, 0, 'needs_replan 时不能启动 prepared 动作');
+  assert.equal(tasks.get(task.taskId).status, 'blocked');
+  assert.match(tasks.get(task.taskId).error ?? '', /重新规划|新的处理方案/);
+  assert.equal(
+    tasks.getNativeAction(task.taskId, prepared.action.actionId)?.state,
+    'prepared',
+    '未派发的动作保持原状态，等用户明确给新方案'
+  );
+});
+
+test('恢复要求刷新工程上下文：已准备动作不得派发', async () => {
+  const task = tasks.create({
+    prompt: '恢复要求刷新上下文',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const prepared = tasks.prepareNativeAction({
+    taskId: task.taskId,
+    trigger: { kind: 'resume', id: 'needs-context-refresh', at: Date.now() },
+    inputType: 'user_prompt',
+    requestText: task.userPrompt,
+    permissionPreset: task.permissionPreset
+  });
+  tasks.transition(task.taskId, 'interrupted');
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => ({
+      status: 'needs_context_refresh',
+      reason: 'ECO 已过期',
+      eco: { ok: false, reason: 'ECO 已过期' },
+      ledger: { entries: [], applied: 0, missing: 0, needsReconciliation: 0, checkedAt: Date.now() }
+    }),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应执行'
+    })
+  });
+  orch.runNativeRound = async input => { launched.push(input); };
+
+  await orch.resume(task.taskId);
+  assert.equal(launched.length, 0, 'needs_context_refresh 时不能启动 prepared 动作');
+  assert.equal(tasks.get(task.taskId).status, 'blocked');
+  assert.match(tasks.get(task.taskId).error ?? '', /上下文|重新采集/);
+  assert.equal(
+    tasks.getNativeAction(task.taskId, prepared.action.actionId)?.state,
+    'prepared'
+  );
+  assert.ok(events.some(event =>
+    event.type === 'context.event'
+    && event.event === 'context.refresh.required'
+    && event.taskId === task.taskId
+  ));
+});
+
+test('unknown 动作已有报告：恢复只结算并重建收口，不重派执行器', async () => {
+  const task = tasks.create({
+    prompt: 'unknown 动作对账',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const prepared = tasks.prepareNativeAction({
+    taskId: task.taskId,
+    trigger: { kind: 'resume', id: 'unknown-report', at: Date.now() },
+    inputType: 'user_prompt',
+    requestText: task.userPrompt,
+    permissionPreset: task.permissionPreset
+  });
+  assert.ok(tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId));
+  tasks.updateNativeActionState({
+    taskId: task.taskId,
+    actionId: prepared.action.actionId,
+    state: 'unknown',
+    reason: '执行器异常退出'
+  });
+  store.insertReport({
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: task.taskId,
+    roundId: prepared.round.roundId,
+    planId: `native-${prepared.round.roundId}`,
+    status: 'completed',
+    results: [],
+    errors: [],
+    nextAction: 'complete',
+    createdAt: Date.now()
+  });
+  tasks.transition(task.taskId, 'interrupted');
+
+  const continued = [];
+  const launched = [];
+  const orch = orchestrator({
+    contextRecovery: async () => ({
+      status: 'recovered',
+      ledger: { entries: [], applied: 0, missing: 0, needsReconciliation: 0, checkedAt: Date.now() }
+    }),
+    adapter: () => ({
+      siteLabel: 'fake',
+      cancelWait: () => {},
+      runToolSession: async () => '不应执行'
+    })
+  });
+  orch.runNativeRound = async input => { launched.push(input); };
+  orch.continueAfterReport = async (taskId, report) => {
+    continued.push({ taskId, roundId: report.roundId });
+  };
+
+  await orch.resume(task.taskId);
+  const action = tasks.getNativeAction(task.taskId, prepared.action.actionId);
+  assert.equal(action.state, 'settled');
+  assert.equal(action.settlement.reportRoundId, prepared.round.roundId);
+  assert.deepEqual(continued, [{ taskId: task.taskId, roundId: prepared.round.roundId }]);
+  assert.equal(launched.length, 0, '已有报告时不得再次调用执行器');
+});
+
+test('按新方案继续：blocked 与 budget_exhausted 也走同一副作用门禁', async () => {
+  for (const status of ['blocked', 'budget_exhausted']) {
+    const task = tasks.create({
+      prompt: `按新方案继续 ${status}`,
+      permissionPreset: 'workspace-write',
+      workspaceRoot: workspace,
+      executionEngine: 'single-tool-loop/v1'
+    });
+    tasks.transition(task.taskId, 'planning');
+    tasks.transition(task.taskId, status);
+    const roundsBefore = tasks.listRounds(task.taskId).length;
+    const orch = orchestrator({
+      contextRecovery: async () => ({
+        status: 'recovered',
+        ledger: {
+          entries: [{
+            stepId: 'step-1',
+            roundId: 'round-1',
+            tool: 'shell.run',
+            paths: [],
+            status: 'needs_reconciliation',
+            detail: '在途写入结果未知'
+          }],
+          applied: 0,
+          missing: 0,
+          needsReconciliation: 1,
+          checkedAt: Date.now()
+        }
+      })
+    });
+    await assert.rejects(
+      () => orch.resumeWithInstruction(task.taskId, '换一个安全做法'),
+      /核对|未知/
+    );
+    assert.equal(tasks.get(task.taskId).status, status);
+    assert.equal(tasks.listRounds(task.taskId).length, roundsBefore);
+  }
+});
+
+test('按新方案继续：与普通恢复共用并发保护', async () => {
+  const task = tasks.create({
+    prompt: '按新方案并发恢复',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  tasks.transition(task.taskId, 'blocked');
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const orch = orchestrator({
+    contextRecovery: async () => {
+      await gate;
+      return { status: 'stale', reason: '测试用 stale' };
+    }
+  });
+  const first = orch.resumeWithInstruction(task.taskId, '换一个做法');
+  await assert.rejects(
+    () => orch.resumeWithInstruction(task.taskId, '再换一个做法'),
+    /正在执行或恢复中/
+  );
+  await assert.rejects(() => orch.resume(task.taskId), /正在执行或恢复中/);
+  release();
+  await assert.rejects(() => first, /核对|stale|恢复/);
+  assert.equal(tasks.get(task.taskId).status, 'blocked');
+});
+
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 // 旧 `adapterWithContext` 的两条用例随「整份计划 + ContextManager 注入提示」
@@ -284,7 +623,8 @@ function journalStartedStep(input) {
 async function realLedger(taskId) {
   const entries = collectReportedAndInFlightSideEffects({
     reports: store.allReportsFor(taskId),
-    events: store.listEvents(taskId)
+    events: store.listEvents(taskId),
+    workspaceRoot: workspace
   });
   return reconcileSideEffects(entries, { workspaceRoot: workspace });
 }
@@ -849,15 +1189,15 @@ test('回放：临时截图写入后删除（路径写法不同）不再算缺�
   assert.equal(ledger.needsReconciliation, 0);
 });
 
-test('回放：本轮快照差为空时，无路径的在途调用可确认没有副作用', async () => {
+test('回放：无路径副作用不能用空工作区快照确认没有发生', async () => {
   const entries = [{
     stepId: 'call-1', roundId: 'round-1', tool: 'test.run',
     paths: [], status: 'needs_reconciliation', detail: '失败且没有路径'
   }];
   const clean = await reconcileSideEffects(entries, { workspaceRoot: workspace, observedChanges: [] });
-  assert.equal(clean.entries[0].status, 'applied');
-  assert.match(clean.entries[0].detail, /快照没有变化/);
-  assert.equal(clean.needsReconciliation, 0);
+  assert.equal(clean.entries[0].status, 'needs_reconciliation');
+  assert.match(clean.entries[0].detail, /工作区外/);
+  assert.equal(clean.needsReconciliation, 1);
 
   const dirty = await reconcileSideEffects(entries, { workspaceRoot: workspace, observedChanges: ['src/a.js'] });
   assert.equal(dirty.entries[0].status, 'needs_reconciliation', '解释不了的改动不能归因到某一步');
@@ -867,8 +1207,464 @@ test('回放：本轮快照差为空时，无路径的在途调用可确认没�
     ...entries,
     { stepId: 'call-2', roundId: 'round-1', tool: 'fs.edit', paths: ['src/a.js'], status: 'needs_reconciliation', detail: '' }
   ], { workspaceRoot: workspace, observedChanges: ['src/a.js'] });
-  assert.equal(explained.entries.find(item => item.stepId === 'call-1').status, 'applied');
-  assert.match(explained.entries.find(item => item.stepId === 'call-1').detail, /归到其它已核对步骤/);
+  assert.equal(explained.entries.find(item => item.stepId === 'call-1').status, 'needs_reconciliation');
+  assert.match(explained.entries.find(item => item.stepId === 'call-1').detail, /工作区外/);
+});
+
+test('回放：后续轮次空快照不能清掉上一轮的无路径未知副作用', async () => {
+  const entries = [
+    {
+      stepId: 'round-1-opaque',
+      roundId: 'round-1',
+      tool: 'shell.run',
+      paths: [],
+      status: 'needs_reconciliation',
+      detail: '上一轮没有变更清单'
+    },
+    {
+      stepId: 'round-2-opaque',
+      roundId: 'round-2',
+      tool: 'test.run',
+      paths: [],
+      status: 'needs_reconciliation',
+      detail: '本轮没有变更清单'
+    }
+  ];
+  const ledger = await reconcileSideEffects(entries, {
+    workspaceRoot: workspace,
+    observedChanges: [],
+    observedRoundId: 'round-2'
+  });
+  assert.equal(
+    ledger.entries.find(item => item.stepId === 'round-1-opaque').status,
+    'needs_reconciliation',
+    '本轮空快照只能证明本轮没有写入，不能跨轮清旧账'
+  );
+  assert.equal(
+    ledger.entries.find(item => item.stepId === 'round-2-opaque').status,
+    'needs_reconciliation',
+    '空快照不能证明外部/不透明工具没有副作用'
+  );
+
+  const noRound = await reconcileSideEffects(entries, {
+    workspaceRoot: workspace,
+    observedChanges: [],
+    observedRoundId: null
+  });
+  assert.ok(noRound.entries.every(item => item.status === 'needs_reconciliation'), '轮次不明时保持保守');
+});
+
+test('生产恢复入口：快照只核对自己的轮次，跨轮旧账保持待确认', async () => {
+  const task = tasks.create({
+    prompt: '跨轮恢复快照',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  const taskEvents = [
+    {
+      type: 'step.completed',
+      at: 10,
+      taskId: task.taskId,
+      roundId: 'round-1',
+      stepId: 'round-1-opaque',
+      tool: 'shell.run',
+      args: { command: 'opaque-work' },
+      result: { stdout: 'done', changedPaths: undefined },
+      durationMs: 1
+    },
+    {
+      type: 'context.checkpoint.paused',
+      at: 20,
+      taskId: task.taskId,
+      roundId: 'round-2',
+      roundChangedPaths: []
+    },
+    {
+      type: 'step.completed',
+      at: 30,
+      taskId: task.taskId,
+      roundId: 'round-2',
+      stepId: 'round-2-opaque',
+      tool: 'shell.run',
+      args: { command: 'opaque-work-2' },
+      result: { stdout: 'done' },
+      durationMs: 1
+    }
+  ];
+  const recovery = await recoverTaskContext(task, [], {
+    agentJournal: async () => ({ steps: [], reason: 'missing' }),
+    eventsForTask: () => taskEvents
+  });
+  assert.equal(recovery.status, 'none');
+  assert.equal(
+    recovery.ledger?.entries.find(item => item.stepId === 'round-1-opaque')?.status,
+    'needs_reconciliation',
+    'round-2 的空快照不能替 round-1 证明没有副作用'
+  );
+  assert.equal(
+    recovery.ledger?.entries.find(item => item.stepId === 'round-2-opaque')?.status,
+    'needs_reconciliation',
+    '本轮空快照也不能替无路径副作用作证'
+  );
+});
+
+test('回放：报告写入后事件删除，删除顺序参与同一账本', async () => {
+  const task = tasks.create({
+    prompt: '报告写后事件删除',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const round1 = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const round2 = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const reports = [{
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: task.taskId,
+    roundId: round1.roundId,
+    planId: `plan-${round1.roundId}`,
+    status: 'completed',
+    nextAction: 'continue',
+    errors: [],
+    createdAt: 100,
+    results: [{
+      stepId: 'write-1',
+      tool: 'fs.writeFile',
+      status: 'completed',
+      verified: true,
+      durationMs: 1,
+      args: { path: 'event-delete.txt', content: 'x' },
+      result: { path: 'event-delete.txt', bytes: 1 }
+    }]
+  }];
+  const taskEvents = [{
+    type: 'step.completed',
+    taskId: task.taskId,
+    roundId: round2.roundId,
+    stepId: 'delete-1',
+    tool: 'fs.remove',
+    args: { path: 'event-delete.txt' },
+    result: { path: 'event-delete.txt', removed: true },
+    durationMs: 1,
+    at: 200
+  }];
+  const entries = collectReportedAndInFlightSideEffects({
+    reports,
+    events: taskEvents
+  });
+  assert.equal(
+    entries.some(entry => entry.paths.includes('event-delete.txt') && entry.status === 'missing'),
+    false,
+    '后到的事件删除必须能消掉报告里的写入'
+  );
+  assert.equal(entries.some(entry => entry.tool === 'fs.remove'), true);
+});
+
+test('回放：同后缀的不同相对路径不能合并', async () => {
+  assert.equal(sameWorkspacePath('src/tmp.txt', 'tmp.txt'), false);
+  assert.equal(
+    sameWorkspacePath(`${workspace}/tmp/report.json`, 'tmp/report.json', workspace),
+    true
+  );
+  assert.equal(
+    sameWorkspacePath('/tmp/unrelated/report.json', 'tmp/report.json', workspace),
+    false,
+    '工作区外绝对路径不能借后缀冒充工作区产物'
+  );
+  const task = tasks.create({
+    prompt: '后缀路径',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const round1 = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const round2 = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const reports = [
+    {
+      protocol: 'desktop-agent/v1',
+      type: 'execution_report',
+      taskId: task.taskId,
+      roundId: round1.roundId,
+      planId: `plan-${round1.roundId}`,
+      status: 'completed',
+      nextAction: 'continue',
+      errors: [],
+      createdAt: 100,
+      results: [{
+        stepId: 'write-src',
+        tool: 'fs.writeFile',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { path: 'src/tmp.txt', content: 'x' },
+        result: { path: 'src/tmp.txt' }
+      }]
+    },
+    {
+      protocol: 'desktop-agent/v1',
+      type: 'execution_report',
+      taskId: task.taskId,
+      roundId: round2.roundId,
+      planId: `plan-${round2.roundId}`,
+      status: 'completed',
+      nextAction: 'complete',
+      errors: [],
+      createdAt: 200,
+      results: [{
+        stepId: 'delete-root',
+        tool: 'fs.remove',
+        status: 'completed',
+        verified: true,
+        durationMs: 1,
+        args: { path: 'tmp.txt' },
+        result: { path: 'tmp.txt', removed: true }
+      }]
+    }
+  ];
+  const entries = collectReportedAndInFlightSideEffects({
+    reports,
+    events: [],
+    workspaceRoot: workspace
+  });
+  const srcWrite = entries.find(entry => entry.stepId === 'write-src');
+  assert.ok(srcWrite);
+  assert.deepEqual(srcWrite.paths, ['src/tmp.txt'], '删除 tmp.txt 不能把 src/tmp.txt 的写入消掉');
+});
+
+test('回放：所有 mutating 工具在没有可核对路径时都只能待人工确认', async () => {
+  const journalSteps = normalizeAgentJournalSteps(MUTATING_TOOLS.map((tool, index) => ({
+    id: `mutating-${String(index)}`,
+    task_id: 'all-mutating',
+    step_id: `step-${String(index)}`,
+    round_id: 'round-mutating',
+    plan_id: 'plan-mutating',
+    tool,
+    args_json: JSON.stringify({}),
+    status: 'RUNNING',
+    started_at: 1000 + index
+  })));
+  const entries = collectJournalSideEffects(journalSteps);
+  assert.equal(entries.length, MUTATING_TOOLS.length);
+  const ledger = await reconcileSideEffects(entries, {
+    workspaceRoot: workspace,
+    observedChanges: []
+  });
+  assert.equal(ledger.applied, 0, '空工作区快照不能证明外部副作用没发生');
+  assert.equal(ledger.missing, 0);
+  assert.equal(ledger.needsReconciliation, MUTATING_TOOLS.length);
+  assert.ok(ledger.entries.every(entry => entry.retrySafe !== true));
+  for (const tool of ['computer.click', 'mcp.call', 'app.open', 'process.kill', 'term.send']) {
+    assert.ok(ledger.entries.some(entry => entry.tool === tool), `${tool} 必须进入恢复账本`);
+  }
+
+  const externalPath = collectJournalSideEffects(normalizeAgentJournalSteps([{
+    id: 'external-path',
+    task_id: 'all-mutating',
+    step_id: 'step-external-path',
+    round_id: 'round-mutating',
+    plan_id: 'plan-mutating',
+    tool: 'app.open',
+    args_json: JSON.stringify({ path: '/Applications/Safari.app' }),
+    status: 'RUNNING',
+    started_at: 2000
+  }]));
+  assert.deepEqual(externalPath[0].paths, [], '应用路径不能冒充工作区文件副作用');
+  assert.equal(externalPath[0].checks, undefined);
+  const externalLedger = await reconcileSideEffects(externalPath, {
+    workspaceRoot: workspace,
+    observedChanges: [],
+    exists: async () => true
+  });
+  assert.equal(externalLedger.entries[0].status, 'needs_reconciliation');
+  assert.notEqual(externalLedger.entries[0].retrySafe, true);
+});
+
+test('回放：报告输入逆序不影响最终账本；删除后的重建会取代旧删除', async () => {
+  const task = tasks.create({
+    prompt: '报告顺序稳定性',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const round1 = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const round2 = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const base = (roundId, stepId, tool, path, createdAt) => ({
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: task.taskId,
+    roundId,
+    planId: `plan-${stepId}`,
+    status: 'completed',
+    nextAction: 'continue',
+    errors: [],
+    createdAt,
+    results: [{
+      stepId,
+      tool,
+      status: 'completed',
+      verified: true,
+      durationMs: 1,
+      args: { path },
+      result: tool === 'fs.remove' ? { path, removed: true } : { path }
+    }]
+  });
+  const write = base(round1.roundId, 'write-1', 'fs.writeFile', 'ordered.txt', 100);
+  const remove = base(round2.roundId, 'delete-1', 'fs.remove', 'ordered.txt', 200);
+  const forward = collectReportedAndInFlightSideEffects({
+    reports: [write, remove],
+    events: [],
+    workspaceRoot: workspace
+  });
+  const reversed = collectReportedAndInFlightSideEffects({
+    reports: [remove, write],
+    events: [],
+    workspaceRoot: workspace
+  });
+  const simplified = rows => rows
+    .map(row => ({ stepId: row.stepId, tool: row.tool, paths: row.paths }))
+    .sort((left, right) => left.stepId.localeCompare(right.stepId));
+  assert.deepEqual(simplified(reversed), simplified(forward));
+  assert.equal(forward.some(row => row.stepId === 'write-1'), false, '后到删除应取代早先写入');
+
+  const removeFirst = base(round1.roundId, 'delete-first', 'fs.remove', 'rebuilt.txt', 100);
+  const eventWrite = {
+    type: 'step.completed',
+    taskId: task.taskId,
+    roundId: round2.roundId,
+    stepId: 'write-after-delete',
+    tool: 'fs.writeFile',
+    result: { path: 'rebuilt.txt' },
+    at: 200
+  };
+  const rebuilt = collectReportedAndInFlightSideEffects({
+    reports: [removeFirst],
+    events: [eventWrite],
+    workspaceRoot: workspace
+  });
+  assert.equal(rebuilt.some(row => row.stepId === 'delete-first'), false, '后到写入应取代旧删除');
+  assert.equal(rebuilt.some(row => row.stepId === 'write-after-delete'), true);
+});
+
+test('回放：completed 事件无 args 时用 step.started 参数保留删除语义', async () => {
+  const task = tasks.create({
+    prompt: 'started 参数配对',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  tasks.transition(task.taskId, 'planning');
+  const round = tasks.createRound({ taskId: task.taskId, inputType: 'user_prompt', requestText: '' });
+  const taskEvents = [
+    {
+      type: 'step.started',
+      at: 10,
+      taskId: task.taskId,
+      roundId: round.roundId,
+      stepId: 'delete-paired',
+      tool: 'fs.remove',
+      args: { path: 'paired.txt' }
+    },
+    {
+      type: 'step.completed',
+      at: 20,
+      taskId: task.taskId,
+      roundId: round.roundId,
+      stepId: 'delete-paired',
+      tool: 'fs.remove',
+      result: { path: 'paired.txt', removed: true }
+    }
+  ];
+  const entries = collectReportedAndInFlightSideEffects({
+    reports: [],
+    events: taskEvents,
+    workspaceRoot: workspace
+  });
+  const remove = entries.find(row => row.stepId === 'delete-paired');
+  assert.ok(remove);
+  assert.deepEqual(remove.checks, [{ path: 'paired.txt', expectation: 'absent' }]);
+  const ledger = await reconcileSideEffects(entries, {
+    workspaceRoot: workspace,
+    exists: async file => file.endsWith('/paired.txt') ? false : true
+  });
+  assert.equal(ledger.entries.find(row => row.stepId === 'delete-paired').status, 'applied');
+});
+
+test('回放：明确空 changedPaths 的完成报告会压制同步骤遗留 RUNNING journal', async () => {
+  const task = tasks.create({
+    prompt: '空变更压制 journal',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    executionEngine: 'single-tool-loop/v1'
+  });
+  const journalSteps = normalizeAgentJournalSteps([{
+    id: 'stale-journal',
+    task_id: task.taskId,
+    step_id: 'quiet-step',
+    round_id: 'quiet-round',
+    plan_id: 'quiet-plan',
+    tool: 'shell.run',
+    args_json: JSON.stringify({ command: 'printf quiet' }),
+    status: 'RUNNING',
+    started_at: 1
+  }]);
+  const reports = [{
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: task.taskId,
+    roundId: 'quiet-round',
+    planId: 'quiet-plan',
+    status: 'completed',
+    nextAction: 'complete',
+    errors: [],
+    createdAt: 2,
+    results: [{
+      stepId: 'quiet-step',
+      tool: 'shell.run',
+      status: 'completed',
+      verified: true,
+      durationMs: 1,
+      args: { command: 'printf quiet' },
+      result: { stdout: 'quiet', changedPaths: [] }
+    }]
+  }];
+  const entries = collectReportedAndInFlightSideEffects({
+    reports,
+    events: [],
+    journalSteps,
+    workspaceRoot: workspace
+  });
+  assert.equal(entries.some(row => row.stepId === 'quiet-step'), false);
+  assert.deepEqual(entries, []);
+});
+
+test('回放：失败的只读 journal 行不产生写副作用缺口', () => {
+  const journalSteps = normalizeAgentJournalSteps([{
+    id: 't1:read-1:u1',
+    task_id: 't1',
+    step_id: 'read-1',
+    round_id: 'round-1',
+    tool: 'fs.readFile',
+    args_json: JSON.stringify({ path: 'missing.txt' }),
+    status: 'FAILED',
+    error: 'ENOENT',
+    started_at: 1,
+    finished_at: 2
+  }, {
+    id: 't1:write-1:u2',
+    task_id: 't1',
+    step_id: 'write-1',
+    round_id: 'round-1',
+    tool: 'fs.writeFile',
+    args_json: JSON.stringify({ path: 'out.txt', content: 'x' }),
+    status: 'RUNNING',
+    started_at: 3
+  }]);
+  const entries = collectJournalSideEffects(journalSteps);
+  assert.deepEqual(entries.map(entry => entry.stepId), ['write-1']);
 });
 
 test('继续有历史的任务：发继续说明而不是重发整段原任务；没有历史才发原话', async () => {
