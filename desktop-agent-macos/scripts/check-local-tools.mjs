@@ -271,6 +271,17 @@ test('非零退出码原样返回，不伪装成成功', async () => {
   assert.ok(result.stderr.length > 0);
 });
 
+test('超长输出截断后仍保留尾部测试摘要', async () => {
+  const g = grant('danger-full-access', ['shell.run']);
+  const result = await runShell(g, {
+    command: `python3 -c 'import sys; sys.stdout.write("x" * 70000 + "\\nℹ tests 320\\nℹ pass 310\\nℹ fail 10\\n")'`
+  });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.truncated, true);
+  assert.match(result.stdout, /…\[truncated \d+ bytes\]…/);
+  assert.match(result.stdout, /ℹ fail 10\s*$/);
+});
+
 test('超时会杀掉整个进程组', async () => {
   const g = grant('danger-full-access', ['shell.run']);
   const result = await runShell(g, { command: 'sleep 5', timeoutMs: 1000 });

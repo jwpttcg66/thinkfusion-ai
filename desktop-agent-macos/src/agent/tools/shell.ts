@@ -210,19 +210,48 @@ export async function runShell(
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
-  let stdout = '';
-  let stderr = '';
-  let truncated = false;
-  const append = (current: string, chunk: Buffer): string => {
-    const next = current + chunk.toString('utf8');
-    if (next.length > MAX_OUTPUT) {
-      truncated = true;
-      return next.slice(0, MAX_OUTPUT);
-    }
-    return next;
+  // 截断时保留头部与尾部。只留头部会把 Node 测试最后几行的
+  // `ℹ tests / pass / fail` 摘要切掉，长任务就无法从独立测试本身取得失败数。
+  const createCollector = () => {
+    const headLimit = Math.floor(MAX_OUTPUT / 2);
+    const tailLimit = MAX_OUTPUT - headLimit;
+    const head: Buffer[] = [];
+    let headBytes = 0;
+    let tail = Buffer.alloc(0);
+    let droppedBytes = 0;
+    return {
+      push(chunk: Buffer) {
+        let rest = chunk;
+        if (headBytes < headLimit) {
+          const take = Math.min(headLimit - headBytes, rest.length);
+          if (take > 0) {
+            head.push(rest.subarray(0, take));
+            headBytes += take;
+            rest = rest.subarray(take);
+          }
+        }
+        if (rest.length === 0) return;
+        tail = Buffer.concat([tail, rest]);
+        if (tail.length > tailLimit) {
+          droppedBytes += tail.length - tailLimit;
+          tail = tail.subarray(tail.length - tailLimit);
+        }
+      },
+      finish(): { text: string; truncated: boolean } {
+        const headText = Buffer.concat(head).toString('utf8');
+        const tailText = tail.toString('utf8');
+        if (droppedBytes === 0) return { text: headText + tailText, truncated: false };
+        return {
+          text: `${headText}\n…[truncated ${String(droppedBytes)} bytes]…\n${tailText}`,
+          truncated: true
+        };
+      }
+    };
   };
-  child.stdout?.on('data', (chunk: Buffer) => { stdout = append(stdout, chunk); });
-  child.stderr?.on('data', (chunk: Buffer) => { stderr = append(stderr, chunk); });
+  const stdoutCollector = createCollector();
+  const stderrCollector = createCollector();
+  child.stdout?.on('data', (chunk: Buffer) => { stdoutCollector.push(chunk); });
+  child.stderr?.on('data', (chunk: Buffer) => { stderrCollector.push(chunk); });
 
   let timedOut = false;
   let interrupted = false;
@@ -264,6 +293,9 @@ export async function runShell(
   if (cancelTimer) clearInterval(cancelTimer);
   if (graceTimer) clearTimeout(graceTimer);
 
+  const stdoutResult = stdoutCollector.finish();
+  const stderrResult = stderrCollector.finish();
+  const truncated = stdoutResult.truncated || stderrResult.truncated;
   const changedPaths = changedPathsBetween(beforeSnapshot, snapshotWorkspace(cwd), cwd);
   const changedSha256 = fingerprintChanged(cwd, changedPaths);
 
@@ -276,8 +308,8 @@ export async function runShell(
     sandboxReason: sandbox.reason,
     exitCode,
     signal: lastSignal,
-    stdout,
-    stderr,
+    stdout: stdoutResult.text,
+    stderr: stderrResult.text,
     durationMs: Date.now() - started,
     timedOut,
     interrupted,
