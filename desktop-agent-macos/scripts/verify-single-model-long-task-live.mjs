@@ -414,7 +414,9 @@ try {
   const jobOutputEvent = events.find(event =>
     event.type === 'step.completed'
     && event.tool === 'job.output'
-    && (!backgroundJobId || event.args?.id === backgroundJobId)
+    && (!backgroundJobId
+      || event.result?.id === backgroundJobId
+      || event.args?.id === backgroundJobId)
     && JSON.stringify(event.result ?? event).includes('JOB_OK')
   );
   const jobOutputResult = jobOutputEvent?.result ?? null;
