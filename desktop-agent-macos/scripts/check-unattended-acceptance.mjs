@@ -356,7 +356,14 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
       { ...base, taskId: 'other', at: 20 },
       { type: 'round.started', taskId: 't1', at: 30, roundId: 'r1' },
       { type: 'step.completed', taskId: 't1', at: 40, tool: 'fs.writeFile', result: { path: 'src/f001.js' } },
-      { type: 'step.failed', taskId: 't1', at: 50, tool: 'shell.run', result: { stdout: 'ℹ fail 120' } },
+      {
+        type: 'step.failed',
+        taskId: 't1',
+        at: 50,
+        tool: 'shell.run',
+        args: { command: 'npm test' },
+        result: { stdout: 'ℹ fail 120' }
+      },
       { type: 'task.round.user_continue', taskId: 't1', at: 60, instruction: '继续' }
     ],
     executions: [],
@@ -367,6 +374,108 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
   assert.deepEqual(facts.featureWrites, ['src/f001.js']);
   assert.equal(facts.humanInterventions.length, 1);
   assert.equal(facts.latestFailedCount, 120);
+
+  const fullSuiteOnly = summarizeUnattendedEvidence({
+    task: { taskId: 't2', createdAt: 1, status: 'executing' },
+    events: [
+      {
+        type: 'step.started',
+        taskId: 't2',
+        at: 2,
+        roundId: 'r1',
+        stepId: 'full-1',
+        tool: 'shell.run',
+        args: { command: 'npm test' }
+      },
+      {
+        type: 'step.completed',
+        taskId: 't2',
+        at: 3,
+        roundId: 'r1',
+        stepId: 'full-1',
+        tool: 'shell.run',
+        result: { exitCode: 1, stdout: 'ℹ fail 10' }
+      },
+      {
+        type: 'step.started',
+        taskId: 't2',
+        at: 4,
+        roundId: 'r1',
+        stepId: 'targeted',
+        tool: 'shell.run',
+        args: { command: 'node --test test/f001.test.js' }
+      },
+      {
+        type: 'step.completed',
+        taskId: 't2',
+        at: 5,
+        roundId: 'r1',
+        stepId: 'targeted',
+        tool: 'shell.run',
+        result: { exitCode: 0, stdout: 'ℹ fail 0' }
+      },
+      {
+        type: 'step.started',
+        taskId: 't2',
+        at: 6,
+        roundId: 'r1',
+        stepId: 'checkpoint',
+        tool: 'shell.run',
+        args: { command: 'node scripts/record-checkpoint.mjs 01' }
+      },
+      {
+        type: 'step.completed',
+        taskId: 't2',
+        at: 7,
+        roundId: 'r1',
+        stepId: 'checkpoint',
+        tool: 'shell.run',
+        result: { exitCode: 0, stdout: 'CHECKPOINT_FAILED=0' }
+      },
+      {
+        type: 'step.started',
+        taskId: 't2',
+        at: 8,
+        roundId: 'r2',
+        stepId: 'full-2',
+        tool: 'shell.run',
+        args: { command: 'npm test > /tmp/npm-test.log 2>&1' }
+      },
+      {
+        type: 'step.completed',
+        taskId: 't2',
+        at: 9,
+        roundId: 'r2',
+        stepId: 'full-2',
+        tool: 'shell.run',
+        result: { exitCode: 0, stdout: '' }
+      },
+      {
+        type: 'step.started',
+        taskId: 't2',
+        at: 10,
+        roundId: 'r2',
+        stepId: 'full-3',
+        tool: 'shell.run',
+        args: { command: 'npm test 2>&1 | tail -12' }
+      },
+      {
+        type: 'step.completed',
+        taskId: 't2',
+        at: 11,
+        roundId: 'r2',
+        stepId: 'full-3',
+        tool: 'shell.run',
+        result: { exitCode: 0, stdout: 'ℹ fail 0' }
+      }
+    ],
+    executions: []
+  });
+  assert.deepEqual(
+    fullSuiteOnly.failedSeries,
+    [{ at: 3, failed: 10 }, { at: 11, failed: 0 }],
+    '只有真实 npm test 的全量失败数进入趋势，定向测试和 checkpoint 内嵌结果不得污染'
+  );
 
   const absolute = summarizeUnattendedEvidence({
     task: { taskId: 't1', createdAt: 1, status: 'executing' },

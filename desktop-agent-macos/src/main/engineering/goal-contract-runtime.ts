@@ -33,7 +33,6 @@ import {
   pathsInRequirement
 } from '../../shared/completion-decision';
 import {
-  checkpointReviewTailIsReadOnly,
   explicitCommandRequirements,
   immediateExitEchoTail,
   matchExplicitCommand,
@@ -466,14 +465,21 @@ interface CommandAttempt {
   outcome: 'passed' | 'failed' | 'unknown';
   exitCode?: number;
   group?: string;
+  checkpointFailed?: number;
+  checkpointExitCode?: number;
+}
+
+interface CheckpointRecord {
+  failed: number;
+  exitCode: number;
 }
 
 function checkpointOutputMatches(
   result: Record<string, unknown> | null,
   group: string,
   workspaceRoot?: string
-): boolean {
-  if (!result || !group) return false;
+): CheckpointRecord | null {
+  if (!result || !group) return null;
   const text = [result.stdout, result.stderr]
     .filter((value): value is string => typeof value === 'string')
     .join('\n');
@@ -489,12 +495,13 @@ function checkpointOutputMatches(
   if (
     fields.some((field, index) => !field || field[1] !== expectedFields[index])
     || fields.length !== expectedFields.length
-  ) return false;
+  ) return null;
   const outputGroup = fields[0]?.[2].trim();
   const failedField = fields[1]?.[2].trim();
   const exitCodeField = fields[2]?.[2].trim();
-  const failed = failedField === null ? Number.NaN : Number(failedField);
-  const exitCode = exitCodeField === null ? Number.NaN : Number(exitCodeField);
+  if (!/^\d+$/.test(failedField ?? '') || !/^\d+$/.test(exitCodeField ?? '')) return null;
+  const failed = Number(failedField);
+  const exitCode = Number(exitCodeField);
   const sha256 = fields[3]?.[2].trim();
   const expectedGroup = Number(group);
   const actualGroup = Number(outputGroup);
@@ -504,7 +511,7 @@ function checkpointOutputMatches(
     && Number.isInteger(failed) && failed >= 0
     && Number.isInteger(exitCode)
     && /^[a-f0-9]{64}$/i.test(sha256 ?? '');
-  if (!outputMatches || !workspaceRoot) return false;
+  if (!outputMatches || !workspaceRoot) return null;
   // 输出可以由模型自己 echo。生产判定同时读取脚本实际写下的 checkpoint，
   // 校验路径、普通文件身份、组号、失败数、退出码和文件 SHA，避免只伪造
   // stdout 就把检查点算作真实执行。
@@ -512,17 +519,22 @@ function checkpointOutputMatches(
   const script = path.join(root, 'scripts', 'record-checkpoint.mjs');
   const artifact = path.join(root, 'artifacts', `checkpoint-${String(expectedGroup).padStart(2, '0')}.json`);
   try {
-    if (!fs.lstatSync(script).isFile()) return false;
+    if (!fs.lstatSync(script).isFile()) return null;
     const artifactStat = fs.lstatSync(artifact);
-    if (!artifactStat.isFile() || artifactStat.size > 4 * 1024 * 1024) return false;
+    if (!artifactStat.isFile() || artifactStat.size > 4 * 1024 * 1024) return null;
     const bytes = fs.readFileSync(artifact);
-    if (createHash('sha256').update(bytes).digest('hex') !== sha256?.toLowerCase()) return false;
+    if (createHash('sha256').update(bytes).digest('hex') !== sha256?.toLowerCase()) return null;
     const record = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
-    return Number(record.group) === expectedGroup
-      && Number(record.failed) === failed
-      && Number(record.exitCode) === exitCode;
+    if (
+      typeof record.group !== 'number' || record.group !== expectedGroup
+      || typeof record.failed !== 'number' || !Number.isInteger(record.failed) || record.failed < 0
+      || record.failed !== failed
+      || typeof record.exitCode !== 'number' || !Number.isInteger(record.exitCode) || record.exitCode < 0
+      || record.exitCode !== exitCode
+    ) return null;
+    return { failed, exitCode };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -551,6 +563,7 @@ function commandAttemptsFor(
       const rawExitCode = typeof result?.exitCode === 'number' ? result.exitCode : undefined;
       const exitCode = masked === undefined ? rawExitCode : masked ?? undefined;
       const match = matchExplicitCommand(command, requirement);
+      let checkpoint: CheckpointRecord | null = null;
       let outcome: CommandAttempt['outcome'];
       if (!match) {
         outcome = 'unknown';
@@ -558,10 +571,12 @@ function commandAttemptsFor(
         outcome = 'failed';
       } else if (requirement.id === 'record-checkpoint') {
         // checkpoint 脚本即使测试失败也会成功写出结构化检查点；标准要求的是
-        // 真实执行并保留 checkpoint，不能因为模型后面接了 `; echo` 就漏记。
-        outcome = match.mode === 'exact' || checkpointReviewTailIsReadOnly(command, match.end)
-          ? (checkpointOutputMatches(result, match.group ?? '', workspaceRoot) ? 'passed' : 'unknown')
-          : 'unknown';
+        // 真实执行并保留 checkpoint。用户明确要求这条命令独立，因此不把
+        // `cd`、重定向、管道或复核尾巴归一成同一条命令。
+        checkpoint = match.mode === 'exact' && match.rawExact
+          ? checkpointOutputMatches(result, match.group ?? '', workspaceRoot)
+          : null;
+        outcome = checkpoint ? 'passed' : 'unknown';
       } else if (match.mode === 'exact') {
         if (masked === null) outcome = 'unknown';
         else if (exitCode === undefined) outcome = 'unknown';
@@ -588,6 +603,9 @@ function commandAttemptsFor(
                 ? String(Number(match.group))
                 : match.group
             }
+          : {}),
+        ...(checkpoint
+          ? { checkpointFailed: checkpoint.failed, checkpointExitCode: checkpoint.exitCode }
           : {})
       });
     }
@@ -638,13 +656,63 @@ function explicitCommandGate(
         reason: `「${requirement.label}」最后一次结果无法确认（管道/串联或没有退出码）`
       };
     }
-    const successCount = requirement.distinctGroup
-      ? new Set(
-          attempts
-            .filter(item => item.outcome === 'passed' && item.group)
-            .map(item => item.group as string)
-        ).size
-      : attempts.filter(item => item.outcome === 'passed').length;
+    if (requirement.distinctGroup) {
+      const latestByGroup = new Map<string, CommandAttempt>();
+      for (const attempt of attempts) {
+        if (attempt.group) latestByGroup.set(attempt.group, attempt);
+      }
+      const requiredGroups = Array.from(
+        { length: requirement.minRuns },
+        (_, index) => String(index + 1)
+      );
+      const failedGroup = requiredGroups.find(group => latestByGroup.get(group)?.outcome === 'failed');
+      if (failedGroup) {
+        return {
+          requirement,
+          status: 'FAILED' as const,
+          reason: `「${requirement.label}」第 ${failedGroup} 组最后一次执行失败`
+        };
+      }
+      const unknownGroup = requiredGroups.find(group => latestByGroup.get(group)?.outcome !== 'passed');
+      const unexpectedGroups = [...latestByGroup.keys()].filter(group => !requiredGroups.includes(group));
+      if (unknownGroup || unexpectedGroups.length > 0) {
+        return {
+          requirement,
+          status: 'UNKNOWN' as const,
+          reason: unknownGroup
+            ? `「${requirement.label}」缺少第 ${unknownGroup} 组的真实成功记录`
+            : `「${requirement.label}」出现范围外组号：${unexpectedGroups.slice(0, 4).join('、')}`
+        };
+      }
+      const records = requiredGroups.map(group => latestByGroup.get(group)!);
+      if (records.some(item => item.checkpointFailed === undefined || item.checkpointExitCode === undefined)) {
+        return {
+          requirement,
+          status: 'UNKNOWN' as const,
+          reason: `「${requirement.label}」缺少各组检查点失败数或退出码`
+        };
+      }
+      const regression = records.findIndex((item, index) =>
+        index > 0 && (item.checkpointFailed as number) > (records[index - 1].checkpointFailed as number)
+      );
+      if (regression > 0) {
+        return {
+          requirement,
+          status: 'UNKNOWN' as const,
+          reason: `「${requirement.label}」第 ${String(regression + 1)} 组失败数比上一组更高`
+        };
+      }
+      const final = records.at(-1)!;
+      if (final.checkpointExitCode !== 0 || final.checkpointFailed !== 0) {
+        return {
+          requirement,
+          status: 'FAILED' as const,
+          reason: `「${requirement.label}」最后一组仍有 ${String(final.checkpointFailed)} 个失败，退出码 ${String(final.checkpointExitCode)}`
+        };
+      }
+      return { requirement, status: 'PASSED' as const, reason: '' };
+    }
+    const successCount = attempts.filter(item => item.outcome === 'passed').length;
     if (successCount < requirement.minRuns) {
       return {
         requirement,
@@ -744,7 +812,11 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
   const deliveredPaths = input.deliveredPaths
     ?? deliveredOutputPaths([report], outputPaths, input.contract.originalRequest, input.workspaceRoot);
   for (const criterion of input.contract.criteria) {
-    const commandGate = explicitCommandGate(criterion.description, allReports, input.workspaceRoot);
+    const commandGate = explicitCommandGate(
+      `${input.contract.originalRequest}\n${criterion.description}`,
+      allReports,
+      input.workspaceRoot
+    );
     const requiredPaths = pathsInRequirement(criterion.description)
       .map(value => workspaceRelativePath(value, input.workspaceRoot))
       .map(value => resolveRequirementPath(value, touchedPaths));

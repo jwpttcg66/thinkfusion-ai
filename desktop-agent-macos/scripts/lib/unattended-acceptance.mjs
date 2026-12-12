@@ -119,8 +119,36 @@ function resultText(result) {
   ].filter(value => typeof value === 'string').join('\n');
 }
 
-function stepFailureCount(event) {
-  const parsed = failedCountFromText(resultText(event?.result));
+function isFullTestRun(event, startedArgs = new Map()) {
+  if (event?.type !== 'step.completed' && event?.type !== 'step.failed') return false;
+  if (event.tool !== 'shell.run') return false;
+  const started = startedArgs.get(`${event.roundId ?? ''}:${event.stepId ?? ''}`);
+  const command = String(
+    event.args?.command
+    ?? started?.command
+    ?? event.result?.command
+    ?? ''
+  ).trim();
+  return /^npm\s+(?:run\s+)?test(?:\s|$)/i.test(command);
+}
+
+function testTotalFromText(text) {
+  if (typeof text !== 'string' || !text) return null;
+  const match = /(?:^|\n)\s*(?:ℹ\s*)?tests\s+(\d+)\s*(?:\n|$)/i.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+function stepFailureCount(event, startedArgs = new Map(), expectedTests = 0) {
+  const text = resultText(event?.result);
+  const total = testTotalFromText(text);
+  // 正式夹具的完整套件至少有 expectedTests 个测试；单模块定向测试只有
+  // 个位数。只在命令本身是全量测试，或输出明确达到完整套件规模时取失败数，
+  // 避免 `fail 0` 的定向测试把趋势打断。
+  if (
+    !isFullTestRun(event, startedArgs)
+    && !(expectedTests > 0 && total !== null && total >= expectedTests)
+  ) return null;
+  const parsed = failedCountFromText(text);
   if (parsed !== null) return parsed;
   return failedCountFromText(event?.error);
 }
@@ -537,7 +565,10 @@ export function summarizeUnattendedEvidence(input) {
     .map(event => isFeatureWrite(event, input.workspace))
     .filter(Boolean))].sort();
   const failedSeries = events
-    .map(event => ({ at: eventAt(event), failed: stepFailureCount(event) }))
+    .map(event => ({
+      at: eventAt(event),
+      failed: stepFailureCount(event, startedArgs, Number(input.state?.features ?? 0))
+    }))
     .filter(item => item.failed !== null);
   const latestFailedCount = failedSeries.at(-1)?.failed ?? null;
   const rounds = new Set(events.filter(event => event.type === 'round.started').map(event => event.roundId)).size;

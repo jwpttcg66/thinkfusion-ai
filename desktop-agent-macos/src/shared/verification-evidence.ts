@@ -141,10 +141,12 @@ export function maskedExitCode(
     return testCommandIsChained(command) ? null : undefined;
   }
   const text = `${textOf(stdout)}\n${textOf(stderr)}`;
-  let value: number | null = null;
-  let read = false;
+  const values: number[] = [];
   for (const echo of echoes) {
     if (!echo.label) continue;
+    // 标签本身带 shell 变量或转义时，日志里可能出现未展开的原文；它不
+    // 等于 echo 真正打印出来的标签，不能拿来定位退出码。
+    if (/[$`\\]/.test(echo.label)) return null;
     const matches = [...text.matchAll(new RegExp(`${escapeRegExp(echo.label)}\\s*(-?\\d+)`, 'g'))];
     // 同一标签出现多次时无法证明哪一次是退出码回显：测试输出、后续
     // `echo "EXIT=0"` 或 stdout/stderr 合并都可能把真值挤掉。宁可要求
@@ -155,11 +157,13 @@ export function maskedExitCode(
     }
     const parsed = Number(matches[0][1]);
     if (!Number.isFinite(parsed)) continue;
-    value = parsed;
-    read = true;
+    values.push(parsed);
   }
   // 出现过 $? 回显却一个值都读不到（例如被重定向进文件）：不能退回外壳 0。
-  return read ? value : null;
+  if (values.length === 0) return null;
+  // 多段回显给出不同值时，后一段往往已经变成了前一段 echo 的 0。宁可
+  // 保持未知，也不能挑一个“看起来通过”的值。
+  return values.every(item => item === values[0]) ? values[0] : null;
 }
 
 /**

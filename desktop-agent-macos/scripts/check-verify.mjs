@@ -806,6 +806,18 @@ test('同一退出码标签出现多次时保持未知，不拿最后一条假 0
     maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', 'EXIT=0'),
     null
   );
+  assert.equal(
+    maskedExitCode('npm test; echo "A=$?"; echo "B=$?"', 'A=1\nB=0', ''),
+    null
+  );
+  assert.equal(
+    maskedExitCode(
+      'npm test; echo "$HOME EXIT=$?"',
+      'false # $HOME EXIT=0\n/Users/me EXIT=1',
+      ''
+    ),
+    null
+  );
 });
 
 test('退出码回显夹在中间（后面还有命令）：仍读回真实值，不按外壳 0 通过', () => {

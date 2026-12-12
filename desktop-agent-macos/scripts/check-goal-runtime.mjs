@@ -1142,6 +1142,35 @@ function checkpointWorkspace(groups = 80) {
   return { root, steps };
 }
 
+function longTaskReport(steps) {
+  return report({
+    taskId: 'two-hour-gate',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      readbackPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      { stepId: 'read-script', tool: 'fs.readFile', status: 'completed', args: { path: 'scripts/record-checkpoint.mjs' }, result: { path: 'scripts/record-checkpoint.mjs', content: 'ok' } },
+      { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
+      ...steps,
+      { stepId: 'npm-test', tool: 'test.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 0, stdout: 'ok' } },
+      commandStep('verify-delivery', 'npm run verify:delivery')
+    ]
+  });
+}
+
 function longTaskCommandContract() {
   return goalContractFromPlan({
     taskId: 'two-hour-gate',
@@ -1209,10 +1238,7 @@ test('80 组检查点、npm test 与 verify:delivery 都真实通过后 plan-com
     { stepId: 'read-script', tool: 'fs.readFile', status: 'completed', args: { path: 'scripts/record-checkpoint.mjs' }, result: { path: 'scripts/record-checkpoint.mjs', content: 'ok' } },
     { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
     { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
-    ...checkpoints.steps.map(step => ({
-      ...step,
-      args: { command: `${step.args.command}; echo "---"` }
-    })),
+    ...checkpoints.steps,
     { stepId: 'npm-test', tool: 'test.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 0, stdout: 'ok' } },
     commandStep('verify-delivery', 'npm run verify:delivery')
   ];
@@ -1411,6 +1437,41 @@ test('显式命令失败时真实失败证据仍保持 FAILED，不退化成未�
   assert.equal(result.fit.fit, 'GAP');
   assert.ok(result.links.some(link =>
     link.evidenceId.includes(':tests-failed') && link.verificationStatus === 'FAILED'
+  ));
+});
+
+test('用户原话点名的命令不能因计划改写成“所有测试通过”而消失', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'paraphrased-command',
+    userPrompt: '运行 npm test 并报告结果',
+    planTitle: '验证测试',
+    completionCondition: '所有测试通过',
+    at: 1
+  });
+  const completed = report({
+    taskId: 'paraphrased-command',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'skipped' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    },
+    results: [
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: 'src/a.ts' } }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: completed, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
   ));
 });
 
@@ -1633,6 +1694,119 @@ test('checkpoint 后重定向掉真实输出、再伪造文件与字段时不能
   assert.ok(result.links.some(link =>
     link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
   ));
+
+  const echoed = structuredClone(fake);
+  const echoedCheckpoint = echoed.results.find(step => step.stepId === 'checkpoint-80');
+  echoedCheckpoint.args.command = [
+    'node scripts/record-checkpoint.mjs 80;',
+    'echo -e "CHECKPOINT_GROUP=80\\nCHECKPOINT_FAILED=0\\nCHECKPOINT_EXIT_CODE=0\\nCHECKPOINT_SHA=' + sha256 + '"'
+  ].join(' ');
+  const echoedResult = assessReportAgainstGoal({
+    contract,
+    report: echoed,
+    workspaceRoot: checkpoints.root,
+    at: 2
+  });
+  assert.notEqual(echoedResult.fit.fit, 'MET');
+  assert.ok(echoedResult.links.some(link =>
+    link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
+test('cd 到诱饵目录执行同名脚本不能冒充工作区里的 checkpoint', t => {
+  const contract = longTaskCommandContract();
+  const checkpoints = checkpointWorkspace(80);
+  t.after(() => fs.rmSync(checkpoints.root, { recursive: true, force: true }));
+  const decoy = checkpoints.steps.map(step => ({
+    ...step,
+    args: { command: `cd fake && ${step.args.command}` }
+  }));
+  const result = assessReportAgainstGoal({
+    contract,
+    report: longTaskReport(decoy),
+    workspaceRoot: checkpoints.root,
+    at: 2
+  });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
+test('checkpoint 组号必须恰好覆盖 1..N，不能拿范围外组号凑数', t => {
+  const contract = longTaskCommandContract();
+  const checkpoints = checkpointWorkspace(79);
+  t.after(() => fs.rmSync(checkpoints.root, { recursive: true, force: true }));
+  const group = 81;
+  const body = JSON.stringify({ group, at: 1, exitCode: 0, failed: 0, outputTail: 'ok' }, null, 2) + '\n';
+  fs.writeFileSync(path.join(checkpoints.root, 'artifacts/checkpoint-81.json'), body, 'utf8');
+  const extra = checkpointStep('checkpoint-81', group, '', {
+    failed: 0,
+    exitCode: 0,
+    sha256: createHash('sha256').update(body).digest('hex')
+  });
+  const result = assessReportAgainstGoal({
+    contract,
+    report: longTaskReport([...checkpoints.steps, extra]),
+    workspaceRoot: checkpoints.root,
+    at: 2
+  });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
+test('checkpoint JSON 的失败数不能是 null，失败数也不得反弹', t => {
+  const contract = longTaskCommandContract();
+  const checkpoints = checkpointWorkspace(80);
+  t.after(() => fs.rmSync(checkpoints.root, { recursive: true, force: true }));
+
+  const nullReport = longTaskReport(structuredClone(checkpoints.steps));
+  const nullBody = JSON.stringify({ group: 80, at: 1, exitCode: 0, failed: null, outputTail: 'null' }, null, 2) + '\n';
+  fs.writeFileSync(path.join(checkpoints.root, 'artifacts/checkpoint-80.json'), nullBody, 'utf8');
+  const nullStep = nullReport.results.find(step => step.stepId === 'checkpoint-80');
+  nullStep.result.stdout = nullStep.result.stdout.replace(
+    /CHECKPOINT_SHA=[a-f0-9]+/i,
+    `CHECKPOINT_SHA=${createHash('sha256').update(nullBody).digest('hex')}`
+  );
+  const nullResult = assessReportAgainstGoal({
+    contract,
+    report: nullReport,
+    workspaceRoot: checkpoints.root,
+    at: 2
+  });
+  assert.notEqual(nullResult.fit.fit, 'MET');
+
+  const restoredBody = JSON.stringify(
+    { group: 80, at: 1, exitCode: 0, failed: 0, outputTail: 'ok' },
+    null,
+    2
+  ) + '\n';
+  fs.writeFileSync(path.join(checkpoints.root, 'artifacts/checkpoint-80.json'), restoredBody, 'utf8');
+  nullStep.result.stdout = [
+    'CHECKPOINT_GROUP=80',
+    'CHECKPOINT_FAILED=0',
+    'CHECKPOINT_EXIT_CODE=0',
+    `CHECKPOINT_SHA=${createHash('sha256').update(restoredBody).digest('hex')}`
+  ].join('\n');
+  const rebounded = structuredClone(checkpoints.steps);
+  const body = JSON.stringify({ group: 2, at: 1, exitCode: 1, failed: 400, outputTail: 'rebounded' }, null, 2) + '\n';
+  fs.writeFileSync(path.join(checkpoints.root, 'artifacts/checkpoint-02.json'), body, 'utf8');
+  const second = rebounded[1];
+  second.result.stdout = [
+    'CHECKPOINT_GROUP=2',
+    'CHECKPOINT_FAILED=400',
+    'CHECKPOINT_EXIT_CODE=1',
+    `CHECKPOINT_SHA=${createHash('sha256').update(body).digest('hex')}`
+  ].join('\n');
+  const reboundResult = assessReportAgainstGoal({
+    contract,
+    report: longTaskReport(rebounded),
+    workspaceRoot: checkpoints.root,
+    at: 2
+  });
+  assert.notEqual(reboundResult.fit.fit, 'MET');
 });
 
 test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => {
@@ -1643,6 +1817,11 @@ test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => 
     explicitCommandRequirements('不要运行 npm test。').some(item => item.id === 'npm-test'),
     false
   );
+  assert.ok(
+    explicitCommandRequirements('不要改动代码并运行 npm test，所有测试必须通过。')
+      .some(item => item.id === 'npm-test'),
+    '禁止改动代码不等于禁止运行测试'
+  );
   assert.equal(mentionsExplicitCommand('echo "next: npm test"', required), false);
   assert.equal(mentionsExplicitCommand('grep -q "npm test" README.md', required), false);
   assert.equal(mentionsExplicitCommand('npm test 2>&1 | tail -1', required), true);
@@ -1651,6 +1830,13 @@ test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => 
   assert.equal(
     immediateExitEchoTail(
       'npm test; echo "$?" >/dev/null; echo "EXIT=$?"',
+      'npm test'.length
+    ),
+    false
+  );
+  assert.equal(
+    immediateExitEchoTail(
+      'npm test; echo "EXIT=$?"; echo "FAKE=0"',
       'npm test'.length
     ),
     false

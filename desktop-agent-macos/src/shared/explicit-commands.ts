@@ -26,8 +26,11 @@ function escapeRegExp(value: string): string {
 
 function negatedBefore(text: string, index: number): boolean {
   const prefix = text.slice(Math.max(0, index - 24), index);
+  // 只在命令前的最后一个动作分句里判断否定。「不要改动代码并运行
+  // npm test」禁止的是改代码，运行测试仍是正向要求。
+  const clause = prefix.split(/(?:并且|并|然后|随后|同时|最后|，)/).at(-1) ?? prefix;
   const hit = /(?:不要|不用|无需|不需要|禁止|不得|别|勿|without|do\s+not|don't)\s*([^，。；\n]{0,24})$/i
-    .exec(prefix);
+    .exec(clause);
   if (!hit) return false;
   const gap = hit[1].trim();
   // 「不要忘记运行」「不得跳过执行」仍然是正向要求；只有真正表达禁止的
@@ -41,7 +44,9 @@ function negatedBefore(text: string, index: number): boolean {
 function inferredRuns(text: string): number {
   const values = [
     ...text.matchAll(/(\d{1,4})\s*组/g),
-    ...text.matchAll(/(\d{1,4})\s*个?\s*检查点/g)
+    ...text.matchAll(/(\d{1,4})\s*个?\s*(?:检查点|checkpoints?)/gi),
+    ...text.matchAll(/(?:检查点|checkpoints?)\s*0?1\s*(?:\.\.|-|~|–|到|至)\s*0?(\d{1,4})/gi),
+    ...text.matchAll(/(?:检查点|checkpoints?)\s*(\d{1,4})(?=\s*(?:$|[，。；,.;]))/gi)
   ]
     .map(match => Number(match[1]))
     .filter(value => Number.isInteger(value) && value > 0 && value <= 1000);
@@ -122,14 +127,14 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
       new RegExp(`\\bnpm\\s+(?:run\\s+)?${escapeRegExp(script)}\\b`, 'i')
     );
   }
-  for (const match of text.matchAll(/\bnode\s+(?:\.\/)?scripts\/record-checkpoint\.mjs(?:\s+(?:NN|\d{1,3}))?/gi)) {
+  for (const match of text.matchAll(/\bnode\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs(?:\s+(?:NN|\d{1,3}))?/gi)) {
     add(
       match.index ?? 0,
       'record-checkpoint',
       'node scripts/record-checkpoint.mjs NN',
-      /^node\s+(?:\.\/)?scripts\/record-checkpoint\.mjs\s+(\d{1,3})$/i,
-      /^node\s+(?:\.\/)?scripts\/record-checkpoint\.mjs\s+(\d{1,3})(?=\s*(?:;|&&|\||$))/i,
-      /\bnode\s+(?:\.\/)?scripts\/record-checkpoint\.mjs\b/i,
+      /^node\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs\s+(\d{1,3})$/i,
+      /^node\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs\s+(\d{1,3})(?=\s*(?:;|&&|\||$))/i,
+      /\bnode\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs\b/i,
       true
     );
   }
@@ -180,6 +185,8 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
 export interface ExplicitCommandMatch {
   group?: string;
   mode: 'exact' | 'prefix';
+  /** 命令原文未经过 `cd`、重定向等外壳归一。 */
+  rawExact: boolean;
   /** 原命令中这条命令结束的位置，供调用方判断尾巴是否可信。 */
   end: number;
 }
@@ -193,9 +200,11 @@ export function matchExplicitCommand(
   if (normalized) {
     const exact = requirement.pattern.exec(normalized);
     if (exact) {
+      const raw = command.trim().replace(/^\$\s*/, '');
       return {
         ...(requirement.distinctGroup ? { group: exact[1] ?? normalized } : {}),
         mode: 'exact',
+        rawExact: raw === normalized,
         end: command.length
       };
     }
@@ -211,6 +220,7 @@ export function matchExplicitCommand(
   return {
     ...(requirement.distinctGroup ? { group: prefixed[1] } : {}),
     mode: 'prefix',
+    rawExact: false,
     end: command.length - leading.length + prefixed[0].length
   };
 }
@@ -285,26 +295,4 @@ export function immediateExitEchoTail(command: string, commandEnd: number): bool
       && READ_ONLY_REVIEW_COMMAND.test(shape)
       && !/^(?:echo|printf)\b/i.test(shape);
   });
-}
-
-/**
- * checkpoint 后只允许查看结果，不允许再用重定向或第二条写命令覆盖
- * 脚本刚写下的 JSON，再回显一份与其匹配的假字段。
- */
-export function checkpointReviewTailIsReadOnly(command: string, commandEnd: number): boolean {
-  const tail = command.slice(commandEnd);
-  if (!tail.trim()) return true;
-  if (/`|\$\(/.test(tail)) return false;
-  const shape = stripQuotedShellText(tail);
-  if (/[|&<>`]|\$\(/.test(shape)) return false;
-  return shape
-    .split(/[;\n]/)
-    .map(segment => segment.trim())
-    .filter(Boolean)
-    .every(segment => {
-      if (/CHECKPOINT_/i.test(segment) || /[$\\]/.test(segment)) return false;
-      if (/^echo\b/i.test(segment)) return true;
-      return /^(?:ls|wc|file|stat|pwd|true|:)\b|^rtk\s+ls\b/i.test(segment)
-        && !/\$\(|`/.test(segment);
-    });
 }
