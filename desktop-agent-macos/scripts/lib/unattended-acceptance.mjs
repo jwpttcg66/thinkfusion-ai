@@ -168,10 +168,9 @@ function checkpointRun(event, workspace, index, startedArgs = new Map()) {
   const result = event.result && typeof event.result === 'object' ? event.result : {};
   const started = startedArgs.get(`${event.roundId ?? ''}:${event.stepId ?? ''}`);
   const command = String(event.args?.command ?? started?.command ?? result.command ?? '').trim();
-  // 模型常用 `node scripts/record-checkpoint.mjs 01; echo ...` 复核产物。
-  // checkpoint 的来源仍由结构化 CHECKPOINT_* 输出证明，不能因为尾部多了
-  // 只读复核命令就当作没执行。
-  const match = /^node\s+scripts\/record-checkpoint\.mjs\s+(\d{1,3})(?:\s|;|$)/.exec(command);
+  // 正式任务要求 checkpoint 命令独立执行；尾部接复核、管道或其它命令时，
+  // stdout 不再能单独证明这一步实际写下的检查点。
+  const match = /^node\s+scripts\/record-checkpoint\.mjs\s+(\d{1,3})$/.exec(command);
   if (!match) return null;
   const group = Number(match[1]);
   if (!Number.isInteger(group) || group < 1) return null;

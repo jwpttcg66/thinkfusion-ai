@@ -854,8 +854,45 @@ export function structuredTestFailureCount(report: ExecutionReport): number | nu
   const fromCheck = direct ? failureCountInText(direct) : null;
   if (fromCheck !== null) return fromCheck;
 
+  const steps = [...report.results];
+  const checkCommand = checks?.tests?.command?.trim();
+  if (checkCommand) {
+    const wanted = normalizeTestCommand(checkCommand);
+    for (let index = steps.length - 1; index >= 0; index -= 1) {
+      const step = steps[index];
+      if (!isTestLikeStep(step)) continue;
+      const command = typeof step.args?.command === 'string' ? step.args.command : '';
+      if (normalizeTestCommand(command) !== wanted) continue;
+      const result = step.result && typeof step.result === 'object'
+        ? step.result as { stdout?: unknown; stderr?: unknown }
+        : null;
+      const output = [result?.stdout, result?.stderr]
+        .filter((value): value is string => typeof value === 'string')
+        .join('\n');
+      const count = failureCountInText(output);
+      if (count !== null) return count;
+      const logPaths = redirectedLogPaths(command);
+      if (logPaths.length === 0) continue;
+      for (const later of steps.slice(index + 1)) {
+        const laterCommand = typeof later.args?.command === 'string'
+          ? later.args.command
+          : '';
+        if (!logPaths.some(logPath => laterCommand.includes(logPath))) continue;
+        const laterResult = later.result && typeof later.result === 'object'
+          ? later.result as { stdout?: unknown; stderr?: unknown }
+          : null;
+        const laterOutput = [laterResult?.stdout, laterResult?.stderr]
+          .filter((value): value is string => typeof value === 'string')
+          .join('\n');
+        const laterCount = failureCountInText(laterOutput);
+        if (laterCount !== null) return laterCount;
+      }
+    }
+    return null;
+  }
+
   const stepTexts: string[] = [];
-  for (const step of [...report.results].reverse()) {
+  for (const step of steps.reverse()) {
     if (!isTestLikeStep(step)) continue;
     const result = step.result && typeof step.result === 'object'
       ? step.result as { stdout?: unknown; stderr?: unknown }
@@ -868,6 +905,16 @@ export function structuredTestFailureCount(report: ExecutionReport): number | nu
     if (count !== null) return count;
   }
   return null;
+}
+
+function redirectedLogPaths(command: string): string[] {
+  const paths = new Set<string>();
+  for (const match of command.matchAll(/(?:^|\s)\d?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
+    const value = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (!value || value === '/dev/null' || value === '/dev/stdout' || value === '/dev/stderr') continue;
+    paths.add(value);
+  }
+  return [...paths];
 }
 
 /**

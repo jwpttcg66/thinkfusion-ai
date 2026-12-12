@@ -692,6 +692,42 @@ test('结构化测试失败数：只认明确数字，解析不到就是 null', 
       }
     }
   })), null);
+  assert.equal(structuredTestFailureCount(testReport({
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 1,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', command: 'npm test > /tmp/t.txt', exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f001.js']
+      }
+    },
+    results: [
+      {
+        stepId: 'full-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test > /tmp/t.txt 2>&1' },
+        result: { exitCode: 1, stdout: '' }
+      },
+      {
+        stepId: 'read-log',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'rtk grep -E "tests|pass|fail" /tmp/t.txt' },
+        result: { exitCode: 0, stdout: 'ℹ tests 344\nℹ pass 32\nℹ fail 312' }
+      },
+      {
+        stepId: 'targeted-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'node --test test/f001.test.js' },
+        result: { exitCode: 0, stdout: 'ℹ tests 4\nℹ pass 4\nℹ fail 0' }
+      }
+    ]
+  })), 312, '全量测试重定向后由后续只读命令读取摘要，不能被定向测试的 fail 0 覆盖');
   assert.equal(structuredTestFailureCondition(testReport({
     verification: {
       verified: false,
