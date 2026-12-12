@@ -268,9 +268,14 @@ export class OpenAICompatibleProvider implements ModelProvider {
   ): Promise<NativeTurn> {
     this.assertBudget();
     const model = modelId ?? this.defaultModel;
+    const providerMessages = [
+      ...(system?.length ? [{ role: 'system', content: system.join('\n\n') }] : []),
+      ...history
+    ];
+    const systemHash = systemHashFromMessages(providerMessages);
     const body = {
       model,
-      messages: [...(system?.length ? [{ role: 'system', content: system.join('\n\n') }] : []), ...history],
+      messages: providerMessages,
       tools: tools.map(tool => ({
         type: 'function',
         function: { name: tool.name, description: tool.description, parameters: tool.inputSchema }
@@ -297,6 +302,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
     });
     return {
       text, reasoning, calls, usage, modelId: model,
+      supportsSystemHash: true,
+      ...(systemHash ? { systemHash } : {}),
       rawAssistant: {
         role: 'assistant', content: text,
         ...(reasoning ? { reasoning_content: reasoning } : {}),

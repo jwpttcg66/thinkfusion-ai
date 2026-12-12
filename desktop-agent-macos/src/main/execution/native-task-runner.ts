@@ -10,6 +10,7 @@ import { ToolGateway } from './tool-gateway';
 import { runConfiguredHooks } from '../hooks/runtime';
 import { ExecutionModeLockedError } from '../../shared/task-fault';
 import type { ToolCallResult } from '../../shared/tool-call';
+import type { ModelUsage } from '../providers/types';
 import {
   STAGE_PROPOSAL_TOOL,
   type StageProposal,
@@ -79,6 +80,20 @@ export interface NativeTaskRunnerInput {
     reason: string;
     evidenceRefs?: string[];
   } | null;
+  /** 每个真实模型回合结束后的送达事实；记忆等旁路用它逐调用收口。 */
+  onModelCallFinished?: (call: NativeModelCallEvidence) => void;
+}
+
+export interface NativeModelCallEvidence {
+  taskId: string;
+  roundId: string;
+  callId: string;
+  providerId?: string;
+  modelId?: string;
+  systemHash?: string;
+  supportsSystemHash?: boolean;
+  usage?: ModelUsage | null;
+  error?: string;
 }
 
 export interface NativeTaskRunResult {
@@ -318,7 +333,7 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
           ...(modelId ?? context.modelId ? { modelId: modelId ?? context.modelId } : {})
         }));
       },
-      modelFinished: (id, usage, error) => {
+      modelFinished: (id, usage, error, evidence) => {
         safeEmit(input.emit, modelCallFinished({
           taskId: input.taskId,
           roundId: input.roundId,
@@ -333,6 +348,27 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
           usage: usage ?? null,
           ...(error ? { error } : {})
         }));
+        try {
+          input.onModelCallFinished?.({
+            taskId: input.taskId,
+            roundId: input.roundId,
+            callId: id,
+            ...(evidence?.providerId ?? context.providerId
+              ? { providerId: evidence?.providerId ?? context.providerId }
+              : {}),
+            ...(evidence?.modelId ?? context.modelId
+              ? { modelId: evidence?.modelId ?? context.modelId }
+              : {}),
+            ...(evidence?.systemHash ? { systemHash: evidence.systemHash } : {}),
+            ...(evidence?.supportsSystemHash === undefined
+              ? {}
+              : { supportsSystemHash: evidence.supportsSystemHash }),
+            usage: usage ?? null,
+            ...(error ? { error } : {})
+          });
+        } catch {
+          // 记忆等旁路收口失败不能改写模型调用结果。
+        }
       },
       output: (chunk, reasoning, modelId) => {
         if (!chunk && !reasoning) return;

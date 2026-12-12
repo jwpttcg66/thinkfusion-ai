@@ -53,6 +53,12 @@ export interface MemoryTaskScope {
   /** 会话里第几轮，用于 requestId。 */
   turn?: number;
   taskId?: string;
+  /** 工程任务的实际轮次；普通会话没有。 */
+  roundId?: string;
+  /** 实际模型调用 id；Provider 层回填，attach 前通常未知。 */
+  callId?: string;
+  /** 来源类别，用于 usage 区分网页/CLI/本地/云端。 */
+  sourceType?: 'web' | 'local' | 'cloud' | 'cli';
   /** 注入点名字，落库用：master-agent / collaboration / engineering / debate。 */
   injectionPoint?: string;
   /** 工程当前 HEAD；决策类记忆据此判 stale。 */

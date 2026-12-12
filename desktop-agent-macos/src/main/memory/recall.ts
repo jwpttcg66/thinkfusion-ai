@@ -12,7 +12,13 @@
  */
 
 import type { MemoryKind, MemoryRecord, MemoryScope } from '../../shared/memory';
-import type { OmittedMemory, RecallCandidateScore, RecallQuery, RecallResult } from './types';
+import {
+  MEMORY_CONFLICT_HOLD_TAG,
+  type OmittedMemory,
+  type RecallCandidateScore,
+  type RecallQuery,
+  type RecallResult
+} from './types';
 
 const CJK = /[\u4e00-\u9fff]/;
 const SEGMENT = /[\u4e00-\u9fff]+|[A-Za-z0-9_$./:\\-]+/g;
@@ -43,6 +49,35 @@ const SCOPE_WEIGHT: Record<MemoryScope, number> = {
   WORKSPACE: 0.6,
   GLOBAL: 0.7
 };
+
+const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
+
+function packageManagersIn(text: string): Set<string> {
+  const normalized = text.toLowerCase();
+  return new Set(PACKAGE_MANAGERS.filter(manager =>
+    new RegExp(`(^|[^a-z0-9])${manager}([^a-z0-9]|$)`, 'i').test(normalized)
+  ));
+}
+
+/**
+ * 跨作用域冲突只处理可证明的窄场景：
+ * - 同一 normalizedKey 的 GLOBAL 与当前 PROJECT/WORKSPACE 重叠；
+ * - 两条记录都只指定一个不同包管理器，且都带排他措辞。
+ *
+ * 不做泛化语义猜测；无法证明时保留两条，由召回分数和来源共同解释。
+ */
+function conflictsAcrossScope(global: MemoryRecord, local: MemoryRecord): boolean {
+  if (global.content === local.content) return false;
+  if (global.normalizedKey === local.normalizedKey) return true;
+  const globalManagers = packageManagersIn(`${global.title}\n${global.content}`);
+  const localManagers = packageManagersIn(`${local.title}\n${local.content}`);
+  if (globalManagers.size !== 1 || localManagers.size !== 1) return false;
+  const [globalManager] = globalManagers;
+  const [localManager] = localManagers;
+  if (globalManager === localManager) return false;
+  const exclusive = /(统一|必须|只能|一律|默认|统一使用|必须使用)/;
+  return exclusive.test(global.content) && exclusive.test(local.content);
+}
 
 function splitCamel(part: string): string[] {
   const pieces = part.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g);
@@ -258,12 +293,30 @@ export function recallMemories(
       omitted.push({ memoryId: record.memoryId, reason: 'expired' });
       continue;
     }
+    if (record.tags.includes(MEMORY_CONFLICT_HOLD_TAG)) {
+      omitted.push({ memoryId: record.memoryId, reason: 'conflict' });
+      continue;
+    }
     eligible.push(record);
   }
 
+  // 更具体的作用域优先于 GLOBAL。只记录被覆盖的全局项；项目/工作区项照常
+  // 参与打分。这样 usage 能明确看到“采用了哪条、排除了哪条”，而不是两条
+  // 相反命令同时进入 system。
+  const localRecords = eligible.filter(record => record.scope !== 'GLOBAL');
+  const coveredGlobalIds = new Set<string>();
+  for (const global of eligible) {
+    if (global.scope !== 'GLOBAL') continue;
+    if (localRecords.some(local => conflictsAcrossScope(global, local))) {
+      coveredGlobalIds.add(global.memoryId);
+      omitted.push({ memoryId: global.memoryId, reason: 'scope-precedence' });
+    }
+  }
+  const scopeEligible = eligible.filter(record => !coveredGlobalIds.has(record.memoryId));
+
   // 同 normalizedKey 的重复 active：留最可信的一条，其余记 conflict（不静默合并）。
   const byKey = new Map<string, MemoryRecord[]>();
-  for (const record of eligible) {
+  for (const record of scopeEligible) {
     const key = `${record.scope}|${record.scopeId}|${record.normalizedKey}`;
     const list = byKey.get(key);
     if (list) list.push(record);

@@ -314,11 +314,22 @@ export function createMockApi(): AgentApi {
     getUsage: async () => null,
     listUsage: async () => [],
     audit: async () => [],
+    auditGlobalProvenance: async () => ({
+      generatedAt: Date.now(),
+      total: 0,
+      explicitGlobal: 0,
+      legacyFallback: 0,
+      sourceUnverified: 0,
+      reviewRequired: 0,
+      items: []
+    }),
     exportAll: async () => ({ version: 1, exportedAt: Date.now(), records: [], candidates: [] }),
     exportToFile: async () => { throw new Error('预览环境不能导出到磁盘'); },
     importAll: async () => ({ imported: 0, archivedForConflict: 0 }),
     links: async () => [],
-    extract: async () => { throw new Error('预览环境不能抽取候选'); }
+    extract: async () => { throw new Error('预览环境不能抽取候选'); },
+    listEnhancers: async () => [],
+    saveEnhancerConfig: async () => { throw new Error('预览环境不能配置外部记忆增强器'); }
   };
 
   return {

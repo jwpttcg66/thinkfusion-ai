@@ -131,8 +131,27 @@ export interface RecallCandidateScore {
 
 export interface OmittedMemory {
   memoryId: string;
-  reason: 'expired' | 'stale' | 'conflict' | 'superseded' | 'refuted' | 'archived' | 'candidate' | 'scope' | 'budget' | 'low-score';
+  reason:
+    | 'expired'
+    | 'stale'
+    | 'conflict'
+    | 'scope-precedence'
+    | 'superseded'
+    | 'refuted'
+    | 'archived'
+    | 'candidate'
+    | 'scope'
+    | 'budget'
+    | 'low-score';
 }
+
+/**
+ * 未确认修订会让旧 active 暂时退出召回。
+ *
+ * 不新增 status：旧记录仍是 active 且可管理；标签只表示“当前召回有未决冲突”，
+ * 明确修订后旧记录正常 supersede，重复确认同一内容时可以撤销该暂停。
+ */
+export const MEMORY_CONFLICT_HOLD_TAG = 'recall-conflict-hold';
 
 export interface RecallResult {
   included: MemoryRecord[];

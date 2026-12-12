@@ -1,6 +1,8 @@
 # ThinkFusion 实现状态
 
-**唯一当前状态来源**。当前实现基线为 `main` 的 SM-01 合入点（2026-12-02）。
+**唯一当前状态来源**。当前 `main` 基线为 `f8b04d5`（2026-12-12，OpenIDEA MCP
+接入合入点）；全局记忆 GM01～GM05 在 `task/global-memory-engine` 工作树完成，
+尚未合入 `main`。
 P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普通问答与工程生命周期解耦，
 以及提交转交/原对话流式追加/协作判断状态三项后续修复均已合入 `main`。
 历史调用链审计仍以 `main@0cf8dda` 为观察基线，该 SHA 保留在审计文档内，不在此处充当当前实现基线。
@@ -10,6 +12,74 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
 > 缺证据时标“未确认”，不要从目录、类型或任务书标题推断完成。
+
+2026-12-12 全局记忆 GM01～GM05 专项：
+- `IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）；未 VERIFIED`。范围身份、
+  写入治理、修订冲突、保守窗口预算、工程逐请求证据、编程经验生成、记忆中心和
+  外部增强器只读契约均已落地；宿主已接生产启动与插件/MCP 生命周期。
+- 外部增强器配置默认不存在且零外发。只有 `memory-enhancers.json` 显式启用、
+  allowlist 命中、GLOBAL 双开关满足、插件权限复核通过且连接独占 lease 成功时才
+  创建 runtime；普通 MCP 与增强器会话双向隔离，增强器工具不进入主模型工具提示。
+- 记忆设置页已可查看增强器插件名、能力、dataPolicy、当前配置与 runtime 状态，
+  可编辑项目/工作区 allowlist、GLOBAL 双开关和熔断参数；保存后立即复核。状态读取
+  与保存分别走 `memory:enhancers:list` / `memory:enhancers:save-config`。「设置 → 插件」
+  也新增独立「增强插件」页签，避免增强器配置只藏在全局记忆页。
+- 任务报告只旁路发送终态报告的非正文摘要（状态、检查结果、task/round/report 引用）；
+  不发送用户原话、diff、工具输出或命令正文。外部候选仍不能 active 写入、注入
+  system、改写问题或生成执行证据。退出顺序为增强器、记忆库、MCP、应用。
+- 默认数据目录真机验收已完成：项目 A/B 隔离请求分别为
+  `req_5_opencode-go_deepseek-v4.1-flash_361220`、
+  `req_1_opencode-go_deepseek-v4.1-flash_361219`；关闭记忆与关闭注入分别为
+  `…_361221`、`…_361222`；原始问句误写入修复后新问句连续
+  `…_253746/253747/253748` 均为 `skipped/no-recall`，清理精确测试记忆后新会话
+  `…_961748` 仍为 `skipped/no-recall`，轨迹显示“没有达到阈值的记忆、命中 0 条”。
+- 真机发现并修复两项缺陷：合法偏好曾被模型当作恶意指令拒绝，记忆块已明确
+  “可用于个性化回答和选择默认做法，但不授予权限、不是证据”；问句曾被当成长期
+  事实写入，提取器现对任意位置疑问词/问号跳过并补回归。
+- 修复普通 MCP 在增强器 `connecting` 时先断开旧会话、后才发现 lease 冲突的竞态：
+  现在断开前先做增强器占用检查，并补了不会中断在途增强器会话的回归。
+- `npm run verify` 711/711，`npm run verify:memory` 213/213，均 0 失败；
+  `test:memory-enhancer` 27/27（其中 host 8/8）、`test:mcp-client` 5/5；
+  typecheck、构建与 `test:docs-paths` 见验收报告。
+- 验收测试数据已按精确 ID 清理，原始 GLOBAL 记录
+  `mem_1797051129101_4569e510` 保留。清理备份为
+  `/private/tmp/tf-gm05-cleanup-20261212/`。
+- 尚未连接真实 Claude-Mem/Graphiti/Mem0，未做真实外发、账号、域名、保留/删除核对
+  或同题内置/增强器收益对照；仍不能宣称 `VERIFIED`，更不能宣称“外部增强有效”。
+- 验收报告：[global-memory-engineering-20261212](verification/reports/global-memory-engineering-20261212/README.md)。
+
+2026-12-12 全局记忆 GM03-B 工程原生逐调用证据：
+- `IMPLEMENTED / TESTED；默认数据目录真机通过`。原生工具循环现在把每个
+  真实模型回合的 `taskId / roundId / callId`、Provider/模型、L3 回执与错误交给记忆侧，
+  同一轮多个模型调用各写一条 usage，不再由轮级 `finalize(pending, undefined)` 覆盖。
+- 只有产生真实模型回合后才逐调用收口；调用层在首个回合前失败时保留一条轮级失败证据。
+  Provider 失败也落 `failed/provider-error`，不会冒充已注入或 Provider 已确认。
+- 云端与 Ollama 的 `toolTurn()` 从自己实际组装的 messages 反抽 L3；记忆块保持在
+  system 最后一段，技能和动态工具提示在其之前，避免三处哈希因拼接顺序不一致而误判。
+- `test:memory-native` 3/3（两次调用两条 usage、请求快照不随记录修订变化、Provider/
+  调用前失败分开），`test:native-task-production` 45/45（含生产链首个模型回合前失败
+  只落一条轮级证据），Ollama/云端专项各 20/20；已加入 `test:all` 与 `verify`。
+- 默认数据目录工程任务 `da6e0fa3-aec3-4d3b-a3ba-2d813a45466e`、轮次
+  `09ed6d9e-7924-4cc2-a18d-f7be010d4ba8` 已记录 4 条 `provider-confirmed`
+  usage，`call_id` 均等于真实 request ID；文件回读 sha256 为
+  `ee10c713133845306a67c53df315cdc7d5008f82d82d4ee94d52f295ffb4f46c`。
+  GM03-B 本身真机通过；专项整体仍因 GM05 真实外部服务未接入而不写 `VERIFIED`。
+
+2026-12-12 全局记忆 GM05-A 外部增强器契约：
+- `IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）`，未 `VERIFIED`。插件清单可声明一个
+  candidate-only 记忆增强器；运行时强制项目/工作区逐项 opt-in、GLOBAL 双开关、
+  外发脱敏、范围/来源/版本校验、超时、熔断、关闭中止在途调用和显式作用域删除。
+- 外部候选与命中只标 `origin=external` / `reviewOnly|lookupOnly`；没有导入
+  `MemoryService`、没有 active 写入、没有 system 注入、问题改写或执行证据生成。
+  `MemoryService.recordEnhancerAudit()` 只把标识、范围、工具、计数与哈希写进既有审计。
+- `McpMemoryEnhancerConnectionRegistry` 已注入生产 `McpClientManager`；宿主
+  `MemoryEnhancerHost` 已接应用启动、插件安装/启停/升级/回滚/卸载、MCP 配置变更和
+  终态任务报告 observe 旁路。默认无配置、零外发，禁用/缺失连接/权限待复核/lease
+  冲突均不启动。`test:memory-enhancer` 27/27（其中 host 8/8），已加入
+  `verify:memory`。
+- 设置页和 allowlist 已接；候选复核界面仍未做，未把插件候选映射到内部
+  `CandidateInput`。未连接真实 Claude-Mem，未用真实编程问题比较内置与试点收益；
+  真实外发、保留/删除和收益仍未验证，不能宣称外部增强有效。
 
 2026-12-12 增加本机 OpenIDEA MCP 接入：
 - MCP 设置页新增「OpenIDEA 本地 MCP」一键预置：保存

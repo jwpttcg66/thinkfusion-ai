@@ -21,6 +21,7 @@ V1 领域设计快照见 [`../archive/architecture/v3-domain-v1/`](../archive/RE
 | --- | --- |
 | [LONG_TASK_AND_CONTEXT_COMPACTION.md](LONG_TASK_AND_CONTEXT_COMPACTION.md) | Context Manager 的职责、请求前数据流和降级边界 |
 | [CONTEXT_CHECKPOINT_STORAGE.md](CONTEXT_CHECKPOINT_STORAGE.md) | 已接受的检查点/归档存储决策 |
+| [MEMORY-ENHANCER-CONTRACT.md](MEMORY-ENHANCER-CONTRACT.md) | 外部记忆增强器的只读、candidate-only 清单、隔离、熔断、删除与审计边界 |
 
 ## V3 目标架构专题
 

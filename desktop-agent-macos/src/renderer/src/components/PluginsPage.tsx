@@ -4,17 +4,20 @@ import type { SkillRecord } from '../../../shared/skills';
 import { ExternalPluginsSection } from './ExternalPluginsSection';
 import { ImportedSkillsSection } from './ImportedSkillsSection';
 import { McpSettingsSection } from './McpSettingsSection';
+import { MemoryEnhancerSettings } from './MemoryEnhancerSettings';
 
-export type PluginsTab = 'apps' | 'mcp' | 'skills';
+export type PluginsTab = 'apps' | 'enhancers' | 'mcp' | 'skills';
 
 const TABS: Array<{ id: PluginsTab; label: string }> = [
   { id: 'apps', label: '应用' },
+  { id: 'enhancers', label: '增强插件' },
   { id: 'mcp', label: 'MCP' },
   { id: 'skills', label: '技能' }
 ];
 
 const SEARCH_PLACEHOLDER: Record<PluginsTab, string> = {
   apps: '搜索应用',
+  enhancers: '搜索增强插件',
   mcp: '搜索 MCP 服务器',
   skills: '搜索技能'
 };
@@ -36,10 +39,20 @@ export function PluginsPage(props: {
   onToggleExpertise: (id: string, enabled: boolean) => void;
 }) {
   const [tab, setTab] = useState<PluginsTab>(props.initialTab ?? 'apps');
-  const [search, setSearch] = useState<Record<PluginsTab, string>>({ apps: '', mcp: '', skills: '' });
+  const [search, setSearch] = useState<Record<PluginsTab, string>>({
+    apps: '',
+    enhancers: '',
+    mcp: '',
+    skills: ''
+  });
   const [addOpen, setAddOpen] = useState(false);
   const [browsedPath, setBrowsedPath] = useState('');
-  const [counts, setCounts] = useState<Record<PluginsTab, number | null>>({ apps: null, mcp: null, skills: null });
+  const [counts, setCounts] = useState<Record<PluginsTab, number | null>>({
+    apps: null,
+    enhancers: null,
+    mcp: null,
+    skills: null
+  });
   const [error, setError] = useState('');
   const [skills, setSkills] = useState<SkillRecord[]>([]);
   const [skillBusy, setSkillBusy] = useState('');
@@ -49,15 +62,17 @@ export function PluginsPage(props: {
     let cancelled = false;
     const load = async () => {
       try {
-        const [plugins, servers, skillList] = await Promise.all([
+        const [plugins, servers, skillList, enhancers] = await Promise.all([
           window.agentAPI.listPlugins(),
           window.agentAPI.listMcpServers(),
-          window.agentAPI.listSkills()
+          window.agentAPI.listSkills(),
+          window.agentAPI.memory.listEnhancers()
         ]);
         if (cancelled) return;
         setSkills(skillList);
         setCounts({
           apps: plugins.length,
+          enhancers: enhancers.length,
           mcp: servers.length,
           skills: props.expertise.length + skillList.length
         });
@@ -156,6 +171,12 @@ export function PluginsPage(props: {
       {tab === 'apps' && (
         <div role="tabpanel" aria-label="应用">
           <ExternalPluginsSection search={query} suggestedPath={browsedPath} showAdd={addOpen} />
+        </div>
+      )}
+
+      {tab === 'enhancers' && (
+        <div role="tabpanel" aria-label="增强插件">
+          <MemoryEnhancerSettings search={query} onOpenApps={() => setTab('apps')} />
         </div>
       )}
 

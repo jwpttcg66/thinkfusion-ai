@@ -74,13 +74,17 @@ const memoryApi: MemoryApi = {
   archive: id => ipcRenderer.invoke('memory:governance:archive', id),
   supersede: (oldId, input) => ipcRenderer.invoke('memory:governance:supersede', oldId, input),
   getUsage: requestId => ipcRenderer.invoke('memory:usage:get', requestId),
-  listUsage: conversationId => ipcRenderer.invoke('memory:usage:list', conversationId),
+  listUsage: query => ipcRenderer.invoke('memory:usage:list', query),
   audit: limit => ipcRenderer.invoke('memory:audit', limit),
+  auditGlobalProvenance: () => ipcRenderer.invoke('memory:audit-global'),
   exportAll: () => ipcRenderer.invoke('memory:export'),
   exportToFile: () => ipcRenderer.invoke('memory:export-file'),
   importAll: data => ipcRenderer.invoke('memory:import', data),
   links: id => ipcRenderer.invoke('memory:links', id),
-  extract: input => ipcRenderer.invoke('memory:extract', input)
+  extract: input => ipcRenderer.invoke('memory:extract', input),
+  listEnhancers: () => ipcRenderer.invoke('memory:enhancers:list'),
+  saveEnhancerConfig: (pluginId, config) =>
+    ipcRenderer.invoke('memory:enhancers:save-config', pluginId, config)
 };
 
 const api: AgentApi = {
