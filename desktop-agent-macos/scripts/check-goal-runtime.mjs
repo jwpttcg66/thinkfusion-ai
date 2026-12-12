@@ -1498,6 +1498,48 @@ test('显式命令后先执行其它命令再回显退出码时不能算通过',
   ));
 });
 
+test('显式命令先把真实退出码吞掉、再回显另一个 0 时不能算通过', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'hidden-exit-code',
+    userPrompt: '运行 npm test 并报告结果',
+    planTitle: '运行测试',
+    completionCondition: '运行 npm test 检查全部通过',
+    at: 1
+  });
+  const masked = report({
+    taskId: 'hidden-exit-code',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/a.ts'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/a.ts']
+      }
+    },
+    results: [
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'src/a.ts' }, result: { path: 'src/a.ts' } },
+      {
+        stepId: 'hide-test-exit',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test; echo "$?" >/dev/null; echo "EXIT=$?"' },
+        result: { exitCode: 0, stdout: 'EXIT=0' }
+      }
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: masked, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
 test('CHECKPOINT_* 输出没有对应磁盘文件时不能冒充真实检查点', t => {
   const contract = longTaskCommandContract();
   const checkpoints = checkpointWorkspace(79);
@@ -1545,6 +1587,54 @@ test('CHECKPOINT_* 输出没有对应磁盘文件时不能冒充真实检查点'
   ));
 });
 
+test('checkpoint 后重定向掉真实输出、再伪造文件与字段时不能算通过', t => {
+  const contract = longTaskCommandContract();
+  const checkpoints = checkpointWorkspace(79);
+  t.after(() => fs.rmSync(checkpoints.root, { recursive: true, force: true }));
+  const body = JSON.stringify({ group: 80, at: 1, exitCode: 0, failed: 0, outputTail: 'forged' }, null, 2) + '\n';
+  fs.writeFileSync(path.join(checkpoints.root, 'artifacts/checkpoint-80.json'), body, 'utf8');
+  const sha256 = createHash('sha256').update(body).digest('hex');
+  const fake = report({
+    taskId: 'two-hour-gate',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      readbackPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
+      ...checkpoints.steps,
+      checkpointStep('checkpoint-80', 80, '', { failed: 0, exitCode: 0, sha256 }),
+      { stepId: 'npm-test', tool: 'test.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 0, stdout: 'ok' } },
+      commandStep('verify-delivery', 'npm run verify:delivery')
+    ]
+  });
+  const forged = structuredClone(fake);
+  const checkpoint = forged.results.find(step => step.stepId === 'checkpoint-80');
+  checkpoint.args.command = 'node scripts/record-checkpoint.mjs 80 >/dev/null; echo "CHECKPOINT_GROUP=80"';
+  const result = assessReportAgainstGoal({
+    contract,
+    report: forged,
+    workspaceRoot: checkpoints.root,
+    at: 2
+  });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.ok(result.links.some(link =>
+    link.evidenceId.includes(':explicit-command-gate') && link.verificationStatus === 'UNKNOWN'
+  ));
+});
+
 test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => {
   const required = explicitCommandRequirements('不要忘记运行 npm test。').find(item => item.id === 'npm-test');
   assert.ok(required, '“不要忘记运行”仍是正向要求');
@@ -1558,6 +1648,13 @@ test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => 
   assert.equal(mentionsExplicitCommand('npm test 2>&1 | tail -1', required), true);
   assert.equal(immediateExitEchoTail('npm test > /tmp/t.log 2>&1; echo "EXIT=$?"', 'npm test'.length), true);
   assert.equal(immediateExitEchoTail('npm test; true; echo "EXIT=$?"', 'npm test'.length), false);
+  assert.equal(
+    immediateExitEchoTail(
+      'npm test; echo "$?" >/dev/null; echo "EXIT=$?"',
+      'npm test'.length
+    ),
+    false
+  );
 });
 
 test('显式命令覆盖常见测试入口且不把配置文件名当成命令', () => {

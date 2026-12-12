@@ -146,9 +146,14 @@ export function maskedExitCode(
   for (const echo of echoes) {
     if (!echo.label) continue;
     const matches = [...text.matchAll(new RegExp(`${escapeRegExp(echo.label)}\\s*(-?\\d+)`, 'g'))];
-    const last = matches[matches.length - 1];
-    if (!last) continue;
-    const parsed = Number(last[1]);
+    // 同一标签出现多次时无法证明哪一次是退出码回显：测试输出、后续
+    // `echo "EXIT=0"` 或 stdout/stderr 合并都可能把真值挤掉。宁可要求
+    // 重新提供不含歧义的退出码，也不从最后一条猜测。
+    if (matches.length !== 1) {
+      if (matches.length > 1) return null;
+      continue;
+    }
+    const parsed = Number(matches[0][1]);
     if (!Number.isFinite(parsed)) continue;
     value = parsed;
     read = true;

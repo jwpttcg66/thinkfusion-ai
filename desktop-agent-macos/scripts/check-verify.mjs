@@ -793,6 +793,21 @@ test('正常的 echo 回显仍读回真实退出码', () => {
   assert.equal(maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=0', ''), 0);
 });
 
+test('同一退出码标签出现多次时保持未知，不拿最后一条假 0 判通过', () => {
+  assert.equal(
+    maskedExitCode('npm test; echo "EXIT=$?"; echo "EXIT=0"', 'EXIT=1\nEXIT=0', ''),
+    null
+  );
+  assert.equal(
+    maskedExitCode('npm test; echo "EXIT=$?" "EXIT=0"', 'EXIT=1 EXIT=0', ''),
+    null
+  );
+  assert.equal(
+    maskedExitCode('npm test; echo "EXIT=$?"', 'EXIT=1', 'EXIT=0'),
+    null
+  );
+});
+
 test('退出码回显夹在中间（后面还有命令）：仍读回真实值，不按外壳 0 通过', () => {
   const command = 'npm test > /tmp/log 2>&1; echo "exit=$?"; wc -c /tmp/log';
   assert.equal(maskedExitCode(command, 'exit=1\n120 /tmp/log', ''), 1);

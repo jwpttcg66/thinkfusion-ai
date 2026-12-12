@@ -33,6 +33,7 @@ import {
   pathsInRequirement
 } from '../../shared/completion-decision';
 import {
+  checkpointReviewTailIsReadOnly,
   explicitCommandRequirements,
   immediateExitEchoTail,
   matchExplicitCommand,
@@ -476,16 +477,25 @@ function checkpointOutputMatches(
   const text = [result.stdout, result.stderr]
     .filter((value): value is string => typeof value === 'string')
     .join('\n');
-  const field = (name: string): string | null => {
-    const hit = new RegExp(`(?:^|\\n)${name}\\s*=\\s*([^\\n]+)`).exec(text);
-    return hit ? hit[1].trim() : null;
-  };
-  const outputGroup = field('CHECKPOINT_GROUP');
-  const failedField = field('CHECKPOINT_FAILED');
-  const exitCodeField = field('CHECKPOINT_EXIT_CODE');
+  // record-checkpoint 固定先输出这四项。只认开头顺序可以避免尾部复核
+  // 再 echo 一组同名字段，或在脚本失败时用假字段充当脚本输出。
+  const fields = text
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+    .map(line => /^(CHECKPOINT_(?:GROUP|FAILED|EXIT_CODE|SHA))\s*=\s*([^\n]+)$/.exec(line));
+  const expectedFields = ['CHECKPOINT_GROUP', 'CHECKPOINT_FAILED', 'CHECKPOINT_EXIT_CODE', 'CHECKPOINT_SHA'];
+  if (
+    fields.some((field, index) => !field || field[1] !== expectedFields[index])
+    || fields.length !== expectedFields.length
+  ) return false;
+  const outputGroup = fields[0]?.[2].trim();
+  const failedField = fields[1]?.[2].trim();
+  const exitCodeField = fields[2]?.[2].trim();
   const failed = failedField === null ? Number.NaN : Number(failedField);
   const exitCode = exitCodeField === null ? Number.NaN : Number(exitCodeField);
-  const sha256 = field('CHECKPOINT_SHA');
+  const sha256 = fields[3]?.[2].trim();
   const expectedGroup = Number(group);
   const actualGroup = Number(outputGroup);
   const outputMatches = Number.isInteger(expectedGroup)
@@ -549,7 +559,9 @@ function commandAttemptsFor(
       } else if (requirement.id === 'record-checkpoint') {
         // checkpoint 脚本即使测试失败也会成功写出结构化检查点；标准要求的是
         // 真实执行并保留 checkpoint，不能因为模型后面接了 `; echo` 就漏记。
-        outcome = checkpointOutputMatches(result, match.group ?? '', workspaceRoot) ? 'passed' : 'unknown';
+        outcome = match.mode === 'exact' || checkpointReviewTailIsReadOnly(command, match.end)
+          ? (checkpointOutputMatches(result, match.group ?? '', workspaceRoot) ? 'passed' : 'unknown')
+          : 'unknown';
       } else if (match.mode === 'exact') {
         if (masked === null) outcome = 'unknown';
         else if (exitCode === undefined) outcome = 'unknown';

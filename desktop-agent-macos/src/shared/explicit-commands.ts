@@ -231,6 +231,15 @@ export function mentionsExplicitCommand(
   );
 }
 
+function stripQuotedShellText(command: string): string {
+  return command
+    .replace(/'(?:\\.|[^'\\])*'/g, "''")
+    .replace(/"(?:\\.|[^"\\])*"/g, '""');
+}
+
+const READ_ONLY_REVIEW_COMMAND =
+  /^(?:echo|printf|grep|rg|cat|head|tail|ls|wc|file|stat|pwd|true|:)\b|^rtk\s+(?:ls|cat|grep|rg|head|tail|wc|stat|file)\b/i;
+
 /**
  * 原有命令的退出码只有在紧邻的 `echo $?` / `printf` 中才可信。
  *
@@ -245,5 +254,57 @@ export function immediateExitEchoTail(command: string, commandEnd: number): bool
     if (!hit) break;
     tail = tail.slice(hit[0].length);
   }
-  return /^\s*(?:;\s*|&&\s*|\n\s*)(?:(?:[A-Za-z_]\w*=\$\?\s*;\s*)*)(?:echo|printf)\b/i.test(tail);
+  if (/`|\$\(/.test(tail)) return false;
+  const segments = tail
+    .split(/(?:;|\n|&&|\|\|)/)
+    .map(segment => segment.trim())
+    .filter(Boolean);
+  const assigned = new Set<string>();
+  let assignmentCount = 0;
+  let index = 0;
+  for (; index < segments.length; index += 1) {
+    const assignment = /^([A-Za-z_]\w*)=\$\?$/.exec(segments[index]);
+    if (!assignment) break;
+    assigned.add(assignment[1]);
+    assignmentCount += 1;
+  }
+  if (assignmentCount > 1) return false;
+  const echo = segments[index];
+  if (!echo || !/^(?:echo|printf)\b/i.test(echo)) return false;
+  // 退出码回显本身必须留在可见 stdout；把它先重定向进文件、再回显
+  // `$?` 只会读到第二段命令的 0。
+  if (/[|&<>]/.test(stripQuotedShellText(echo))) return false;
+  const directMarker = /\$(?:\?|\{\?\}|\{?PIPESTATUS(?:\[[^\]]+\])?\}?|\{?pipestatus(?:\[[^\]]+\])?\}?)/.test(echo);
+  const variableMarker = [...assigned].some(name =>
+    new RegExp(`\\$\\{?${escapeRegExp(name)}\\b`).test(echo)
+  );
+  if (!directMarker && !variableMarker) return false;
+  return segments.slice(index + 1).every(segment => {
+    const shape = stripQuotedShellText(segment);
+    return !/[|&<>`]|\$\(/.test(shape)
+      && READ_ONLY_REVIEW_COMMAND.test(shape)
+      && !/^(?:echo|printf)\b/i.test(shape);
+  });
+}
+
+/**
+ * checkpoint 后只允许查看结果，不允许再用重定向或第二条写命令覆盖
+ * 脚本刚写下的 JSON，再回显一份与其匹配的假字段。
+ */
+export function checkpointReviewTailIsReadOnly(command: string, commandEnd: number): boolean {
+  const tail = command.slice(commandEnd);
+  if (!tail.trim()) return true;
+  if (/`|\$\(/.test(tail)) return false;
+  const shape = stripQuotedShellText(tail);
+  if (/[|&<>`]|\$\(/.test(shape)) return false;
+  return shape
+    .split(/[;\n]/)
+    .map(segment => segment.trim())
+    .filter(Boolean)
+    .every(segment => {
+      if (/CHECKPOINT_/i.test(segment) || /[$\\]/.test(segment)) return false;
+      if (/^echo\b/i.test(segment)) return true;
+      return /^(?:ls|wc|file|stat|pwd|true|:)\b|^rtk\s+ls\b/i.test(segment)
+        && !/\$\(|`/.test(segment);
+    });
 }
