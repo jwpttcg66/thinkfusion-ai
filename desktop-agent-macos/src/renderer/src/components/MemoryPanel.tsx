@@ -3,8 +3,11 @@ import type { MemoryRecord, MemoryUsageEvent } from '../../../shared/memory';
 import type {
   MemoryAuditEntry,
   MemoryConflictGroup,
+  MemoryEnhancerHostView,
   MemoryStatusView
 } from '../../../shared/memory-api';
+import { isUsageDelivered } from '../../../shared/memory-usage-view';
+import { MemoryEnhancerCard } from './MemoryEnhancerSettings';
 
 /**
  * 设置 · 全局记忆。
@@ -25,7 +28,8 @@ export function MemoryPanel() {
   const [conflicts, setConflicts] = useState<MemoryConflictGroup[]>([]);
   const [audit, setAudit] = useState<MemoryAuditEntry[]>([]);
   const [usage, setUsage] = useState<MemoryUsageEvent[]>([]);
-  const [tab, setTab] = useState<'records' | 'conflicts' | 'audit'>('records');
+  const [enhancers, setEnhancers] = useState<MemoryEnhancerHostView[]>([]);
+  const [tab, setTab] = useState<'records' | 'conflicts' | 'enhancers' | 'audit'>('records');
   const [filter, setFilter] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -33,18 +37,20 @@ export function MemoryPanel() {
 
   const reload = useCallback(async () => {
     try {
-      const [nextStatus, nextRecords, nextConflicts, nextAudit, nextUsage] = await Promise.all([
+      const [nextStatus, nextRecords, nextConflicts, nextAudit, nextUsage, nextEnhancers] = await Promise.all([
         api.status(),
         api.listRecords(),
         api.conflicts(),
         api.audit(30),
-        api.listUsage()
+        api.listUsage({ limit: 500 }),
+        api.listEnhancers()
       ]);
       setStatus(nextStatus);
       setRecords(nextRecords);
       setConflicts(nextConflicts);
       setAudit(nextAudit);
       setUsage(nextUsage);
+      setEnhancers(nextEnhancers);
       setError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -65,6 +71,14 @@ export function MemoryPanel() {
     }
   }, [reload]);
 
+  const govern = useCallback((label: string, action: () => Promise<unknown>) =>
+    run(async () => {
+      const result = await action();
+      if (result === null || result === false) {
+        throw new Error(`${label}未执行：记忆已关闭或记忆库不可用`);
+      }
+    }), [run]);
+
   const patch = useCallback((next: Partial<MemoryStatusView['settings']>) =>
     run(async () => { await api.setSettings(next); }), [api, run]);
 
@@ -77,21 +91,40 @@ export function MemoryPanel() {
   }, [filter, records]);
 
   const usageByMemory = useMemo(() => {
-    const map = new Map<string, { count: number; lastAt: number }>();
+    const map = new Map<string, { count: number; confirmed: number; lastAt: number }>();
     for (const event of usage) {
+      if (!isUsageDelivered(event.status)) continue;
       for (const memoryId of event.memoryIds) {
-        const current = map.get(memoryId) ?? { count: 0, lastAt: 0 };
-        map.set(memoryId, { count: current.count + 1, lastAt: Math.max(current.lastAt, event.timestamp) });
+        const current = map.get(memoryId) ?? { count: 0, confirmed: 0, lastAt: 0 };
+        map.set(memoryId, {
+          count: current.count + 1,
+          confirmed: current.confirmed + (event.status === 'provider-confirmed' ? 1 : 0),
+          lastAt: Math.max(current.lastAt, event.timestamp)
+        });
       }
     }
     return map;
   }, [usage]);
 
   if (!status) {
+    if (error) {
+      return (
+        <div className="settings-body memory-panel">
+          <div className="memory-status is-degraded">
+            <div className="memory-status-head">
+              <strong>记忆库读取失败</strong>
+            </div>
+            <p className="settings-error">{error}</p>
+            <button type="button" className="btn" onClick={() => void reload()}>重试</button>
+          </div>
+        </div>
+      );
+    }
     return <div className="settings-body"><p className="settings-hint">正在读取记忆库…</p></div>;
   }
 
   const degraded = status.state === 'degraded';
+  const governanceDisabled = degraded || !status.enabled || busy;
   return (
     <div className="settings-body memory-panel">
       <div className={`memory-status${degraded ? ' is-degraded' : ''}`}>
@@ -140,6 +173,7 @@ export function MemoryPanel() {
         {([
           ['records', `记录 ${records.length}`],
           ['conflicts', `冲突 ${conflicts.length}`],
+          ['enhancers', `增强插件 ${enhancers.length}`],
           ['audit', '审计']
         ] as const).map(([id, label]) => (
           <button
@@ -153,7 +187,7 @@ export function MemoryPanel() {
         ))}
         <button type="button" className="btn" disabled={busy} onClick={() => void reload()}>刷新</button>
         <button
-          type="button" className="btn" disabled={degraded || busy}
+          type="button" className="btn" disabled={governanceDisabled}
           onClick={() => void run(async () => {
             // 主进程写文件：Blob + a[download] 在 Electron 里不一定落地。
             const result = await api.exportToFile();
@@ -185,21 +219,24 @@ export function MemoryPanel() {
               <div className="memory-item-source">
                 {record.sourceRefs.length > 0 ? `来源：${record.sourceRefs.join(' · ')}` : '来源未记录'}
                 {usageByMemory.has(record.memoryId)
-                  ? ` · 已注入 ${String(usageByMemory.get(record.memoryId)?.count ?? 0)} 次`
-                  : ' · 尚未注入当前轮'}
+                  ? ` · 近期注入 ${String(usageByMemory.get(record.memoryId)?.count ?? 0)} 次` +
+                    (usageByMemory.get(record.memoryId)?.confirmed
+                      ? `（Provider 确认 ${String(usageByMemory.get(record.memoryId)?.confirmed)} 次）`
+                      : '')
+                  : ' · 最近 500 条用量中未出现'}
               </div>
               <div className="memory-item-actions">
                 {record.status !== 'active' && <span className="settings-hint">当前状态：{record.status}</span>}
-                <button type="button" className="btn" disabled={busy}
-                  onClick={() => void run(async () => { await api.refute(record.memoryId); })}>否定</button>
-                <button type="button" className="btn" disabled={busy}
-                  onClick={() => void run(async () => { await api.expire(record.memoryId); })}>过期</button>
-                <button type="button" className="btn" disabled={busy}
-                  onClick={() => void run(async () => { await api.archive(record.memoryId); })}>归档</button>
-                <button type="button" className="btn memory-danger" disabled={busy}
+                <button type="button" className="btn" disabled={governanceDisabled}
+                  onClick={() => void govern('否定', async () => api.refute(record.memoryId))}>否定</button>
+                <button type="button" className="btn" disabled={governanceDisabled}
+                  onClick={() => void govern('过期', async () => api.expire(record.memoryId))}>过期</button>
+                <button type="button" className="btn" disabled={governanceDisabled}
+                  onClick={() => void govern('归档', async () => api.archive(record.memoryId))}>归档</button>
+                <button type="button" className="btn memory-danger" disabled={governanceDisabled}
                   onClick={() => {
                     if (!window.confirm(`删除「${record.title}」？删除会留审计，但记录本身不再可恢复。`)) return;
-                    void run(async () => { await api.deleteRecord(record.memoryId); });
+                    void govern('删除', async () => api.deleteRecord(record.memoryId));
                   }}>删除</button>
               </div>
             </div>
@@ -210,7 +247,7 @@ export function MemoryPanel() {
 
       {tab === 'conflicts' && (
         <div className="memory-list">
-          {conflicts.length === 0 && <p className="settings-hint">没有冲突。同 scope 同 key 的多条 active 会出现在这里。</p>}
+          {conflicts.length === 0 && <p className="settings-hint">没有冲突。同 scope 同 key 的多条 active，或无法确认目标的未决修订，会在这里暂停召回并等待治理。</p>}
           {conflicts.map(group => (
             <div key={`${group.scope}|${group.scopeId}|${group.normalizedKey}`} className="memory-item">
               <div className="memory-item-head">
@@ -223,12 +260,45 @@ export function MemoryPanel() {
                   <div key={id} className="memory-conflict-row">
                     <span>{record?.title ?? id}</span>
                     <span className="muted">{record?.content?.slice(0, 60)}</span>
-                    <button type="button" className="btn" disabled={busy}
-                      onClick={() => void run(async () => { await api.refute(id); })}>否定这条</button>
+                    <button type="button" className="btn" disabled={governanceDisabled}
+                      onClick={() => void govern('否定', async () => api.refute(id))}>否定这条</button>
                   </div>
                 );
               })}
             </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'enhancers' && (
+        <div className="memory-list">
+          <p className="settings-hint">
+            外部增强器只有候选/检索权限，不能写入 active 记忆、不能注入问答、不能生成执行证据。
+            没有配置时保持零外发；项目与工作区必须逐项 opt-in。
+          </p>
+          {enhancers.length === 0 && (
+            <>
+              <p className="settings-hint">
+                没有安装或声明外部记忆增强插件，所以当前没有项目/工作区 allowlist、
+                GLOBAL 开关或熔断参数可编辑。
+              </p>
+              <p className="settings-hint">
+                先在「设置 → 插件」安装带 <code>memoryEnhancer</code> 清单和专用 MCP
+                连接的插件；安装后回到这里，会出现对应插件的配置卡。
+              </p>
+            </>
+          )}
+          {enhancers.map(item => (
+            <MemoryEnhancerCard
+              key={item.pluginId}
+              item={item}
+              busy={busy}
+              onSave={config => run(async () => {
+                const next = await api.saveEnhancerConfig(item.pluginId, config);
+                setEnhancers(next);
+                setNote(`已保存 ${item.pluginName ?? item.pluginId} 的外发配置`);
+              })}
+            />
           ))}
         </div>
       )}

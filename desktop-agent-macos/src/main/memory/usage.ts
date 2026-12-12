@@ -10,7 +10,14 @@
  * 三者相等只是"拼装并提交"的证据，不是"模型用了记忆"（§1.3）。
  */
 
-import { judgeInjection, memoryBlockFromSystem, type InjectionStatus, type MemoryUsageEvent } from '../../shared/memory';
+import {
+  judgeInjection,
+  memoryBlockFromSystem,
+  type InjectionStatus,
+  type MemoryUsageEvent,
+  type MemoryUsageOmission,
+  type MemoryUsageSnapshot
+} from '../../shared/memory';
 import { sha256Hex } from '../../shared/sha256';
 import type { MemoryStore } from './store';
 
@@ -18,16 +25,24 @@ export interface PendingInjection {
   requestId: string;
   conversationId: string;
   taskId?: string;
+  roundId?: string;
+  callId?: string;
   participantId?: string;
   providerId?: string;
   modelId?: string;
+  sourceType?: string;
+  turn?: number;
   memoryIds: string[];
+  memorySnapshot?: MemoryUsageSnapshot[];
+  omitted?: MemoryUsageOmission[];
   contextHash: string;
   injectionPoint: string;
   /** skipped 时直接给出；注入时先记 injected，等 Provider 回来再判级。 */
   status: InjectionStatus;
   skipReason?: string;
   charCount: number;
+  contextWindow?: number;
+  contextWindowKnown?: boolean;
   timestamp: number;
   /** attach 之后即将发送的 system；用于 L2。 */
   system: string[];
@@ -63,14 +78,24 @@ export function finalizeUsage(input: FinalizeInput): MemoryUsageEvent {
       requestId: pending.requestId,
       conversationId: pending.conversationId,
       ...(pending.taskId ? { taskId: pending.taskId } : {}),
+      ...(pending.roundId ? { roundId: pending.roundId } : {}),
+      ...(pending.callId ? { callId: pending.callId } : {}),
       ...(pending.participantId ? { participantId: pending.participantId } : {}),
+      ...(pending.sourceType ? { sourceType: pending.sourceType } : {}),
+      ...(pending.turn === undefined ? {} : { turn: pending.turn }),
       memoryIds: [],
+      ...(pending.memorySnapshot ? { memorySnapshot: pending.memorySnapshot } : {}),
+      ...(pending.omitted ? { omitted: pending.omitted } : {}),
       contextHash: pending.contextHash,
       injectionPoint: pending.injectionPoint,
       status: 'skipped',
       providerConfirmed: false,
       ...(pending.skipReason ? { skipReason: pending.skipReason } : {}),
       charCount: 0,
+      ...(pending.contextWindow === undefined ? {} : { contextWindow: pending.contextWindow }),
+      ...(pending.contextWindowKnown === undefined
+        ? {}
+        : { contextWindowKnown: pending.contextWindowKnown }),
       timestamp: pending.timestamp
     };
   }
@@ -88,10 +113,16 @@ export function finalizeUsage(input: FinalizeInput): MemoryUsageEvent {
     requestId: pending.requestId,
     conversationId: pending.conversationId,
     ...(pending.taskId ? { taskId: pending.taskId } : {}),
+    ...(pending.roundId ? { roundId: pending.roundId } : {}),
+    ...(pending.callId ? { callId: pending.callId } : {}),
     ...(pending.participantId ? { participantId: pending.participantId } : {}),
+    ...(pending.sourceType ? { sourceType: pending.sourceType } : {}),
+    ...(pending.turn === undefined ? {} : { turn: pending.turn }),
     ...(input.providerId ?? pending.providerId ? { providerId: input.providerId ?? pending.providerId } : {}),
     ...(input.modelId ?? pending.modelId ? { modelId: input.modelId ?? pending.modelId } : {}),
     memoryIds: pending.memoryIds,
+    ...(pending.memorySnapshot ? { memorySnapshot: pending.memorySnapshot } : {}),
+    ...(pending.omitted ? { omitted: pending.omitted } : {}),
     contextHash: pending.contextHash,
     ...(submitted ? { submittedSystemHash: submitted } : {}),
     ...(input.providerSystemHash ? { providerSystemHash: input.providerSystemHash } : {}),
@@ -99,6 +130,10 @@ export function finalizeUsage(input: FinalizeInput): MemoryUsageEvent {
     status: judgement.status,
     providerConfirmed: judgement.providerConfirmed,
     charCount: pending.charCount,
+    ...(pending.contextWindow === undefined ? {} : { contextWindow: pending.contextWindow }),
+    ...(pending.contextWindowKnown === undefined
+      ? {}
+      : { contextWindowKnown: pending.contextWindowKnown }),
     timestamp: pending.timestamp
   };
 }

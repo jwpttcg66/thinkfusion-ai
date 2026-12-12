@@ -54,7 +54,12 @@ export async function runNativeProviderSession(
     text = response.text;
     reasoning = response.reasoning ?? '';
     publish(response.modelId);
-    session.modelFinished(id, response.usage);
+    session.modelFinished(id, response.usage, undefined, {
+      ...(response.providerId ? { providerId: response.providerId } : {}),
+      ...(response.modelId ? { modelId: response.modelId } : {}),
+      ...(response.systemHash ? { systemHash: response.systemHash } : {}),
+      supportsSystemHash: response.supportsSystemHash ?? response.systemHash !== undefined
+    });
     history.push(response.rawAssistant ?? {role:'assistant',content:response.text,...(response.calls.length?{tool_calls:response.calls.map(call=>({id:call.id,type:'function' as const,function:{name:call.name,arguments:JSON.stringify(call.args)}}))}:{})});
     session.saveHistory([...history]);
     if(!response.calls.length)return response.text;

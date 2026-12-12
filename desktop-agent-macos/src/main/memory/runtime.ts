@@ -32,6 +32,9 @@ export interface MemoryScopeContext {
   projectId?: string;
   turn?: number;
   taskId?: string;
+  roundId?: string;
+  callId?: string;
+  sourceType?: 'web' | 'local' | 'cloud' | 'cli';
   headCommit?: string;
   /** Provider 声明的上下文窗口；只影响记忆块物理上限，不是产品配额。 */
   contextWindow?: number;
@@ -47,6 +50,9 @@ export function buildMemoryScope(ctx: MemoryScopeContext): MemoryTaskScope {
     ...(ctx.projectId ? { projectId: ctx.projectId } : {}),
     ...(ctx.turn === undefined ? {} : { turn: ctx.turn }),
     ...(ctx.taskId ? { taskId: ctx.taskId } : {}),
+    ...(ctx.roundId ? { roundId: ctx.roundId } : {}),
+    ...(ctx.callId ? { callId: ctx.callId } : {}),
+    ...(ctx.sourceType ? { sourceType: ctx.sourceType } : {}),
     ...(ctx.headCommit ? { headCommit: ctx.headCommit } : {}),
     ...(ctx.contextWindow ? { contextWindow: ctx.contextWindow } : {}),
     ...(ctx.overrideLine ? { overrideLine: true } : {})
@@ -89,6 +95,9 @@ export function attachFromTask(task: SubAgentTask, extra: AttachExtra): MemoryHo
     ...(scope.projectId ? { projectId: scope.projectId } : {}),
     ...(scope.turn === undefined ? {} : { turn: scope.turn }),
     ...(scope.taskId ? { taskId: scope.taskId } : {}),
+    ...(scope.roundId ? { roundId: scope.roundId } : {}),
+    ...(scope.callId ? { callId: scope.callId } : {}),
+    ...(scope.sourceType ? { sourceType: scope.sourceType } : {}),
     ...(scope.headCommit ? { headCommit: scope.headCommit } : {}),
     ...(scope.contextWindow ? { contextWindow: scope.contextWindow } : {}),
     ...(scope.overrideLine ? { overrideLine: true } : {})

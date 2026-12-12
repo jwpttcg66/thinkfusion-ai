@@ -16,6 +16,7 @@ import test from 'node:test';
 import { OpenAICompatibleProvider } from '../out-test/main/providers/openai-compatible.js';
 import { ApiKeyStore, memorySecretBox } from '../out-test/main/providers/secrets.js';
 import { ProviderError } from '../out-test/main/providers/types.js';
+import { MEMORY_BLOCK_PREFIX, systemHashFromMessages } from '../out-test/shared/memory.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, 'fixtures/cloud');
@@ -337,7 +338,9 @@ test('云端原生工具回合先推送真实思考，再返回拼合的工具�
     }), { headers: { 'content-type': 'text/event-stream' } });
   } });
   const chunks = [];
-  const turn = cloud.toolTurn([{ role: 'user', content: '查看已授权的文件' }], [], 'gpt-4o-mini', new AbortController().signal, undefined, chunk => {
+  const history = [{ role: 'user', content: '查看已授权的文件' }];
+  const system = [`${MEMORY_BLOCK_PREFIX}\n- [constraint] 原生工具回合：先查看再回答`];
+  const turn = cloud.toolTurn(history, [], 'gpt-4o-mini', new AbortController().signal, system, chunk => {
     chunks.push(chunk);
     acceptFirst();
   });
@@ -350,6 +353,12 @@ test('云端原生工具回合先推送真实思考，再返回拼合的工具�
   assert.equal(result.reasoning, '先读取');
   assert.equal(result.text, '正在查看');
   assert.deepEqual(result.calls, [{ id: 'read1', name: 'fs_readFile', args: { path: 'README.md' } }]);
+  assert.equal(
+    result.systemHash,
+    systemHashFromMessages([{ role: 'system', content: system.join('\n\n') }, ...history])
+  );
+  assert.ok(result.systemHash);
+  assert.equal(result.supportsSystemHash, true);
 });
 
 test('云端原生工具流未结束时不返回已收到的调用', async () => {

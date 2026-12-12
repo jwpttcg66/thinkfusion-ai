@@ -340,10 +340,12 @@ export class OllamaProvider implements ModelProvider {
       const {controller,detach}=this.fork(signal,this.generateTimeoutMs);
       try {
         const messages=history.map(message=>({...message,...(message.tool_calls?{tool_calls:message.tool_calls.map(call=>({function:{name:call.function.name,arguments:JSON.parse(call.function.arguments)}}))}:{}),...(message.role==='tool'?{tool_name:message.name}:{})}));
-        const response=await this.call('/api/chat',{method:'POST',body:JSON.stringify({model,messages:[...(system?.length?[{role:'system',content:system.join('\n\n')}]:[]),...messages],stream:false,tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.inputSchema}})),keep_alive:this.keepAlive,options:{num_ctx:await this.contextFor(model),num_predict:this.maxOutputTokens}})},controller.signal);
+        const providerMessages=[...(system?.length?[{role:'system',content:system.join('\n\n')}]:[]),...messages];
+        const systemHash=systemHashFromMessages(providerMessages);
+        const response=await this.call('/api/chat',{method:'POST',body:JSON.stringify({model,messages:providerMessages,stream:false,tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.inputSchema}})),keep_alive:this.keepAlive,options:{num_ctx:await this.contextFor(model),num_predict:this.maxOutputTokens}})},controller.signal);
         const data=await response.json() as {message?:{content?:string;thinking?:string;tool_calls?:Array<{id?:string;function:{name:string;arguments:unknown}}>};prompt_eval_count?:number;eval_count?:number};
         if(!data.message)throw new Error('本地源没有返回原生消息');
-        return {text:data.message.content ?? '',reasoning:data.message.thinking,calls:(data.message.tool_calls ?? []).map((call,index)=>({id:call.id ?? `${this.newRequestId()}-${index}`,name:call.function.name,args:call.function.arguments})),usage:{inputTokens:data.prompt_eval_count ?? null,outputTokens:data.eval_count ?? null},modelId:model};
+        return {text:data.message.content ?? '',reasoning:data.message.thinking,calls:(data.message.tool_calls ?? []).map((call,index)=>({id:call.id ?? `${this.newRequestId()}-${index}`,name:call.function.name,args:call.function.arguments})),usage:{inputTokens:data.prompt_eval_count ?? null,outputTokens:data.eval_count ?? null},modelId:model,supportsSystemHash:true,...(systemHash?{systemHash}:{})};
       } finally {detach();}
     });
   }

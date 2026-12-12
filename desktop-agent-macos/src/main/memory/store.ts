@@ -24,7 +24,9 @@ import type {
   MemoryRecord,
   MemoryScope,
   MemoryStatus,
-  MemoryUsageEvent
+  MemoryUsageEvent,
+  MemoryUsageOmission,
+  MemoryUsageSnapshot
 } from '../../shared/memory';
 import type {
   CandidateInput,
@@ -35,7 +37,7 @@ import type {
   RememberInput
 } from './types';
 
-export const MEMORY_SCHEMA_VERSION = 1;
+export const MEMORY_SCHEMA_VERSION = 2;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS memory_records (
@@ -106,10 +108,16 @@ CREATE TABLE IF NOT EXISTS memory_usage (
   request_id TEXT PRIMARY KEY,
   conversation_id TEXT,
   task_id TEXT,
+  round_id TEXT,
+  call_id TEXT,
   participant_id TEXT,
   provider_id TEXT,
   model_id TEXT,
+  source_type TEXT,
+  turn INTEGER,
   memory_ids TEXT NOT NULL DEFAULT '[]',
+  memory_snapshot TEXT NOT NULL DEFAULT '[]',
+  omitted TEXT NOT NULL DEFAULT '[]',
   context_hash TEXT,
   submitted_system_hash TEXT,
   provider_system_hash TEXT,
@@ -119,6 +127,8 @@ CREATE TABLE IF NOT EXISTS memory_usage (
   provider_confirmed INTEGER NOT NULL DEFAULT 0,
   skip_reason TEXT,
   char_count INTEGER NOT NULL DEFAULT 0,
+  context_window INTEGER,
+  context_window_known INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS memory_usage_conversation
@@ -271,6 +281,7 @@ export class MemoryStore {
     this.db.exec('PRAGMA busy_timeout = 5000');
     this.db.exec('PRAGMA foreign_keys = ON');
     this.db.exec(SCHEMA);
+    this.ensureUsageColumns();
     const version = Number(
       (this.db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined)?.user_version ?? 0
     );
@@ -278,6 +289,36 @@ export class MemoryStore {
       this.db.exec(`PRAGMA user_version = ${String(MEMORY_SCHEMA_VERSION)}`);
       this.recordAudit('schema.upgraded', undefined, `${String(version)} → ${String(MEMORY_SCHEMA_VERSION)}`);
     }
+  }
+
+  /**
+   * SQLite 的 `CREATE TABLE IF NOT EXISTS` 不会给老库补列；schema v2 必须显式
+   * ALTER。先补列再建索引，否则旧库启动会在“索引引用了不存在的列”处失败。
+   */
+  private ensureUsageColumns(): void {
+    const columns = new Set(
+      (this.db.prepare('PRAGMA table_info(memory_usage)').all() as Array<{ name?: string }>)
+        .map(row => row.name ?? '')
+    );
+    const additions: Array<[string, string]> = [
+      ['round_id', 'TEXT'],
+      ['call_id', 'TEXT'],
+      ['source_type', 'TEXT'],
+      ['turn', 'INTEGER'],
+      ['memory_snapshot', "TEXT NOT NULL DEFAULT '[]'"],
+      ['omitted', "TEXT NOT NULL DEFAULT '[]'"],
+      ['context_window', 'INTEGER'],
+      ['context_window_known', 'INTEGER NOT NULL DEFAULT 0']
+    ];
+    for (const [name, type] of additions) {
+      if (!columns.has(name)) this.db.exec(`ALTER TABLE memory_usage ADD COLUMN ${name} ${type}`);
+    }
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS memory_usage_task
+        ON memory_usage(task_id, created_at);
+      CREATE INDEX IF NOT EXISTS memory_usage_round
+        ON memory_usage(round_id, created_at);
+    `);
   }
 
   close(): void {
@@ -699,28 +740,39 @@ export class MemoryStore {
     this.db
       .prepare(
         `INSERT INTO memory_usage (
-           request_id, conversation_id, task_id, participant_id, provider_id, model_id, memory_ids,
+           request_id, conversation_id, task_id, round_id, call_id, participant_id, provider_id, model_id,
+           source_type, turn, memory_ids, memory_snapshot, omitted,
            context_hash, submitted_system_hash, provider_system_hash, context_id, injection_point,
-           status, provider_confirmed, skip_reason, char_count, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           status, provider_confirmed, skip_reason, char_count, context_window, context_window_known, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(request_id) DO UPDATE SET
            conversation_id = excluded.conversation_id, task_id = excluded.task_id,
+           round_id = excluded.round_id, call_id = excluded.call_id,
            participant_id = excluded.participant_id, provider_id = excluded.provider_id,
-           model_id = excluded.model_id, memory_ids = excluded.memory_ids,
+           model_id = excluded.model_id, source_type = excluded.source_type, turn = excluded.turn,
+           memory_ids = excluded.memory_ids, memory_snapshot = excluded.memory_snapshot,
+           omitted = excluded.omitted,
            context_hash = excluded.context_hash, submitted_system_hash = excluded.submitted_system_hash,
            provider_system_hash = excluded.provider_system_hash, context_id = excluded.context_id,
            injection_point = excluded.injection_point, status = excluded.status,
            provider_confirmed = excluded.provider_confirmed, skip_reason = excluded.skip_reason,
-           char_count = excluded.char_count, created_at = excluded.created_at`
+           char_count = excluded.char_count, context_window = excluded.context_window,
+           context_window_known = excluded.context_window_known, created_at = excluded.created_at`
       )
       .run(
         event.requestId,
         event.conversationId,
         event.taskId ?? null,
+        event.roundId ?? null,
+        event.callId ?? null,
         event.participantId ?? null,
         event.providerId ?? null,
         event.modelId ?? null,
+        event.sourceType ?? null,
+        event.turn ?? null,
         JSON.stringify(event.memoryIds),
+        JSON.stringify(event.memorySnapshot ?? []),
+        JSON.stringify(event.omitted ?? []),
         event.contextHash,
         event.submittedSystemHash ?? null,
         event.providerSystemHash ?? null,
@@ -730,6 +782,8 @@ export class MemoryStore {
         event.providerConfirmed ? 1 : 0,
         event.skipReason ?? null,
         event.charCount,
+        event.contextWindow ?? null,
+        event.contextWindowKnown ? 1 : 0,
         event.timestamp
       );
   }
@@ -741,14 +795,35 @@ export class MemoryStore {
     return row ? toUsage(row) : null;
   }
 
-  listUsage(conversationId?: string, limit = 100): MemoryUsageEvent[] {
-    const rows = conversationId
-      ? (this.db
-          .prepare('SELECT * FROM memory_usage WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?')
-          .all(conversationId, Math.min(limit, 500)) as unknown as UsageRow[])
-      : (this.db
-          .prepare('SELECT * FROM memory_usage ORDER BY created_at DESC LIMIT ?')
-          .all(Math.min(limit, 500)) as unknown as UsageRow[]);
+  listUsage(
+    query?: string | {
+      conversationId?: string;
+      taskId?: string;
+      roundId?: string;
+      limit?: number;
+    },
+    legacyLimit = 100
+  ): MemoryUsageEvent[] {
+    const normalized = typeof query === 'string'
+      ? { conversationId: query, limit: legacyLimit }
+      : query ?? {};
+    const where: string[] = [];
+    const values: Array<string | number> = [];
+    if (normalized.conversationId) {
+      where.push('conversation_id = ?');
+      values.push(normalized.conversationId);
+    }
+    if (normalized.taskId) {
+      where.push('task_id = ?');
+      values.push(normalized.taskId);
+    }
+    if (normalized.roundId) {
+      where.push('round_id = ?');
+      values.push(normalized.roundId);
+    }
+    const limit = Math.min(Math.max(normalized.limit ?? 100, 1), 500);
+    const sql = `SELECT * FROM memory_usage${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`;
+    const rows = this.db.prepare(sql).all(...values, limit) as unknown as UsageRow[];
     return rows.map(toUsage);
   }
 
@@ -868,10 +943,16 @@ interface UsageRow {
   request_id: string;
   conversation_id: string | null;
   task_id: string | null;
+  round_id: string | null;
+  call_id: string | null;
   participant_id: string | null;
   provider_id: string | null;
   model_id: string | null;
+  source_type: string | null;
+  turn: number | null;
   memory_ids: string;
+  memory_snapshot: string | null;
+  omitted: string | null;
   context_hash: string | null;
   submitted_system_hash: string | null;
   provider_system_hash: string | null;
@@ -880,6 +961,8 @@ interface UsageRow {
   provider_confirmed: number;
   skip_reason: string | null;
   char_count: number;
+  context_window: number | null;
+  context_window_known: number | null;
   created_at: number;
 }
 
@@ -888,10 +971,16 @@ function toUsage(row: UsageRow): MemoryUsageEvent {
     requestId: row.request_id,
     conversationId: row.conversation_id ?? '',
     ...(row.task_id ? { taskId: row.task_id } : {}),
+    ...(row.round_id ? { roundId: row.round_id } : {}),
+    ...(row.call_id ? { callId: row.call_id } : {}),
     ...(row.participant_id ? { participantId: row.participant_id } : {}),
     ...(row.provider_id ? { providerId: row.provider_id } : {}),
     ...(row.model_id ? { modelId: row.model_id } : {}),
     memoryIds: parseJson<string[]>(row.memory_ids, []),
+    ...(row.memory_snapshot
+      ? { memorySnapshot: parseJson<MemoryUsageSnapshot[]>(row.memory_snapshot, []) }
+      : {}),
+    ...(row.omitted ? { omitted: parseJson<MemoryUsageOmission[]>(row.omitted, []) } : {}),
     contextHash: row.context_hash ?? '',
     ...(row.submitted_system_hash ? { submittedSystemHash: row.submitted_system_hash } : {}),
     ...(row.provider_system_hash ? { providerSystemHash: row.provider_system_hash } : {}),
@@ -900,6 +989,10 @@ function toUsage(row: UsageRow): MemoryUsageEvent {
     providerConfirmed: row.provider_confirmed === 1,
     ...(row.skip_reason ? { skipReason: row.skip_reason } : {}),
     charCount: row.char_count,
+    ...(row.context_window === null ? {} : { contextWindow: row.context_window }),
+    ...(row.context_window_known === null ? {} : { contextWindowKnown: row.context_window_known === 1 }),
+    ...(row.source_type ? { sourceType: row.source_type } : {}),
+    ...(row.turn === null ? {} : { turn: row.turn }),
     timestamp: row.created_at
   };
 }

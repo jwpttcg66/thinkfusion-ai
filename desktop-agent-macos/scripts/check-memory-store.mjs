@@ -64,6 +64,50 @@ test('开库建 schema，WAL + user_version 就位', () => {
   store.close();
 });
 
+test('v1 usage 表原地升级到 v2：补列后再建 task/round 索引，旧行仍可读', () => {
+  const file = path.join(dir, 'usage-v1.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE memory_usage (
+      request_id TEXT PRIMARY KEY,
+      conversation_id TEXT,
+      task_id TEXT,
+      participant_id TEXT,
+      provider_id TEXT,
+      model_id TEXT,
+      memory_ids TEXT NOT NULL DEFAULT '[]',
+      context_hash TEXT,
+      submitted_system_hash TEXT,
+      provider_system_hash TEXT,
+      context_id TEXT,
+      injection_point TEXT,
+      status TEXT NOT NULL,
+      provider_confirmed INTEGER NOT NULL DEFAULT 0,
+      skip_reason TEXT,
+      char_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX memory_usage_conversation ON memory_usage(conversation_id, created_at);
+    INSERT INTO memory_usage(request_id, conversation_id, memory_ids, status, provider_confirmed, char_count, created_at)
+      VALUES ('old-request', 'old-conversation', '["m-old"]', 'injected', 0, 12, 1);
+    PRAGMA user_version = 1;
+  `);
+  old.close();
+
+  const upgraded = new MemoryStore(file);
+  assert.equal(upgraded.schemaVersion(), MEMORY_SCHEMA_VERSION);
+  const legacyEvent = upgraded.getUsage('old-request');
+  assert.equal(legacyEvent.status, 'injected');
+  assert.deepEqual(legacyEvent.memoryIds, ['m-old']);
+  upgraded.upsertUsage({
+    requestId: 'new-request', conversationId: 'c', taskId: 't', roundId: 'r', callId: 'call',
+    memoryIds: [], memorySnapshot: [], omitted: [], contextHash: '', injectionPoint: 'native-tool-loop',
+    status: 'skipped', providerConfirmed: false, charCount: 0, timestamp: 2
+  });
+  assert.deepEqual(upgraded.listUsage({ taskId: 't' }).map(event => event.requestId), ['new-request']);
+  upgraded.close();
+});
+
 test('createRecord / getRecord / listRecords 往返', () => {
   const store = fresh('crud');
   const r = store.createRecord({ kind: 'constraint', scope: 'PROJECT', scopeId: 'p_alpha', title: '不要 push', content: '禁止 push', status: 'active' });

@@ -15,7 +15,7 @@
  */
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,6 +86,7 @@ test('四档在任何勾选组合下都能原样切回', () => {
 function fakeStore() {
   const conversations = new Map();
   const messages = [];
+  const tasks = new Map();
 
   return {
     listConversations: () => [...conversations.values()].sort((a, b) => b.updatedAt - a.updatedAt),
@@ -98,7 +99,9 @@ function fakeStore() {
       for (let i = messages.length - 1; i >= 0; i -= 1) {
         if (messages[i].conversationId === id) messages.splice(i, 1);
       }
-    }
+    },
+    getTask: id => tasks.get(id) ?? null,
+    tasks
   };
 }
 
@@ -275,6 +278,36 @@ test('a follow-up is sent verbatim too', async () => {
   await settle(runner, started.conversationId);
 
   assert.deepEqual(sent, ['第一问', '第二问']);
+});
+
+test('终态任务的普通追问不沿用旧 taskId/roundId，只按新会话轮次记录', async () => {
+  const memories = [];
+  const { runner, store } = makeRunner([
+    fakeChannel('a', input => {
+      memories.push(input.memory);
+      return answer('这是普通追问的回答。');
+    })
+  ]);
+
+  const started = await runner.start({ text: '第一问' });
+  await settle(runner, started.conversationId);
+  store.tasks.set('task-terminal', {
+    taskId: 'task-terminal',
+    status: 'completed',
+    workspaceRoot: '/tmp/old-project',
+    currentRoundId: 'old-round'
+  });
+  started.taskId = 'task-terminal';
+
+  await runner.followup(started.conversationId, '再解释一下');
+  await waitFor(() => memories.length >= 2);
+  await settle(runner, started.conversationId);
+
+  assert.equal(runner.get(started.conversationId).taskId, undefined, '普通追问要解除旧任务绑定');
+  const followupMemory = memories.at(-1);
+  assert.equal(followupMemory?.taskId, undefined);
+  assert.equal(followupMemory?.roundId, undefined);
+  assert.equal(followupMemory?.conversationId, started.conversationId);
 });
 
 test('追问换名单后，提问条只留这一轮成员', async () => {
@@ -1467,7 +1500,7 @@ test('V2.1：工程分析真的读文件，第一手网页提问仍是用户原�
   assert.equal(questions.length, 1, '工程分析只选一个回答源，不进多模型编排');
   assert.ok(questions[0].includes(text), '分析问题保留用户原话');
   assert.ok(questions[0].includes('【工程证据'), '按需读取的工程证据直接进入分析问答');
-  assert.equal(asked[0].memory?.projectId, projectIdFor(v21Root),
+  assert.equal(asked[0].memory?.projectId, projectIdFor(realpathSync(v21Root)),
     '真正读工程的分析才带项目记忆范围');
   const system = store.listMessages(conversation.conversationId)
     .filter(message => message.role === 'system').map(message => message.text).join('\n');
@@ -1648,7 +1681,7 @@ test('V2.1：没有动词的普通问题自己驱动成只读问答，不默认�
   assert.notEqual(conversation.routing?.engineeringKind, 'execution');
 });
 
-test('工程普通问答按日常问答，首轮与追问回答都不挂项目记忆', async () => {
+test('工程普通问答按日常问答，首轮与追问都冻结项目记忆范围', async () => {
   const asked = [];
   let routed = 0;
   const channels = [
@@ -1674,7 +1707,9 @@ test('工程普通问答按日常问答，首轮与追问回答都不挂项目�
   assert.equal(started.modelRoute?.estimatedCalls, 1);
   assert.match(started.modelRoute?.reason ?? '', /单源直答/);
   assert.doesNotMatch(started.modelRoute?.reason ?? '', /2 位|各自回答/);
-  assert.ok(asked.every(item => item.memory?.projectId === undefined), '普通问答不应召回项目记忆');
+  const projectId = projectIdFor(realpathSync(v21Root));
+  assert.ok(asked.every(item => item.memory?.projectId === projectId),
+    '普通问答仍携带冻结的项目记忆范围');
 
   asked.length = 0;
   await runner.followup(started.conversationId, '再写一首', { executionMode: 'cloud' });
@@ -1682,7 +1717,8 @@ test('工程普通问答按日常问答，首轮与追问回答都不挂项目�
   await settle(runner, started.conversationId);
   assert.equal(routed, 2, '追问也必须由模型判定');
   assert.equal(asked.length, 1, '追问仍只选一个回答源');
-  assert.ok(asked.every(item => item.memory?.projectId === undefined), '追问普通问答仍不应挂项目记忆');
+  assert.ok(asked.every(item => item.memory?.projectId === projectId),
+    '追问普通问答沿用同一项目记忆范围');
   assert.ok(asked.some(item => item.memory?.injectionPoint === 'master-agent'), '追问回答也要带记忆范围');
 });
 

@@ -7594,6 +7594,31 @@ body:has(.file-preview-pane) :is(.page-bar, .terminal-pane, .page-detached) {
 }
 .memory-item-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .memory-danger { color: var(--danger, #c0392b); border-color: var(--danger, #c0392b); }
+.memory-enhancer-card { background: var(--bg-side); }
+.memory-enhancer-meta {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.memory-enhancer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.memory-enhancer-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.memory-enhancer-grid textarea.settings-input {
+  min-height: 66px;
+  resize: vertical;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+}
 .memory-conflict-row {
   display: grid;
   grid-template-columns: minmax(120px, 1fr) minmax(120px, 2fr) auto;
@@ -7626,12 +7651,61 @@ body:has(.file-preview-pane) :is(.page-bar, .terminal-pane, .page-detached) {
   color: var(--text);
   text-align: left;
 }
+.chat-memory-summary-main { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.memory-summary-ok { color: var(--ok, #1f8f4e); }
+.memory-summary-fail { color: var(--danger, #c0392b); }
 .chat-memory-body { padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 10px; }
-.chat-memory-item { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.chat-memory-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-side) 55%, transparent);
+  font-size: 12px;
+}
+.chat-memory-item.is-failed { border-color: color-mix(in srgb, var(--danger, #c0392b) 55%, var(--line)); }
 .chat-memory-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chat-memory-meta { gap: 4px 10px; color: var(--text-2); font-size: 11px; }
+.chat-memory-meta > span:not(:last-child)::after { content: '·'; margin-left: 10px; color: var(--text-3); }
+.chat-memory-id-row { gap: 4px 12px; font-size: 10.5px; color: var(--text-2); }
+.chat-memory-id-row code, .chat-memory-hashes code { font-size: 10px; }
+.chat-memory-hashes { gap: 4px 12px; font-size: 10.5px; }
+.chat-memory-hashes code { color: var(--text-3); }
+.memory-status-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  border: 1px solid var(--line);
+}
+.memory-status-chip.is-ok { color: var(--ok, #1f8f4e); border-color: color-mix(in srgb, var(--ok, #1f8f4e) 45%, var(--line)); }
+.memory-status-chip.is-submitted { color: var(--warn, #b1731a); border-color: color-mix(in srgb, var(--warn, #b1731a) 45%, var(--line)); }
+.memory-status-chip.is-skip { color: var(--text-3); }
+.memory-status-chip.is-fail { color: var(--danger, #c0392b); border-color: color-mix(in srgb, var(--danger, #c0392b) 45%, var(--line)); }
+.chat-memory-detail { border-top: 1px dashed var(--line); padding-top: 5px; }
+.chat-memory-detail > summary { cursor: pointer; color: var(--text-2); font-size: 11px; }
+.chat-memory-hit-list, .chat-memory-omitted-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.chat-memory-hit-list > li { padding: 7px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.chat-memory-hit-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.chat-memory-hit-head .muted { font-size: 10px; }
+.chat-memory-hit-proof { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 10.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.chat-memory-hit-proof code { color: var(--text-3); }
+.chat-memory-omitted-list > li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 10.5px; }
+.chat-memory-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger, #c0392b) 55%, var(--line));
+  border-radius: 7px;
+  color: var(--danger, #c0392b);
+}
 .memory-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn, #b1731a); flex: none; }
 .memory-dot.ok { background: var(--ok, #1f8f4e); }
 .memory-dot.skip { background: var(--line-strong); }
+.memory-dot.fail { background: var(--danger, #c0392b); }
 /* 计划树与方案评审：主时间线里直接给足信息，不让人对着计数猜。 */
 .chat-plan .chat-plan-desc { margin: 4px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.55; }
 .chat-plan-steps { margin: 8px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }

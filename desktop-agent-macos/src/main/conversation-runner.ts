@@ -22,6 +22,7 @@ import {
   routeTask,
   type TaskModeOverride,
   type TaskRouting,
+  type WorkspaceEntry,
   type WorkspaceMode
 } from '../shared/workspace';
 import { collectAnalysisProduct, resolveWorkItem } from '../shared/work-item';
@@ -31,7 +32,11 @@ import { mainCapabilities } from './capabilities';
 import type { AgentStore } from './store';
 import type { SubAgentRegistry } from './agents/registry';
 import type { MemoryTaskScope, SubAgentAnswer, SubAgentPool, SubAgentTask } from './agents/types';
-import { projectIdForRoot, canonicalProjectRoot } from './memory/project-root';
+import {
+  memoryIdentityIssue,
+  proofOfMemoryIdentity,
+  resolveMemoryIdentity
+} from './memory/project-root';
 import { getMemoryService } from './memory/runtime';
 import { notToolRequest } from '../shared/partial-stream';
 import { MasterAgent, type ChannelOutcome, type ResearchOutcome, type ResearchRequest, type ResearchSink } from './master-agent';
@@ -170,6 +175,11 @@ export interface ConversationDeps {
   store: AgentStore;
   registry: SubAgentRegistry;
   emit: (event: ConversationEvent) => void;
+  /**
+   * 工作区身份的权威清单。记忆作用域只接受这里仍然存在的 id，且显式 id
+   * 必须指回同一真实项目根；不能信任会话里可能已经失效的字符串。
+   */
+  workspaces?: () => readonly Pick<WorkspaceEntry, 'workspaceId' | 'root'>[];
   /**
    * Hand-off for the one intent that touches disk. Injected rather than
    * imported so this file cannot reach the runtime by accident — the whole
@@ -525,6 +535,8 @@ export class ConversationRunner {
    * 而真正卡死的页面又必须被收掉。只有连续 5 分钟一点动静都没有才判超时。
    */
   private readonly lastActivity = new Map<string, number>();
+  /** 同一会话的同一种身份问题只记一次，避免每次召回刷重复轨迹。 */
+  private readonly memoryIdentityNotices = new Set<string>();
 
   private touch(conversationId: string): void {
     this.lastActivity.set(conversationId, Date.now());
@@ -1854,6 +1866,11 @@ export class ConversationRunner {
       throw new Error('上一轮还在等回答。等它结束，或先点「停止等待」，再发下一句。');
     }
 
+    // 终态任务的普通追问是会话的新一轮，不是那个任务的续轮。先解除旧绑定，
+    // 否则记忆 scope、sourceTaskId 和请求证据会把上一任务的 taskId/roundId
+    // 错算到这一问上；如果这一问再次转交工程，下面会写入新任务 id。
+    if (terminalFollowup) conversation.taskId = undefined;
+
     // 追问已受理但回答还没落库：先落中间态，界面不再显示空闲/可再次提交。
     conversation.status = 'thinking';
     conversation.error = undefined;
@@ -2711,19 +2728,55 @@ export class ConversationRunner {
     return { outcome, orchestration };
   }
 
-  /** 任务 worktree 不是新项目：有 task 时沿用任务原工作区的项目标识。 */
-  private projectRootFor(conversation: Conversation): string | undefined {
+  private memoryIdentityFor(conversation: Conversation) {
     const task = conversation.taskId ? this.deps.store.getTask(conversation.taskId) : null;
-    return task?.workspaceRoot ?? conversation.workspaceRoot;
+    const activeTask = task && routeTaskComposer(task.status).kind !== 'closed' ? task : null;
+    return resolveMemoryIdentity({
+      workspaceId: conversation.workspaceId,
+      projectRoot: activeTask?.workspaceRoot ?? conversation.workspaceRoot,
+      ...(activeTask?.workspaceRoot ? { trustedProjectRoot: activeTask.workspaceRoot } : {}),
+      ...(this.deps.workspaces ? { workspaces: this.deps.workspaces() } : {})
+    });
+  }
+
+  private noteMemoryIdentity(conversation: Conversation, injectionPoint: string): void {
+    const identity = this.memoryIdentityFor(conversation);
+    const issue = memoryIdentityIssue(identity);
+    const relevant = identity.workspace.status === 'conflict'
+      || (identity.workspace.status === 'unknown' && Boolean(conversation.workspaceId))
+      || (injectionPoint === 'engineering' && identity.project.status !== 'resolved');
+    if (!issue || !relevant) return;
+    const key = `${conversation.conversationId}|${issue}`;
+    if (this.memoryIdentityNotices.has(key)) return;
+    this.memoryIdentityNotices.add(key);
+    this.traceFor(conversation.conversationId)?.event({
+      stage: 'prepare',
+      group: 'prepare',
+      status: identity.workspace.status === 'conflict' || identity.project.status === 'conflict'
+        ? 'failed'
+        : 'skipped',
+      reason: `memory-identity:${issue}`,
+      meta: { skipped: 1, degraded: true }
+    });
   }
 
   private memoryScopeFor(conversation: Conversation, injectionPoint: string): MemoryTaskScope {
-    const projectRoot = this.projectRootFor(conversation);
+    this.noteMemoryIdentity(conversation, injectionPoint);
+    const identity = this.memoryIdentityFor(conversation);
+    const proof = proofOfMemoryIdentity(identity);
+    const task = conversation.taskId ? this.deps.store.getTask(conversation.taskId) : null;
+    const activeTask = task && routeTaskComposer(task.status).kind !== 'closed' ? task : null;
+    const turn = this.deps.store
+      .listMessages(conversation.conversationId)
+      .filter(message => message.role === 'user').length;
     return {
       conversationId: conversation.conversationId,
       injectionPoint,
-      ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
-      ...(projectRoot ? { projectId: projectIdForRoot(projectRoot) } : {}),
+      ...(proof.workspaceId ? { workspaceId: proof.workspaceId } : {}),
+      ...(proof.projectId ? { projectId: proof.projectId } : {}),
+      ...(turn > 0 ? { turn } : {}),
+      ...(activeTask ? { taskId: activeTask.taskId } : {}),
+      ...(activeTask?.currentRoundId ? { roundId: activeTask.currentRoundId } : {}),
       overrideLine: true
     };
   }
@@ -4772,7 +4825,8 @@ export class ConversationRunner {
   private extractMemoryAsync(conversation: Conversation, message: ConversationMessage): void {
     const service = getMemoryService();
     if (!service || !service.getSettings().enabled) return;
-    const projectRoot = this.projectRootFor(conversation);
+    const identity = this.memoryIdentityFor(conversation);
+    const proof = proofOfMemoryIdentity(identity);
     void Promise.resolve()
       .then(() =>
         service.extractMessage({
@@ -4780,8 +4834,8 @@ export class ConversationRunner {
           messageId: message.messageId,
           text: message.text,
           role: 'user',
-          ...(projectRoot ? { projectId: projectIdForRoot(projectRoot), projectRoot: canonicalProjectRoot(projectRoot) } : {}),
-          ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
+          ...(proof.projectId ? { projectId: proof.projectId, projectRoot: proof.projectRoot } : {}),
+          ...(proof.workspaceId ? { workspaceId: proof.workspaceId } : {}),
           ...(conversation.taskId ? { sourceTaskId: conversation.taskId } : {})
         })
       )

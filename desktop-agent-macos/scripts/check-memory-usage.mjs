@@ -125,6 +125,8 @@ test('判定表：Provider 抛错 → failed/provider-error；文案不写「模
   assert.ok(!text.includes('模型已使用记忆'));
   assert.ok(text.includes('Provider'));
   assert.equal(describeInjection({ status: 'skipped', skipReason: 'web-verbatim' }).includes('原话直发'), true);
+  assert.equal(describeInjection({ status: 'skipped', skipReason: 'memory-disabled' }).includes('记忆已关闭'), true);
+  assert.equal(describeInjection({ status: 'skipped', skipReason: 'injection-disabled' }).includes('注入开关'), true);
 });
 
 // ---- 真实 Provider 3 ----
@@ -184,6 +186,52 @@ test('recordUsage 落库后可按 requestId 反查，listUsage 按会话过滤',
   assert.equal(got.contextHash, L1);
   assert.ok(store.listUsage('c1').some(e => e.requestId === 'req_1_a_1'));
   assert.equal(store.listUsage('other').length, 0);
+});
+
+test('usage 可按 taskId/roundId 隔离，旧字符串查询保持兼容', () => {
+  const a = finalizeUsage({
+    pending: pending({
+      requestId: 'req_task_a',
+      taskId: 'task-a',
+      roundId: 'round-a',
+      callId: 'call-a',
+      sourceType: 'cloud',
+      turn: 2,
+      memorySnapshot: [{
+        memoryId: 'm1',
+        title: '迁移前先跑 staging',
+        scope: 'PROJECT',
+        scopeId: 'p_alpha',
+        contentHash: sha256Hex('迁移前先跑 staging\n所有数据库迁移前必须先在 staging 环境验证'),
+        sourceRefs: ['message:m1'],
+        score: 0.9,
+        updatedAt: 1
+      }],
+      omitted: [{ memoryId: 'm2', reason: 'low-score', score: 0.03 }]
+    }),
+    supportsSystemHash: false
+  });
+  const b = finalizeUsage({
+    pending: pending({
+      requestId: 'req_task_b',
+      conversationId: 'c2',
+      taskId: 'task-b',
+      roundId: 'round-b'
+    }),
+    supportsSystemHash: false
+  });
+  recordUsage(store, a);
+  recordUsage(store, b);
+  assert.deepEqual(store.listUsage({ taskId: 'task-a' }).map(event => event.requestId), ['req_task_a']);
+  assert.deepEqual(store.listUsage({ taskId: 'task-b' }).map(event => event.requestId), ['req_task_b']);
+  assert.deepEqual(store.listUsage({ taskId: 'task-a', roundId: 'round-a' }).map(event => event.requestId), ['req_task_a']);
+  assert.ok(store.listUsage('c1').some(event => event.requestId === 'req_task_a'));
+  const got = store.getUsage('req_task_a');
+  assert.equal(got.callId, 'call-a');
+  assert.equal(got.sourceType, 'cloud');
+  assert.equal(got.turn, 2);
+  assert.equal(got.memorySnapshot[0].title, '迁移前先跑 staging');
+  assert.equal(got.omitted[0].reason, 'low-score');
 });
 
 test('skipped 事件 memoryIds 为空、charCount 为 0，且仍可反查', () => {

@@ -9,6 +9,7 @@ import type {
   DeepSeekDiagnostics,
   DeepSeekEvent,
   DeepSeekStatus,
+  ExecutionReport,
   Identity,
   LayoutInfo,
   ModelCallSourceType,
@@ -67,11 +68,20 @@ import { recoverTaskContext, taskContextOwner } from './context/recovery/task-re
 import { readAgentJournal } from './context/recovery/agent-journal';
 import { contextScopeFor, scopeHistory, type ContextEntry } from './context/entry-policy';
 import { MemoryService } from './memory/service';
-import { projectIdFor } from '../shared/project-id';
+import {
+  McpMemoryEnhancerConnectionRegistry
+} from './memory/enhancer';
+import { MemoryEnhancerHost } from './memory/enhancer-host';
+import {
+  memoryIdentityIssue,
+  proofOfMemoryIdentity,
+  resolveMemoryIdentity
+} from './memory/project-root';
 import { buildExecutionHistory } from '../shared/execution-history';
 import { projectContextState } from '../shared/context-state';
 import { setMemoryService } from './memory/runtime';
 import type { CandidateStatusFilter, ListRecordsQuery, RecordPatch, RememberInput } from './memory/types';
+import { memoryUsageQueryFromUnknown } from '../shared/memory-usage-view';
 import { conversationEventToTaskEvent, phaseOfEvent, taskIdOf } from '../shared/task-events';
 import { applyEventIdentity, forgetTask, rememberStepIdentity, type StepIdentity } from '../shared/event-identity';
 import { buildDiagnosticBundle } from '../shared/diagnostics';
@@ -600,6 +610,10 @@ let orchestrator: AgentOrchestrator;
 let skillStore: SkillStore;
 /** E3：对内 MCP 服务器连接管理。 */
 let mcpClientManager: McpClientManager;
+/** GM05：普通 MCP 与外部记忆增强器共享的宿主级连接占用登记。 */
+let memoryEnhancerConnections: McpMemoryEnhancerConnectionRegistry;
+/** GM05：显式 opt-in 的外部增强器宿主；默认零配置、零外发。 */
+let memoryEnhancerHost: MemoryEnhancerHost;
 /** E2：声明式插件（技能 + MCP 连接声明）生命周期。 */
 let pluginStore: PluginStore;
 /** 生命周期钩子配置（hooks.json）。 */
@@ -1462,18 +1476,42 @@ const stepIdentity = new Map<string, StepIdentity>();
 /**
  * 任务完成报告 → 记忆候选（旁路）。
  *
- * 只认报告里明确写出的决策/约束；`sourceMessageIds` 必须是**真实**用户消息，
- * 所以先去会话里找回那一轮的第一条 user 消息。找不到就不生成——宁可漏一条
- * 候选，也不要一条无法回溯的记忆（MEM-06）。
+ * 决策/约束仍按明确措辞提取；排障经验必须由已结算报告的 `verification`
+ * 成功检查证明。`sourceMessageIds` 必须是**真实**用户消息：优先匹配任务
+ * 的 userPrompt，其次取任务创建前的最后一条 user 消息。找不到就不生成。
  */
 function extractTaskMemoryAsync(taskId: string, summary: string): void {
   const service = memoryService;
   if (!service || !service.getSettings().enabled || !store) return;
   const task = store.getTask(taskId);
+  if (!task || task.status !== 'completed') return;
   const conversationId = task?.conversationId;
   const root = task?.workspaceRoot;
   if (!conversationId || !root) return;
-  const source = store.listMessages(conversationId).find(message => message.role === 'user');
+  const conversation = store.getConversation(conversationId);
+  const identity = resolveMemoryIdentity({
+    workspaceId: conversation?.workspaceId,
+    projectRoot: root,
+    trustedProjectRoot: root,
+    workspaces: workspaceList?.all() ?? []
+  });
+  const proof = proofOfMemoryIdentity(identity);
+  const issue = memoryIdentityIssue(identity);
+  if (issue) {
+    emit({
+      type: 'log',
+      at: Date.now(),
+      taskId,
+      level: 'info',
+      message: `任务报告记忆身份未完整绑定（${issue}）；未证明的 scope 不写入。`
+    });
+  }
+  if (!proof.projectId) return;
+  const users = store.listMessages(conversationId).filter(message => message.role === 'user');
+  const prompt = task?.userPrompt?.trim() ?? '';
+  const source = (prompt ? users.find(message => message.text.trim() === prompt) : undefined)
+    ?? [...users].reverse().find(message => message.at <= (task?.createdAt ?? Date.now()))
+    ?? users[0];
   if (!source) return;
   void Promise.resolve()
     .then(() =>
@@ -1481,13 +1519,60 @@ function extractTaskMemoryAsync(taskId: string, summary: string): void {
         taskId,
         conversationId,
         summary,
+        taskStatus: task.status,
+        ...(task?.title ? { taskTitle: task.title } : {}),
+        ...(task?.userPrompt ? { symptom: task.userPrompt } : {}),
         decisions: [summary],
-        projectId: projectIdFor(root),
-        projectRoot: root,
+        reports: store!.allReportsFor(taskId),
+        projectId: proof.projectId,
+        projectRoot: proof.projectRoot,
         sourceMessageIds: [source.messageId]
       })
     )
     .catch(() => undefined);
+}
+
+/**
+ * GM05：允许外部观察增强器看到的任务报告只包含终态、真实检查状态和稳定引用。
+ * 不发送用户原话、任务正文、代码 diff、工具原始输出或命令文本；增强器失败
+ * 也不能影响已经落库的任务报告。
+ */
+function observeEnhancerTaskReport(task: AgentTask, report: ExecutionReport): void {
+  const service = memoryService;
+  const host = memoryEnhancerHost;
+  if (!service?.getSettings().enabled || !host) return;
+  const conversation = task.conversationId ? store.getConversation(task.conversationId) : null;
+  const identity = resolveMemoryIdentity({
+    workspaceId: conversation?.workspaceId,
+    projectRoot: task.workspaceRoot,
+    ...(task.workspaceRoot ? { trustedProjectRoot: task.workspaceRoot } : {}),
+    workspaces: workspaceList?.all() ?? []
+  });
+  const proof = proofOfMemoryIdentity(identity);
+  if (!proof.projectId) return;
+  const checks = report.verification?.checks;
+  void host.observeTaskReport({
+    eventId: `report:${task.taskId}:${report.roundId}:${report.planId}`,
+    scope: { scope: 'PROJECT', scopeId: proof.projectId, projectId: proof.projectId },
+    occurredAt: report.createdAt,
+    taskId: task.taskId,
+    roundId: report.roundId,
+    reportStatus: report.status,
+    verification: {
+      verified: report.verification?.verified === true,
+      compile: checks?.compile.status ?? 'skipped',
+      ...(checks?.run ? { run: checks.run.status } : {}),
+      tests: checks?.tests.status ?? 'skipped',
+      diagnostics: checks?.diagnostics.status ?? 'skipped',
+      changedFiles: report.verification?.changedFiles ?? 0
+    },
+    sourceRefs: [
+      `task:${task.taskId}`,
+      `round:${report.roundId}`,
+      `report:${report.planId}`,
+      `report-status:${report.status}`
+    ]
+  }).catch(() => undefined);
 }
 
 function contextManagerConfig(): unknown {
@@ -3927,8 +4012,15 @@ function registerIpc() {
       disconnect: id => mcpClientManager.disconnect(id),
       refresh: id => mcpClientManager.refresh(id),
       callTool: (serverId, tool, args) => mcpClientManager.callTool(serverId, tool, args),
-      saveServer: input => mcpClientManager.saveServer(input),
-      removeServer: id => mcpClientManager.removeServer(id)
+      saveServer: input => {
+        const result = mcpClientManager.saveServer(input);
+        void memoryEnhancerHost?.reconcile();
+        return result;
+      },
+      removeServer: id => {
+        mcpClientManager.removeServer(id);
+        void memoryEnhancerHost?.reconcile();
+      }
     },
     dataDir: path.join(app.getPath('userData'), 'mcp')
   });
@@ -3979,20 +4071,25 @@ function registerIpc() {
     return mcpClientManager.listServers();
   });
 
-  ipcMain.handle('mcp:servers:import-config', (event, input: unknown) => {
+  ipcMain.handle('mcp:servers:import-config', async (event, input: unknown) => {
     trustedUiSender(event);
-    return mcpClientManager.importConfig(input);
+    const result = mcpClientManager.importConfig(input);
+    await memoryEnhancerHost?.reconcile();
+    return result;
   });
 
-  ipcMain.handle('mcp:servers:save', (event, input: unknown) => {
+  ipcMain.handle('mcp:servers:save', async (event, input: unknown) => {
     trustedUiSender(event);
-    return mcpClientManager.saveServer(input);
+    const result = mcpClientManager.saveServer(input);
+    await memoryEnhancerHost?.reconcile();
+    return result;
   });
 
-  ipcMain.handle('mcp:servers:remove', (event, id: unknown) => {
+  ipcMain.handle('mcp:servers:remove', async (event, id: unknown) => {
     trustedUiSender(event);
     if (typeof id !== 'string' || !id) throw new Error('需要 serverId');
     mcpClientManager.removeServer(id);
+    await memoryEnhancerHost?.reconcile();
   });
 
   ipcMain.handle('mcp:servers:connect', (event, id: unknown) => {
@@ -4014,20 +4111,24 @@ function registerIpc() {
     return mcpClientManager.refresh(id);
   });
 
-  ipcMain.handle('mcp:servers:set-enabled', (event, input: unknown) => {
+  ipcMain.handle('mcp:servers:set-enabled', async (event, input: unknown) => {
     trustedUiSender(event);
     const raw = input as { id?: unknown; enabled?: unknown };
     if (typeof raw?.id !== 'string' || !raw.id) throw new Error('需要 serverId');
     if (typeof raw.enabled !== 'boolean') throw new Error('enabled 必须是布尔值');
-    return mcpClientManager.setEnabled(raw.id, raw.enabled);
+    const result = mcpClientManager.setEnabled(raw.id, raw.enabled);
+    await memoryEnhancerHost?.reconcile();
+    return result;
   });
 
-  ipcMain.handle('mcp:servers:set-tools', (event, input: unknown) => {
+  ipcMain.handle('mcp:servers:set-tools', async (event, input: unknown) => {
     trustedUiSender(event);
     const raw = input as { id?: unknown; tools?: unknown };
     if (typeof raw?.id !== 'string' || !raw.id) throw new Error('需要 serverId');
     if (raw.tools !== null && !Array.isArray(raw.tools)) throw new Error('tools 必须是字符串数组或 null');
-    return mcpClientManager.setEnabledTools(raw.id, raw.tools as string[] | null);
+    const result = mcpClientManager.setEnabledTools(raw.id, raw.tools as string[] | null);
+    await memoryEnhancerHost?.reconcile();
+    return result;
   });
 
   ipcMain.handle('skills:list', (event, filter: unknown) => {
@@ -4105,10 +4206,11 @@ function registerIpc() {
     return pluginStore.list(includeUninstalled === true).map(record => pluginStore.view(record));
   });
 
-  ipcMain.handle('plugins:install', (event, sourcePath: unknown) => {
+  ipcMain.handle('plugins:install', async (event, sourcePath: unknown) => {
     trustedUiSender(event);
     if (typeof sourcePath !== 'string' || !sourcePath.trim()) throw new Error('需要插件目录或 .tar.gz 插件包');
     const result = pluginStore.install(sourcePath);
+    await memoryEnhancerHost?.reconcile();
     return {
       view: pluginStore.view(result.record),
       upgraded: result.upgraded,
@@ -4117,22 +4219,25 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('plugins:set-enabled', (event, input: unknown) => {
+  ipcMain.handle('plugins:set-enabled', async (event, input: unknown) => {
     trustedUiSender(event);
     const raw = input as { id?: unknown; enabled?: unknown; acceptPermissions?: unknown };
     if (typeof raw?.id !== 'string' || !raw.id) throw new Error('需要插件 id');
     if (typeof raw.enabled !== 'boolean') throw new Error('需要 enabled');
-    return pluginStore.view(pluginStore.setEnabled(raw.id, raw.enabled, {
+    const view = pluginStore.view(pluginStore.setEnabled(raw.id, raw.enabled, {
       acceptPermissions: raw.acceptPermissions === true
     }));
+    await memoryEnhancerHost?.reconcile();
+    return view;
   });
 
-  ipcMain.handle('plugins:upgrade', (event, input: unknown) => {
+  ipcMain.handle('plugins:upgrade', async (event, input: unknown) => {
     trustedUiSender(event);
     const raw = input as { id?: unknown; sourcePath?: unknown };
     if (typeof raw?.id !== 'string' || !raw.id) throw new Error('需要插件 id');
     if (typeof raw.sourcePath !== 'string' || !raw.sourcePath.trim()) throw new Error('需要升级包路径');
     const result = pluginStore.upgrade(raw.id, raw.sourcePath);
+    await memoryEnhancerHost?.reconcile();
     return {
       view: pluginStore.view(result.record),
       upgraded: result.upgraded,
@@ -4150,16 +4255,20 @@ function registerIpc() {
     return pluginStore.view(pluginStore.setPreference(raw.pluginId, raw.featureId, raw.enabled));
   });
 
-  ipcMain.handle('plugins:rollback', (event, id: unknown) => {
+  ipcMain.handle('plugins:rollback', async (event, id: unknown) => {
     trustedUiSender(event);
     if (typeof id !== 'string' || !id) throw new Error('需要插件 id');
-    return pluginStore.view(pluginStore.rollback(id));
+    const view = pluginStore.view(pluginStore.rollback(id));
+    await memoryEnhancerHost?.reconcile();
+    return view;
   });
 
-  ipcMain.handle('plugins:uninstall', (event, id: unknown) => {
+  ipcMain.handle('plugins:uninstall', async (event, id: unknown) => {
     trustedUiSender(event);
     if (typeof id !== 'string' || !id) throw new Error('需要插件 id');
-    return pluginStore.view(pluginStore.uninstall(id));
+    const view = pluginStore.view(pluginStore.uninstall(id));
+    await memoryEnhancerHost?.reconcile();
+    return view;
   });
 
   ipcMain.handle('task:get', (event, taskId: unknown) => {
@@ -5842,10 +5951,19 @@ function isMissingTerminal(error: unknown): boolean {
           source: conversation.workspaceRoot ? 'conversation' as const : 'workspace' as const
         }
       : undefined;
+    const memoryWorkspaceId = conversation.workspaceId
+      ?? (typeof input.workspaceId === 'string' && workspaceList?.get(input.workspaceId)
+        ? input.workspaceId
+        : undefined);
+    const memoryProof = proofOfMemoryIdentity(resolveMemoryIdentity({
+      workspaceId: memoryWorkspaceId,
+      projectRoot: repositoryRoot,
+      workspaces: workspaceList?.all() ?? []
+    }));
     const state = debates.start(question, rawConfig, conversation.conversationId, plan, 'manual', repository, {
       conversationId: conversation.conversationId,
-      ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}),
-      ...(conversation.workspaceRoot ? { projectId: projectIdFor(conversation.workspaceRoot) } : {}),
+      ...(memoryProof.workspaceId ? { workspaceId: memoryProof.workspaceId } : {}),
+      ...(memoryProof.projectId ? { projectId: memoryProof.projectId } : {}),
       injectionPoint: 'debate'
     });
     watchDebateInConversation(state.debateId, conversation.conversationId);
@@ -6647,7 +6765,11 @@ app.whenReady().then(async () => {
   });
   store = new AgentStore(path.join(app.getPath('userData'), 'agent-store.json'));
   skillStore = new SkillStore({ rootDir: path.join(app.getPath('userData'), 'skills') });
-  mcpClientManager = new McpClientManager({ rootDir: path.join(app.getPath('userData'), 'mcp') });
+  memoryEnhancerConnections = new McpMemoryEnhancerConnectionRegistry();
+  mcpClientManager = new McpClientManager({
+    rootDir: path.join(app.getPath('userData'), 'mcp'),
+    connectionRegistry: memoryEnhancerConnections
+  });
   pluginStore = new PluginStore({
     rootDir: path.join(app.getPath('userData'), 'plugins'),
     appVersion: app.getVersion(),
@@ -6670,6 +6792,19 @@ app.whenReady().then(async () => {
     sourceMessages: conversationId => store.listMessages(conversationId)
   });
   setMemoryService(memoryService);
+  memoryEnhancerHost = new MemoryEnhancerHost({
+    file: path.join(app.getPath('userData'), 'memory-enhancers.json'),
+    plugins: () => pluginStore.list(),
+    server: id => mcpClientManager.getServer(id),
+    registry: memoryEnhancerConnections,
+    caller: {
+      callTool: (serverId, tool, args, scope, lease) =>
+        mcpClientManager.callTool(serverId, tool, args, scope, lease),
+      disconnect: (serverId, lease) => mcpClientManager.disconnect(serverId, lease)
+    },
+    audit: event => memoryService?.recordEnhancerAudit(event)
+  });
+  await memoryEnhancerHost.reconcile();
   {
     const memory = memoryService;
     const asRecord = (raw: unknown, what: string): Record<string, unknown> => {
@@ -6684,6 +6819,17 @@ app.whenReady().then(async () => {
     ipcMain.handle('memory:status', event => {
       trustedUiSender(event);
       return memory.status();
+    });
+    ipcMain.handle('memory:enhancers:list', event => {
+      trustedUiSender(event);
+      return memoryEnhancerHost.statuses();
+    });
+    ipcMain.handle('memory:enhancers:save-config', async (event, pluginIdRaw: unknown, configRaw: unknown) => {
+      trustedUiSender(event);
+      const pluginId = asText(pluginIdRaw, '增强器插件 id');
+      memoryEnhancerHost.saveConfigEntry(pluginId, asRecord(configRaw, '增强器配置'));
+      await memoryEnhancerHost.reconcile();
+      return memoryEnhancerHost.statuses();
     });
     ipcMain.handle('memory:settings:get', event => {
       trustedUiSender(event);
@@ -6765,13 +6911,17 @@ app.whenReady().then(async () => {
       trustedUiSender(event);
       return memory.getUsage(asText(requestId, 'requestId'));
     });
-    ipcMain.handle('memory:usage:list', (event, conversationId: unknown) => {
+    ipcMain.handle('memory:usage:list', (event, raw: unknown) => {
       trustedUiSender(event);
-      return memory.listUsage(typeof conversationId === 'string' && conversationId ? conversationId : undefined);
+      return memory.listUsage(memoryUsageQueryFromUnknown(raw));
     });
     ipcMain.handle('memory:audit', (event, limit: unknown) => {
       trustedUiSender(event);
       return memory.listAudit(typeof limit === 'number' ? Math.min(Math.max(limit, 1), 200) : 50);
+    });
+    ipcMain.handle('memory:audit-global', event => {
+      trustedUiSender(event);
+      return memory.auditGlobalProvenance();
     });
     ipcMain.handle('memory:export', event => {
       trustedUiSender(event);
@@ -7379,6 +7529,7 @@ app.whenReady().then(async () => {
     dbPath: () => path.join(app.getPath('userData'), 'agent-journal.json'),
     // E2：任务创建时冻结技能版本；执行时只读冻结版本，缺失就如实少加载。
     resolveSkills: (ids, workspaceRoot) => skillStore.resolveForTask(ids, workspaceRoot),
+    workspaces: () => workspaceList?.all() ?? [],
     skillContext: task => {
       const system: string[] = [];
       const missing: string[] = [];
@@ -7443,7 +7594,10 @@ app.whenReady().then(async () => {
       env: process.env.THINKFUSION_NO_PROGRESS_LIMITS,
       config: noProgressLimitsConfig()
     }),
-    onReport: (task, report) => recordExecutionReport(traceStore, task, report, emitConversation),
+    onReport: (task, report) => {
+      recordExecutionReport(traceStore, task, report, emitConversation);
+      observeEnhancerTaskReport(task, report);
+    },
     // 独立评审优先用本地/云端模型，不用刚才做规划的那个网页通道。
     // 一个可用模型都没有时 reviewExecution 会退回规则版并明写 backend。
     review: async (report, plan, task, taskSignal) => {
@@ -8106,6 +8260,7 @@ app.whenReady().then(async () => {
     store,
     registry,
     emit: emitConversation,
+    workspaces: () => workspaceList?.all() ?? [],
     collaborationMode: () => collaborationModeStore?.get() ?? 'legacy',
     activeRunner: async ({ conversation, question, pool }) => {
       const existing = loadState(store, conversation.conversationId);
@@ -9171,22 +9326,31 @@ app.whenReady().then(async () => {
   await createWindow();
 });
 
-app.on('before-quit', () => {
+let quitCleanupStarted = false;
+app.on('before-quit', event => {
+  if (quitCleanupStarted) return;
+  quitCleanupStarted = true;
+  event.preventDefault();
   // 应用退出会连带终止 Runtime 里所有 PTY；原因要同步落盘，不能只靠异步消息。
   recordAppExit('应用正常退出（before-quit）');
-  if (statusTimer) clearInterval(statusTimer);
-  lspRegistry?.dispose();
-  codeIndexService?.close();
-  memoryService?.close();
-  setMemoryService(null);
-  if (managedNeo4j && codeIntelligenceConfig.autoStop) void managedNeo4j.stop().catch(() => undefined);
-  // Every adapter, not the two that used to exist: a source added in 设置 owns
-  // one too, and a pending wait on it would otherwise keep the app alive.
-  for (const adapter of adapters.values()) adapter.cancelAllWaits();
-  // 对外 MCP socket 与对内 MCP 连接只属于这个进程；退出时释放，避免留下
-  // 一个连不上任何 Runtime 的僵尸入口。
-  void mcpSocketServer?.stop().catch(() => undefined);
-  mcpClientManager?.disconnectAll();
+  void (async () => {
+    if (statusTimer) clearInterval(statusTimer);
+    lspRegistry?.dispose();
+    codeIndexService?.close();
+    // 先让增强器完成 close/外部删除审计，再关唯一长期事实源。
+    await memoryEnhancerHost?.close().catch(() => undefined);
+    memoryService?.close();
+    setMemoryService(null);
+    if (managedNeo4j && codeIntelligenceConfig.autoStop) void managedNeo4j.stop().catch(() => undefined);
+    // Every adapter, not the two that used to exist: a source added in 设置 owns
+    // one too, and a pending wait on it would otherwise keep the app alive.
+    for (const adapter of adapters.values()) adapter.cancelAllWaits();
+    // 对外 MCP socket 与对内 MCP 连接只属于这个进程；退出时释放，避免留下
+    // 一个连不上任何 Runtime 的僵尸入口。
+    void mcpSocketServer?.stop().catch(() => undefined);
+    mcpClientManager?.disconnectAll();
+    app.quit();
+  })();
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

@@ -12,6 +12,7 @@
  */
 
 import type { MemoryKind, MemoryScope, MemorySettings } from '../../shared/memory';
+import type { ExecutionReport, TaskStatus } from '../../shared/contracts';
 import type { CandidateInput } from './types';
 import {
   containsSensitive,
@@ -52,12 +53,17 @@ const PREFERENCE = /(以后都|以后一直|往后都|长期(?:采用|使用|坚
 const CONSTRAINT = /(不要|不许|禁止|只能|必须|不允许|不得|不能|不应该|不该|无需|不需要|不能再|别再)/;
 const DECISION = /(决定|结论|采用|选定|定为|改成|改为|换成|不再使用)/;
 const SELF_FACT = /^(?:我(?:是|叫|住在|用|通常|一般|平时|偏好|喜欢|习惯)|我的[^，。；!?\n]{1,24}(?:是|为|叫|在|用))/;
-const GLOBAL_CUE = /(所有项目|任何项目|跨项目|不分项目|所有仓库|每个项目|各个项目|全局|通用规则)/;
+const GLOBAL_CUE = /(所有项目|任何项目|跨项目|不分项目|所有仓库|每个项目|各个项目|全局(?:规则|记忆|偏好|默认|范围|生效)|通用(?:规则|默认|偏好))/;
 const WORKSPACE_CUE = /(这个工作区|本工作区|当前工作区)/;
 const PROJECT_CUE = /(这个项目|本项目|当前项目)/;
 const PERSONAL_DEFAULT_CUE = /(默认.{0,8}(?:回复|回答|语言|沟通|交流)|(?:回复|回答|沟通|交流).{0,8}(?:默认|统一|一律)|(?:我|我的).{0,12}(?:通常|一般|平时|习惯|偏好|喜欢|默认))/;
 const PROJECT_FACT = /(?:这个项目|本项目|当前项目)[^。！？!?\n]{0,120}(?:是|为|用|采用|使用|目录|端口|命令|分支|框架|语言|版本|规范|约定|测试|发布)/;
-const QUESTION = /(?:[?？]|吗|呢|什么|怎么|如何|为什么|哪|是否|能不能|可不可以|多少|谁|何时)\s*$/;
+/**
+ * 问句不能变成长期事实。不能只看句末：用户常把追问和限定语写在同一段，
+ * 例如“我的验收口令是什么？请只回答两个口令。”。只要非显式记忆文本中出现
+ * 问号或疑问词，就按问句跳过；宁可少记一条，也不把提问写成项目事实。
+ */
+const QUESTION = /[?？]|吗|呢|什么|怎么|如何|为什么|哪|是否|能不能|可不可以|多少|谁|何时/;
 
 function splitClauses(text: string): string[] {
   return text
@@ -87,16 +93,22 @@ function scopeFor(
   input: ExtractMessageInput,
   explicit: boolean
 ): { scope: MemoryScope; scopeId: string; reason: string } {
-  if (GLOBAL_CUE.test(text)) {
-    return { scope: 'GLOBAL', scopeId: '', reason: 'explicit-cross-project' };
-  }
   if (WORKSPACE_CUE.test(text)) {
     return input.workspaceId
       ? { scope: 'WORKSPACE', scopeId: input.workspaceId, reason: 'explicit-workspace' }
-      : { scope: 'GLOBAL', scopeId: '', reason: 'workspace-unavailable-global' };
+      // 不能把“这个工作区”的规则放大到所有项目；空 scopeId 交给
+      // decideCandidate 记录 scope-unknown，并保留原始候选供复核。
+      : { scope: 'WORKSPACE', scopeId: '', reason: 'workspace-unavailable' };
   }
-  if (input.projectId && PROJECT_CUE.test(text)) {
-    return { scope: 'PROJECT', scopeId: input.projectId, reason: 'project-context' };
+  if (PROJECT_CUE.test(text)) {
+    return input.projectId
+      ? { scope: 'PROJECT', scopeId: input.projectId, reason: 'project-context' }
+      // 指向“这个项目”却没有稳定项目 ID 时，只能留下待复核候选；
+      // 不能因为当前没有项目身份就放大成 GLOBAL。
+      : { scope: 'PROJECT', scopeId: '', reason: 'project-unavailable' };
+  }
+  if (GLOBAL_CUE.test(text)) {
+    return { scope: 'GLOBAL', scopeId: '', reason: 'explicit-cross-project' };
   }
   if (input.projectId && PERSONAL_DEFAULT_CUE.test(text)) {
     return { scope: 'GLOBAL', scopeId: '', reason: 'personal-default-global' };
@@ -206,8 +218,15 @@ export interface TaskReportInput {
   taskId: string;
   conversationId: string;
   summary: string;
+  /** 任务自身必须已进入 completed 终态，不能只凭某一份历史报告。 */
+  taskStatus: TaskStatus;
+  /** 任务标题与用户原话用于“症状”，不能拿会话第一条无关消息代替。 */
+  taskTitle?: string;
+  symptom?: string;
   /** 报告里明确写出的决策；全部提取，不设条数上限。 */
   decisions?: string[];
+  /** 已结算报告；只有真实成功检查能形成“已验证经验”。 */
+  reports?: ExecutionReport[];
   projectId?: string;
   projectRoot?: string;
   /** 任务报告对应的用户消息 id；没有就不生成（MEM-06）。 */
@@ -230,6 +249,11 @@ export function extractFromTaskReport(input: TaskReportInput): ExtractResult {
     .filter(line => line.length >= 6 && (DECISION.test(line) || CONSTRAINT.test(line)));
 
   const candidates: CandidateInput[] = [];
+  const experience = verifiedExperience(input);
+  if (experience) candidates.push(experience);
+  if (!experience && (input.reports?.length ?? 0) > 0) {
+    dropped.push({ reason: 'unverified-task-report', quote: '' });
+  }
   for (const line of lines) {
     if (containsSensitive(line)) {
       dropped.push({ reason: 'dropped-secret', quote: prepareCandidateText(line).quote });
@@ -248,7 +272,12 @@ export function extractFromTaskReport(input: TaskReportInput): ExtractResult {
       proposedTitle: titleOf(content),
       proposedContent: content,
       quote,
-      sourceRefs: [`task:${input.taskId}`, 'scope:project-report'],
+      sourceRefs: [
+        `task:${input.taskId}`,
+        `conversation:${input.conversationId}`,
+        ...input.sourceMessageIds.map(id => `message:${id}`),
+        'scope:project-report'
+      ],
       confidence: 0.65,
       riskLevel: 'low',
       reason: 'task-decision',
@@ -257,4 +286,82 @@ export function extractFromTaskReport(input: TaskReportInput): ExtractResult {
     });
   }
   return { candidates, dropped };
+}
+
+function verifiedExperience(input: TaskReportInput): CandidateInput | null {
+  if (input.taskStatus !== 'completed') return null;
+  const reports = input.reports ?? [];
+  // 只认最后一轮报告。任务可能第一轮成功、后续轮失败；从历史里任取一条
+  // 成功报告会把已经失效的做法写成“已验证经验”。
+  const proof = reports.at(-1);
+  if (!proof || proof.taskId !== input.taskId || proof.status !== 'completed' || proof.verification?.verified !== true) {
+    return null;
+  }
+  const checks = proof.verification.checks;
+  if (!checks) return null;
+  const commandChecks = [checks.compile, checks.run, checks.tests].some(check =>
+    check?.status === 'passed'
+    && check.stale !== true
+    && (check.exitCode === undefined || check.exitCode === 0)
+  );
+  const diagnostics = checks.diagnostics?.status === 'passed' && checks.diagnostics.stale !== true;
+  if (!commandChecks && !diagnostics) return null;
+
+  const passed: string[] = [];
+  for (const check of [checks.compile, checks.run, checks.tests]) {
+    if (check?.status !== 'passed' || check.stale === true) continue;
+    const command = check.command ? ` \`${check.command}\`` : '';
+    const exit = check.exitCode === undefined ? '' : `（退出码 ${String(check.exitCode)}）`;
+    const line = `${command}${exit}`.trim();
+    if (line) passed.push(line);
+  }
+  if (checks.diagnostics?.status === 'passed' && checks.diagnostics.stale !== true) {
+    passed.push(`诊断通过（${String(checks.diagnostics.errors)} errors / ${String(checks.diagnostics.warnings)} warnings）`);
+  }
+  if (passed.length === 0) return null;
+
+  const symptom = (input.symptom || input.taskTitle || '').trim().slice(0, 180);
+  if (!symptom) return null;
+  const changed = proof.verification?.changedPaths ?? proof.verification?.checks?.changedFiles ?? [];
+  const evidenceRefs = [
+    `task:${input.taskId}`,
+    `report:${proof.roundId}`,
+    `conversation:${input.conversationId}`,
+    ...input.sourceMessageIds.map(id => `message:${id}`),
+    ...(proof.verification?.checks?.tests?.command
+      ? [`cmd:${proof.verification.checks.tests.command}#${String(proof.verification.checks.tests.exitCode ?? 'unknown')}`]
+      : []),
+    ...changed.slice(0, 12).map(path => `path:${path}`)
+  ];
+  const content = [
+    `症状：${symptom}`,
+    `适用范围：项目 ${input.projectId}`,
+    `已验证做法：${(input.taskTitle || input.summary || '完成任务').trim().slice(0, 220)}${changed.length > 0 ? `（改动：${changed.slice(0, 6).join('、')}）` : ''}`,
+    `验证：${passed.join('；')}`,
+    `报告引用：task:${input.taskId}#${proof.roundId}`
+  ].join('\n');
+  const { content: clean } = prepareCandidateText(content);
+  const title = `排障经验：${symptom.slice(0, 24)}`;
+  return {
+    sourceConversationId: input.conversationId,
+    sourceMessageIds: input.sourceMessageIds,
+    sourceTaskId: input.taskId,
+    ...(input.projectRoot ? { projectRoot: input.projectRoot } : {}),
+    proposedKind: 'problem_solution',
+    proposedScope: 'PROJECT',
+    proposedScopeId: input.projectId!,
+    proposedTitle: title,
+    proposedContent: clean,
+    quote: prepareCandidateText(symptom).quote,
+    sourceRefs: evidenceRefs,
+    confidence: 0.86,
+    riskLevel: 'low',
+    reason: 'verified-solution',
+    requiresConfirmation: false,
+    dedupeKey: dedupeKeyOf({
+      scope: 'PROJECT',
+      scopeId: input.projectId!,
+      normalizedKey: normalizeKey(title)
+    })
+  };
 }

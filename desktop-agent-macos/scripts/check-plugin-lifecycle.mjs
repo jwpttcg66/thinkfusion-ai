@@ -24,6 +24,9 @@ function writePlugin(root, input) {
   fs.rmSync(root, { recursive: true, force: true });
   fs.mkdirSync(root, { recursive: true });
   writeSkill(path.join(root, 'skills', 'java'), 'plugin-java', input.version, input.body);
+  const memoryTools = input.memoryEnhancer
+    ? [...new Set(Object.values(input.memoryEnhancer.tools ?? {}).filter(Boolean))]
+    : undefined;
   fs.writeFileSync(path.join(root, 'thinkfusion-plugin.json'), JSON.stringify({
     schemaVersion: 1,
     id: 'idea-java-analysis',
@@ -34,11 +37,45 @@ function writePlugin(root, input) {
     skills: [{ path: 'skills/java' }],
     features: [{ id: 'java-semantic-analysis', label: '优先使用 IDEA 分析 Java 工程' }],
     connections: input.connections ?? [{ id: 'jetbrains', name: 'IntelliJ IDEA MCP', required: true }],
+    ...(input.memoryEnhancer ? { memoryEnhancer: input.memoryEnhancer } : {}),
     permissions: {
-      mcpTools: input.mcpTools ?? ['search_symbol', 'analyze_calls'],
+      mcpTools: input.mcpTools ?? memoryTools ?? ['search_symbol', 'analyze_calls'],
       filesystem: input.filesystem ?? 'read-only'
     }
   }, null, 2));
+}
+
+function memoryEnhancerDeclaration(overrides = {}) {
+  const base = {
+    schemaVersion: 1,
+    id: 'idea-memory-observer',
+    name: 'IDEA Memory Observer',
+    version: '1.0.0',
+    connectionId: 'jetbrains',
+    capabilities: ['observe', 'search'],
+    tools: {
+      health: 'health_check',
+      observe: 'observe_event',
+      search: 'search_memory',
+      delete: 'delete_scope'
+    },
+    allowsGlobal: false,
+    dedicatedConnection: true,
+    timeoutMs: 3_000,
+    maxResults: 5,
+    maxEventChars: 1_000,
+    dataPolicy: {
+      retention: 30,
+      deleteOnDisable: true,
+      externalDeletion: 'tool'
+    }
+  };
+  return {
+    ...base,
+    ...overrides,
+    tools: { ...base.tools, ...(overrides.tools ?? {}) },
+    dataPolicy: { ...base.dataPolicy, ...(overrides.dataPolicy ?? {}) }
+  };
 }
 
 function harness(root) {
@@ -131,6 +168,119 @@ test('升级新增权限必须重新确认，连接缺失可见', () => {
   const missing = plugins.view(plugins.upgrade('idea-java-analysis', v3).record);
   assert.deepEqual(missing.missingConnections, ['missing-idea']);
   assert.equal(missing.connections[0].configured, false);
+});
+
+test('升级新增或扩大记忆增强器权限必须复核，缩小或不变不误报', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-plugin-memory-perm-'));
+  const { plugins } = harness(root);
+  const pluginId = 'idea-java-analysis';
+  const baseConnections = [{ id: 'jetbrains', name: 'IntelliJ IDEA MCP', required: true }];
+
+  writePlugin(path.join(root, 'v1'), {
+    version: '1.0.0',
+    body: 'v1',
+    mcpTools: ['search_symbol']
+  });
+  plugins.install(path.join(root, 'v1'));
+
+  writePlugin(path.join(root, 'v2'), {
+    version: '2.0.0',
+    body: 'v2',
+    connections: baseConnections,
+    memoryEnhancer: memoryEnhancerDeclaration({ allowsGlobal: true })
+  });
+  const added = plugins.upgrade(pluginId, path.join(root, 'v2'));
+  assert.equal(added.needsPermissionReview, true);
+  assert.equal(added.record.enabled, false);
+  assert.ok(added.permissionDelta.memoryEnhancerExpansion.includes('新增外部记忆增强器'));
+  assert.ok(added.permissionDelta.memoryEnhancerExpansion.includes('允许 GLOBAL 外发'));
+  plugins.setEnabled(pluginId, true, { acceptPermissions: true });
+
+  writePlugin(path.join(root, 'v3'), {
+    version: '2.0.1',
+    body: 'v3',
+    connections: baseConnections,
+    memoryEnhancer: memoryEnhancerDeclaration({ allowsGlobal: true })
+  });
+  const unchanged = plugins.upgrade(pluginId, path.join(root, 'v3'));
+  assert.equal(unchanged.needsPermissionReview, false);
+  assert.equal(unchanged.permissionDelta.memoryEnhancerExpansion, undefined);
+  assert.equal(unchanged.record.enabled, true);
+
+  writePlugin(path.join(root, 'v4'), {
+    version: '2.1.0',
+    body: 'v4',
+    connections: baseConnections,
+    memoryEnhancer: memoryEnhancerDeclaration({
+      allowsGlobal: true,
+      capabilities: ['search'],
+      tools: { observe: undefined },
+      maxResults: 3,
+      maxEventChars: 500,
+      dataPolicy: { retention: 'session' }
+    })
+  });
+  const reduced = plugins.upgrade(pluginId, path.join(root, 'v4'));
+  assert.equal(reduced.needsPermissionReview, false);
+  assert.equal(reduced.permissionDelta.memoryEnhancerExpansion, undefined);
+  assert.equal(reduced.record.enabled, true);
+
+  writePlugin(path.join(root, 'v5'), {
+    version: '2.2.0',
+    body: 'v5',
+    connections: baseConnections,
+    memoryEnhancer: memoryEnhancerDeclaration({
+      allowsGlobal: true,
+      capabilities: ['observe', 'search']
+    })
+  });
+  const expanded = plugins.upgrade(pluginId, path.join(root, 'v5'));
+  assert.equal(expanded.needsPermissionReview, true);
+  assert.match(expanded.record.reviewReason, /增强器能力 observe/);
+  assert.match(expanded.record.reviewReason, /增强器工具 observe/);
+  plugins.setEnabled(pluginId, true, { acceptPermissions: true });
+
+  writePlugin(path.join(root, 'v6'), {
+    version: '2.3.0',
+    body: 'v6',
+    connections: baseConnections,
+    memoryEnhancer: memoryEnhancerDeclaration({
+      allowsGlobal: true,
+      maxResults: 10,
+      maxEventChars: 4_000,
+      dataPolicy: {
+        retention: 90,
+        deleteOnDisable: false,
+        externalDeletion: 'manual'
+      }
+    })
+  });
+  const policy = plugins.upgrade(pluginId, path.join(root, 'v6'));
+  assert.equal(policy.needsPermissionReview, true);
+  assert.match(policy.record.reviewReason, /最大返回数 5 → 10/);
+  assert.match(policy.record.reviewReason, /外部保留 30 天 → 90 天/);
+  assert.match(policy.record.reviewReason, /关闭时不再自动删除外部副本/);
+  assert.match(policy.record.reviewReason, /外部删除从工具改为人工/);
+  plugins.setEnabled(pluginId, true, { acceptPermissions: true });
+
+  writePlugin(path.join(root, 'v7'), {
+    version: '2.4.0',
+    body: 'v7',
+    connections: [
+      ...baseConnections,
+      { id: 'claude-mem', name: 'Claude-Mem', required: true }
+    ],
+    memoryEnhancer: memoryEnhancerDeclaration({
+      allowsGlobal: true,
+      connectionId: 'claude-mem',
+      maxResults: 10,
+      maxEventChars: 4_000,
+      dataPolicy: { retention: 90 }
+    })
+  });
+  const connection = plugins.upgrade(pluginId, path.join(root, 'v7'));
+  assert.equal(connection.needsPermissionReview, true);
+  assert.match(connection.record.reviewReason, /MCP 连接 jetbrains → claude-mem/);
 });
 
 test('兼容范围不满足时拒绝安装，卸载后保留墓碑', () => {

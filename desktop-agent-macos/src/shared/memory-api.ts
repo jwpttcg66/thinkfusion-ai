@@ -7,6 +7,12 @@
  */
 
 import type { MemoryCandidate, MemoryRecord, MemorySettings, MemoryUsageEvent } from './memory';
+import type {
+  MemoryEnhancerCapability,
+  MemoryEnhancerDataPolicy,
+  MemoryEnhancerRuntimeStatus
+} from './memory-enhancer';
+import type { MemoryUsageQuery } from './memory-usage-view';
 
 export type MemoryMigrationState = 'absent' | 'done' | 'failed' | 'mismatch' | 'blocked';
 
@@ -45,6 +51,71 @@ export interface MemoryLinkView {
   filePath?: string;
 }
 
+export type GlobalMemoryProvenanceClass =
+  | 'explicit-global'
+  | 'legacy-fallback'
+  | 'source-unverified'
+  | 'review-required';
+
+export interface GlobalMemoryProvenanceItem {
+  memoryId: string;
+  classification: GlobalMemoryProvenanceClass;
+  sourceTypes: string[];
+  sourceRefCount: number;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 只读对账视图：不返回标题/正文，不自动修订任何 GLOBAL 记录。 */
+export interface GlobalMemoryProvenanceAudit {
+  generatedAt: number;
+  total: number;
+  explicitGlobal: number;
+  legacyFallback: number;
+  sourceUnverified: number;
+  reviewRequired: number;
+  items: GlobalMemoryProvenanceItem[];
+}
+
+export type MemoryEnhancerHostStateView =
+  | 'active'
+  | 'closed'
+  | 'connection-conflict'
+  | 'connection-disabled'
+  | 'disabled'
+  | 'missing-connection'
+  | 'not-configured'
+  | 'permission-review'
+  | 'plugin-disabled'
+  | 'error';
+
+export interface MemoryEnhancerConfigView {
+  enabled: boolean;
+  allowedProjectIds: string[];
+  allowedWorkspaceIds: string[];
+  globalOptIn: boolean;
+  failureThreshold?: number;
+  cooldownMs?: number;
+}
+
+/** 设置页只读状态；外部增强器不能借此获得 active Memory 写入权。 */
+export interface MemoryEnhancerHostView {
+  pluginId: string;
+  pluginName?: string;
+  enhancerId: string;
+  enhancerName?: string;
+  enhancerVersion: string;
+  connectionId: string;
+  allowsGlobal: boolean;
+  capabilities: MemoryEnhancerCapability[];
+  dataPolicy?: MemoryEnhancerDataPolicy;
+  config: MemoryEnhancerConfigView | null;
+  state: MemoryEnhancerHostStateView;
+  reason?: string;
+  runtime?: MemoryEnhancerRuntimeStatus;
+}
+
 export interface MemoryApi {
   status(): Promise<MemoryStatusView>;
   getSettings(): Promise<MemorySettings>;
@@ -66,8 +137,10 @@ export interface MemoryApi {
   supersede(oldMemoryId: string, input: unknown): Promise<{ record: MemoryRecord; previous: MemoryRecord | null } | null>;
 
   getUsage(requestId: string): Promise<MemoryUsageEvent | null>;
-  listUsage(conversationId?: string): Promise<MemoryUsageEvent[]>;
+  /** 兼容旧的会话字符串；新调用方按 taskId / roundId 精确查询。 */
+  listUsage(query?: string | MemoryUsageQuery): Promise<MemoryUsageEvent[]>;
   audit(limit?: number): Promise<MemoryAuditEntry[]>;
+  auditGlobalProvenance(): Promise<GlobalMemoryProvenanceAudit>;
 
   exportAll(): Promise<unknown>;
   /**
@@ -83,4 +156,11 @@ export interface MemoryApi {
 
   /** 抽取失败后的人工重试（MEM-09）。 */
   extract(input: unknown): Promise<unknown>;
+
+  /** GM05：外部增强器只读状态与显式外发 allowlist。 */
+  listEnhancers(): Promise<MemoryEnhancerHostView[]>;
+  saveEnhancerConfig(
+    pluginId: string,
+    config: MemoryEnhancerConfigView
+  ): Promise<MemoryEnhancerHostView[]>;
 }

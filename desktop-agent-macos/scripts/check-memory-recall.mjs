@@ -147,6 +147,70 @@ test('GLOBAL 记忆对所有项目可见', () => {
   assert.ok(res.included.some(r => r.memoryId === 'r08'));
 });
 
+test('当前项目规则覆盖同主题 GLOBAL 默认，并在 omitted 记录采用结果', () => {
+  const global = {
+    ...records[0],
+    memoryId: 'scope-global',
+    scope: 'GLOBAL',
+    scopeId: '',
+    title: '包管理器',
+    content: '所有项目统一使用 npm 安装依赖',
+    normalizedKey: '包管理器',
+    tags: ['explicit-cross-project']
+  };
+  const project = {
+    ...records[0],
+    memoryId: 'scope-project',
+    scope: 'PROJECT',
+    scopeId: 'p_alpha',
+    title: '包管理器',
+    content: '这个项目必须使用 pnpm 安装依赖',
+    normalizedKey: '包管理器',
+    tags: ['project-context']
+  };
+  const res = recallMemories(
+    [global, project],
+    { question: '安装依赖用哪个包管理器', conversationId: 'c', projectId: 'p_alpha', now: NOW },
+    { threshold: 0, now: NOW }
+  );
+  assert.deepEqual(res.included.map(record => record.memoryId), ['scope-project']);
+  assert.ok(res.omitted.some(item =>
+    item.memoryId === 'scope-global' && item.reason === 'scope-precedence'
+  ));
+});
+
+test('不同 key 的 npm/pnpm 排他规则仍识别为跨作用域冲突', () => {
+  const global = {
+    ...records[0],
+    memoryId: 'manager-global',
+    scope: 'GLOBAL',
+    scopeId: '',
+    title: '全局依赖管理',
+    content: '所有项目统一用 npm 安装依赖',
+    normalizedKey: '全局依赖管理',
+    tags: ['explicit-cross-project']
+  };
+  const project = {
+    ...records[0],
+    memoryId: 'manager-project',
+    scope: 'PROJECT',
+    scopeId: 'p_alpha',
+    title: '项目依赖管理',
+    content: '这个项目必须用 pnpm 安装依赖',
+    normalizedKey: '项目依赖管理',
+    tags: ['project-context']
+  };
+  const res = recallMemories(
+    [global, project],
+    { question: '安装依赖用 npm 还是 pnpm', conversationId: 'c', projectId: 'p_alpha', now: NOW },
+    { threshold: 0, now: NOW }
+  );
+  assert.deepEqual(res.included.map(record => record.memoryId), ['manager-project']);
+  assert.ok(res.omitted.some(item =>
+    item.memoryId === 'manager-global' && item.reason === 'scope-precedence'
+  ));
+});
+
 // ---- 语料指标 3 + 确定性 ----
 
 function metricsAt(threshold) {

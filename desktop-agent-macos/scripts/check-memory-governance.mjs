@@ -25,7 +25,7 @@ const fresh = name => {
 const decision = (title, extra = {}) => ({
   kind: 'decision', scope: 'PROJECT', scopeId: 'p_alpha', title,
   content: `${title} 的具体内容`, status: 'active',
-  normalizedKey: title, ...extra
+  normalizedKey: title, sourceRefs: ['message:m0'], confidence: 0.8, ...extra
 });
 
 before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-mem-gov-')); });
@@ -144,6 +144,80 @@ test('导出可重建：导出的记录能灌进新库', () => {
   a.close(); b.close();
 });
 
+test('导入 active 记录逐条校验范围、来源、敏感内容与 GLOBAL 证据，并审计跳过项', () => {
+  const a = fresh('import-policy-a');
+  const valid = a.remember({
+    kind: 'constraint',
+    scope: 'PROJECT',
+    scopeId: 'p_alpha',
+    title: '导入后构建前运行 lint',
+    content: '构建前运行 lint',
+    sourceRefs: ['conversation:c1', 'message:m1'],
+    confidence: 0.9,
+    status: 'active'
+  });
+  const noSource = {
+    ...valid, memoryId: 'import-no-source', title: '无来源规则', sourceRefs: []
+  };
+  const weakGlobal = {
+    ...valid, memoryId: 'import-weak-global', scope: 'GLOBAL', scopeId: '',
+    title: '构建前运行 lint', content: '每次构建前运行 lint',
+    sourceRefs: ['conversation:c1', 'message:m2']
+  };
+  const sensitive = {
+    ...valid, memoryId: 'import-sensitive', title: '凭据', content: 'password: hunter2secret'
+  };
+  const brokenScope = {
+    ...valid, memoryId: 'import-broken-scope', scopeId: ''
+  };
+  const lowConfidence = {
+    ...valid, memoryId: 'import-low-confidence', confidence: 0.3
+  };
+  const highRisk = {
+    ...valid, memoryId: 'import-high-risk', riskLevel: 'high'
+  };
+  const forgedSource = {
+    ...valid, memoryId: 'import-forged-source',
+    sourceRefs: ['conversation:c1', 'message:m9']
+  };
+  const dump = {
+    ...a.exportAll(),
+    records: [valid, noSource, weakGlobal, sensitive, brokenScope, lowConfidence, highRisk, forgedSource]
+  };
+
+  const file = path.join(dir, `import-policy-b-${Math.random().toString(36).slice(2)}.sqlite`);
+  const b = new MemoryService({
+    file,
+    settingsFile: `${file}.settings.json`,
+    sourceMessages: conversationId => conversationId === 'c1'
+      ? [{ messageId: 'm1', role: 'user', text: '构建前运行 lint' },
+        { messageId: 'm2', role: 'user', text: '每次构建前运行 lint' }]
+      : []
+  });
+  const result = b.importAll(dump);
+  assert.equal(result.imported, 1);
+  assert.equal(result.skipped, 7);
+  assert.equal(b.listRecords().length, 1);
+  assert.equal(b.getRecord('import-no-source'), null);
+  assert.equal(b.getRecord('import-weak-global'), null);
+  assert.equal(b.getRecord('import-sensitive'), null);
+  assert.equal(b.getRecord('import-broken-scope'), null);
+  assert.equal(b.getRecord('import-low-confidence'), null);
+  assert.equal(b.getRecord('import-high-risk'), null);
+  assert.equal(b.getRecord('import-forged-source'), null);
+
+  const skipped = b.listAudit(100).filter(item => item.action === 'export.skipped');
+  assert.equal(skipped.length, 7);
+  assert.deepEqual(
+    new Set(skipped.map(item => item.detail)),
+    new Set([
+      'source-missing', 'global-scope-unverified', 'sensitive-content',
+      'scope-invalid', 'low-confidence', 'risk-too-high', 'source-unverified'
+    ])
+  );
+  a.close(); b.close();
+});
+
 test('设置更新后持久化，重开仍是新值；enabled=false 不写入', () => {
   const file = path.join(dir, 'settings.sqlite');
   const a = new MemoryService({ file });
@@ -190,5 +264,74 @@ test('单源场景：治理与召回照常，不因只有一个记录跳过', ()
   const result = s.recall({ question: '唯一的记忆', conversationId: 'c1', projectId: 'p_alpha' });
   assert.equal(result.included.length, 1);
   assert.equal(result.included[0].memoryId, r.memoryId);
+  s.close();
+});
+
+test('GLOBAL 存量只读对账：只输出 ID/来源类型/标签，不复制正文', () => {
+  const file = path.join(dir, `global-audit-${Math.random().toString(36).slice(2)}.sqlite`);
+  const s = new MemoryService({
+    file,
+    settingsFile: `${file}.settings.json`,
+    sourceMessages: conversationId => conversationId === 'c-global'
+      ? [{
+          messageId: 'm-global',
+          role: 'user',
+          text: '以后所有项目都先跑 typecheck'
+        }]
+      : conversationId === 'c-legacy'
+        ? [{
+            messageId: 'm-legacy',
+            role: 'user',
+            text: '部署前检查配置'
+          }]
+        : []
+  });
+  const explicit = s.remember({
+    kind: 'constraint',
+    scope: 'GLOBAL',
+    title: '全局检查',
+    content: 'PRIVATE_BODY_EXPLICIT',
+    sourceRefs: ['conversation:c-global', 'message:m-global'],
+    tags: ['explicit-cross-project'],
+    status: 'active'
+  });
+  s.remember({
+    kind: 'fact',
+    scope: 'GLOBAL',
+    title: '旧回退',
+    content: 'PRIVATE_BODY_LEGACY',
+    sourceRefs: ['conversation:c-legacy', 'message:m-legacy'],
+    tags: ['durable-fact'],
+    status: 'active'
+  });
+  s.remember({
+    kind: 'fact',
+    scope: 'GLOBAL',
+    title: '无来源',
+    content: 'PRIVATE_BODY_NO_SOURCE',
+    sourceRefs: [],
+    tags: [],
+    status: 'active'
+  });
+  s.remember({
+    kind: 'constraint',
+    scope: 'GLOBAL',
+    title: '冲突暂停',
+    content: 'PRIVATE_BODY_HELD',
+    sourceRefs: ['conversation:c-global', 'message:m-global'],
+    tags: ['recall-conflict-hold'],
+    status: 'active'
+  });
+
+  const audit = s.auditGlobalProvenance();
+  assert.equal(audit.total, 4);
+  assert.equal(audit.explicitGlobal, 1);
+  assert.equal(audit.legacyFallback, 1);
+  assert.equal(audit.sourceUnverified, 1);
+  assert.equal(audit.reviewRequired, 1);
+  assert.equal(audit.items.find(item => item.memoryId === explicit.memoryId).classification, 'explicit-global');
+  assert.ok(audit.items.every(item => !('title' in item) && !('content' in item)));
+  const serialized = JSON.stringify(audit);
+  assert.doesNotMatch(serialized, /PRIVATE_BODY/);
   s.close();
 });
