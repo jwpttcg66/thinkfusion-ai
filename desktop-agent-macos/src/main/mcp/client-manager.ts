@@ -236,10 +236,12 @@ export class McpClientManager {
 
   private assertNotSelf(config: Pick<McpServerConfig, 'command' | 'args' | 'url'>): void {
     const text = [config.command, ...config.args, config.url ?? ''].join(' ').toLowerCase();
+    // 只拦 ThinkFusion 自己的 MCP 入口。不能笼统拦 `mcp-stdio`：
+    // OpenIDEA 的官方 stdio 配置就是 `openidea --mcp-stdio`，误拦会让 IDE 工具接不进来。
     if (
       text.includes('thinkfusion-mcp.mjs') ||
       text.includes('thinkfusion.sock') ||
-      text.includes('mcp-stdio') ||
+      /(^|\s)thinkfusion(?:\.js)?\s+mcp(\s|$)/.test(text) ||
       text.includes(path.join('mcp', 'server.json').toLowerCase())
     ) {
       throw new Error('不能把 ThinkFusion 自己的 MCP 入口配置为对内服务器：会形成递归调用');

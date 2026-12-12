@@ -11,6 +11,14 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
 > 缺证据时标“未确认”，不要从目录、类型或任务书标题推断完成。
 
+2026-12-12 增加本机 OpenIDEA MCP 接入：
+- MCP 设置页新增「OpenIDEA 本地 MCP」一键预置：保存
+  `/Applications/OpenIDEA.app/Contents/MacOS/openidea --mcp-stdio`（可选 `--project`），
+  复用现有连接、工具发现/勾选、停用与断开控制；不需要 token。
+- 修掉自调用误判：原来任何包含 `mcp-stdio` 的配置都会被当成 ThinkFusion 自己拒绝，
+  导致 OpenIDEA 官方 stdio 配置无法接入；现在只拦 ThinkFusion 自己的 socket/入口。
+- `test:mcp-client` 增加 OpenIDEA 配置允许保存与设置页预置的回归；typecheck 通过。
+
 2026-12-12 纯回答任务不再被强制要求 shell/code：
 - 新增 `ANSWER_RESULT` 证据类型，表示“本轮最终回答已生成”；它不能替代测试、
   构建、运行或文件回读，只用于回答/生成类标准。
