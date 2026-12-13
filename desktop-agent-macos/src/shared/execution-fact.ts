@@ -54,6 +54,17 @@ export interface ExecutionCheckScope {
  */
 export type ExecutionEvidenceKind = 'compile' | 'tests' | 'run' | 'diagnostics';
 
+/**
+ * 一次工具调用内部真实启动的进程。诊断这类工具会依次跑多个检查器，
+ * 每个检查器的程序、参数、退出码与超时状态必须分别可核对。
+ */
+export interface ExecutionRun {
+  program: string;
+  argv?: string[];
+  exitCode?: number | null;
+  timedOut?: boolean;
+}
+
 /** 退出码属于哪一个进程 / 外壳 / 后台作业。 */
 export interface ExecutionExitOwner {
   kind: 'process' | 'shell' | 'job';
@@ -91,6 +102,7 @@ export interface ExecutionFact {
   artifacts?: string[];
   checkScope?: ExecutionCheckScope;
   evidenceKind?: ExecutionEvidenceKind;
+  runs?: ExecutionRun[];
   reportRef?: string;
   /** 由旧报告推导：缺失字段保持缺失，不补默认值。 */
   legacy?: boolean;
@@ -164,6 +176,25 @@ function evidenceKindOf(result: Record<string, unknown> | null): ExecutionEviden
     : undefined;
 }
 
+function runsOf(result: Record<string, unknown> | null): ExecutionRun[] | undefined {
+  if (!Array.isArray(result?.runs)) return undefined;
+  const runs: ExecutionRun[] = [];
+  for (const item of result.runs) {
+    const entry = record(item);
+    const program = str(entry?.program);
+    if (!entry || !program) continue;
+    runs.push({
+      program,
+      ...(Array.isArray(entry.argv)
+        ? { argv: entry.argv.filter((value): value is string => typeof value === 'string') }
+        : {}),
+      ...(typeof entry.exitCode === 'number' || entry.exitCode === null ? { exitCode: entry.exitCode } : {}),
+      ...(entry.timedOut === true ? { timedOut: true } : {})
+    });
+  }
+  return runs.length > 0 ? runs : undefined;
+}
+
 function outcomeOfStep(step: StepResult, result: Record<string, unknown> | null): ExecutionOutcome {
   if (step.status === 'skipped') return 'not-executed';
   if (result?.timedOut === true) return 'timed-out';
@@ -220,6 +251,7 @@ export function factFromStep(step: StepResult, context: FactContext = {}): Execu
       : {}),
     ...(checkScopeOf(step.tool, result) ? { checkScope: checkScopeOf(step.tool, result) } : {}),
     ...(evidenceKindOf(result) ? { evidenceKind: evidenceKindOf(result) } : {}),
+    ...(runsOf(result) ? { runs: runsOf(result) } : {}),
     ...(context.reportRef ? { reportRef: context.reportRef } : {})
   };
 }

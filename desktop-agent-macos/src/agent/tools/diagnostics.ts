@@ -29,6 +29,22 @@ export interface DiagnosticsResult {
   counts: { errors: number; warnings: number };
   /** 没跑起来的检查器与原因；不是失败，但要让人看得见。 */
   skipped: Array<{ tool: string; reason: string }>;
+  /** 这步证明的是诊断证据；与测试、构建分开记。 */
+  evidenceKind: 'diagnostics';
+  startedAt: number;
+  endedAt: number;
+  /** 每个真的跑起来的检查器：程序、参数、退出码与解析出的问题数。 */
+  runs: DiagnosticRun[];
+}
+
+export interface DiagnosticRun {
+  tool: 'tsc' | 'eslint';
+  program: string;
+  argv: string[];
+  exitCode: number | null;
+  timedOut: boolean;
+  /** 这次运行解析出的问题数；退出码非 0 可能只是因为有诊断问题。 */
+  issues: number;
 }
 
 function run(
@@ -128,19 +144,24 @@ export async function runDiagnostics(
   root: string,
   args: { path?: string; maxItems?: number; timeoutMs?: number } = {}
 ): Promise<DiagnosticsResult> {
+  const startedAt = Date.now();
   const cwd = args.path ? path.resolve(root, args.path) : root;
   const maxItems = Math.max(1, Math.min(args.maxItems ?? 50, 200));
   const timeoutMs = Math.max(1000, Math.min(args.timeoutMs ?? 120_000, 300_000));
   const tools: string[] = [];
   const skipped: DiagnosticsResult['skipped'] = [];
   const issues: DiagnosticIssue[] = [];
+  const runs: DiagnosticRun[] = [];
 
   const tsc = localBin(root, 'tsc');
   if (tsc && fs.existsSync(path.join(root, 'tsconfig.json'))) {
-    const result = await run(tsc, ['--noEmit', '--pretty', 'false'], cwd, timeoutMs);
+    const argv = ['--noEmit', '--pretty', 'false'];
+    const result = await run(tsc, argv, cwd, timeoutMs);
+    const parsed = parseTscOutput(result.stdout, root);
+    runs.push({ tool: 'tsc', program: tsc, argv, exitCode: result.exitCode, timedOut: result.timedOut, issues: parsed.length });
     if (result.exitCode === 0 || result.stdout.trim().length > 0) {
       tools.push('tsc');
-      issues.push(...parseTscOutput(result.stdout, root));
+      issues.push(...parsed);
     } else {
       skipped.push({ tool: 'tsc', reason: result.timedOut ? '超时' : result.stderr.trim().slice(0, 300) || '没有输出' });
     }
@@ -152,10 +173,13 @@ export async function runDiagnostics(
   const hasEslintConfig = ['.eslintrc', '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.json', '.eslintrc.yml', 'eslint.config.js', 'eslint.config.mjs']
     .some(file => fs.existsSync(path.join(root, file)));
   if (eslint && hasEslintConfig) {
-    const result = await run(eslint, ['-f', 'json', '.'], cwd, timeoutMs);
+    const argv = ['-f', 'json', '.'];
+    const result = await run(eslint, argv, cwd, timeoutMs);
+    const parsed = result.stdout.trim().startsWith('[') ? parseEslintOutput(result.stdout) : [];
+    runs.push({ tool: 'eslint', program: eslint, argv, exitCode: result.exitCode, timedOut: result.timedOut, issues: parsed.length });
     if (result.stdout.trim().startsWith('[')) {
       tools.push('eslint');
-      issues.push(...parseEslintOutput(result.stdout));
+      issues.push(...parsed);
     } else {
       skipped.push({ tool: 'eslint', reason: result.timedOut ? '超时' : '没有可解析的 JSON 输出' });
     }
@@ -172,6 +196,10 @@ export async function runDiagnostics(
       errors: kept.filter(item => item.severity === 'error').length,
       warnings: kept.filter(item => item.severity === 'warning').length
     },
-    skipped
+    skipped,
+    evidenceKind: 'diagnostics',
+    startedAt,
+    endedAt: Date.now(),
+    runs
   };
 }
