@@ -1020,16 +1020,28 @@ function redirectedLogPaths(command: string): string[] {
  */
 export function structuredTestFailureCondition(report: ExecutionReport): string | null {
   const checksCommand = report.verification?.checks?.tests?.command?.trim();
-  if (checksCommand && isFullTestCommand(checksCommand)) {
-    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
-  }
-  for (const step of [...report.results].reverse()) {
+  // 失败数优先取自同轮真实全量测试步骤；条件键必须跟着同一来源走。验收器的
+  // checks.tests 在有的回合记录完整 npm test，有的回合只记录两模块定向测试；
+  // 若条件先读 checks.tests，就会出现 `checks.tests:npm test` 与
+  // `test.run:<workspace>:npm test` 交替，真实 318→316→314→312→310 全被
+  // 当成换了测试套件，failedTestsDelta 永远为 null 并误停长任务。
+  let fullTestFallback: string | null = null;
+  for (let index = report.results.length - 1; index >= 0; index -= 1) {
+    const step = report.results[index];
     if (!isTestLikeStep(step)) continue;
     const args = step.args ?? {};
     const command = typeof args.command === 'string' ? args.command.trim() : '';
     if (!isFullTestCommand(command)) continue;
     const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
-    return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
+    const condition = `full-test:${normalizeTestCwd(cwd)}:${normalizeTestCommand(command)}`;
+    if (fullTestFallback === null) fullTestFallback = condition;
+    if (fullTestFailureCountFromStep(step, report.results, index) !== null) {
+      return condition;
+    }
+  }
+  if (fullTestFallback !== null) return fullTestFallback;
+  if (checksCommand && isFullTestCommand(checksCommand)) {
+    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
   }
   if (checksCommand) return `checks.tests:${normalizeTestCommand(checksCommand)}`;
   for (const step of [...report.results].reverse()) {
@@ -1041,6 +1053,11 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
     return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
   }
   return null;
+}
+
+function normalizeTestCwd(cwd: string): string {
+  const normalized = cwd.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '');
+  return normalized || (cwd.trim().startsWith('/') ? '/' : '.');
 }
 
 function isFullTestCommand(command: string): boolean {
