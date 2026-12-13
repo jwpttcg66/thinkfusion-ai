@@ -249,3 +249,24 @@ export function projectTask(input: ProjectionInput): TaskProjection {
   }
   return { issues, verdict: 'pending', reason: '没有足够证据收口，也没有可执行的下一步' };
 }
+
+/**
+ * 两轮投影之间的进展：按 issueId 聚合。
+ *
+ * 只有「上一轮有、这一轮没有」的问题才算解决；同一失败换个说法、只改日志、
+ * 或重复补证都不会产生新 ID，因此不会被当成进展。
+ */
+export function issueProgress(
+  previous: readonly ProjectedIssue[],
+  current: readonly ProjectedIssue[]
+): { resolved: string[]; remaining: string[]; advanced: boolean } {
+  const currentIds = new Set(current.map(issue => issue.issueId));
+  const previousIds = new Set(previous.map(issue => issue.issueId));
+  const resolved = [...previousIds].filter(id => !currentIds.has(id));
+  const remaining = [...currentIds];
+  return {
+    resolved,
+    remaining,
+    advanced: resolved.length > 0 || (previous.length > 0 && current.length < previous.length)
+  };
+}
