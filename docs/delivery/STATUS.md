@@ -23,12 +23,14 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 最终记录：[ENGINEERING-AGENT-STEP12-FINAL](audits/ENGINEERING-AGENT-STEP12-FINAL.md)。
 
 2026-12-13 工具迁移第一类（构建，分支 `task/tool-migration-build`，基线 `main@011655c`）：
-- `IMPLEMENTED / TESTED`，不是真机 VERIFIED：固定命令清单改为单一登记源，
+- `IMPLEMENTED / TESTED`，成功构建路径已真机取证：固定命令清单改为单一登记源，
   `test.run` 返回结构化 `evidenceKind`，执行事实记录证据类别，
   验证闸门不再用 `/typecheck|build/i` 从命令文本猜。定向回归
   `test:execution-fact` 10/10、`test:test-run-facts` 6/6、`test:verify` 83/83，
   typecheck、`build:agent` 与台账守卫通过。
-- 真机窗口、审批/事件展示、诊断、程序运行与显式命令迁移仍未完成。
+- 真实窗口 + 当前选中来源的成功构建取证见
+  [build-live-20261214](verification/evidence/tool-migration/build-live-20261214/REPORT.md)（9/9）；
+  失败构建、审批/事件展示与取消仍待真机。
 - 记录：[ENGINEERING-AGENT-BUILD-MIGRATION](audits/ENGINEERING-AGENT-BUILD-MIGRATION.md)。
 
 2026-12-13 工具迁移第二类（诊断，分支 `task/tool-migration-diagnostics`）：
