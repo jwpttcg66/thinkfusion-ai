@@ -569,7 +569,11 @@ FV-02 条件级证据与版本有效性：**IMPLEMENTED / TESTED**。
 FV-03 统一决策、有进展修复与有界停止：**IMPLEMENTED / TESTED**。
 `reportGaps()` 把失败检查、过期证据、失败执行、失败步骤与错误码收成可跨轮比较的未满足条件；
 条件严格减少＝真实进展，可在预算内续修；条件集合与验证结论都没变时，重写文件/换输出不再续轮。
-`orchestrator` 把上一轮与本轮的 gaps 交给同一个修复闸门。
+`orchestrator` 把上一轮与本轮的 gaps 交给同一个修复闸门。2026-12-13 两小时真机又发现：
+验证总状态仍是 `PARTIAL`、条件集合未变，但同一验收项的失败测试数从 `314` 降到 `312` 时，
+修复闸门仍抢在统一周期判定之前停止修复。现由 `4b6d461` 将 `detectNoProgress()` 前置，并把
+`progressAdvanced` 显式传给修复闸门；`test:repair-loop` 48→51。
+失效样本：[two-hour-20261213-invalid-repair-gate-item-progress](verification/evidence/single-model/two-hour-20261213-invalid-repair-gate-item-progress/README.md)。
 
 FV-04 主会话、结论与流程观察一致：**IMPLEMENTED / TESTED**。
 `flow-observation` 直接复用 `buildConclusion`，返回 conclusion/acceptance/gaps/stopReason/deliverables；
