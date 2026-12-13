@@ -1,0 +1,108 @@
+[
+  {
+    "executionId": "28b45200-2fc7-42e8-88c4-b1f4a2cd4504",
+    "taskId": "750c12bb-eac8-4cc2-b563-04c0c0c31c93",
+    "roundId": "28b45200-2fc7-42e8-88c4-b1f4a2cd4504",
+    "roundNumber": 1,
+    "inputType": "user_prompt",
+    "runId": "750c12bb-eac8-4cc2-b563-04c0c0c31c93",
+    "planId": "native-28b45200-2fc7-42e8-88c4-b1f4a2cd4504",
+    "roundStatus": "answer_ready",
+    "outcome": "completed",
+    "nextAction": "complete",
+    "startedAt": 1797141579610,
+    "endedAt": 1797141596560,
+    "durationMs": 16950,
+    "participants": [
+      {
+        "id": "opencode-go:subq-savant-1.4-free",
+        "label": "opencode-go/subq-savant-1.4-free",
+        "providerId": "opencode-go",
+        "modelId": "subq-savant-1.4-free",
+        "status": null,
+        "answered": true
+      }
+    ],
+    "steps": {
+      "total": 2,
+      "completed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "unknown": false
+    },
+    "verified": true,
+    "fullyVerified": true,
+    "changedFiles": 0,
+    "deliverables": [],
+    "evidenceRefs": [
+      {
+        "kind": "file",
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-subq-r2/workspace/docs/requirements.md",
+        "lines": 16,
+        "sha256": "33a60ada8742dad4dc7b928c702c877ae4a76535e8b477546f967d64f9ad1d92"
+      }
+    ],
+    "failureReasons": [],
+    "sources": {
+      "round": true,
+      "report": true,
+      "events": 32
+    }
+  },
+  {
+    "executionId": "974104eb-e260-4e15-bcdf-5f5d06f983ac",
+    "taskId": "750c12bb-eac8-4cc2-b563-04c0c0c31c93",
+    "roundId": "974104eb-e260-4e15-bcdf-5f5d06f983ac",
+    "roundNumber": 2,
+    "inputType": "execution_report",
+    "runId": "750c12bb-eac8-4cc2-b563-04c0c0c31c93",
+    "planId": "native-974104eb-e260-4e15-bcdf-5f5d06f983ac",
+    "roundStatus": "answer_ready",
+    "outcome": "completed",
+    "nextAction": "complete",
+    "startedAt": 1797141597680,
+    "endedAt": 1797141612344,
+    "durationMs": 14664,
+    "participants": [
+      {
+        "id": "opencode-go:subq-savant-1.4-free",
+        "label": "opencode-go/subq-savant-1.4-free",
+        "providerId": "opencode-go",
+        "modelId": "subq-savant-1.4-free",
+        "status": null,
+        "answered": true
+      }
+    ],
+    "steps": {
+      "total": 4,
+      "completed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "unknown": false
+    },
+    "verified": true,
+    "fullyVerified": true,
+    "changedFiles": 0,
+    "deliverables": [],
+    "evidenceRefs": [
+      {
+        "kind": "file",
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-subq-r2/workspace/package.json",
+        "lines": 9,
+        "sha256": "5718768fbfe50fc4b9b0d7d46f156f70067473a807e64d78e18233d178ae3ac9"
+      },
+      {
+        "kind": "file",
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-subq-r2/workspace/manifest.json",
+        "lines": 29,
+        "sha256": "37e7f275dc7620162b4a2380d7f35844b7b14b1528c4be5aeb003089de6846da"
+      }
+    ],
+    "failureReasons": [],
+    "sources": {
+      "round": true,
+      "report": true,
+      "events": 37
+    }
+  }
+]

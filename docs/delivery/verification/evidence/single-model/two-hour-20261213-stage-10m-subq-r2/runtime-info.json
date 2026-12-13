@@ -1,0 +1,12 @@
+{
+  "appVersion": "0.3.0",
+  "packaged": true,
+  "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+  "appData": "/Users/yalla/Library/Application Support",
+  "resourcesPath": "/Users/yalla/data/localLab/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/ThinkFusion.app/Contents/Resources",
+  "electron": "45.1.0",
+  "chrome": "156.0.8078.49",
+  "node": "24.22.1",
+  "platform": "darwin",
+  "arch": "arm64"
+}

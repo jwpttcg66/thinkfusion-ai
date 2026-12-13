@@ -1,6 +1,6 @@
 # ThinkFusion 单模型分阶段验收计划书
 
-2026-12-13 · IN PROGRESS / NOT VERIFIED · 基线 `main@7acc42c` · 专项分支 `task/single-model-two-hour`
+2026-12-13 · IN PROGRESS / NOT VERIFIED · 基线 `main@fc18b23` · 专项分支 `task/hy4-flash-acceptance`
 
 本计划把[两小时无人值守专项](SINGLE-MODEL-TWO-HOUR-ACCEPTANCE.md)拆成 10 分钟、30 分钟、1 小时、2 小时四个真机阶段。每个阶段都走完整的 `prepare → start → watch → finalize`，都用同一套硬门禁，只是时长与模块规模不同。每阶段通过后合入 `main` 一次，再进入下一阶段；任何阶段不通过，都先修复 bug、重跑当前阶段，不能带病进入下一阶段。
 
@@ -17,7 +17,7 @@
 
 ## 每阶段不变硬门禁
 
-- 单一来源为用户选定的单一模型，当前为 `opencode-go:subq-savant-1.4-free`；逐调用配对，全程不得换源。
+- 单一来源为用户选定的单一模型，当前为 `opencode-go:hy4-flash`；逐调用配对，全程不得换源。
 - 无人工介入、无审批等待、无人工续轮；监测只读，不发送任何指令。
 - 每回合最多首次完成 2 个相邻模块；修复重写不计新模块预算。
 - 每个模块在该回合最后一次写入之后，必须有同回合、包含该模块且退出 0 的定向测试。
@@ -46,7 +46,7 @@
 
 | 阶段 | 状态 | 证据目录 | 任务 | 结论 |
 | --- | --- | --- | --- | --- |
-| `10m` | 修复后待重跑 | [`two-hour-20261213-stage-10m-subq`](../verification/evidence/single-model/two-hour-20261213-stage-10m-subq/) | `21b19cdd-…` | 首轮真机暴露 OpenCode Go 对 SubQ 的工具结果回放 400；已改为文本回放并修复终态快照收口，样本 `accepted=false` |
+| `10m` | 待用 Hy4 Flash 重跑 | [`subq`](../verification/evidence/single-model/two-hour-20261213-stage-10m-subq/) · [`subq-r2`](../verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/) | `21b19cdd-…` · `750c12bb-…` | 两个 SubQ 样本均 `accepted=false`：首轮触发工具回放 400，次轮文本回放被模型当成最终答案；按用户裁决删除模型特判，改用 Hy4 Flash |
 | `30m` | 未开始 | — | — | 依赖 `10m` 通过 |
 | `1h` | 未开始 | — | — | 依赖 `30m` 通过 |
 | `2h` | 未开始 | — | — | 依赖 `1h` 通过 |

@@ -1,0 +1,22 @@
+{
+  "budget": {},
+  "state": {
+    "exceeded": [],
+    "unknowns": [],
+    "tokenAccounting": "known",
+    "usage": {
+      "rounds": 2,
+      "modelCalls": 4,
+      "tokens": 58836
+    },
+    "limits": {
+      "maxRounds": null,
+      "maxModelCalls": null
+    }
+  },
+  "gate": {
+    "ok": true,
+    "reason": "轮数 2（未设上限）",
+    "blockedBy": []
+  }
+}

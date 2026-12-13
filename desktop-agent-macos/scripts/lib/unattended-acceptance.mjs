@@ -5,7 +5,7 @@ import path from 'node:path';
 
 export const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 export const DEFAULT_MAX_ACTIVITY_GAP_MS = 15 * 60 * 1000;
-export const DEFAULT_SOURCE_ID = 'opencode-go:subq-savant-1.4-free';
+export const DEFAULT_SOURCE_ID = 'opencode-go:hy4-flash';
 
 const TERMINAL_EVENTS = new Set(['task.completed', 'task.failed', 'task.cancelled']);
 const PROGRESS_EVENTS = new Set([

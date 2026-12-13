@@ -1,6 +1,6 @@
 # ThinkFusion 单模型两小时专项实施计划书
 
-2026-12-13 · IN PROGRESS / NOT VERIFIED · 应用基线为本地 `main@7acc42c` · 专项分支 `task/single-model-two-hour`
+2026-12-13 · IN PROGRESS / NOT VERIFIED · 应用基线为本地 `main@fc18b23` · 专项分支 `task/hy4-flash-acceptance`
 
 本专项验收至少两小时无人值守期间的持续推进与真实交付。执行顺序接续[整体实施计划](SINGLE-MODEL-LONG-TASK-IMPLEMENTATION.md)的集成批次；整体批次已以 `7acc42c` 单独合入 `main`。本专项尚未通过正式验收，也尚未合并到 `main`。
 
@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-- 专项分支为 `task/single-model-two-hour`，最新规则要求每轮定向测试通过后才能进入下一轮。
+- 专项分支为 `task/hy4-flash-acceptance`，最新规则要求每轮定向测试通过后才能进入下一轮。
 - 已存在多份失效样本：`two-hour-20261212-invalid-*` 与 `two-hour-20261213-invalid-superseded-by-round-fix-rule`。它们分别暴露了提前通过、管道伪造、检查点跳组、监测失联、旧规则不要求本轮修复后重测等问题，只作为反例保留，不计入通过。
 - 尚无任何样本得到 `verdict.accepted=true`。
 - 当前界面已修复循环决策裸枚举与“明确失败”误导：同一场景显示“当前验收未通过，待修复 / 开下一轮 / 需要修复”，原始枚举只保留在事件、日志与详情参数中。
@@ -24,8 +24,8 @@
 
 ## 开跑前
 
-- 使用唯一的 ThinkFusion Dev 实例和默认数据目录，核实实际运行的提交、构建时间与页面身份。使用用户当前选定的单一模型，当前为 `opencode-go:subq-savant-1.4-free`。默认配置应读到 `single-model` 及该来源 ID。提交前核对实时配置，提交后核对预检与正式任务的 `executionPolicy.selectedSourceId` 均为该 ID。来源不可用时记录原因并停止，换源须经用户确认。
-- OpenCode Go 对 `subq-savant-1.4-free` 的 `role=tool` 回放会报 `input/N/output` 400；该模型的历史工具调用与结果必须按文本回放，当前工具定义仍原生下发。此兼容路径已由真机失败样本与定向测试覆盖。
+- 使用唯一的 ThinkFusion Dev 实例和默认数据目录，核实实际运行的提交、构建时间与页面身份。使用用户当前选定的单一模型，当前为 `opencode-go:hy4-flash`。默认配置应读到 `single-model` 及该来源 ID。提交前核对实时配置，提交后核对预检与正式任务的 `executionPolicy.selectedSourceId` 均为该 ID。来源不可用时记录原因并停止，换源须经用户确认。
+- 不按模型名写任何特判、文本回放或兼容分支。网关或上游不兼容时保留失败证据并停止，由用户决定是否换用受支持模型。
 - 用短程 Git 夹具预检提交、执行权限、自动续轮开关与事件取证。预检工作区为 `thinkfusion-pilot/workspace`，初始文件哈希见 `thinkfusion-pilot/state.json`。本机已确认夹具初始 `npm test` 因缺少 `median` 导出按预期退出 1。现有 P1 脚本的 `start` 会自动挑选首个可用 CLI，预检提交应通过真实应用入口使用当前已选来源。
 - 正式任务使用独立工程工作区。选择有多阶段真实工程工作、可重现初始失败、交付物明确且可以独立验收的任务。预检阶段确认所选任务具备足够工作量。短程 Git 夹具只用于预检。
 - 正式样本必须使用全新的证据目录与夹具目录，开跑前用 `test -e` 确认不存在，禁止复用已失效样本目录。

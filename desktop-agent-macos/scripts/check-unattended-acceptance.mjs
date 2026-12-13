@@ -294,10 +294,10 @@ const optionsFor = (fixture, overrides = {}) => ({
   ...overrides
 });
 
-test('默认验收来源锁定为用户选定的 SubQ Savant 1.4 Free 单一模型', () => {
-  assert.equal(DEFAULT_SOURCE_ID, 'opencode-go:subq-savant-1.4-free');
+test('默认验收来源锁定为用户选定的 Hy4 Flash 单一模型', () => {
+  assert.equal(DEFAULT_SOURCE_ID, 'opencode-go:hy4-flash');
   assert.equal(DEFAULT_PROVIDER_ID, 'opencode-go');
-  assert.equal(DEFAULT_MODEL_ID, 'subq-savant-1.4-free');
+  assert.equal(DEFAULT_MODEL_ID, 'hy4-flash');
 });
 
 test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文件可哈希', () => {

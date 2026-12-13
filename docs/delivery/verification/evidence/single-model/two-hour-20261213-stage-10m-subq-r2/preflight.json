@@ -1,0 +1,26 @@
+{
+  "defaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "collaborationProfile": "single-model",
+    "leadAgentId": "opencode-go:subq-savant-1.4-free",
+    "selectedWebChannels": [],
+    "selectedCloudModels": [
+      "opencode-go:subq-savant-1.4-free"
+    ],
+    "selectedCliAgents": [],
+    "debateMode": "off"
+  },
+  "sourceId": "opencode-go:subq-savant-1.4-free",
+  "checks": {
+    "singleModel": true,
+    "modeCloud": true,
+    "selectedSource": true,
+    "onlySelectedSource": true,
+    "leadSource": true,
+    "noWeb": true,
+    "noCli": true,
+    "noFallback": true
+  }
+}
