@@ -38,6 +38,13 @@ export interface RepairLoopState {
    * 修复是否有进展，最终要能回答「未满足的条件有没有真的少一条」。
    */
   gaps?: readonly string[];
+  /**
+   * 这一轮是否有可核验的项内进展（失败测试数下降等）。
+   *
+   * 仅凭事实指纹和验证总状态无法识别“仍在 PARTIAL，但失败项确实减少”。
+   * 只有显式为 true 才放行；老调用方不传时保持原行为。
+   */
+  progressAdvanced?: boolean;
 }
 
 /** 会真正改变工作区的工具；只有它们才可能构成「修复有进展」。 */
@@ -521,6 +528,15 @@ export function shouldOpenRepairRound(input: {
   const newFacts = current.facts.filter(fact => !before.has(fact)).length;
   const known = new Set(normalizeIssues(previous.issues));
   const newIssues = normalizeIssues(current.issues).filter(issue => !known.has(issue));
+
+  if (current.progressAdvanced === true) {
+    return {
+      open: true,
+      reason: '项内检查出现可核验进展（如失败测试数下降），可以在预算内继续修复剩余条件',
+      newFacts,
+      newIssues
+    };
+  }
 
   // 未满足条件从多到少＝真实进展，哪怕总验证状态仍是 FAILED。
   // 只在两边都给了条件集合时比较；老调用方不传时保持原行为。

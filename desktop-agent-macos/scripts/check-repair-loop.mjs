@@ -539,6 +539,68 @@ test('同一验证缺口重复：评审无新问题、验证结论不变，重�
   assert.match(gate.reason, /自动修复到此为止/);
 });
 
+test('同一验证缺口但项内失败数下降：允许继续修复', () => {
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:aaaa'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    },
+    current: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:bbbb'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2'],
+      progressAdvanced: true
+    }
+  });
+  assert.equal(gate.open, true);
+  assert.match(gate.reason, /项内检查出现可核验进展/);
+});
+
+test('项内进展未成立时，同一验证缺口仍然停下', () => {
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:aaaa'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    },
+    current: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:bbbb'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2'],
+      progressAdvanced: false
+    }
+  });
+  assert.equal(gate.open, false);
+  assert.match(gate.reason, /验证结论仍与上一轮相同/);
+});
+
+test('未传 progressAdvanced 的旧调用方保持原有闸门行为', () => {
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:aaaa'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    },
+    current: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:bbbb'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    }
+  });
+  assert.equal(gate.open, false);
+  assert.match(gate.reason, /验证结论仍与上一轮相同/);
+});
+
 test('验证结论真的变了：即使没有新评审问题也放行（验证从部分到通过）', () => {
   const issue = '执行改了计划里没有的文件：/tmp/extra.html';
   const gate = shouldOpenRepairRound({

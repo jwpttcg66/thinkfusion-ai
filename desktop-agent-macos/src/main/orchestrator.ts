@@ -4271,7 +4271,8 @@ export class AgentOrchestrator {
   private guardRepairRound(
     report: ExecutionReport,
     review: { issues: string[] } | null,
-    events: readonly AgentEvent[]
+    events: readonly AgentEvent[],
+    progressAdvanced?: boolean
   ): RepairGateResult | null {
     if (!review) return null;
     const previous = this.previousReport(report);
@@ -4290,7 +4291,8 @@ export class AgentOrchestrator {
         facts: evidenceFacts(report),
         issues: review.issues,
         verification: deliveryFromReport(report).verification,
-        gaps: reportGaps(report)
+        gaps: reportGaps(report),
+        ...(progressAdvanced !== undefined ? { progressAdvanced } : {})
       }
     });
   }
@@ -5120,13 +5122,36 @@ export class AgentOrchestrator {
       evidenceVersion,
       acceptanceBase.unmet
     );
-    const repairGate = this.guardRepairRound(report, review, priorEvents);
     // 逐条判定后的契约才是这一轮的判据；任务记录上的那份可能还是上一轮的。
     const liveContract = goalAssessment?.contract ?? goalContract ?? null;
     const linkedCriteria = new Set(
       (goalAssessment?.links ?? [])
         .map(link => link.criterionId)
         .filter((id): id is string => typeof id === 'string')
+    );
+    const limits = cycleNoProgressLimits(this.deps.noProgressLimits?.() ?? null);
+    const goalVersion = liveContract?.goalVersion ?? currentTask.goalVersion;
+    // 修复闸门必须与统一决策共用同一份项内进展：只比较验证总状态和缺口集合，
+    // 会把“仍是 PARTIAL，但失败数 314→312”误判成重写同一批文件并停止。
+    const progress = detectNoProgress({
+      previous: this.lastCycleProgress(priorEvents, taskId, goalVersion),
+      fingerprint: cycleFingerprint(evidenceFacts(report)),
+      criterionKey: openCriteriaKey(liveContract),
+      ...(goalVersion !== undefined ? { goalVersion } : {}),
+      repeatLimit: limits.repeatLimit,
+      criteriaLimit: limits.criteriaLimit,
+      criteria: criterionProgressFromEvidence({
+        contract: liveContract,
+        links: goalAssessment?.links ?? [],
+        reports,
+        currentReport: report
+      })
+    });
+    const repairGate = this.guardRepairRound(
+      report,
+      review,
+      priorEvents,
+      progress.progressAdvanced
     );
     const availableEvidenceTools = new Set(
       nativeTools(allowedToolsForPreset(currentTask.permissionPreset)).map(item => item.tool)
@@ -5181,22 +5206,6 @@ export class AgentOrchestrator {
       steps: report.results.length,
       evidence: report.evidence?.refs.length ?? 0,
       repeatedCommands: repeats.length
-    });
-    const limits = cycleNoProgressLimits(this.deps.noProgressLimits?.() ?? null);
-    const goalVersion = liveContract?.goalVersion ?? currentTask.goalVersion;
-    const progress = detectNoProgress({
-      previous: this.lastCycleProgress(priorEvents, taskId, goalVersion),
-      fingerprint: cycleFingerprint(evidenceFacts(report)),
-      criterionKey: openCriteriaKey(liveContract),
-      ...(goalVersion !== undefined ? { goalVersion } : {}),
-      repeatLimit: limits.repeatLimit,
-      criteriaLimit: limits.criteriaLimit,
-      criteria: criterionProgressFromEvidence({
-        contract: liveContract,
-        links: goalAssessment?.links ?? [],
-        reports,
-        currentReport: report
-      })
     });
     const cycleDecision = this.decideAndEmit(
       taskId,
