@@ -1835,6 +1835,8 @@ test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => 
   const required = explicitCommandRequirements('不要忘记运行 npm test。').find(item => item.id === 'npm-test');
   assert.ok(required, '“不要忘记运行”仍是正向要求');
   assert.ok(matchExplicitCommand('npm test', required));
+  assert.equal(matchExplicitCommand('rtk npm test', required)?.mode, 'exact');
+  assert.equal(matchExplicitCommand('rtk bypass npm test', required)?.mode, 'exact');
   assert.equal(
     explicitCommandRequirements('不要运行 npm test。').some(item => item.id === 'npm-test'),
     false
@@ -1863,6 +1865,47 @@ test('显式命令解析区分禁止执行、不要忘记和无关 echo', () => 
     ),
     false
   );
+});
+
+test('RTK 透明包装的命令仍可证明标准，检查点也不能借包装放宽', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'wrapped-command',
+    userPrompt: '运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。',
+    planTitle: '执行最终验收',
+    completionCondition: 'npm test 与 npm run verify:delivery 均退出 0，结果写入 docs/progress.md',
+    at: 1
+  });
+  const wrapped = report({
+    taskId: 'wrapped-command',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
+      commandStep('npm-test', 'npm test'),
+      commandStep('verify-delivery', 'rtk npm run verify:delivery')
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: wrapped, at: 2 });
+  assert.equal(result.fit.fit, 'MET', JSON.stringify(result.links));
+
+  const checkpoint = explicitCommandRequirements('执行 node scripts/record-checkpoint.mjs 01')
+    .find(item => item.id === 'record-checkpoint');
+  const wrappedCheckpoint = matchExplicitCommand('rtk node scripts/record-checkpoint.mjs 01', checkpoint);
+  assert.equal(wrappedCheckpoint?.mode, 'exact');
+  assert.equal(wrappedCheckpoint?.rawExact, false, '包装过就不是用户要求的独立原始命令');
 });
 
 test('显式命令覆盖常见测试入口且不把配置文件名当成命令', () => {
