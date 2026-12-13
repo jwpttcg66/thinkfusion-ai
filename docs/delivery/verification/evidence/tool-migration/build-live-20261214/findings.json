@@ -1,0 +1,172 @@
+{
+  "taskId": "8e82f798-7f3e-4155-98be-0c09659414dd",
+  "taskStatus": "report_pending",
+  "acceptance": {
+    "verdict": "failed",
+    "conditions": [
+      {
+        "id": "execution",
+        "label": "执行",
+        "status": "passed",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "verification",
+        "label": "本轮验证结论",
+        "status": "passed",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "check:compile",
+        "label": "编译",
+        "status": "passed",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "check:run",
+        "label": "运行",
+        "status": "not_applicable",
+        "detail": "本轮未执行这一项",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "check:tests",
+        "label": "测试",
+        "status": "not_applicable",
+        "detail": "本轮未执行这一项",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "check:diagnostics",
+        "label": "诊断",
+        "status": "not_applicable",
+        "detail": "本轮未执行这一项",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "goal",
+        "label": "目标标准",
+        "status": "failed",
+        "detail": "目标符合度：GAP",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "review",
+        "label": "评审结论",
+        "status": "passed",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      },
+      {
+        "id": "delivery",
+        "label": "交付证据",
+        "status": "passed",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      }
+    ],
+    "unmet": [
+      {
+        "id": "goal",
+        "label": "目标标准",
+        "status": "failed",
+        "detail": "目标符合度：GAP",
+        "evidenceRefs": [
+          "report:56b7f39a-768d-405d-990f-4946838901cb"
+        ]
+      }
+    ],
+    "stopReason": "连续无进展（原因分类：缺上下文，这是连续第 2 轮）：这一轮采到了不一样的证据，但未满足的标准一条也没变；未满足的标准集合连续 3 轮没有变化；诊断指向实现层缺陷；重做计划后仍未出现新事实，停止自动循环等待用户决定",
+    "evidenceVersion": "g1:56b7f39a-768d-405d-990f-4946838901cb:1797177820204",
+    "goalVersion": 1,
+    "reportRoundId": "56b7f39a-768d-405d-990f-4946838901cb",
+    "evaluatedAt": 1797177822984,
+    "source": "current"
+  },
+  "steps": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "evidenceKind": "compile",
+      "exitCode": 0,
+      "checkScope": null
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "evidenceKind": "compile",
+      "exitCode": 0,
+      "checkScope": null
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "evidenceKind": "compile",
+      "exitCode": 0,
+      "checkScope": null
+    }
+  ],
+  "buildFacts": [
+    {
+      "version": 1,
+      "factId": "call-mxm17eu6-lyiu0ogj",
+      "taskId": "8e82f798-7f3e-4155-98be-0c09659414dd",
+      "roundId": "441de68e-9372-484f-a071-b664139d6547",
+      "stepId": "call-mxm17eu6-lyiu0ogj",
+      "tool": "test.run",
+      "program": "npm",
+      "argv": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "command": "npm run build",
+      "cwd": "/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-build-live3-VJSHbl",
+      "startedAt": 1797177708889,
+      "endedAt": 1797177709101,
+      "durationMs": 372,
+      "outcome": "executed",
+      "exitCode": 0,
+      "signal": null,
+      "exitOf": {
+        "kind": "process",
+        "detail": "npm"
+      },
+      "stdout": {
+        "chars": 79
+      },
+      "stderr": {
+        "chars": 0
+      },
+      "checkScope": {
+        "kind": "unknown"
+      },
+      "evidenceKind": "compile"
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "name": "build-migration-live-3",
+  "startedAt": "2026-12-13T16:03:45.155Z",
+  "finishedAt": "2026-12-13T16:03:45.155Z",
+  "meta": {
+    "mode": "默认数据目录 / dev:local / CDP 9333"
+  },
+  "checks": [
+    {
+      "name": "提交返回任务 id",
+      "ok": true,
+      "detail": "8e82f798-7f3e-4155-98be-0c09659414dd"
+    },
+    {
+      "name": "任务到达可验收终态",
+      "ok": true,
+      "detail": "report_pending"
+    },
+    {
+      "name": "真实执行了 npm run build",
+      "ok": true,
+      "detail": "call-mxm17eu6-lyiu0ogj"
+    },
+    {
+      "name": "构建记 compile 证据类别",
+      "ok": true,
+      "detail": "compile"
+    },
+    {
+      "name": "构建退出码 0 如实返回",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "构建不声明测试覆盖范围",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "构建产物真的写出",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "报告投影含 compile 构建事实",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "报告事实带真实退出码",
+      "ok": true,
+      "detail": [
+        0
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "task",
+      "id": "8e82f798-7f3e-4155-98be-0c09659414dd",
+      "removed": true
+    },
+    {
+      "kind": "fixture",
+      "id": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-build-live3-VJSHbl",
+      "removed": true
+    }
+  ],
+  "summary": {
+    "ok": 9,
+    "fail": 0
+  }
+}
