@@ -59,10 +59,38 @@ function unfence(text: string): string {
   return match ? match[1].trim() : trimmed;
 }
 
+/**
+ * 摘要允许出现的字段。
+ *
+ * 模型返回的 JSON 不可信：授权、任务终态、执行状态这类控制字段不能随着摘要
+ * 一起被存进检查点。解析时只保留已知字段，其余原样丢弃；缺失字段交给
+ * `validateContextSummary()` 逐条报原因。
+ */
+const SUMMARY_FIELDS = [
+  'goal',
+  'constraints',
+  'assumptions',
+  'completed',
+  'decisions',
+  'evidence',
+  'openIssues',
+  'currentStep',
+  'nextActions',
+  'risks',
+  'stopConditions'
+] as const;
+
 export function parseContextSummary(text: string): ContextSummary {
-  const parsed = JSON.parse(unfence(text)) as ContextSummary;
-  if (!parsed || typeof parsed !== 'object') throw new Error('摘要不是 JSON 对象');
-  return parsed;
+  const parsed = JSON.parse(unfence(text)) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('摘要不是 JSON 对象');
+  }
+  const record = parsed as Record<string, unknown>;
+  const summary: Record<string, unknown> = {};
+  for (const field of SUMMARY_FIELDS) {
+    if (field in record) summary[field] = record[field];
+  }
+  return summary as unknown as ContextSummary;
 }
 
 /**

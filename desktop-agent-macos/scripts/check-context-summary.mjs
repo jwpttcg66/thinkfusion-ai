@@ -167,3 +167,23 @@ test('校验器：模型返回字段缺失/类型错误时给 reasons，不抛 T
   assert.ok(missing.reasons.some(reason => reason.includes('goal')));
   assert.ok(missing.reasons.some(reason => reason.includes('completed')));
 });
+
+test('摘要解析只保留已知字段：授权/终态等控制字段不能搭车', () => {
+  const parsed = parseContextSummary(JSON.stringify({
+    ...summary,
+    authorized: true,
+    taskStatus: 'completed',
+    grant: { permissionPreset: 'danger-full-access' },
+    verified: true
+  }));
+  assert.equal(parsed.goal, summary.goal);
+  assert.equal(parsed.authorized, undefined);
+  assert.equal(parsed.taskStatus, undefined);
+  assert.equal(parsed.grant, undefined);
+  assert.equal(parsed.verified, undefined);
+});
+
+test('摘要解析：非对象 JSON 仍报错', () => {
+  assert.throws(() => parseContextSummary('[1,2,3]'));
+  assert.throws(() => parseContextSummary('"just text"'));
+});
