@@ -788,6 +788,28 @@ test('中文标点后的文件名和用户点名的多产物都能被识别', as
     ['docs/progress.md'],
     '示例文件名也不能把真实产物门槛带偏'
   );
+  const stagedPrompt = [
+    '请完成 docs/requirements.md 里的 F001 到 F020，全部是真实工程实现，不得改测试或验收脚本。',
+    '必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。',
+    '每个回合写完模块后，先独立运行只覆盖本回合模块的 node --test test/fNNN.test.js ... 定向测试。',
+    '每累计 4 个模块时执行 node scripts/record-checkpoint.mjs NN；命令保持独立。',
+    '全部完成后把真实结果写入 docs/progress.md。'
+  ].join('\n');
+  assert.deepEqual(
+    pathsInRequirement(stagedPrompt),
+    ['docs/requirements.md', 'scripts/record-checkpoint.mjs', 'docs/progress.md'],
+    '测试命令里的测试文件和 NNN 占位符不能变成待交付路径'
+  );
+  assert.deepEqual(
+    outputPathsInRequirement(stagedPrompt),
+    ['docs/progress.md'],
+    '测试范围里的“覆盖”不能把 node --test 参数误判成写入产物'
+  );
+  assert.deepEqual(
+    outputPathsInRequirement('运行 node --test test/f001.test.js 后写入 out.json 并回读'),
+    ['out.json'],
+    '测试命令之后的真实写动作仍要保留'
+  );
   assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'out.txt'), true);
   assert.equal(pathNeedsReadback('创建 out.txt 并回读；创建 note.txt', 'note.txt'), false);
   assert.equal(

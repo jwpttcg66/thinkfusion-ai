@@ -83,6 +83,10 @@ const WRITE_INTENT = /(?:创建|新建|生成|写入|写到|写为|保存|输出
 // 英文动词必须独立成词，且后面不能再接冒号或连字符。
 const READ_INTENT = /(?:回读|读取|读一遍|读取自|检查|查看|核对|确认|\b(?:exists?|read|verify|check)\b(?![\w:-]))/i;
 const NEGATED_WRITE = /(?:不要|别|禁止|不得|无需|不需要|不能|不可|do\s+not|don't|without)\s*$/i;
+// 测试命令的参数是“要执行的测试”，不是“要写的产物”。提示词可能说
+// “只覆盖本回合模块的 node --test test/fNNN.test.js”，其中“覆盖”描述
+// 测试范围，不代表把测试文件写成交付物。
+const TEST_RUNNER_INTENT = /(?:\bnode\s+--test\b|\b(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+test\b|\bpytest\b|\bgo\s+test\b|\bcargo\s+test\b|\b(?:jest|vitest|mocha)\b)/gi;
 
 /**
  * 示例路径不是实际交付物。
@@ -92,16 +96,7 @@ const NEGATED_WRITE = /(?:不要|别|禁止|不得|无需|不需要|不能|不�
  * 模块和验收都已交付。`*` / `?` 通配符同理，需要由调用方按模式处理。
  */
 function isPlaceholderPath(value: string): boolean {
-  return /[*?]|x{3,}|<[^>]+>|\{[^}]+\}/i.test(value);
-}
-
-export function pathsInRequirement(text: string): string[] {
-  const paths = new Set<string>();
-  for (const match of text.matchAll(PATH_PATTERN)) {
-    const normalized = match[1].replace(/^\.\//, '').trim();
-    if (normalized && !isPlaceholderPath(normalized)) paths.add(normalized);
-  }
-  return [...paths];
+  return /[*?]|(?:x{3,}|n{3,})|<[^>]+>|\{[^}]+\}/i.test(value);
 }
 
 /** 路径所在分句的起点：只按句号/分号/换行切，保留“读取 a，写入 b”的前后文。 */
@@ -112,6 +107,32 @@ function clauseBefore(text: string, index: number): string {
     start = (match.index ?? 0) + match[0].length;
   }
   return prefix.slice(start);
+}
+
+/**
+ * 路径是否只是测试命令的参数。
+ *
+ * 只看同一分句里位于路径之前的最后一个测试命令；如果命令之后又出现了
+ * 写动作，说明路径可能同时被要求写入（例如“跑完测试后写入 out.json”），
+ * 这时仍交给写意图判断，不能误杀真实产物。
+ */
+function isTestRunnerOperand(text: string, index: number): boolean {
+  const before = clauseBefore(text, index);
+  const runner = [...before.matchAll(TEST_RUNNER_INTENT)].at(-1);
+  if (!runner || runner.index === undefined) return false;
+  const afterRunner = before.slice(runner.index + runner[0].length);
+  return !new RegExp(WRITE_INTENT.source, 'i').test(afterRunner);
+}
+
+export function pathsInRequirement(text: string): string[] {
+  const paths = new Set<string>();
+  for (const match of text.matchAll(PATH_PATTERN)) {
+    const normalized = match[1].replace(/^\.\//, '').trim();
+    if (!normalized || isPlaceholderPath(normalized)) continue;
+    if (isTestRunnerOperand(text, match.index ?? 0)) continue;
+    paths.add(normalized);
+  }
+  return [...paths];
 }
 
 /**
@@ -127,6 +148,7 @@ export function outputPathsInRequirement(text: string): string[] {
   for (const match of text.matchAll(PATH_PATTERN)) {
     const path = match[1].replace(/^\.\//, '').trim();
     if (!path || isPlaceholderPath(path)) continue;
+    if (isTestRunnerOperand(text, match.index ?? 0)) continue;
     const before = clauseBefore(text, match.index ?? 0);
     if (NEGATED_WRITE.test(before)) continue;
     const writeAt = [...before.matchAll(new RegExp(WRITE_INTENT.source, 'gi'))].at(-1)?.index ?? -1;
