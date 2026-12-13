@@ -1,0 +1,7 @@
+{
+  "supersededAt": 1797138700000,
+  "reason": "用户要求改为 10m/30m/1h/2h 分阶段验收，每个阶段通过后合入 main；本样本在分阶段门禁实现前直接启动",
+  "taskId": "a162d9bf-0263-4f83-8f7d-3529f997e49b",
+  "runHead": "8bc69f0",
+  "replacementPlan": "docs/delivery/plans/active/SINGLE-MODEL-STAGED-ACCEPTANCE.md"
+}

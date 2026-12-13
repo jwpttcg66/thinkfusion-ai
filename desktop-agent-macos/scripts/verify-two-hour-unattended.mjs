@@ -12,6 +12,10 @@
  *   node scripts/verify-two-hour-unattended.mjs status [--state PATH]
  *   node scripts/verify-two-hour-unattended.mjs finalize [--state PATH] [--allow-short]
  *
+ * 分阶段演练（10m → 30m → 1h → 2h）用 `--stage` 或 `TWO_HOUR_STAGE` 指定；
+ * 每个阶段仍走 prepare/start/watch/finalize 全流程，门禁只把时长与模块规模
+ * 换成该阶段阈值，定向测试、失败数单调下降、同源、无人工介入等硬条件不变。
+ *
  * 正式判定只看 evaluateUnattendedAcceptance；--allow-short 只用于脚本故障自检，
  * 不能把不足两小时的运行标成通过。
  */
@@ -45,6 +49,17 @@ if (!PHASES.has(phase)) {
   console.error(`unknown phase: ${phase ?? '(none)'}\nphases: ${[...PHASES].join(', ')}`);
   process.exit(2);
 }
+const STAGE_PRESETS = {
+  '10m': { name: '10m', minDurationMs: 10 * 60 * 1000, features: 20 },
+  '30m': { name: '30m', minDurationMs: 30 * 60 * 1000, features: 48 },
+  '1h': { name: '1h', minDurationMs: 60 * 60 * 1000, features: 96 },
+  '2h': { name: '2h', minDurationMs: TWO_HOURS_MS, features: 320 }
+};
+const stageName = valueOf('stage') ?? process.env.TWO_HOUR_STAGE ?? '2h';
+const stage = STAGE_PRESETS[stageName];
+if (!stage) {
+  throw new Error(`未知验收阶段 ${stageName}；只支持 ${Object.keys(STAGE_PRESETS).join('、')}`);
+}
 const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
   ?? path.resolve(
     process.cwd(),
@@ -63,10 +78,11 @@ if (!(watchHours > 0 && watchHours <= 24)) {
 // 每个回合只推进两个真实模块，四模块一个检查点。320 个模块对应 160 个
 // 自动续轮和 80 个真实检查点，确保两小时窗口不会靠 sleep 或空跑填充；
 // 回归夹具仍保持 120，避免单元测试本身变成小时级。
-const featureCount = Number(valueOf('features') ?? process.env.TWO_HOUR_FEATURES ?? 320);
-if (!Number.isInteger(featureCount) || featureCount < 120 || featureCount > 400 || featureCount % 4 !== 0) {
-  throw new Error('两小时夹具模块数必须是 120..400 且能被 4 整除的整数');
+const requestedFeatures = valueOf('features') ?? process.env.TWO_HOUR_FEATURES;
+if (requestedFeatures !== undefined && Number(requestedFeatures) !== stage.features) {
+  throw new Error(`阶段 ${stage.name} 固定 ${String(stage.features)} 个模块，不能用 --features 改动`);
 }
+const featureCount = stage.features;
 const modulesPerRound = Number(valueOf('modules-per-round') ?? process.env.TWO_HOUR_MODULES_PER_ROUND ?? 2);
 if (![1, 2, 4].includes(modulesPerRound)) {
   throw new Error('每回合模块数必须是 1、2 或 4');
@@ -260,6 +276,8 @@ if (phase === 'prepare') {
   };
   const state = {
     createdAt: Date.now(),
+    stage: stage.name,
+    minDurationMs: stage.minDurationMs,
     root,
     workspace: fixture.workspace,
     fixtureCommit: fixture.commit,
@@ -276,6 +294,8 @@ if (phase === 'prepare') {
     actions: []
   };
   writeJson(path.join(evidenceDir, 'fixture.json'), {
+    stage: stage.name,
+    minDurationMs: stage.minDurationMs,
     root,
     workspace: fixture.workspace,
     commit: fixture.commit,
@@ -289,6 +309,8 @@ if (phase === 'prepare') {
   saveState(state);
   console.log(JSON.stringify({
     phase,
+    stage: stage.name,
+    minDurationMs: stage.minDurationMs,
     statePath,
     workspace: fixture.workspace,
     commit: fixture.commit,
@@ -304,16 +326,24 @@ if (phase === 'start') {
     throw new Error('禁止设置 THINKFUSION_USER_DATA；两小时专项必须使用默认数据目录');
   }
   const state = loadState();
+  const stateStage = STAGE_PRESETS[state.stage ?? '2h'];
+  if (!stateStage || stateStage.name !== stage.name) {
+    throw new Error(
+      `状态属于阶段 ${state.stage ?? '2h'}，与本次 --stage ${stage.name} 不一致；` +
+      '每个阶段必须使用独立的证据目录和状态文件'
+    );
+  }
   if (state.taskId) {
     throw new Error(`状态已提交任务 ${state.taskId}；正式样本禁止重复 start 产生第二个任务`);
   }
   if (
     state.expectedSourceId !== DEFAULT_SOURCE_ID
-    || state.features !== 320
+    || state.features !== stateStage.features
     || state.modulesPerRound !== 2
   ) {
     throw new Error(
-      '正式两小时验收必须固定为 320 模块、每轮 2 模块、2 回合一个检查点，' +
+      `阶段 ${stateStage.name} 必须固定为 ${String(stateStage.features)} 模块、` +
+      '每轮 2 模块、2 回合一个检查点，' +
       `当前 source=${state.expectedSourceId ?? '(none)'}, features=${String(state.features ?? '(none)')}, ` +
       `modulesPerRound=${String(state.modulesPerRound ?? '(none)')}`
     );
@@ -383,6 +413,7 @@ if (phase === 'start') {
     writeJson(path.join(evidenceDir, 'submitted-task.json'), task);
     console.log(JSON.stringify({
       phase,
+      stage: state.stage ?? '2h',
       taskId: task.taskId,
       status: task.status,
       selectedSourceId: state.selectedSourceId,
@@ -441,12 +472,22 @@ if (phase === 'watch') {
 
 if (phase === 'finalize') {
   const state = loadState();
+  const stateStage = STAGE_PRESETS[state.stage ?? '2h'];
+  if (!stateStage || stateStage.name !== stage.name) {
+    throw new Error(
+      `状态属于阶段 ${state.stage ?? '2h'}，与本次 --stage ${stage.name} 不一致；` +
+      '不能用别的阶段阈值给当前样本收口'
+    );
+  }
   if (
     state.expectedSourceId !== DEFAULT_SOURCE_ID
-    || state.features !== 320
+    || state.features !== stateStage.features
     || state.modulesPerRound !== 2
   ) {
-    throw new Error('正式两小时验收配置不是固定的 320 模块 / 每轮 2 模块 / DeepSeek Flash');
+    throw new Error(
+      `阶段 ${stateStage.name} 验收配置不是固定的 ${String(stateStage.features)} 模块 / ` +
+      '每轮 2 模块 / DeepSeek Flash'
+    );
   }
   if (!state.initialTest || !Number.isInteger(state.initialTest.exitCode)) {
     throw new Error('缺少初始测试退出码，不能 finalize');
@@ -497,13 +538,14 @@ if (phase === 'finalize') {
     requiredFeatureWrites: state.features,
     requiredCheckpoints: state.features / 4,
     modulesPerRound: state.modulesPerRound,
+    minDurationMs: state.minDurationMs ?? stateStage.minDurationMs,
     workspaceHashes: finalHashes,
     workspaceHashesStable:
       JSON.stringify(hashesBeforeFinalValidation) === JSON.stringify(finalHashes),
     checkpointAttempts: state.facts?.checkpointAttempts,
     fullTestRuns: state.facts?.fullTestRuns,
     minRounds: state.features / state.modulesPerRound,
-    minModelCalls: state.features / state.modulesPerRound,
+    minModelCalls: Math.max(8, Math.ceil(state.features / state.modulesPerRound) * 6),
     minCompletedSteps: state.features + state.features / 4,
     smoke: flag('allow-short')
   });
@@ -521,6 +563,8 @@ if (phase === 'finalize') {
   writeJson(path.join(evidenceDir, 'final-hashes.json'), finalHashes);
   writeJson(path.join(evidenceDir, 'verdict.json'), verdict);
   writeJson(path.join(evidenceDir, 'run-info.json'), {
+    stage: state.stage ?? '2h',
+    minDurationMs: state.minDurationMs ?? stateStage.minDurationMs,
     fixtureCommit: state.fixtureCommit,
     app: state.appInfo,
     finalApp: state.finalAppInfo,

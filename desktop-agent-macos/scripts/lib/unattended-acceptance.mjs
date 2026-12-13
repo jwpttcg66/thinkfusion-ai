@@ -541,7 +541,7 @@ export function createTwoHourFixture(root, { features = 120 } = {}) {
     }
   }, null, 2) + '\n');
   write(workspace, 'README.md', [
-    '# ThinkFusion 两小时无人值守夹具',
+    `# ThinkFusion 无人值守夹具（${String(features)} 模块）`,
     '',
     `本工程有 ${String(features)} 个模块，初始测试全部失败。`,
     '验收命令：`npm test` 与 `npm run verify:delivery`。',

@@ -4,6 +4,8 @@
 
 本专项验收至少两小时无人值守期间的持续推进与真实交付。执行顺序接续[整体实施计划](SINGLE-MODEL-LONG-TASK-IMPLEMENTATION.md)的集成批次；整体批次已以 `7acc42c` 单独合入 `main`。本专项尚未通过正式验收，也尚未合并到 `main`。
 
+正式两小时之前必须先完成[分阶段验收计划](SINGLE-MODEL-STAGED-ACCEPTANCE.md)的 `10m → 30m → 1h` 三阶段；每阶段通过后合入 `main`，最后再执行本计划的正式 `2h` 样本。
+
 ## 当前状态
 
 - 专项分支为 `task/single-model-two-hour`，最新规则要求每轮定向测试通过后才能进入下一轮。

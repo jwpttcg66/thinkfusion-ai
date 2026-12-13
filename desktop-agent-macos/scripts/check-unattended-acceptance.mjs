@@ -488,10 +488,10 @@ test('prepare 默认拒绝非空验收根，不能误删哨兵文件', () => {
   const run = spawnSync(process.execPath, [
     path.resolve('scripts/verify-two-hour-unattended.mjs'),
     'prepare',
+    '--stage',
+    '10m',
     '--root',
-    root,
-    '--features',
-    '120'
+    root
   ], {
     cwd: process.cwd(),
     env: { ...process.env, TWO_HOUR_EVIDENCE_DIR: evidence, TWO_HOUR_STATE: path.join(evidence, 'state.json') },
@@ -501,6 +501,72 @@ test('prepare 默认拒绝非空验收根，不能误删哨兵文件', () => {
     assert.notEqual(run.status, 0);
     assert.match(`${run.stdout}\n${run.stderr}`, /非空.*--force|--force.*非空/s);
     assert.equal(fs.existsSync(sentinel), true, '哨兵文件被 prepare 删除');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(evidence, { recursive: true, force: true });
+  }
+});
+
+test('分阶段入口固定各阶段规模，并拒绝跨阶段状态', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-two-hour-stage-'));
+  const evidence = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-two-hour-stage-evidence-'));
+  const prepared = spawnSync(process.execPath, [
+    path.resolve('scripts/verify-two-hour-unattended.mjs'),
+    'prepare',
+    '--stage',
+    '10m',
+    '--root',
+    path.join(root, 'thinkfusion-two-hour-stage10')
+  ], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      TWO_HOUR_EVIDENCE_DIR: evidence,
+      TWO_HOUR_STATE: path.join(evidence, 'state.json')
+    },
+    encoding: 'utf8'
+  });
+  try {
+    assert.equal(prepared.status, 0, prepared.stderr);
+    const state = JSON.parse(fs.readFileSync(path.join(evidence, 'state.json'), 'utf8'));
+    assert.equal(state.stage, '10m');
+    assert.equal(state.features, 20);
+    assert.equal(state.minDurationMs, 10 * 60 * 1000);
+    const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'fixture.json'), 'utf8'));
+    assert.equal(fixture.stage, '10m');
+    assert.equal(fixture.features, 20);
+
+    const crossStage = spawnSync(process.execPath, [
+      path.resolve('scripts/verify-two-hour-unattended.mjs'),
+      'start',
+      '--stage',
+      '30m',
+      '--state',
+      path.join(evidence, 'state.json')
+    ], { cwd: process.cwd(), encoding: 'utf8' });
+    assert.notEqual(crossStage.status, 0);
+    assert.match(`${crossStage.stdout}\n${crossStage.stderr}`, /阶段 10m.*不一致/);
+
+    const wrongFeatures = spawnSync(process.execPath, [
+      path.resolve('scripts/verify-two-hour-unattended.mjs'),
+      'prepare',
+      '--stage',
+      '10m',
+      '--features',
+      '48',
+      '--root',
+      path.join(root, 'thinkfusion-two-hour-stage10b')
+    ], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        TWO_HOUR_EVIDENCE_DIR: evidence,
+        TWO_HOUR_STATE: path.join(evidence, 'state.json')
+      },
+      encoding: 'utf8'
+    });
+    assert.notEqual(wrongFeatures.status, 0);
+    assert.match(`${wrongFeatures.stdout}\n${wrongFeatures.stderr}`, /固定 20 个模块/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(evidence, { recursive: true, force: true });
