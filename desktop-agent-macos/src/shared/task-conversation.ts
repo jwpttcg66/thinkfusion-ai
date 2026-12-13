@@ -35,9 +35,15 @@ import {
   NATIVE_ACTION_TRIGGER_TEXT
 } from './native-action';
 import {
-  COMPLETION_EXIT_TEXT,
+  completionExitText,
   type CompletionDecision
 } from './completion-decision';
+import {
+  cycleConclusionTypeText,
+  cycleDecisionTypeText,
+  cycleNextActionText,
+  cycleStageText
+} from './cycle-labels';
 
 export type ConversationTone = 'info' | 'ok' | 'warn' | 'error' | 'muted';
 
@@ -1072,7 +1078,7 @@ export function buildTaskConversation(
           : event.decision.exit === 'failed' || event.decision.exit === 'cancelled'
             ? 'warn'
             : 'info',
-        text: `完成判定 · ${COMPLETION_EXIT_TEXT[event.decision.exit]} · 下一动作 ${event.decision.nextAction}`,
+        text: `完成判定 · ${completionExitText(event.decision.exit)} · 下一动作 ${cycleNextActionText(event.decision.nextAction)}`,
         detail: [
           `理由：${event.decision.reason}`,
           `验收：${acceptanceSentence(event.decision.acceptance)}`,
@@ -1713,9 +1719,9 @@ export function buildTaskConversation(
           : event.decision === 'complete'
             ? 'ok'
             : 'info',
-        text: `循环决策 · ${event.decision} · 阶段 ${event.currentStage} · ${event.conclusionType}`,
+        text: `循环决策 · ${cycleDecisionTypeText(event.decision)} · 当前阶段：${cycleStageText(event.currentStage)} · 本轮结论：${cycleConclusionTypeText(event.conclusionType)}`,
         detail: [
-          event.nextAction,
+          `下一步：${cycleNextActionText(event.nextAction)}`,
           `预算 ${String(event.budget.roundCount)}/${String(event.budget.maxIterations)}`,
           event.debateSkipped ? '方案辩论已跳过' : '方案辩论已发生'
         ].join('\n')
@@ -2457,7 +2463,7 @@ export function buildConclusion(
     'warn';
   if (completionDecision) {
     facts.push(
-      `完成判定：${COMPLETION_EXIT_TEXT[completionDecision.exit]} · 下一动作 ${completionDecision.nextAction}`
+      `完成判定：${completionExitText(completionDecision.exit)} · 下一动作 ${cycleNextActionText(completionDecision.nextAction)}`
     );
     for (const gap of completionDecision.missingEvidence.slice(0, 4)) {
       facts.push(

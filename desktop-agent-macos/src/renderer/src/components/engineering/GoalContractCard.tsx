@@ -9,20 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import type { GoalDrivenWorkbenchView } from '../../../../shared/goal-driven-cycle';
 import { cycleDecisionText, latestCycleDecision } from '../../../../shared/goal-driven-cycle';
-
-const STAGE_LABEL: Record<string, string> = {
-  goal_reasoning: '目标理解',
-  analysis: '分析',
-  design: '设计',
-  design_debate: '方案辩论',
-  planning: '计划',
-  implementation: '实现',
-  verification: '验证',
-  review: '审核',
-  review_debate: '审核辩论',
-  conclusion: '结论',
-  done: '完成'
-};
+import { cycleNextActionText, cycleStageText } from '../../../../shared/cycle-labels';
 
 function fitLabel(fit: string | undefined): string {
   switch (fit) {
@@ -162,8 +149,8 @@ export function GoalContractCard(props: {
           <p className="collab-result-open">待澄清：{workbench.goal.openQuestions.join('；')}</p>
         )}
         <p className="muted">
-          当前阶段：{STAGE_LABEL[workbench.cycle.currentStage] ?? workbench.cycle.currentStage}
-          {' · '}下一步：{workbench.cycle.nextAction || '尚未确定'}
+          当前阶段：{cycleStageText(workbench.cycle.currentStage)}
+          {' · '}下一步：{workbench.cycle.nextAction ? cycleNextActionText(workbench.cycle.nextAction) : '尚未确定'}
         </p>
         {/* M3-1：判定标签与实际落点摆在同一句里，用户看得到「系统打算做什么」而不是只有一句下一步。 */}
         {cycleDecisionLine && <p className="muted">{cycleDecisionLine}</p>}

@@ -221,8 +221,40 @@ test('时间线：cycle.snapshot / goal.fit 进入对话笔记', async () => {
       notes: ['仍有待修项']
     }
   ], { prompt: 'q', status: 'planning' });
-  assert.ok(entries.some(item => item.kind === 'note' && String(item.text).includes('循环决策')));
+  const decision = entries.find(item => item.kind === 'note' && String(item.text).includes('循环决策'));
+  assert.ok(decision);
+  assert.match(decision.text, /循环决策 · 需要修复 · 当前阶段：审核 · 本轮结论：需要修复，继续下一轮/);
+  assert.match(decision.detail, /下一步：修复/);
+  assert.doesNotMatch(decision.text, /repair|needs_fix|open_next_round/);
   assert.ok(entries.some(item => item.kind === 'note' && String(item.text).includes('目标符合度')));
+});
+
+test('完成判定：本轮验收未通过且继续下一轮时，不显示成终态明确失败', async () => {
+  const { buildTaskConversation } = await import('../out-test/shared/task-conversation.js');
+  const entries = buildTaskConversation([
+    {
+      type: 'task.completion.decided',
+      at: 100,
+      taskId,
+      decision: {
+        taskId,
+        evidenceVersion: 'g1:r1:1',
+        exit: 'failed',
+        nextAction: 'open_next_round',
+        reason: '本轮定向测试仍有失败',
+        acceptance: { verdict: 'failed', conditions: [], unmet: [], evidenceVersion: 'g1:r1:1', evaluatedAt: 100, source: 'current' },
+        unmet: [],
+        goalFit: null,
+        missingEvidence: [],
+        review: 'not_required',
+        decidedAt: 100
+      }
+    }
+  ], { prompt: 'q', status: 'executing' });
+  const decision = entries.find(item => item.kind === 'note' && String(item.text).includes('完成判定'));
+  assert.ok(decision);
+  assert.match(decision.text, /当前验收未通过，待修复 · 下一动作 开下一轮/);
+  assert.doesNotMatch(decision.text, /明确失败|open_next_round/);
 });
 
 test('完成：task.completed 后 stage=done 且 accepted', () => {

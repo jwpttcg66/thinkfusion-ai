@@ -23,13 +23,20 @@ export type CompletionExit =
 
 export const COMPLETION_EXIT_TEXT: Record<CompletionExit, string> = {
   passed: '已通过',
-  failed: '明确失败',
+  failed: '当前验收未通过，待修复',
   missing_evidence: '缺具名证据',
   awaiting_review: '等待必需审核',
   waiting_user: '等待用户决定',
   budget_paused: '预算用尽，暂停',
   cancelled: '已取消'
 };
+
+/** 未知值原样返回，供事件详情保留未识别的旧值。 */
+export function completionExitText(value: string | null | undefined): string {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return '未记录';
+  return COMPLETION_EXIT_TEXT[raw as CompletionExit] ?? raw;
+}
 
 export interface GoalEvidenceGap {
   criterionId: string;

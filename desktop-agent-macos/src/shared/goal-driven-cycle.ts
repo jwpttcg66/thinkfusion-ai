@@ -8,7 +8,10 @@
 import type { AgentEvent } from './contracts';
 import type { ConversationGoal } from './conversation';
 import { CODING_BUDGET } from './coding-workflow';
-import { CYCLE_NEXT_ACTION_TEXT } from './cycle-decision';
+import {
+  cycleDecisionTypeText,
+  cycleNextActionText
+} from './cycle-labels';
 import { impactedByReplan, isTerminalWorkStatus, type WorkTask } from './task-decomposition';
 
 export type GoalStatusGdc =
@@ -163,10 +166,7 @@ export function latestCycleDecision(
  */
 export function cycleDecisionText(decision: WorkDecisionRef | null): string {
   if (!decision?.nextAction) return '';
-  const action =
-    CYCLE_NEXT_ACTION_TEXT[decision.nextAction as keyof typeof CYCLE_NEXT_ACTION_TEXT]
-    ?? decision.nextAction;
-  return `最近一次周期判定：${decision.decisionType} · ${action}${
+  return `最近一次周期判定：${cycleDecisionTypeText(decision.decisionType)} · ${cycleNextActionText(decision.nextAction)}${
     decision.rationale ? `｜${decision.rationale}` : ''
   }${
     decision.progressSummary ? `｜进展：${decision.progressSummary}` : ''

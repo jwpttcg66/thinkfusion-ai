@@ -98,7 +98,10 @@ test('轨迹是一条时间线：阶段、工具、轮次/决策标记按发生�
   assert.equal(nodes.filter(node => node.kind === 'tool').length, 1, '一次调用只出现一条');
   assert.equal(nodes[0].kind, 'marker');
   assert.ok(nodes.some(node => node.kind === 'stage'));
-  assert.ok(nodes.some(node => node.kind === 'marker' && node.label.includes('循环决策')));
+  const cycle = nodes.find(node => node.kind === 'marker' && node.label.includes('循环决策'));
+  assert.ok(cycle);
+  assert.match(cycle.label, /需要修复/);
+  assert.doesNotMatch(cycle.label, /REPAIR/);
 });
 
 test('轨迹显示下一动作、目标收口与完成判定，并能看到具名缺口', () => {
@@ -136,7 +139,8 @@ test('轨迹显示下一动作、目标收口与完成判定，并能看到具�
   const decision = nodes.find(node => node.label?.startsWith('完成判定'));
   assert.ok(decision, '轨迹要有完成判定节点');
   assert.match(decision.detail, /reports\/out\.json/);
-  assert.match(decision.detail, /open_next_round/);
+  assert.match(decision.detail, /下一动作：开下一轮/);
+  assert.doesNotMatch(decision.detail, /open_next_round|missing_evidence/);
 });
 
 test('页签与输出首屏顺序：主对话保留、交付在原始事件之前、统计不移入逐轮/恢复卡', () => {
