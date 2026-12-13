@@ -371,7 +371,8 @@
     "test:goal-binding": "npm run build:test && node --test scripts/check-goal-binding.mjs",
     "test:local-checks": "npm run build:test && node --test scripts/check-local-checks.mjs",
     "test:hooks": "npm run build:test && node --test scripts/check-hooks.mjs",
-    "test:regexp-ledger": "node scripts/check-regexp-ledger.mjs"
+    "test:regexp-ledger": "node scripts/check-regexp-ledger.mjs",
+    "test:execution-fact": "npm run build:test && node --test scripts/check-execution-fact.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
