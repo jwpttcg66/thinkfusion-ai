@@ -369,3 +369,30 @@ test('云端原生工具流未结束时不返回已收到的调用', async () =>
     /工具调用流未正常结束/
   );
 });
+
+test('工具调用与结果历史按原生协议原样透传，不按模型名改写', async () => {
+  const fetchImpl = makeFetch({
+    '/chat/completions': json(completion)
+  });
+  const cloud = provider({ fetchImpl });
+  const history = [
+    { role: 'user', content: '读取文件后继续' },
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: [{
+        id: 'call-1',
+        type: 'function',
+        function: { name: 'fs_readFile', arguments: '{"path":"README.md"}' }
+      }]
+    },
+    {
+      role: 'tool',
+      tool_call_id: 'call-1',
+      name: 'fs_readFile',
+      content: '{"content":"hello"}'
+    }
+  ];
+  await cloud.toolTurn(history, [], 'hy4-flash', new AbortController().signal);
+  assert.deepEqual(fetchImpl.calls.at(-1).body.messages, history);
+});
