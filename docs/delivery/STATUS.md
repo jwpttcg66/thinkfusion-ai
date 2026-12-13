@@ -28,6 +28,22 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 验收报告：[single-model-long-task-20261212](verification/reports/single-model-long-task-20261212.md)；
   重启证据：[real-job-restart-20261213](verification/evidence/single-model/real-job-restart-20261213/live.json)。
 
+2026-12-13 Python 通用 LSP 接口：
+- `IMPLEMENTED / TESTED / VERIFIED（Provider 选择与缺失服务行为）`。新增
+  `PythonProvider`，把 `.py` / `.pyi` 接入现有 `LspProviderRegistry` 与
+  `StdioLspClient`；支持 `pyright-langserver --stdio`、`basedpyright-langserver --stdio`
+  和 `pylsp` 默认 stdio，不自动安装语言服务。
+- 查找顺序覆盖 `THINKFUSION_PYTHON_LSP` / `THINKFUSION_PYRIGHT_LSP`、工程内
+  `node_modules/.bin` / `.venv/bin`、PATH、Homebrew/npm/Python 用户目录、pyenv，
+  最后才尝试 `python3 -m pylsp`。找不到时明确报 `LSP_UNAVAILABLE`，不返回假结果。
+- `test:lsp-python` 7/7；LSP 三件套合计 27/27；`test:capabilities` 18/18、
+  `test:diagnostics` 2/2、`test:local-tools` 70/70、`test:docs-paths` 2/2；
+  typecheck 与 build 通过。
+- 默认数据目录真机：窗口正常启动，生产注册核对 `.py` / `.pyi -> python`，
+  未安装 Python 服务时明确报错，TypeScript 定义跳转仍正常。本机没有安装
+  Pyright / pylsp，真实 Python 类型推断、跨文件引用与诊断时延尚未验证。
+- 验收报告：[python-lsp-provider-20261213](verification/reports/python-lsp-provider-20261213/README.md)。
+
 2026-12-12 全局记忆 GM01～GM05 专项：
 - `IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）；未 VERIFIED`。范围身份、
   写入治理、修订冲突、保守窗口预算、工程逐请求证据、编程经验生成、记忆中心和
@@ -1086,7 +1102,7 @@ F1–F13/F15 的代码修复已全部合入 `main`（合并提交 `cf3540d`、`d
 | 长任务上下文 | 预算、压缩、检查点、恢复、副作用核对、版本链核对 | 恢复分档 `needs_context_refresh` / `needs_replan`；`resume` 发 `version.consistency` 并改写继续提示词 | `test:context-*` 系列、`test:version-consistency`（7） | 历史证据见 acceptance | 默认仍关闭；刷新后由下一轮真实读取重建 ECO 包，不强制同步重算 | `main/context/`、`shared/version-consistency.ts` |
 | Workflow | 定义、校验、拓扑序、条件/循环/并行/审批节点、生产注册表、按目标选择 | `Orchestrator.submitWorkflow` + IPC `workflow:run` 复用审批/授权/报告 | `test:workflow`（10） | 未验证 | `until` 运行时循环明确拒绝；parallel 如实串行；只有 IPC 无界面入口 | `shared/workflow.ts`、`shared/workflow-registry.ts`、`main/orchestrator.ts` |
 | Java 工程理解 | 文本检索与正则定位 | 代码索引/搜索路径 | `test:code-index*` | 部分 | P2-01：AST、类型绑定、调用图、增量索引 | `main/code-index/` |
-| 语言服务（LSP） | Provider 注册层 + 通用 stdio LSP 客户端；TypeScript 走 tsserver，Java 走 JDT LS（definition/references/hover/documentSymbol/diagnostics） | `code.definition` / `code.references` / `code.hover` / `code.symbols` / `code.context` / `code.impact` / `code.diagnostics.lsp` 统一经 `LspProviderRegistry`；`.java` 按 Provider 选择 | `test:lsp`、`test:lsp-java`（假 LSP 子进程；不要求本机装 JDT LS） | 窗口 + 生产模块已点验 Provider 选择与「未装 JDT LS 明确报错」；JDT 真实语义未验证 | JDT LS 需用户安装/配置；工程导入与真实 Java 语义未在本机验收；`code.ast` 仍只支持 TS/JS | `main/lsp/`、`docs/spec/LANGUAGE_SERVICES.md`、[验收](verification/reports/java-lsp-provider-20261209/README.md) |
+| 语言服务（LSP） | Provider 注册层 + 通用 stdio LSP 客户端；TypeScript 走 tsserver，Java 走 JDT LS，Python 走 pyright-langserver / basedpyright-langserver / pylsp（definition/references/hover/documentSymbol/diagnostics） | `code.definition` / `code.references` / `code.hover` / `code.symbols` / `code.context` / `code.impact` / `code.diagnostics.lsp` 统一经 `LspProviderRegistry`；`.java`、`.py`、`.pyi` 按 Provider 选择 | `test:lsp`、`test:lsp-java`、`test:lsp-python`（假 LSP 子进程；不要求本机装 JDT LS 或 Python 语言服务） | 窗口 + 生产模块已点验 Provider 选择与「未装服务明确报错」；JDT / Pyright / pylsp 真实语义未验证 | JDT LS / Python LSP 需用户安装或配置；工程导入与真实 Java/Python 语义未在本机验收；`code.ast` 仍只支持 TS/JS | `main/lsp/`、`docs/spec/LANGUAGE_SERVICES.md`、[Java 验收](verification/reports/java-lsp-provider-20261209/README.md)、[Python 验收](verification/reports/python-lsp-provider-20261213/README.md) |
 | 工程对话流（TaskConversation） | A/B 定位轨·计时·稳定 ID·统一状态·diff 汇总；阶段 1 逐文件 Diff；C1 subtype 映射、C2 step 聚合、C3a/b/c 三元素、C4 MarkdownBody；D1 子 Agent 卡片；D2 并行对话浮层 | `buildTaskConversation` + `TaskConversation.tsx` 生产链路，`clusterSteps`/`noteEmphasisOf`/`diffSummaryOf`/`teamProposalsOf` 纯函数接线；`shared/parallel-lanes.ts` + `ParallelConversationRail.tsx` + App 挂点 | `test:task-conversation`（65） | 冒烟（A 完整证据；C 见 stage-c，D1/D2 见 stage-d1d2，样本未触发 agent/diff/表格/并行 lane） | C4 协议正文仍按既有设计走纯文本；D1/D2 真机缺 `code.team.run` 与多通道样本，由单测覆盖 | `docs/spec/TASK_CONVERSATION_STREAM.md`、`docs/delivery/verification/evidence/stage-{a,c,d1d2}/` |
 
 ## V3 全局生产闭环（计划书 P0–P5）

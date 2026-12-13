@@ -10,7 +10,8 @@ code.context / code.impact / code.diagnostics.lsp
 LspProviderRegistry（按扩展名选 Provider）
         │
         ├─ TypeScriptProvider → TsServerClient → tsserver（自有协议）
-        └─ JavaProvider       → StdioLspClient → JDT LS（标准 LSP / stdio）
+        ├─ JavaProvider       → StdioLspClient → JDT LS（标准 LSP / stdio）
+        └─ PythonProvider     → StdioLspClient → pyright-langserver / basedpyright-langserver / pylsp
 ```
 
 - 位置一律 **1-based**（行、列），协议内部的 0-based 转换在客户端里完成。
@@ -64,10 +65,48 @@ Java 运行时：优先 `JAVA_HOME/bin/java`，其次 PATH 与 Homebrew 常见�
 - `code.ast` 仍然只支持 TypeScript / JavaScript。
 - 未配置 JDT LS 时，`.java` 文件会得到明确的 `LSP_UNAVAILABLE`，不会静默换源或用文本搜索兜底。
 
-### 验证
+## Python（Pyright / pylsp）
+
+`PythonProvider` 用标准 LSP 提供 `.py` / `.pyi` 的语义导航，协议同样走
+`StdioLspClient`。支持的服务器：
+
+- Pyright：`pyright-langserver --stdio`；
+- basedpyright：`basedpyright-langserver --stdio`；
+- python-lsp-server：`pylsp`（默认 stdio，不追加参数）。
+
+### 安装与配置
+
+应用不捆绑 Python 语言服务，也不自动安装。以下任一方式可用：
+
+1. `THINKFUSION_PYTHON_LSP` 指向可执行文件、安装目录，或 npm/pip 生成的
+   `pyright-langserver.js`；
+2. `THINKFUSION_PYRIGHT_LSP` 作为 Pyright 专用别名；
+3. 工程内 `node_modules/.bin/pyright-langserver` 或 `.venv/bin/pylsp`；
+4. `PATH` 里有 `pyright-langserver` / `basedpyright-langserver` / `pylsp`；
+5. 常见位置：`~/.local/bin`、npm 全局 bin、Homebrew、`~/Library/Python/*/bin`、
+   pyenv / Python.framework 的 `bin`；
+6. 以上都没有时，尝试 `python3 -m pylsp`（只在 `pylsp` 模块已安装时）。
+
+项目自己的 `pyrightconfig.json`、`pyproject.toml`、pylsp 配置由语言服务读取；
+宿主只按工作区启动客户端，不覆盖工程配置。
+
+### 能力与限制
+
+- definition / references / hover / documentSymbol / diagnostics。
+- 诊断优先用 `textDocument/diagnostic`（服务声明 `diagnosticProvider` 时）；
+  否则等待 `textDocument/publishDiagnostics`。超时明确报 `LSP_TIMEOUT`，不返回空数组。
+  可用 `THINKFUSION_LSP_DIAGNOSTICS_TIMEOUT_MS` 调整等待时间（默认 15000）。
+- 影响分析没有 Python AST；引用一律标 `POSSIBLE`，来源写
+  `pyright-langserver+lsp` / `basedpyright-langserver+lsp` / `pylsp+lsp`，
+  不冒充 `typescript-ast`。
+- 未安装 Python 语言服务时，`.py` / `.pyi` 会得到明确的 `LSP_UNAVAILABLE`，
+  不会静默换源、自动安装或用文本搜索兜底。
+
+## 验证
 
 ```bash
 npm run typecheck
 npm run test:lsp        # 原有 tsserver 链路
 npm run test:lsp-java   # 通用 stdio 客户端 + Java Provider（假 LSP 子进程，不需要安装 JDT LS）
+npm run test:lsp-python # Python Provider（假 pyright/pylsp 子进程，不需要安装 Python 语言服务）
 ```

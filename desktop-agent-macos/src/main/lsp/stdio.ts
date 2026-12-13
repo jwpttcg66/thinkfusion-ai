@@ -4,7 +4,8 @@
  * 与 tsserver 客户端的分工：
  * - tsserver 说自己的协议，保留原实现；
  * - 这里只处理标准 LSP（`initialize` / `didOpen` / `definition` / `references` /
- *   `hover` / `documentSymbol` / `publishDiagnostics`），Java 的 JDT LS 走这条。
+ *   `hover` / `documentSymbol` / `publishDiagnostics`），Java 的 JDT LS 与
+ *   Python 的 pyright / basedpyright / pylsp 走这条。
  *
  * 不伪造结果：服务没启动、没声明能力、诊断没在时限内发布，都明确报错，
  * 不返回空数组冒充「没有问题」。
@@ -95,6 +96,7 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   '.cjs': 'javascript',
   '.json': 'json',
   '.py': 'python',
+  '.pyi': 'python',
   '.go': 'go',
   '.rs': 'rust'
 };

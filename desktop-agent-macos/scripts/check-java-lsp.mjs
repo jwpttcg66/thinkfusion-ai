@@ -353,8 +353,8 @@ test('JavaProvider：找到启动器、按 .java 选中、按 root 复用并返�
   t.after(() => registry.dispose());
 
   assert.equal(registry.providerFor(A)?.id, 'java');
-  assert.equal(registry.providerFor(join(root, 'x.py')), null);
-  assert.match(registry.unavailableReason(join(root, 'x.py')), /LSP_UNAVAILABLE/);
+  assert.equal(registry.providerFor(join(root, 'x.go')), null);
+  assert.match(registry.unavailableReason(join(root, 'x.go')), /LSP_UNAVAILABLE/);
 
   const probe = provider.probe(root);
   assert.equal(probe.available, true, probe.detail ?? '');

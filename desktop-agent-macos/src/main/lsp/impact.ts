@@ -2,7 +2,7 @@
  * 影响分析：给定一个位置，给出定义、引用、调用与候选测试。
  *
  * 分两级置信度，不把推断当事实：
- * - 定义 / 引用来自语言服务（tsserver 或 JDT LS）→ EXACT；
+ * - 定义 / 引用来自语言服务（tsserver / JDT LS / Python LSP）→ EXACT；
  * - 引用里被 TypeScript AST 确认是 CallExpression 被调用者 → EXACT(call)；
  *   只是引用、或没有 AST（非 TS/JS，例如 Java）→ POSSIBLE。
  *
@@ -32,7 +32,7 @@ export interface ImpactPack {
   definitions: CodeLocation[];
   relations: ImpactRelation[];
   relatedTests: Array<{ path: string; line: number; confidence: 'POSSIBLE' }>;
-  /** 例如 `tsserver+typescript-ast`、`jdtls+lsp`。 */
+  /** 例如 `tsserver+typescript-ast`、`jdtls+lsp`、`pyright-langserver+lsp`。 */
   source: string;
   cached: boolean;
 }
