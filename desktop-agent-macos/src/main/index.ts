@@ -352,6 +352,12 @@ import {
 
 let win: BrowserWindow | null = null;
 
+/** 窗口关闭时在途流仍可能触发广播；销毁后的 webContents 不能再 send。 */
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  win.webContents.send(channel, payload);
+}
+
 /**
  * 附件读取的执行入口，由 `registerIpc` 在拿到能力上下文之后接上。
  *
@@ -1776,7 +1782,7 @@ function contextManagerFor(): DefaultContextManager | null {
           event: enriched
         }, { store: cps, archive, journal: store });
         // Journal 已原子写入指针+事件；这里只补一次渲染进程广播，不重复落库。
-        win?.webContents.send('agent:event', enriched);
+        sendToRenderer('agent:event', enriched);
         return { checkpointId, retainedEventIds: input.retainedEventIds, eventPersisted: true };
       }
     },
@@ -1875,7 +1881,7 @@ function emit(raw: AgentEvent) {
   } catch {
     /* Persisting events must never break the running task. */
   }
-  win?.webContents.send('agent:event', enriched);
+  sendToRenderer('agent:event', enriched);
   if (enriched.type === 'step.started') emitPluginMcpUsage(enriched);
   // TDL：步骤生命周期 → work.task.status（有种子才写；CAS 失败由投影跳过坏事件）。
   emitTdlFollowupFromStep(enriched);
@@ -2028,11 +2034,11 @@ function emitSubtaskCycleFollowup(raw: AgentEvent): void {
 }
 
 function emitDeepSeek(event: DeepSeekEvent) {
-  win?.webContents.send('deepseek:event', event);
+  sendToRenderer('deepseek:event', event);
 }
 
 function emitConversation(event: ConversationEvent) {
-  win?.webContents.send('conversation:event', event);
+  sendToRenderer('conversation:event', event);
   // 参与记录额外落一份 JSONL：会话事件原本只走 IPC，真机验收时没有任何
   // 可读面能证明「这一轮到底发了什么参与记录」。只记这一种事件，量很小。
   if (event.type === 'model.participation.observed') {
@@ -2620,7 +2626,7 @@ function sourcesState(): SourcesState {
 }
 
 function emitSources() {
-  win?.webContents.send('sources:changed', sourcesState());
+  sendToRenderer('sources:changed', sourcesState());
 }
 
 /** Replace the live list with the file's contents. Never mutates in place. */
@@ -2926,7 +2932,7 @@ function pageState(): PageState {
 }
 
 function emitPageState() {
-  win?.webContents.send('page:changed', pageState());
+  sendToRenderer('page:changed', pageState());
 }
 
 /**
@@ -5022,7 +5028,7 @@ function isMissingTerminal(error: unknown): boolean {
     // the row on screen until the window is reloaded.
     // 回收计数跟着走：任务事件已随删除清掉，这条一次性事件是「磁盘上少了什么」
     // 唯一的落点，不报就只能说"删了"。
-    win?.webContents.send('agent:event', { type: 'task.deleted', taskId: id, at: Date.now(), cleanup });
+    sendToRenderer('agent:event', { type: 'task.deleted', taskId: id, at: Date.now(), cleanup });
     return cleanup;
   });
 
