@@ -1860,14 +1860,18 @@ test('显式命令覆盖常见测试入口且不把配置文件名当成命令',
   );
 });
 
-test('显式命令补证范围会写出具体命令和最少执行次数', async () => {
+test('显式命令补证范围排除渐进式检查点，只列最终验收命令', async () => {
   const { evidenceNeedForCriterion } = await import('../out-test/shared/completion-decision.js');
   const need = evidenceNeedForCriterion({
     description: '每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN；80 组完成后运行 npm test 和 npm run verify:delivery',
     acceptedEvidenceTypes: ['INTEGRATION_RESULT']
   });
-  assert.match(need.missingObservation, /node scripts\/record-checkpoint\.mjs NN/);
-  assert.match(need.missingObservation, /至少 80 次/);
+  assert.doesNotMatch(
+    need.missingObservation,
+    /node scripts\/record-checkpoint\.mjs NN/,
+    '检查点按节奏执行，不能要求一次补齐 80 组'
+  );
+  assert.doesNotMatch(need.missingObservation, /至少 80 次/);
   assert.match(need.missingObservation, /npm test/);
   assert.match(need.missingObservation, /npm run verify:delivery/);
   assert.ok(need.requiredTools.includes('shell.run'));

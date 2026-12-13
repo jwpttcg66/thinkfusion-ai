@@ -188,7 +188,9 @@ export function evidenceNeedForCriterion(criterion: Pick<
     if (writeIntent) addGroup(['fs.writeFile', 'fs.edit']);
     if (readIntent || !writeIntent) addGroup(['fs.readFile']);
   }
-  const explicitCommands = explicitCommandRequirements(text);
+  // 渐进式命令（例如每 4 个模块一次的检查点）不能进入“一次补齐”的
+  // 观测清单：它们按任务节奏执行，最终由交付脚本统一核对。
+  const explicitCommands = explicitCommandRequirements(text).filter(item => !item.progressive);
   if (explicitCommands.length > 0) {
     needs.push(
       `真实执行并通过：${explicitCommands

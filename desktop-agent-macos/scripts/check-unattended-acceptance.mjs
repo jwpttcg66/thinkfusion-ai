@@ -327,6 +327,8 @@ test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文�
     assert.match(prompt, /不得重跑/);
     assert.match(prompt, /先独立运行一次完整 npm test/);
     assert.match(prompt, /不能代替这一次独立测试/);
+    assert.match(prompt, /第 4、8、12… 个模块/);
+    assert.match(prompt, /不能为了补证据提前记录/);
     const paced = twoHourPrompt(120, 2);
     assert.match(paced, /每个回合最多完成 2 个相邻模块/);
     assert.match(paced, /每 2 个回合/);

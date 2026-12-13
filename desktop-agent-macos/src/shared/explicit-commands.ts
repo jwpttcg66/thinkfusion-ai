@@ -18,6 +18,14 @@ export interface ExplicitCommandRequirement {
   minRuns: number;
   /** 重复命令是否要求参数各不相同（例如 checkpoint 01..80）。 */
   distinctGroup: boolean;
+  /**
+   * 随进度逐步执行的命令。
+   *
+   * 目标补齐轮只能要求“按节奏做当前该做的一步”，不能把最终总数当成
+   * 一次补齐的观测清单。检查点属于这一类：提前补写会破坏 4 模块一组
+   * 的真实节奏，最终由交付脚本核对全部组。
+   */
+  progressive?: boolean;
 }
 
 function escapeRegExp(value: string): string {
@@ -90,7 +98,8 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
     pattern: RegExp,
     prefix: RegExp,
     mention: RegExp,
-    distinctGroup = false
+    distinctGroup = false,
+    progressive = false
   ): void => {
     if (seen.has(id) || negatedBefore(text, index)) return;
     seen.add(id);
@@ -101,7 +110,8 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
       prefix,
       mention,
       minRuns: distinctGroup ? inferredRuns(text) : 1,
-      distinctGroup
+      distinctGroup,
+      ...(progressive ? { progressive: true } : {})
     });
   };
 
@@ -135,6 +145,7 @@ export function explicitCommandRequirements(text: string): ExplicitCommandRequir
       /^node\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs\s+(\d{1,3})$/i,
       /^node\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs\s+(\d{1,3})(?=\s*(?:;|&&|\||$))/i,
       /\bnode\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs\b/i,
+      true,
       true
     );
   }

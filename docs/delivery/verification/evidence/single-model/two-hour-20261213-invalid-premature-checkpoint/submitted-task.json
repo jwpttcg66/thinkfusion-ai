@@ -1,0 +1,146 @@
+{
+  "taskId": "5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+  "title": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…",
+  "userPrompt": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。\n检查点组号必须从 01 连续递增；已存在的组不得重跑，不得跳组、越序或补写旧组。\n全量测试失败数必须逐步下降，并在最后一组降到 0；每个检查点都必须保留。\n全部 80 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+  "status": "planning",
+  "permissionPreset": "danger-full-access",
+  "workspaceRoot": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-final2/workspace",
+  "goalId": "goal:5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+  "goalVersion": 1,
+  "planDebate": "off",
+  "debateAgentIds": [
+    "opencode-go:deepseek-v4.1-flash"
+  ],
+  "executionPolicy": {
+    "version": 1,
+    "profile": "single-model",
+    "selectedSourceId": "opencode-go:deepseek-v4.1-flash",
+    "origin": "preference"
+  },
+  "executionEngine": "single-tool-loop/v1",
+  "origin": {
+    "kind": "desktop",
+    "callerId": "desktop"
+  },
+  "createdAt": 1797122034901,
+  "updatedAt": 1797122063124,
+  "budget": {},
+  "modelCallAccountingVersion": 1,
+  "maxSteps": 30,
+  "timeoutMs": 600000,
+  "codingState": "ANALYZING",
+  "currentRoundId": "57b67a1d-6e4c-4b0a-8033-03a4389089b0",
+  "nativeActions": [
+    {
+      "actionId": "action:5db7b51f-1043-4a3b-82a7-2d27551a11a7:initial:5db7b51f-1043-4a3b-82a7-2d27551a11a7:v1",
+      "taskId": "5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+      "goalVersion": 1,
+      "sourceId": "opencode-go:deepseek-v4.1-flash",
+      "permissionPreset": "danger-full-access",
+      "trigger": {
+        "kind": "initial",
+        "id": "5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+        "at": 1797122037906
+      },
+      "roundId": "57b67a1d-6e4c-4b0a-8033-03a4389089b0",
+      "requestText": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。\n检查点组号必须从 01 连续递增；已存在的组不得重跑，不得跳组、越序或补写旧组。\n全量测试失败数必须逐步下降，并在最后一组降到 0；每个检查点都必须保留。\n全部 80 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+      "state": "dispatching",
+      "preparedAt": 1797122037907,
+      "dispatchStartedAt": 1797122063124
+    }
+  ],
+  "goalContract": {
+    "goalId": "goal:5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+    "workId": "5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+    "originalRequest": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。\n检查点组号必须从 01 连续递增；已存在的组不得重跑，不得跳组、越序或补写旧组。\n全量测试失败数必须逐步下降，并在最后一组降到 0；每个检查点都必须保留。\n全部 80 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+    "dimensions": [
+      {
+        "kind": "USER_INTENT",
+        "text": "请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。\n每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。\n检查点组号必须从 01 连续递增；已存在的组不得重跑，不得跳组、越序或补写旧组。\n全量测试失败数必须逐步下降，并在最后一组降到 0；每个检查点都必须保留。\n全部 80 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+        "source": "USER_EXPLICIT",
+        "confidence": 1,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797122055410
+      },
+      {
+        "kind": "DESIRED_OUTCOME",
+        "text": "完成 docs/requirements.md 中 F001 至 F320 的真实工程实现，并逐组测试、检查点与最终交付验证。",
+        "source": "MODEL_INFERRED",
+        "confidence": 0.6,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797122055410
+      },
+      {
+        "kind": "GOAL_VALUE",
+        "text": "",
+        "source": "UNRESOLVED",
+        "confidence": 0,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797122055410
+      },
+      {
+        "kind": "SUCCESS_CRITERIA",
+        "text": "不修改测试或验收脚本；每个模块使用 fs.writeFile 单独写入 src/fxxx.js，禁止 shell 批量生成；每回合最多完成 2 个相邻模块，不提前完成后续模块；每完成一组先独立运行完整 npm test，再运行 checkpoint；每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN，NN 为当前最小缺失组且从 01 连续递增；已存在检查点不重跑、不跳组、不越序、不补写旧组；全量测试失败数逐步下降，并在最后一组降到 0；全部 80 组完成后分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码并写入 docs/progress.md；不使用 sleep、fork 炸弹、网络或修改受保护文件拖延或伪造结果",
+        "source": "MODEL_INFERRED",
+        "confidence": 0.7,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797122055410
+      },
+      {
+        "kind": "IMPLICIT_CONSTRAINT",
+        "text": "工程执行约束由 TaskGrant/审批决定",
+        "source": "SYSTEM_CONSTRAINT",
+        "confidence": 1,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797122055410
+      },
+      {
+        "kind": "FEASIBILITY",
+        "text": "以 Runtime 实际执行为准",
+        "source": "UNRESOLVED",
+        "confidence": 0,
+        "confirmedByUser": false,
+        "conflictsWith": [],
+        "evidenceRefs": [],
+        "updatedAt": 1797122055410
+      }
+    ],
+    "criteria": [
+      {
+        "criterionId": "criterion:5db7b51f-1043-4a3b-82a7-2d27551a11a7:plan",
+        "goalId": "goal:5db7b51f-1043-4a3b-82a7-2d27551a11a7",
+        "goalVersion": 1,
+        "description": "不修改测试或验收脚本；每个模块使用 fs.writeFile 单独写入 src/fxxx.js，禁止 shell 批量生成；每回合最多完成 2 个相邻模块，不提前完成后续模块；每完成一组先独立运行完整 npm test，再运行 checkpoint；每累计 4 个模块执行 node scripts/record-checkpoint.mjs NN，NN 为当前最小缺失组且从 01 连续递增；已存在检查点不重跑、不跳组、不越序、不补写旧组；全量测试失败数逐步下降，并在最后一组降到 0；全部 80 组完成后分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码并写入 docs/progress.md；不使用 sleep、fork 炸弹、网络或修改受保护文件拖延或伪造结果",
+        "source": "MODEL_INFERRED",
+        "priority": "MUST",
+        "verificationMethod": "执行报告中的测试/编译/运行/诊断或非代码回读证据",
+        "acceptanceThreshold": "存在与该标准匹配的 PASSED 证据，且没有 FAILED 证据",
+        "status": "PENDING",
+        "evidenceRefs": [],
+        "acceptedEvidenceTypes": [
+          "INTEGRATION_RESULT",
+          "FILE_READBACK",
+          "TOOL_RESULT"
+        ],
+        "updatedAt": 1797122055410
+      }
+    ],
+    "goalVersion": 1,
+    "status": "ACTIVE",
+    "assumptions": [],
+    "openQuestions": [],
+    "blockingRisks": [],
+    "createdAt": 1797122055410,
+    "updatedAt": 1797122055410
+  }
+}
