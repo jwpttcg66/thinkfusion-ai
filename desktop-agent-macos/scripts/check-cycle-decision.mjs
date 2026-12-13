@@ -117,11 +117,36 @@ test('目标已满足时完成优先于历史空转', () => {
 
 test('GAP 按诊断回到实现/设计/分析/规划/目标', () => {
   const gap = fit('GAP', { unmet: 1 });
-  assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'implementation' })).decision, 'REPAIR');
+  // 本轮执行完成、验证通过、评审无问题，只是目标还有后续工作：这是
+  // CONTINUE，不是“实现存在明确缺陷”的修复轮。
+  const cleanGap = decideCycleAction(input({ goalFit: gap, diagnosis: 'implementation' }));
+  assert.equal(cleanGap.decision, 'CONTINUE');
+  assert.equal(cleanGap.nextAction, 'open_next_round');
+  assert.match(cleanGap.reason, /本轮已完成/);
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'design' })).decision, 'REDESIGN');
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'analysis' })).decision, 'REANALYZE');
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'task_plan' })).decision, 'REPLAN');
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'goal' })).decision, 'CLARIFY_GOAL');
+});
+
+test('阶段待续：partial 报告 + 全量测试按目标继续失败，不判修复轮', () => {
+  const staged = decideCycleAction(input({
+    goalFit: fit('GAP', { unmet: 2, unverified: 2 }),
+    delivery: { execution: 'PENDING', verification: 'PARTIAL', goal: 'GAP' },
+    diagnosis: 'implementation',
+    gates: { stagedVerification: true }
+  }));
+  assert.equal(staged.decision, 'CONTINUE');
+  assert.equal(staged.nextAction, 'open_next_round');
+  assert.equal(staged.requiresUser, false);
+
+  // 阶段待续只放过“目标允许的全量测试失败”；真正失败的定向测试仍然 REPAIR。
+  const failed = decideCycleAction(input({
+    goalFit: fit('GAP', { unmet: 2 }),
+    delivery: { execution: 'PENDING', verification: 'FAILED', goal: 'GAP' },
+    diagnosis: 'implementation'
+  }));
+  assert.equal(failed.decision, 'REPAIR');
 });
 
 test('评审问题与验证失败不能被 complete 覆盖', () => {

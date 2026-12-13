@@ -25,6 +25,10 @@ import { defaultPolicyForRisk } from '../../shared/dmoca';
 import { assessCollaborationRisk, checkPlanCapabilities } from './plan-review';
 import { WORKSPACE_WRITE_TOOLS as WRITE_TOOLS } from '../../shared/workspace-write-tools';
 import { assessExecutionCompletion, blockingReasons } from '../../agent/verification';
+import {
+  isStagedFailureStep,
+  type StagedVerification
+} from '../../shared/staged-verification';
 
 type CommandRef = Extract<EvidenceRef, { kind: 'command' }>;
 
@@ -70,6 +74,32 @@ function severityOf(text: string): ReviewIssueDetail['severity'] {
   if (/中风险|应补|缺少|未覆盖|失败|不一致/.test(text)) return 'medium';
   if (/低风险|建议|可选|轻微/.test(text)) return 'low';
   return 'unknown';
+}
+
+/**
+ * 评审问题的业务身份：同一个失败事实只留一条。
+ *
+ * 现场反例：一次 `npm test` 退出 1 会同时出现在 shell.run、应用复跑的
+ * test.run、验证理由、未解决检查四处；如果逐条进待修列表，一轮就变成
+ * 7 个“问题”，下一轮还会原样重复。这里按事实归并，不丢任何报告原文。
+ */
+function issueFactKey(text: string): string {
+  const testFailure =
+    /测试失败（/.test(text)
+    || /仍未通过：.*(?:测试|test)/i.test(text)
+    || /完成检查未齐全：.*测试/.test(text)
+    || (
+      /(?:shell|test|code)\.run 执行失败/.test(text)
+      && /(?:npm|pnpm|yarn|bun)[^；\n]*\btest\b|node\s+--test|pytest|go\s+test|cargo\s+test|jest|vitest|mocha|phpunit|rspec/i.test(text)
+    );
+  if (testFailure) {
+    return 'verification:test-failure';
+  }
+  if (/外部 Agent 改了 .*文件/.test(text) || /改了文件，但没有任何成功的/.test(text)) {
+    return 'verification:no-observable-check';
+  }
+  if (/外部 Agent 的改动路径来自/.test(text)) return 'verification:changed-path-note';
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -223,6 +253,8 @@ export interface ReviewOptions {
    * 拿不到时该项不判——不猜，也不误报（AGENTS.md §3：只说能验证的事）。
    */
   workspaceRoot?: string;
+  /** 目标明确允许中间组全量测试失败；见 shared/staged-verification.ts。 */
+  stagedVerification?: StagedVerification | null;
 }
 
 /**
@@ -410,7 +442,11 @@ export function collectExecutionFacts(
 export function ruleReview(
   report: ExecutionReport,
   plan: AgentPlan,
-  options: { workspaceRoot?: string } = {}
+  options: {
+    workspaceRoot?: string;
+    /** 目标明确允许中间组全量测试失败；只影响本轮评审，不篡改报告事实。 */
+    stagedVerification?: StagedVerification | null;
+  } = {}
 ): { issues: string[]; summary: string; facts: ExecutionFacts } {
   const issues: string[] = [];
   const failed = report.results.filter(item => item.status === 'failed');
@@ -418,7 +454,10 @@ export function ruleReview(
   // 真实交付与验证证据时的辅助调用失败」不再当作待修问题——否则一个成功
   // 写完文件、只多了一次截图权限失败的任务会被无限开修复轮（2026-12-03 真机）。
   const completion = assessExecutionCompletion(report.results, report.verification);
-  for (const step of completion.blockingFailures) {
+  const blockingFailures = options.stagedVerification
+    ? completion.blockingFailures.filter(step => !isStagedFailureStep(step, options.stagedVerification))
+    : completion.blockingFailures;
+  for (const step of blockingFailures) {
     issues.push(`${step.tool} 执行失败：${step.error ?? '未知原因'}`);
   }
 
@@ -432,9 +471,17 @@ export function ruleReview(
     // 验证结论已经按统一口径算好了（编译 / 测试 / 运行断言 / 诊断都算检查），
     // 这里只把它读出来。「本轮没有写操作，无需验证」不是问题，别写进待修列表。
     if (!verification.verified) {
-      const reasons = blockingReasons(verification);
+      const staged = options.stagedVerification;
+      const reasons = blockingReasons(verification).filter(reason => {
+        if (!staged) return true;
+        // 阶段待续的全量测试失败只保留为报告事实与 summary，不进待修列表。
+        if (/测试失败（/.test(reason) && /(?:npm|pnpm|yarn|bun).*test|全量/i.test(reason)) return false;
+        if (/仍未通过：/.test(reason) && /测试|test/i.test(reason)) return false;
+        if (/完成检查未齐全：/.test(reason) && /测试/.test(reason)) return false;
+        return true;
+      });
       if (reasons.length > 0) issues.push(...reasons);
-      else issues.push('本轮未通过验证，但没有给出原因');
+      else if (!staged) issues.push('本轮未通过验证，但没有给出原因');
     }
   } else if (writes.length > 0 && !planHasObservableEvidence(plan.steps)) {
     // 老报告没有 verification 字段时才走这条路。判据仍是「有没有能观察结果的
@@ -502,7 +549,11 @@ export function ruleReview(
     (completion.recoveredFailures.length > 0 || completion.auxiliaryFailures.length > 0
       ? ` 失败步骤中 ${String(completion.recoveredFailures.length)} 条已恢复、${String(completion.auxiliaryFailures.length)} 条为辅助失败。`
       : '');
-  return { issues: [...new Set(issues)], summary, facts };
+  const deduped = [...new Map(issues.map(text => [issueFactKey(text), text])).values()];
+  const stagedNote = options.stagedVerification && deduped.length === 0
+    ? ` ${options.stagedVerification.reason}。`
+    : '';
+  return { issues: deduped, summary: `${summary}${stagedNote}`, facts };
 }
 
 // ---------------------------------------------------------------------------
@@ -847,7 +898,10 @@ export async function reviewExecution(
   options: ReviewOptions = {}
 ): Promise<ReviewVerdict> {
   const now = options.now ?? Date.now;
-  const base = ruleReview(report, plan, { workspaceRoot: options.workspaceRoot });
+  const base = ruleReview(report, plan, {
+    workspaceRoot: options.workspaceRoot,
+    ...(options.stagedVerification ? { stagedVerification: options.stagedVerification } : {})
+  });
   const ask = options.ask;
   const gate = shouldModelReviewExecution(report, plan, base.issues, base.facts);
   const modelReviewDisabledReason = options.modelReviewDisabledReason?.trim();
@@ -940,6 +994,11 @@ export async function reviewExecution(
       .filter(line => /缺少|未通过|失败|不一致|需要修复|应补|未覆盖|错误|证据不足|无法确认/.test(line))
       .filter(line => !NOT_AN_ISSUE.test(line))
       .filter(line => !/^【?(结论|总评)】?/.test(line))
+      .filter(line => !(
+        options.stagedVerification
+        && /测试|test/i.test(line)
+        && /失败|未通过|退出码|failing/i.test(line)
+      ))
       .slice(0, 8);
     const contradiction = conclusion === 'pass' && modelIssues.length > 0;
     // 只有能指向具体条目的结论才可执行；空内容、只有结论没有问题、结论不明，

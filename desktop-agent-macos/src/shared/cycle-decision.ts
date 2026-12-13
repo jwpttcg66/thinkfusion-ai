@@ -298,6 +298,11 @@ export interface CycleDecisionInput {
     risksAccepted?: boolean;
     /** 目标缺少证据，但当前来源/权限没有工具能观测；再开一轮只会重复同一缺口。 */
     evidenceUnavailableReason?: string;
+    /**
+     * 本轮全量测试失败属于目标允许的阶段待续（定向测试已通过）。
+     * 它仍是报告事实，但不构成本轮实现缺陷。
+     */
+    stagedVerification?: boolean;
   };
 }
 
@@ -571,8 +576,34 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
     return result('WAIT_USER', `执行尚未收口，需要用户确认${gateNote}`);
   }
 
+  // 这一轮本身是否干净：执行完成、验证通过（或目标允许的阶段待续）、
+  // 评审无待修、桌面收口、没有过期证据。满足时就事论事：GAP 只代表
+  // 目标还有后续工作，不代表本轮实现有缺陷。
+  const roundClean = (
+    input.delivery.execution === 'COMPLETED'
+    // partial 报告 + 目标允许的阶段待续：本轮阶段工作已经完成，只是全量基线
+    // 还要等后续组降下来。不能因为报告状态是 partial 就判成 REPAIR。
+    || (gates.stagedVerification === true && input.delivery.execution === 'PENDING')
+  )
+    && (input.delivery.verification === 'PASSED' || gates.stagedVerification === true)
+    && !gates.deliveryUnconfirmed
+    && !gates.desktopOpen
+    && !input.review.needsFix
+    && input.review.blockingIssues === 0
+    && input.review.unresolved === 0
+    && (gates.stagedVerification === true || (input.unresolvedChecks?.length ?? 0) === 0)
+    && staleReasons.length === 0;
+
   if (goalFit.fit === 'GAP') {
     if (input.diagnosis === 'goal') return result('CLARIFY_GOAL', '目标本身存在歧义或不可行');
+    // 当前轮已完成且没有失败证据时，GAP 是“还没轮到的活”，开下一轮继续，
+    // 不是 REPAIR。真正失败、评审待修、桌面未收口与过期检查都在前面拦过。
+    if (roundClean && (input.diagnosis === 'none' || input.diagnosis === 'implementation')) {
+      return advance(
+        'CONTINUE',
+        `本轮已完成并通过目标允许的检查；目标仍有 ${String(goalFit.unmet)} 项未满足，开下一轮继续推进`
+      );
+    }
     const gapReason =
       input.diagnosis === 'analysis'
         ? '目标缺口来自事实/分析不足'
@@ -1400,6 +1431,8 @@ export interface CycleDiagnosisFacts {
   /** 步骤错误里冒号前的 code（`COMMAND_FAILED: 命令退出码 3` → `COMMAND_FAILED`）。 */
   errorCodes: string[];
   reviewIssues: number;
+  /** 目标明确允许的阶段待续全量测试失败；不影响报告事实，只影响归因。 */
+  stagedVerification?: boolean;
 }
 
 /**
@@ -1420,14 +1453,21 @@ export function deriveCycleDiagnosis(facts: CycleDiagnosisFacts): CycleDiagnosis
   if (facts.uncoveredCriteria > 0) return 'task_plan';
 
   const checks = facts.verification;
-  if (checks && (checks.compile === 'failed' || checks.tests === 'failed' || checks.run === 'failed')) {
+  if (
+    !facts.stagedVerification
+    && checks
+    && (checks.compile === 'failed' || checks.tests === 'failed' || checks.run === 'failed')
+  ) {
     return 'implementation';
   }
 
   const fit = facts.goalFit;
   if (fit) {
     if (fit.blockingRisks.length > 0) return 'goal';
-    if (fit.unmet > 0 || facts.failedSteps > 0) return 'implementation';
+    // `unmet` 只说明目标还有未完成的标准，不说明当前轮实现有缺陷。
+    // 当前轮是否失败由真实检查、失败步骤与评审决定；把“还没做完”一律
+    // 归成 implementation 会让每个中间轮都显示 REPAIR / needs_fix。
+    if (facts.failedSteps > 0) return 'implementation';
     // 标准没有被判失败、但一条都没被证据支撑：缺的是事实，不是实现。
     if (fit.unverified > 0 || fit.evidenceCompleteness < 1) return 'analysis';
   }

@@ -14,6 +14,7 @@
 
 import type { AgentEvent, AgentRound, ExecutionReport } from './contracts';
 import type { EvidenceRef } from './engineering-evidence';
+import { pruneAggregateDirectories } from './deliverable-paths';
 
 export interface ExecutionParticipant {
   /** 与 `participantId` / `memberId` 同源；老事件两者都没有时为 null。 */
@@ -36,6 +37,15 @@ export interface ExecutionStepSummary {
   unknown: boolean;
 }
 
+export interface ExecutionCallSummary {
+  /** 没有模型调用事件时为 null，界面显示「未记录」而不是 0。 */
+  modelCalls: number | null;
+  /** 能从事件或报告步骤确定时为数字，否则为 null。 */
+  toolCalls: number | null;
+  failed: number | null;
+  rejected: number | null;
+}
+
 export interface ExecutionRecord {
   /** 等于 `roundId`；老数据没有轮次记录时退化为稳定生成的占位 id。 */
   executionId: string;
@@ -56,9 +66,20 @@ export interface ExecutionRecord {
   durationMs: number | null;
   participants: ExecutionParticipant[];
   steps: ExecutionStepSummary;
+  /** 完整轮次账本里的调用统计；历史缺失字段保持 null，不补 0。 */
+  calls: ExecutionCallSummary;
   /** `verification.verified`；没有报告时 null。 */
   verified: boolean | null;
   fullyVerified: boolean | null;
+  /** 报告明确要求的检查类别；老报告没有该字段时为 null。 */
+  plannedKinds: Array<'compile' | 'run' | 'tests' | 'diagnostics'> | null;
+  /** 各类检查的最后一次真实结论；没有报告或没有 checks 时为 null。 */
+  checkStatuses: {
+    compile: 'passed' | 'failed' | 'skipped' | null;
+    run: 'passed' | 'failed' | 'skipped' | null;
+    tests: 'passed' | 'failed' | 'skipped' | null;
+    diagnostics: 'passed' | 'failed' | 'skipped' | null;
+  } | null;
   changedFiles: number | null;
   /** 改动文件路径，只取报告记录；无报告时为空并标 `sources.report=false`。 */
   deliverables: string[];
@@ -184,7 +205,7 @@ function stepsFromEvents(events: readonly AgentEvent[]): ExecutionStepSummary {
   const status = new Map<string, StepState>();
   for (const event of events) {
     if (event.type !== 'step.preparing' && event.type !== 'step.started' && event.type !== 'step.completed' && event.type !== 'step.failed') continue;
-    const key = text(event.callId) ?? event.stepId;
+    const key = ('callId' in event ? text(event.callId) : null) ?? event.stepId;
     if (event.type === 'step.failed') status.set(key, 'failed');
     else if (event.type === 'step.completed') status.set(key, 'completed');
     else if (event.type === 'step.started') status.set(key, 'running');
@@ -223,7 +244,7 @@ function deliverablesOf(reports: readonly ExecutionReport[]): string[] {
     const listed = verification.changedPaths ?? verification.checks?.changedFiles ?? [];
     for (const item of listed) if (typeof item === 'string' && item) paths.add(item);
   }
-  return [...paths];
+  return pruneAggregateDirectories([...paths]);
 }
 
 function evidenceOf(reports: readonly ExecutionReport[]): EvidenceRef[] {
@@ -263,6 +284,54 @@ function failuresOf(
     reasons.add('本轮以失败收口，未记录具体原因');
   }
   return [...reasons];
+}
+
+function callsOf(
+  events: readonly AgentEvent[],
+  steps: ExecutionStepSummary
+): ExecutionCallSummary {
+  const modelKeys = new Set<string>();
+  let modelEvidence = false;
+  const toolStates = new Map<string, { status: 'running' | 'completed' | 'failed'; error: string }>();
+  for (const event of events) {
+    if (event.type === 'task.model.call.started' || event.type === 'task.model.call.finished') {
+      modelEvidence = true;
+      modelKeys.add(event.callId);
+      continue;
+    }
+    if (
+      event.type !== 'step.preparing'
+      && event.type !== 'step.started'
+      && event.type !== 'step.completed'
+      && event.type !== 'step.failed'
+      && event.type !== 'step.reused'
+    ) continue;
+    const key = ('callId' in event ? text(event.callId) : null) ?? event.stepId;
+    const previous = toolStates.get(key);
+    if (event.type === 'step.failed') {
+      toolStates.set(key, { status: 'failed', error: event.error });
+    } else if (event.type === 'step.completed' || event.type === 'step.reused') {
+      toolStates.set(key, { status: 'completed', error: previous?.error ?? '' });
+    } else if (!previous) {
+      toolStates.set(key, { status: 'running', error: '' });
+    }
+  }
+  const toolEvidence = toolStates.size > 0;
+  const failed = toolEvidence
+    ? [...toolStates.values()].filter(item => item.status === 'failed').length
+    : steps.unknown ? null : steps.failed;
+  const rejected = toolEvidence
+    ? [...toolStates.values()].filter(item =>
+        item.status === 'failed'
+        && /拒绝|未授权|权限|审批|approval|denied/i.test(item.error)
+      ).length
+    : null;
+  return {
+    modelCalls: modelEvidence ? modelKeys.size : null,
+    toolCalls: toolEvidence ? toolStates.size : steps.unknown ? null : steps.total,
+    failed,
+    rejected
+  };
 }
 
 function boundsOf(round: AgentRound | null, reports: readonly ExecutionReport[], events: readonly AgentEvent[]) {
@@ -326,6 +395,7 @@ export function buildExecutionHistory(input: ExecutionHistoryInput): ExecutionRe
       input.task?.runId ??
       null;
     const bounds = boundsOf(bucket.round, reportsInRound, bucket.events);
+    const calls = callsOf(bucket.events, steps);
 
     return {
       executionId: fallbackExecutionId(bucket.roundId, taskId, index),
@@ -343,8 +413,20 @@ export function buildExecutionHistory(input: ExecutionHistoryInput): ExecutionRe
       durationMs: bounds.durationMs,
       participants: collectParticipants(bucket.events),
       steps,
+      calls,
       verified: latest?.verification ? latest.verification.verified : null,
       fullyVerified: latest?.verification?.fullyVerified ?? null,
+      plannedKinds: latest?.verification?.plannedKinds
+        ? [...latest.verification.plannedKinds]
+        : null,
+      checkStatuses: latest?.verification?.checks
+        ? {
+            compile: latest.verification.checks.compile?.status ?? null,
+            run: latest.verification.checks.run?.status ?? null,
+            tests: latest.verification.checks.tests?.status ?? null,
+            diagnostics: latest.verification.checks.diagnostics?.status ?? null
+          }
+        : null,
       changedFiles: latest?.verification ? latest.verification.changedFiles : null,
       deliverables: deliverablesOf(reportsInRound),
       evidenceRefs: evidenceOf(reportsInRound),

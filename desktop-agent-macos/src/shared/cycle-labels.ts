@@ -129,7 +129,6 @@ export function activeCycleConclusionType(input: {
   if (
     input.reviewNeedsFix
     || input.desktopStillOpen
-    || rawText(input.acceptanceVerdict) === 'failed'
     || decision === 'REPAIR'
     || decision === 'FAIL_DELIVERY'
   ) {

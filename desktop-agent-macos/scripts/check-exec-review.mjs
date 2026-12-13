@@ -26,6 +26,7 @@ import {
   shouldModelReviewExecution,
   structureReviewIssues
 } from '../out-test/main/engineering/review.js';
+import { stagedVerificationOf } from '../out-test/shared/staged-verification.js';
 
 function plan(steps, extra = {}) {
   return {
@@ -164,6 +165,55 @@ test('已恢复/辅助调用失败不再作为待修问题，避免完成的任�
   const base = ruleReview(r, p);
   assert.deepEqual(base.issues, [], base.issues.join(' | '));
   assert.match(base.summary, /2 条为辅助失败/);
+});
+
+test('阶段待续：定向测试通过、全量测试暂时失败时不再重复生成待修问题', () => {
+  const p = plan([
+    { id: '1', tool: 'fs.writeFile', args: { path: 'src/f003.js' } },
+    { id: '2', tool: 'test.run', args: { command: 'node --test test/f003.test.js' } },
+    { id: '3', tool: 'test.run', args: { command: 'npm test' } }
+  ]);
+  const r = report(
+    [
+      step('fs.writeFile', { path: 'src/f003.js' }, { result: { path: 'src/f003.js' } }),
+      step('test.run', { command: 'node --test test/f003.test.js' }, {
+        result: { exitCode: 0, stdout: 'pass 4' }
+      }),
+      step('test.run', { command: 'npm test' }, {
+        status: 'failed',
+        result: { exitCode: 1, stdout: 'failing 16' },
+        error: '命令退出码 1'
+      })
+    ],
+    {
+      status: 'partial',
+      verification: {
+        verified: false,
+        fullyVerified: false,
+        reasons: [
+          '测试失败（npm test，退出码 1）',
+          '仍未通过：测试失败（npm test，退出码 1）'
+        ],
+        changedFiles: 1,
+        changedPaths: ['src/f003.js'],
+        checks: {
+          compile: { status: 'skipped' },
+          run: { status: 'skipped' },
+          tests: { status: 'failed', command: 'npm test', exitCode: 1 },
+          diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+          changedFiles: ['src/f003.js']
+        }
+      }
+    }
+  );
+  const staged = stagedVerificationOf(
+    r,
+    '全量测试失败数必须逐步下降，并在最后一组降到 0；每回合先跑本回合定向测试直到退出 0。'
+  );
+  assert.ok(staged);
+  const base = ruleReview(r, p, { stagedVerification: staged });
+  assert.deepEqual(base.issues, [], base.issues.join(' | '));
+  assert.match(base.summary, /阶段待续/);
 });
 
 test('高风险但验证通过：仍可触发独立模型审核（P0-A07）', async () => {
@@ -487,12 +537,36 @@ test('模型审核抛错：退回规则结论，规则发现的问题仍然保�
 });
 
 test('模型审核返回空内容：按「没有指出问题」处理，不阻塞交付', async () => {
-  const p = plan([{ id: '1', tool: 'fs.remove', args: { path: 'src/legacy.ts' } }]);
-  const r = report([step('fs.remove', { path: 'src/legacy.ts' })], { verification: passedChecks });
+  // 用 L1 的大范围变更触发可选模型审核（on_demand），而不是 L3 的必需审核：
+  // 可选审核返回空内容可以按“没有指出问题”处理；必需审核没有有效结论时
+  // 仍必须挡住交付，下面的用例单独覆盖。
+  const paths = Array.from({ length: 6 }, (_, index) => `src/a${String(index)}.ts`);
+  const p = plan([{ id: '1', tool: 'fs.writeFile', args: { path: paths[0] } }]);
+  const r = report([step('fs.writeFile', { path: paths[0] })], {
+    verification: {
+      ...passedChecks,
+      changedFiles: paths.length,
+      changedPaths: paths,
+      checks: {
+        ...passedChecks.checks,
+        changedFiles: paths
+      }
+    }
+  });
   const verdict = await reviewExecution(r, p, { ask: async () => '   ' });
   assert.equal(verdict.backend, 'model');
   assert.deepEqual(verdict.issues, []);
   assert.equal(verdict.needsFix, false);
+});
+
+test('必需模型审核返回空内容：没有有效结论，不得放行', async () => {
+  const p = plan([{ id: '1', tool: 'fs.remove', args: { path: 'src/legacy.ts' } }]);
+  const r = report([step('fs.remove', { path: 'src/legacy.ts' })], { verification: passedChecks });
+  const verdict = await reviewExecution(r, p, { ask: async () => '   ' });
+  assert.equal(verdict.backend, 'model');
+  assert.equal(verdict.reviewRequired, true);
+  assert.equal(verdict.requiredMissing, true);
+  assert.equal(verdict.needsFix, true);
 });
 
 test('模型提出的无依据建议不得自动成为阻塞问题（§6.4）', async () => {

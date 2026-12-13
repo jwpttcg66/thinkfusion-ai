@@ -290,6 +290,7 @@ import { WorkspaceFolderStore } from './workspace-folder-store';
 import { runSearchTest, saveSearchSettings, viewSearchSettings } from './search-settings';
 import { SEARCH_PROVIDERS, type SearchProvider } from '../shared/search';
 import { reviewExecution, collectReviewStream, REVIEW_MAX_MS } from './engineering/review';
+import { stagedVerificationOf } from '../shared/staged-verification';
 import {
   selectPlanReviewCandidates,
   buildPlanReviewLeadAsk,
@@ -7639,10 +7640,12 @@ app.whenReady().then(async () => {
     // 独立评审优先用本地/云端模型，不用刚才做规划的那个网页通道。
     // 一个可用模型都没有时 reviewExecution 会退回规则版并明写 backend。
     review: async (report, plan, task, taskSignal) => {
+      const stagedVerification = stagedVerificationOf(report, task.userPrompt);
       if (singleModelTask(task)) {
         return reviewExecution(report, plan, {
           workspaceRoot: task.workspaceRoot ?? '',
-          modelReviewDisabledReason: '本轮按单模型执行策略关闭了执行后模型审核'
+          modelReviewDisabledReason: '本轮按单模型执行策略关闭了执行后模型审核',
+          ...(stagedVerification ? { stagedVerification } : {})
         });
       }
       // 独立评审只从任务实际勾选的源里选；CLI 与 API 模型同属模型源，
@@ -7661,6 +7664,7 @@ app.whenReady().then(async () => {
             reviewer: reviewer.label,
             // 越界写入这条安全事实要有工作区才判得出；拿不到就不判，不拿猜测当真。
             workspaceRoot: task.workspaceRoot ?? '',
+            ...(stagedVerification ? { stagedVerification } : {}),
             ask: material => {
               const reviewAgent = reviewer;
               const reviewTask = {

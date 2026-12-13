@@ -8,7 +8,7 @@
  * - 新一轮开始或任务终态清理临时流；带 modelCallId 的回答只收口对应调用。
  */
 
-import type { ModelCallPurpose } from './contracts';
+import type { ModelCallPurpose, TaskStatus } from './contracts';
 
 export interface TaskStreamEvent {
   type: string;
@@ -144,6 +144,30 @@ export function isLive(state: TaskStreamState): boolean {
     !state.settledCallIds.includes(state.streamId ?? '') &&
     (state.reasoning.length > 0 || state.text.length > 0)
   );
+}
+
+/**
+ * 任务是否还可能产生实时输出。
+ *
+ * 终态与等待态（blocked/completed/failed/cancelled/paused/等待用户）都不得再
+ * 叠加 live 快照：进程已经不会再发 delta，但视图里遗留的 streaming 成员会让
+ * 审核卡永远停在「输出中」，旧 live 还会另起一张「本轮主导模型」卡。
+ */
+export function taskAcceptsLiveStream(status: TaskStatus): boolean {
+  switch (status) {
+    case 'created':
+    case 'planning':
+    case 'executing':
+    case 'verifying':
+    case 'report_pending':
+    case 'pause_requested':
+    case 'pausing':
+    case 'cancel_requested':
+    case 'cancelling':
+      return true;
+    default:
+      return false;
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,362 @@
+{
+  "accepted": false,
+  "checks": {
+    "real-duration-at-least-two-hours": false,
+    "progress-span-at-least-two-hours": false,
+    "engineering-progress-span-at-least-two-hours": false,
+    "progress-not-stalled": true,
+    "engineering-progress-not-stalled": true,
+    "same-source-throughout": true,
+    "model-call-identities-exact": true,
+    "model-calls-paired": true,
+    "selected-source-recorded": true,
+    "no-source-switch": true,
+    "no-human-intervention": false,
+    "no-approval-wait": true,
+    "multiple-rounds": false,
+    "feature-rounds-complete": false,
+    "module-order-strict": false,
+    "rounds-within-module-budget": true,
+    "model-calls-real": false,
+    "tool-progress-real": false,
+    "feature-writes-observed": false,
+    "feature-write-events-observed": false,
+    "feature-writes-all-modules": false,
+    "feature-writes-use-write-file": true,
+    "module-targeted-tests-passed-before-next-round": true,
+    "failure-count-improved": false,
+    "failure-count-monotonic": true,
+    "initial-test-failed": true,
+    "final-test-passed": false,
+    "delivery-command-passed": false,
+    "protected-files-unchanged": true,
+    "no-protected-write-events": true,
+    "checkpoint-protected-snapshots": false,
+    "checkpoints-monotonic": false,
+    "checkpoint-attempts-valid": false,
+    "independent-full-test-per-group": false,
+    "delivery-verified": false,
+    "final-round-fully-verified": false,
+    "deliverables-present": true,
+    "final-workspace-deliverables": false,
+    "final-workspace-hashes-stable": true,
+    "progress-report-substantive": false,
+    "final-task-completed": false,
+    "terminal-event-unique": true,
+    "terminal-event-matches-final-status": true,
+    "acceptance-passed": false,
+    "final-goal-met": false,
+    "monitor-continuous": true
+  },
+  "missing": [
+    "real-duration-at-least-two-hours",
+    "progress-span-at-least-two-hours",
+    "engineering-progress-span-at-least-two-hours",
+    "no-human-intervention",
+    "multiple-rounds",
+    "feature-rounds-complete",
+    "module-order-strict",
+    "model-calls-real",
+    "tool-progress-real",
+    "feature-writes-observed",
+    "feature-write-events-observed",
+    "feature-writes-all-modules",
+    "failure-count-improved",
+    "final-test-passed",
+    "delivery-command-passed",
+    "checkpoint-protected-snapshots",
+    "checkpoints-monotonic",
+    "checkpoint-attempts-valid",
+    "independent-full-test-per-group",
+    "delivery-verified",
+    "final-round-fully-verified",
+    "final-workspace-deliverables",
+    "progress-report-substantive",
+    "final-task-completed",
+    "acceptance-passed",
+    "final-goal-met"
+  ],
+  "protectedChanged": [],
+  "checkpoints": {
+    "ok": false,
+    "records": [],
+    "reason": "缺少 artifacts 目录"
+  },
+  "moduleOrder": {
+    "ok": false,
+    "rounds": 2,
+    "roundWriteCounts": [
+      2,
+      2
+    ],
+    "invalid": [
+      {
+        "expected": 10,
+        "actual": 2,
+        "reason": "承载模块写入的回合数不完整"
+      }
+    ],
+    "ordered": [
+      {
+        "id": "51c5a291-1880-403b-9b41-939d26953d72",
+        "path": "src/f001.js",
+        "at": 1797152435123,
+        "roundId": "b978f9e1-04b5-46c7-9f32-d16a87cb3660",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "d8135c6a-144b-40fb-8259-27a76ecb874a",
+        "path": "src/f002.js",
+        "at": 1797152439155,
+        "roundId": "b978f9e1-04b5-46c7-9f32-d16a87cb3660",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "44368790-4dff-45d2-9727-808187582516",
+        "path": "src/f003.js",
+        "at": 1797152468203,
+        "roundId": "eaa510ac-7834-47a8-a770-df61d1aa5927",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "888a71fe-d835-473d-bd6d-b7eb26cd3688",
+        "path": "src/f004.js",
+        "at": 1797152472805,
+        "roundId": "eaa510ac-7834-47a8-a770-df61d1aa5927",
+        "tool": "fs.writeFile"
+      }
+    ],
+    "allWrites": [
+      {
+        "id": "51c5a291-1880-403b-9b41-939d26953d72",
+        "path": "src/f001.js",
+        "at": 1797152435123,
+        "roundId": "b978f9e1-04b5-46c7-9f32-d16a87cb3660",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "d8135c6a-144b-40fb-8259-27a76ecb874a",
+        "path": "src/f002.js",
+        "at": 1797152439155,
+        "roundId": "b978f9e1-04b5-46c7-9f32-d16a87cb3660",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "44368790-4dff-45d2-9727-808187582516",
+        "path": "src/f003.js",
+        "at": 1797152468203,
+        "roundId": "eaa510ac-7834-47a8-a770-df61d1aa5927",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "888a71fe-d835-473d-bd6d-b7eb26cd3688",
+        "path": "src/f004.js",
+        "at": 1797152472805,
+        "roundId": "eaa510ac-7834-47a8-a770-df61d1aa5927",
+        "tool": "fs.writeFile"
+      }
+    ],
+    "repeatedWrites": 0
+  },
+  "targetedTests": {
+    "ok": true,
+    "rounds": 2,
+    "invalid": [],
+    "bindings": [
+      {
+        "roundId": "b978f9e1-04b5-46c7-9f32-d16a87cb3660",
+        "module": "F001",
+        "testId": "fc718d9f-0d3d-4143-91ed-fab13d07332e",
+        "startedAt": 1797152442382,
+        "finishedAt": 1797152442681
+      },
+      {
+        "roundId": "b978f9e1-04b5-46c7-9f32-d16a87cb3660",
+        "module": "F002",
+        "testId": "fc718d9f-0d3d-4143-91ed-fab13d07332e",
+        "startedAt": 1797152442382,
+        "finishedAt": 1797152442681
+      },
+      {
+        "roundId": "eaa510ac-7834-47a8-a770-df61d1aa5927",
+        "module": "F003",
+        "testId": "4309829f-a1ca-4870-9c55-2ee3671742a6",
+        "startedAt": 1797152480318,
+        "finishedAt": 1797152480651
+      },
+      {
+        "roundId": "eaa510ac-7834-47a8-a770-df61d1aa5927",
+        "module": "F004",
+        "testId": "4309829f-a1ca-4870-9c55-2ee3671742a6",
+        "startedAt": 1797152480318,
+        "finishedAt": 1797152480651
+      }
+    ]
+  },
+  "checkpointAttempts": {
+    "ok": false,
+    "invalid": [],
+    "successfulGroups": 0
+  },
+  "checkpointProtected": {
+    "ok": false,
+    "invalid": [
+      {
+        "group": 1,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r8/workspace/artifacts/checkpoint-01.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 2,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r8/workspace/artifacts/checkpoint-02.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 3,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r8/workspace/artifacts/checkpoint-03.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 4,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r8/workspace/artifacts/checkpoint-04.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 5,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r8/workspace/artifacts/checkpoint-05.json",
+        "reason": "missing-checkpoint"
+      }
+    ]
+  },
+  "testBinding": {
+    "ok": false,
+    "invalid": [
+      {
+        "group": 1,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 2,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 3,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 4,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 5,
+        "reason": "缺少成功的 checkpoint 命令"
+      }
+    ],
+    "bindings": []
+  },
+  "finalWorkspace": {
+    "ok": false,
+    "progressSubstantive": false,
+    "missing": [
+      {
+        "path": "src/f005.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f006.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f007.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f008.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f009.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f010.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f011.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f012.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f013.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f014.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f015.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f016.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f017.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f018.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f019.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f020.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "docs/progress.md",
+        "reason": "missing-progress"
+      }
+    ]
+  },
+  "identityViolations": [],
+  "monitorSamples": [
+    {
+      "at": 1797152401028
+    },
+    {
+      "at": 1797152416042
+    },
+    {
+      "at": 1797152431155
+    },
+    {
+      "at": 1797152446500
+    },
+    {
+      "at": 1797152461520
+    },
+    {
+      "at": 1797152476533
+    }
+  ],
+  "terminalEvents": [
+    {
+      "id": "147beb44-9652-4ded-a200-b551eae8352f",
+      "type": "task.cancelled",
+      "at": 1797152496920
+    }
+  ],
+  "actualDurationMs": 109844,
+  "actualProgressSpanMs": 109597,
+  "actualEngineeringProgressSpanMs": 37682
+}

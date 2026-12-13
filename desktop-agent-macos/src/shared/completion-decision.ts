@@ -14,6 +14,8 @@ import { explicitCommandRequirements } from './explicit-commands';
 
 export type CompletionExit =
   | 'passed'
+  /** 本轮阶段完成、没有待修失败，但目标还有下一批工作；不是终态失败。 */
+  | 'stage_pending'
   | 'failed'
   | 'missing_evidence'
   | 'awaiting_review'
@@ -23,6 +25,7 @@ export type CompletionExit =
 
 export const COMPLETION_EXIT_TEXT: Record<CompletionExit, string> = {
   passed: '已通过',
+  stage_pending: '本轮阶段完成，继续下一轮',
   failed: '当前验收未通过，待修复',
   missing_evidence: '缺具名证据',
   awaiting_review: '等待必需审核',
@@ -324,6 +327,13 @@ export function buildCompletionDecision(input: {
       || item.status === 'UNVERIFIED'
     )
     .map(item => gapOf(item, available));
+  // 决策已经明确“继续当前阶段”、且本轮没有进入修复，就不能只因为目标
+  // 尚未全部满足而显示成终态失败。验收原文仍保留在 acceptance 里。
+  const stagePending =
+    input.cycle.decision === 'CONTINUE'
+    && input.cycle.nextAction === 'open_next_round'
+    && input.acceptance.verdict !== 'passed'
+    && input.acceptance.verdict !== 'cancelled';
   const exit: CompletionExit = input.acceptance.verdict === 'cancelled'
     ? 'cancelled'
     : input.requiredReviewMissing
@@ -332,6 +342,8 @@ export function buildCompletionDecision(input: {
         ? 'budget_paused'
         : input.acceptance.verdict === 'passed'
           ? 'passed'
+          : stagePending
+            ? 'stage_pending'
           : input.acceptance.verdict === 'failed'
             ? 'failed'
             : input.cycle.nextAction === 'stop_and_wait'

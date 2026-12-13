@@ -3,7 +3,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentEvent, AgentTask, DiffFileStat } from '../../../../shared/contracts';
 import type { StepCard } from '../../../../shared/execution-timeline';
 import { duration, statusText, target, toolLabel } from '../../../../shared/execution-timeline';
-import { TASK_MODEL_PURPOSE_LABEL } from '../../../../shared/task-stream';
+import {
+  TASK_MODEL_PURPOSE_LABEL,
+  taskAcceptsLiveStream,
+  type TaskMemberStream
+} from '../../../../shared/task-stream';
 import { AutoFollowPre } from '../AutoFollowPre';
 import { MarkdownBody } from '../MarkdownBody';
 import { ArtifactLink } from '../ArtifactLink';
@@ -16,6 +20,7 @@ import {
   modelOutputParts,
   needsLiveTimer,
   noteEmphasisOf,
+  overlayLiveTaskConversation,
   protocolDerivation,
   protocolSummary,
   stepElapsedMs,
@@ -618,6 +623,160 @@ function DeliverableCards(props: {
   );
 }
 
+const ConversationRow = React.memo(function ConversationRow(props: {
+  entry: ConversationEntryView;
+  now: number;
+  defaultReasoningOpen: boolean;
+  hasMultiModelDebate: boolean;
+  isLastConclusion: boolean;
+  statusText?: string;
+  workspaceRoot?: string | null;
+  taskId: string;
+}) {
+  const { entry } = props;
+  if (entry.kind === 'user') {
+    return wrapAnchor(entry.key, (
+      <div className="chat-row is-user is-focus">
+        <div className="chat-user-bubble">
+          <span className="chat-who">你 · {timeText(entry.at)}</span>
+          <p>{entry.text}</p>
+        </div>
+      </div>
+    ));
+  }
+  if (entry.kind === 'member') {
+    const useCard = props.hasMultiModelDebate && isDebatePeerLabel(entry.label);
+    return wrapAnchor(
+      entry.key,
+      useCard
+        ? <MemberMessage entry={entry} now={props.now} defaultReasoningOpen={props.defaultReasoningOpen} />
+        : <MemberStreamNote entry={entry} now={props.now} defaultReasoningOpen={props.defaultReasoningOpen} emphasis="focus" />
+    );
+  }
+  if (entry.kind === 'step') {
+    return wrapAnchor(entry.key, (
+      <div className="chat-stream-block is-focus">
+        <StepMessage entry={entry} now={props.now} />
+      </div>
+    ));
+  }
+  if (entry.kind === 'agent') {
+    return wrapAnchor(entry.key, <AgentCard entry={entry} />);
+  }
+  if (entry.kind === 'plan') {
+    return wrapAnchor(entry.key, <PlanStreamNote entry={entry} />);
+  }
+  if (entry.kind === 'debate') {
+    return wrapAnchor(entry.key, <DebateStreamNote entry={entry} />);
+  }
+  if (entry.kind === 'bridge') {
+    return wrapAnchor(entry.key, <BridgeStreamNote entry={entry} />);
+  }
+  if (entry.kind === 'verification') {
+    const label = verificationOutcomeText(entry);
+    const tone = entry.verified
+      ? 'ok'
+      : entry.reportStatus === 'partial' || entry.reportStatus === 'cancelled'
+        ? 'info'
+        : 'warn';
+    return wrapAnchor(entry.key, (
+      <div className={`chat-note is-aside ${ToneClass(tone)}`}>
+        <span className="chat-note-text">
+          第 {String(entry.index)} 次验证 · {label} · {timeText(entry.at)}
+        </span>
+      </div>
+    ));
+  }
+  if (entry.kind === 'review') {
+    return wrapAnchor(entry.key, (
+      <div className={`chat-note is-aside ${ToneClass(entry.needsFix ? 'warn' : 'ok')}`}>
+        <span className="chat-note-text">
+          第 {String(entry.index)} 次核查 · {entry.needsFix ? '需修复' : '已返回'}
+          {' · '}{timeText(entry.at)}
+        </span>
+        {entry.verdict ? (
+          <details className="chat-note-detail">
+            <summary>展开评审</summary>
+            <pre>{entry.verdict}</pre>
+          </details>
+        ) : null}
+      </div>
+    ));
+  }
+  if (entry.kind === 'conclusion') {
+    const deliverables = entry.deliverables ?? [];
+    const detailId = `closeout-details-${entry.key}`;
+    // 目标物已从纯文本详情里拆出独立卡片（C3c），详情里不再重复列一遍。
+    const detail = [
+      entry.executionGoal ? `执行目标：${entry.executionGoal}` : '',
+      entry.executionResults && entry.executionResults.length > 0
+        ? `执行结果：\n${entry.executionResults.join('\n')}`
+        : '',
+      entry.facts.length > 0 ? entry.facts.join('\n') : ''
+    ].filter(Boolean).join('\n\n');
+    return wrapAnchor(entry.key, (
+      <div className={`chat-note task-conclusion-compact ${ToneClass(entry.tone)}`}>
+        <span className="chat-note-text">
+          结论 · {timeText(entry.at)}
+          {deliverables.length > 0 ? ` · 目标物 ${String(deliverables.length)} 项` : ''}
+        </span>
+        <p className="chat-note-text">
+          验收结论：{entry.acceptanceText ?? '没有记录验收结论'}
+        </p>
+        {entry.text && <div className="session-conclusion-body"><MarkdownBody text={entry.text} /></div>}
+        {detail ? (
+          <details className="chat-note-detail" id={detailId}>
+            <summary>执行依据与验收详情</summary>
+            <pre>{detail}</pre>
+          </details>
+        ) : null}
+        <DeliverableCards
+          paths={deliverables}
+          workspaceRoot={props.workspaceRoot}
+          taskId={props.taskId}
+        />
+        {entry.text && (
+          <AnswerFooter
+            answerId={entry.key}
+            text={entry.text}
+            at={entry.at}
+            statusText={props.isLastConclusion ? props.statusText : undefined}
+            onShowDetails={detail ? () => {
+              const panel = document.getElementById(detailId);
+              if (panel instanceof HTMLDetailsElement) {
+                panel.open = true;
+                panel.querySelector('summary')?.focus();
+              }
+            } : undefined}
+          />
+        )}
+      </div>
+    ));
+  }
+  if (entry.kind === 'note' && entry.subtype === 'diff' && entry.diff) {
+    const diff = entry.diff;
+    // 有完整逐文件明细 → 独立变更块（C3b）；只有汇总/统计不可用 → 胶囊（C3a）。
+    // 两者是独立组件，变更块不是胶囊的展开态（不变量 18）。
+    const node = Array.isArray(diff.fileStats) && diff.filesAvailable && diff.fileStats.length > 0
+      ? <DiffChangeBlock diff={diff} files={diff.fileStats} />
+      : <DiffCapsule diff={diff} />;
+    return wrapAnchor(entry.key, node);
+  }
+  const emphasis = noteEmphasisOf(entry.kind === 'note' ? entry.subtype : undefined);
+  return wrapAnchor(entry.key, (
+    <div className={`chat-note is-${emphasis} ${ToneClass(entry.tone)}`}>
+      {emphasis === 'focus' && <span className="chat-stream-badge">重点</span>}
+      <span className="chat-note-text">{entry.text}</span>
+      {entry.detail && (
+        <details className="chat-note-detail">
+          <summary>详情</summary>
+          <pre>{entry.detail}</pre>
+        </details>
+      )}
+    </div>
+  ));
+});
+
 
 export function TaskConversation(props: {
   task: AgentTask;
@@ -632,16 +791,32 @@ export function TaskConversation(props: {
     providerId: string | null;
     modelId: string | null;
   } | null;
+  liveMembers?: readonly TaskMemberStream[];
 }) {
-  const entries = useMemo(
+  const {
+    userPrompt,
+    summary: taskSummary,
+    status: taskStatus,
+    error: taskError
+  } = props.task;
+  const settledEntries = useMemo(
     () => buildTaskConversation(props.events, {
-      prompt: props.showPrompt === false ? undefined : props.task.userPrompt,
-      summary: props.task.summary,
-      status: props.task.status,
-      error: props.task.error,
-      live: props.live
+      prompt: props.showPrompt === false ? undefined : userPrompt,
+      summary: taskSummary,
+      status: taskStatus,
+      error: taskError
     }),
-    [props.events, props.task, props.live, props.showPrompt]
+    [props.events, userPrompt, taskSummary, taskStatus, taskError, props.showPrompt]
+  );
+  // 终态/等待态不再叠加实时输出：否则遗留的 streaming 快照会永远显示「输出中」。
+  const acceptsLive = taskAcceptsLiveStream(taskStatus);
+  const entries = useMemo(
+    () => overlayLiveTaskConversation(
+      settledEntries,
+      acceptsLive ? props.liveMembers : [],
+      acceptsLive ? props.live : null
+    ),
+    [settledEntries, acceptsLive, props.liveMembers, props.live]
   );
   const lastConclusion = [...entries].reverse().find(entry => entry.kind === 'conclusion');
   const openReasoning = useMemo(
@@ -683,149 +858,19 @@ export function TaskConversation(props: {
           <p className="muted">模型开始输出后，问题、回答、执行过程和结论都会按顺序出现在这里。</p>
         </div>
       ) : null}
-      {entries.map((entry, index) => {
-        if (entry.kind === 'user') {
-          return wrapAnchor(entry.key, (
-            <div key={entry.key} className="chat-row is-user is-focus">
-              <div className="chat-user-bubble">
-                <span className="chat-who">你 · {timeText(entry.at)}</span>
-                <p>{entry.text}</p>
-              </div>
-            </div>
-          ));
-        }
-        if (entry.kind === 'member') {
-          const useCard = hasMultiModelDebate && isDebatePeerLabel(entry.label);
-          return wrapAnchor(
-            entry.key,
-            useCard
-              ? <MemberMessage key={entry.key} entry={entry} now={now} defaultReasoningOpen={openReasoning.has(entry.key)} />
-              : <MemberStreamNote key={entry.key} entry={entry} now={now} defaultReasoningOpen={openReasoning.has(entry.key)} emphasis="focus" />
-          );
-        }
-        if (entry.kind === 'step') {
-          return wrapAnchor(entry.key, (
-            <div key={entry.key} className="chat-stream-block is-focus">
-              <StepMessage entry={entry} now={now} />
-            </div>
-          ));
-        }
-        if (entry.kind === 'agent') {
-          return wrapAnchor(entry.key, <AgentCard key={entry.key} entry={entry} />);
-        }
-        if (entry.kind === 'plan') {
-          return wrapAnchor(entry.key, <PlanStreamNote key={entry.key} entry={entry} />);
-        }
-        if (entry.kind === 'debate') {
-          return wrapAnchor(entry.key, <DebateStreamNote key={entry.key} entry={entry} />);
-        }
-        if (entry.kind === 'bridge') {
-          return wrapAnchor(entry.key, <BridgeStreamNote key={entry.key} entry={entry} />);
-        }
-        if (entry.kind === 'verification') {
-          const label = verificationOutcomeText(entry);
-          const tone = entry.verified
-            ? 'ok'
-            : entry.reportStatus === 'partial' || entry.reportStatus === 'cancelled'
-              ? 'info'
-              : 'warn';
-          return wrapAnchor(entry.key, (
-            <div className={`chat-note is-aside ${ToneClass(tone)}`}>
-              <span className="chat-note-text">
-                第 {String(entry.index)} 次验证 · {label} · {timeText(entry.at)}
-              </span>
-            </div>
-          ));
-        }
-        if (entry.kind === 'review') {
-          return wrapAnchor(entry.key, (
-            <div className={`chat-note is-aside ${ToneClass(entry.needsFix ? 'warn' : 'ok')}`}>
-              <span className="chat-note-text">
-                第 {String(entry.index)} 次核查 · {entry.needsFix ? '需修复' : '已返回'}
-                {' · '}{timeText(entry.at)}
-              </span>
-              {entry.verdict ? (
-                <details className="chat-note-detail">
-                  <summary>展开评审</summary>
-                  <pre>{entry.verdict}</pre>
-                </details>
-              ) : null}
-            </div>
-          ));
-        }
-        if (entry.kind === 'conclusion') {
-          const deliverables = entry.deliverables ?? [];
-          const detailId = `closeout-details-${entry.key}`;
-          // 目标物已从纯文本详情里拆出独立卡片（C3c），详情里不再重复列一遍。
-          const detail = [
-            entry.executionGoal ? `执行目标：${entry.executionGoal}` : '',
-            entry.executionResults && entry.executionResults.length > 0
-              ? `执行结果：\n${entry.executionResults.join('\n')}`
-              : '',
-            entry.facts.length > 0 ? entry.facts.join('\n') : ''
-          ].filter(Boolean).join('\n\n');
-          return wrapAnchor(entry.key, (
-            <div className={`chat-note task-conclusion-compact ${ToneClass(entry.tone)}`}>
-              <span className="chat-note-text">
-                结论 · {timeText(entry.at)}
-                {deliverables.length > 0 ? ` · 目标物 ${String(deliverables.length)} 项` : ''}
-              </span>
-              <p className="chat-note-text">
-                验收结论：{entry.acceptanceText ?? '没有记录验收结论'}
-              </p>
-              {entry.text && <div className="session-conclusion-body"><MarkdownBody text={entry.text} /></div>}
-              {detail ? (
-                <details className="chat-note-detail" id={detailId}>
-                  <summary>执行依据与验收详情</summary>
-                  <pre>{detail}</pre>
-                </details>
-              ) : null}
-              <DeliverableCards
-                paths={deliverables}
-                workspaceRoot={props.task.workspaceRoot}
-                taskId={props.task.taskId}
-              />
-              {entry.text && (
-                <AnswerFooter
-                  answerId={entry.key}
-                  text={entry.text}
-                  at={entry.at}
-                  statusText={entry === lastConclusion ? props.statusText : undefined}
-                  onShowDetails={detail ? () => {
-                    const panel = document.getElementById(detailId);
-                    if (panel instanceof HTMLDetailsElement) {
-                      panel.open = true;
-                      panel.querySelector('summary')?.focus();
-                    }
-                  } : undefined}
-                />
-              )}
-            </div>
-          ));
-        }
-        if (entry.kind === 'note' && entry.subtype === 'diff' && entry.diff) {
-          const diff = entry.diff;
-          // 有完整逐文件明细 → 独立变更块（C3b）；只有汇总/统计不可用 → 胶囊（C3a）。
-          // 两者是独立组件，变更块不是胶囊的展开态（不变量 18）。
-          const node = Array.isArray(diff.fileStats) && diff.filesAvailable && diff.fileStats.length > 0
-            ? <DiffChangeBlock diff={diff} files={diff.fileStats} />
-            : <DiffCapsule diff={diff} />;
-          return wrapAnchor(entry.key, node);
-        }
-        const emphasis = noteEmphasisOf(entry.kind === 'note' ? entry.subtype : undefined);
-        return wrapAnchor(entry.key, (
-          <div className={`chat-note is-${emphasis} ${ToneClass(entry.tone)}`}>
-            {emphasis === 'focus' && <span className="chat-stream-badge">重点</span>}
-            <span className="chat-note-text">{entry.text}</span>
-            {entry.detail && (
-              <details className="chat-note-detail">
-                <summary>详情</summary>
-                <pre>{entry.detail}</pre>
-              </details>
-            )}
-          </div>
-        ));
-      })}
+      {entries.map(entry => (
+        <ConversationRow
+          key={entry.id}
+          entry={entry}
+          now={now}
+          defaultReasoningOpen={openReasoning.has(entry.key)}
+          hasMultiModelDebate={hasMultiModelDebate}
+          isLastConclusion={entry === lastConclusion}
+          statusText={props.statusText}
+          workspaceRoot={props.task.workspaceRoot}
+          taskId={props.task.taskId}
+        />
+      ))}
       </section>
     </section>
   );

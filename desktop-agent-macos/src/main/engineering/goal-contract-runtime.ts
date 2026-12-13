@@ -40,6 +40,7 @@ import {
   type ExplicitCommandRequirement
 } from '../../shared/explicit-commands';
 import { maskedExitCode } from '../../shared/verification-evidence';
+import { WORKSPACE_WRITE_TOOLS } from '../../shared/workspace-write-tools';
 
 export interface PlanContractInput {
   taskId: string;
@@ -445,6 +446,23 @@ function deliveredOutputPaths(
       }
     });
     if (lastWriteAt < 0) continue;
+    if (pathNeedsResultWriteback(originalRequest, path)) {
+      // 「把最终命令的真实结果写入 X」不是“曾经写过 X”就算完成：
+      // X 必须在那条最终命令之后重新写入。否则就是真机 r7 的形态：
+      // 先写一句“结果下面补入”，再跑 npm test/verify，最后被当成已交付。
+      const writeOrder = latestOutputWriteOrder(reports, path, workspaceRoot);
+      const commandEvidence = latestFinalCommandEvidence(reports, originalRequest);
+      if (writeOrder === null) continue;
+      if (commandEvidence && writeOrder < commandEvidence.order) continue;
+      if (commandEvidence && !commandEvidence.success) continue;
+      // 只有拿到工作区时才读真实文件。没有工作区时仍保留上面的时序判定，
+      // 但不伪造“内容已经核对”。
+      if (workspaceRoot && !resultWritebackContentValid(
+        path,
+        workspaceRoot,
+        commandEvidence?.requirements ?? []
+      )) continue;
+    }
     if (pathNeedsReadback(originalRequest, path)) {
       const readBack = reports.slice(lastWriteAt).some(report => {
         const paths = report.verification?.readbackPaths ?? [];
@@ -456,6 +474,130 @@ function deliveredOutputPaths(
     delivered.add(path);
   }
   return delivered;
+}
+
+/** 目标是否把“最终命令的真实结果”绑定到某个输出文件。 */
+function pathNeedsResultWriteback(originalRequest: string, path: string): boolean {
+  const base = path.split('/').pop() ?? path;
+  return originalRequest
+    .split(/[。；\n]/)
+    .map(clause => clause.trim())
+    .filter(Boolean)
+    .some(clause =>
+      (clause.includes(path) || clause.includes(base))
+      && /(?:真实|执行|测试|命令|运行|验收|最终)?结果|退出码|测试输出|执行输出/.test(clause)
+      && /(?:写入|写到|记录|补充|更新|保存|回填|write|record|update)/i.test(clause)
+    );
+}
+
+function latestOutputWriteOrder(
+  reports: readonly ExecutionReport[],
+  target: string,
+  workspaceRoot?: string
+): number | null {
+  let order = 0;
+  let latest: number | null = null;
+  for (const report of reports) {
+    for (const step of report.results ?? []) {
+      order += 1;
+      if (step.status !== 'completed' || !WORKSPACE_WRITE_TOOLS.has(step.tool)) continue;
+      const result = step.result && typeof step.result === 'object'
+        ? step.result as Record<string, unknown>
+        : null;
+      const args = step.args && typeof step.args === 'object'
+        ? step.args as Record<string, unknown>
+        : null;
+      const candidate = typeof result?.path === 'string'
+        ? result.path
+        : typeof args?.path === 'string' ? args.path : '';
+      if (candidate && samePath(workspaceRelativePath(candidate, workspaceRoot), target)) {
+        latest = order;
+      }
+    }
+  }
+  return latest;
+}
+
+/**
+ * 最后一次显式命令尝试的结果。
+ *
+ * 不能只找“历史上曾经成功的那一次”：同一命令先成功后失败时，最终结果
+ * 必须以最后一次为准。这里按每条最终命令分别取最后一次尝试，再要求全部成功。
+ */
+function latestFinalCommandEvidence(
+  reports: readonly ExecutionReport[],
+  originalRequest: string
+): {
+  order: number;
+  success: boolean;
+  requirements: ExplicitCommandRequirement[];
+} | null {
+  const requirements = explicitCommandRequirements(originalRequest)
+    .filter(requirement => !requirement.progressive);
+  if (requirements.length === 0) return null;
+  let order = 0;
+  const latest = new Map<string, { order: number; success: boolean }>();
+  for (const report of reports) {
+    for (const step of report.results ?? []) {
+      order += 1;
+      // 失败尝试也必须进入“最后一次”比较。真正的最终命令可能以
+      // status=failed 落库；跳过它会把更早的成功误当成最终结果。
+      if (step.status === 'skipped') continue;
+      const args = step.args && typeof step.args === 'object'
+        ? step.args as Record<string, unknown>
+        : null;
+      const command = typeof args?.command === 'string' ? args.command.trim() : '';
+      if (!command) continue;
+      const result = step.result && typeof step.result === 'object'
+        ? step.result as Record<string, unknown>
+        : null;
+      for (const requirement of requirements) {
+        if (!matchExplicitCommand(command, requirement)) continue;
+        latest.set(requirement.id, {
+          order,
+          success: step.status === 'completed' && result?.exitCode === 0
+        });
+      }
+    }
+  }
+  const attempts = requirements.map(requirement => latest.get(requirement.id) ?? null);
+  return {
+    order: attempts.reduce((max, item) => Math.max(max, item?.order ?? 0), 0),
+    success: attempts.every(item => item?.success === true),
+    requirements
+  };
+}
+
+function resultWritebackContentValid(
+  target: string,
+  workspaceRoot: string,
+  requirements: readonly ExplicitCommandRequirement[]
+): boolean {
+  const relative = workspaceRelativePath(target, workspaceRoot);
+  if (!relative || relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)) {
+    return false;
+  }
+  const absolute = path.resolve(workspaceRoot, relative);
+  const root = path.resolve(workspaceRoot);
+  if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) return false;
+  let content = '';
+  try {
+    content = fs.readFileSync(absolute, 'utf8');
+  } catch {
+    return false;
+  }
+  const text = content.trim();
+  if (text.length < 40) return false;
+  if (/(?:将在下面补入|待补写|尚未写入|后续再补|稍后补入|TODO|TBD|to\s+be\s+(?:added|written))/i.test(text)) {
+    return false;
+  }
+  const lower = text.toLowerCase();
+  const mentionsCommands = requirements.every(requirement =>
+    lower.includes(requirement.label.toLowerCase())
+  );
+  const hasRealResult = /(?:exit\s*(?:code)?\s*[:=]?\s*0|退出码\s*[:=：]?\s*0|fail(?:ed)?\s*[:=]?\s*0|失败\s*[:=：]?\s*0|pass(?:ed)?\s+\d+|通过)/i
+    .test(text);
+  return mentionsCommands && hasRealResult;
 }
 
 interface CommandAttempt {
@@ -855,7 +997,7 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
           || item.type === 'TEST_RESULT'
           || item.type === 'BUILD_RESULT'
           || item.type === 'RUNTIME_RESULT';
-        if (pathRelevant && !pathsCovered) {
+        if (pathRelevant && !pathsCovered && verificationStatus === 'PASSED') {
           // 这条证据本身可能是真的，但它没有覆盖标准点名的产物；不能因为同一轮
           // 跑了别的检查就把它算到这条标准上。
           verificationStatus = 'UNKNOWN';
@@ -874,6 +1016,33 @@ export function evidenceFromReport(input: ReportEvidenceInput): GoalEvidenceLink
         source: `execution_report:${report.roundId}`,
         ...(Object.keys(artifactHashes).length > 0 ? { artifactHashes } : {}),
         verificationStatus,
+        linkedAt: at
+      });
+    }
+    const latestReport = allReports.length === 0
+      || allReports[allReports.length - 1]?.roundId === report.roundId;
+    if (
+      requiredPaths.length > 0
+      && !pathsCovered
+      && latestReport
+      // 只有“之前已经判成 MET、这一轮却没有再覆盖产物”才需要一条阻断证据。
+      // 首次判定本来就应该停在 UNVERIFIED；把从未交付过的路径直接写成 FAILED，
+      // 会让正常的“还没轮到”冒充“明确失败”。
+      && criterion.status === 'MET'
+    ) {
+      // 最新一轮没有覆盖此前已满足的点名产物时，要给出一条可阻断的 FAILED。
+      // 只有 UNKNOWN 时，`assessCriterionFromEvidence` 会继续回看更早的 PASSED，
+      // 把“这一轮没交付”洗成“以前交付过”。缺口必须是本轮结论。
+      links.push({
+        evidenceId: `evidence:${input.contract.workId}:${report.roundId}:${criterion.criterionId}:artifact-incomplete`,
+        workId: input.contract.workId,
+        cycleId,
+        roundId: report.roundId,
+        criterionId: criterion.criterionId,
+        goalVersion: input.contract.goalVersion,
+        evidenceType: 'FILE_READBACK',
+        source: `execution_report:${report.roundId}`,
+        verificationStatus: 'FAILED',
         linkedAt: at
       });
     }

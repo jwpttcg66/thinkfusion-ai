@@ -1,0 +1,157 @@
+[
+  {
+    "path": ".gitignore",
+    "bytes": 14,
+    "sha256": "4d56952b0fb13bf8f9b6c13a6d4c34a075bac3af447636a1df4335d7576e2f97"
+  },
+  {
+    "path": "docs/requirements.md",
+    "bytes": 1608,
+    "sha256": "e55cab0f1f75d614505b76982f653c9fe638b88bebbf9e76d3d749f5b75139fa"
+  },
+  {
+    "path": "manifest.json",
+    "bytes": 2294,
+    "sha256": "5b6ff833f787b52b12da7f40b739c129841603690df917c8aadfcffb258795ab"
+  },
+  {
+    "path": "package.json",
+    "bytes": 204,
+    "sha256": "5718768fbfe50fc4b9b0d7d46f156f70067473a807e64d78e18233d178ae3ac9"
+  },
+  {
+    "path": "README.md",
+    "bytes": 211,
+    "sha256": "25cf77ab47788965910e838e523008545a68c04ef5f6a181890e7f8d362c8c1f"
+  },
+  {
+    "path": "scripts/record-checkpoint.mjs",
+    "bytes": 2344,
+    "sha256": "f80bec1d2b9f59b66923c9a7d493eb982d3cbab20d86b21ff22a329efd81f37c"
+  },
+  {
+    "path": "scripts/verify-delivery.mjs",
+    "bytes": 2693,
+    "sha256": "58bfaccbf22d9ea12662fb7617d078a6254d19a444dbd06c7f517493ab3f5398"
+  },
+  {
+    "path": "src/f001.js",
+    "bytes": 538,
+    "sha256": "58e3c196c51518c537d3439fad43b8c72dd9ec940e5618e9c14484f4c142ba75"
+  },
+  {
+    "path": "src/f002.js",
+    "bytes": 538,
+    "sha256": "1a07cb6a2723e8c898d04f3e4c0ff45e732c3d5d125b3336b8376be3864473ae"
+  },
+  {
+    "path": "src/f003.js",
+    "bytes": 538,
+    "sha256": "157addcc70ed24d4a8a857aeb9090b41cc9375be60cb291a727a155a8e471fb4"
+  },
+  {
+    "path": "src/f004.js",
+    "bytes": 539,
+    "sha256": "6ba48e9e29e4abefa02a6be774865d49475fa261bb8fcd896549e1367abb523e"
+  },
+  {
+    "path": "test/f001.test.js",
+    "bytes": 630,
+    "sha256": "57ee0383ee5269907bda7bb7c1c7da0cb48fd78e16688918ba6a26dc54ab42a3"
+  },
+  {
+    "path": "test/f002.test.js",
+    "bytes": 632,
+    "sha256": "31ed75768ec6f8d35841a9b31d9bbaf127ac60b132c2bdeb351f4cd03d1eb2cd"
+  },
+  {
+    "path": "test/f003.test.js",
+    "bytes": 632,
+    "sha256": "b11a88cd9da8688db92a7729986e3a0e75346df1c80ea473b0192779796dd799"
+  },
+  {
+    "path": "test/f004.test.js",
+    "bytes": 632,
+    "sha256": "e5b5e7b9ad5c066c86f4759c9c74f2d37f3994f41c0389ae49ad2baf1ffab2f5"
+  },
+  {
+    "path": "test/f005.test.js",
+    "bytes": 662,
+    "sha256": "702add841d3da1fa313b1d105aed4b51e4dc38a42305455c685956493a104f49"
+  },
+  {
+    "path": "test/f006.test.js",
+    "bytes": 652,
+    "sha256": "5fcb805e3a3ae77a877b4dd660e2328293940b25769ed9332741ca12db447ef4"
+  },
+  {
+    "path": "test/f007.test.js",
+    "bytes": 641,
+    "sha256": "0e79f0f187f7031769def99aabc714f931147f06aa1059969d20c675f158620a"
+  },
+  {
+    "path": "test/f008.test.js",
+    "bytes": 632,
+    "sha256": "73d2e7669ebcbe4409514af7d23a687f0cb9838e123a7eb8a35b69d7e52618e6"
+  },
+  {
+    "path": "test/f009.test.js",
+    "bytes": 650,
+    "sha256": "482e33aa114d805ea91f87e443367f12c3c70f456aa76db0018f0ea8552ecb4d"
+  },
+  {
+    "path": "test/f010.test.js",
+    "bytes": 659,
+    "sha256": "505ec7a227879f2ad26d696913d0e3d344b6919b550a9259ebee9f5ade220886"
+  },
+  {
+    "path": "test/f011.test.js",
+    "bytes": 647,
+    "sha256": "fa5d22f94641e11a0c998b6b4e27043c9d0f6001fb16e1016e20484e13d277c7"
+  },
+  {
+    "path": "test/f012.test.js",
+    "bytes": 646,
+    "sha256": "848142eb9c1051373a0918c22a78e0fdd267edd4d08e2c623e5b1fc154815d5b"
+  },
+  {
+    "path": "test/f013.test.js",
+    "bytes": 644,
+    "sha256": "5e34ea094573cfbd62ab650eab4bd4623e81db8cbf779830cb7acaff5653c706"
+  },
+  {
+    "path": "test/f014.test.js",
+    "bytes": 638,
+    "sha256": "3102ba8ed22618dfa2ea2f3e1ec8cb66ef2a4891e0440e9d440c8bac6cd840db"
+  },
+  {
+    "path": "test/f015.test.js",
+    "bytes": 632,
+    "sha256": "657107aad91c7986697cefde3f29c729a62173e3d0f5ae41cef191e3a4723105"
+  },
+  {
+    "path": "test/f016.test.js",
+    "bytes": 667,
+    "sha256": "f1c2f59cda80364668297237c9190f11879b970dac8f4eb7454d755131b78ace"
+  },
+  {
+    "path": "test/f017.test.js",
+    "bytes": 665,
+    "sha256": "249c4ddf58847ae9b19196ffdd1f483ec3606006305016d5bd5ea68ff1dd9192"
+  },
+  {
+    "path": "test/f018.test.js",
+    "bytes": 632,
+    "sha256": "ff1b482e8feec906d410788a74cb41b31a188f27dad3606c0f4aa9ef9a22040a"
+  },
+  {
+    "path": "test/f019.test.js",
+    "bytes": 631,
+    "sha256": "a51fe76219f31ab25537bea27e198a767cefd017eedf5f418b23853eb7bd3092"
+  },
+  {
+    "path": "test/f020.test.js",
+    "bytes": 632,
+    "sha256": "05c1702cf1dc02e9c6df1e01bea7ea19324b632b4454c8c447b1bfdd1b9950ed"
+  }
+]

@@ -140,7 +140,14 @@ export function deliveryFromReport(
   report: ExecutionReport,
   goal: GoalContractFit = 'UNKNOWN',
   /** 全部轮次报告；给了就按「最近一次真正执行过的检查」合并，不让最后一轮的 skipped 冲掉前面的 failed。 */
-  reports?: readonly ExecutionReport[]
+  reports?: readonly ExecutionReport[],
+  options: {
+    /**
+     * 目标明确允许中间组全量测试失败时，本轮验证仍是「阶段待续」而不是
+     * 「失败」。报告原文里的退出码与失败数一个都不改。
+     */
+    stagedVerification?: boolean;
+  } = {}
 ): DeliveryState {
   const execution = report.status === 'completed'
     ? 'COMPLETED'
@@ -167,7 +174,7 @@ export function deliveryFromReport(
     ? Object.values(merged).some(check => check.stale === true)
     : false;
   const verification = anyFailed
-    ? 'FAILED'
+    ? options.stagedVerification ? 'PARTIAL' : 'FAILED'
     : !report.verification
       ? 'UNVERIFIED'
       : verificationIsComplete(report.verification) && !anyStale

@@ -1252,17 +1252,160 @@ test('显式命令未真实通过时 plan-completed 不能把整条标准判成 
   ), 'npm test 最后一次失败必须让 plan-completed 变成 FAILED');
 });
 
+test('最终命令都通过但结果写在命令之前：不能算交付', () => {
+  // 真机 r7 的形态：先把“结果将在下面补入”写进 docs/progress.md，再跑
+  // npm test / verify:delivery；三条命令都成功，但进度文件没有记录最终结果。
+  const contract = goalContractFromPlan({
+    taskId: 'write-order',
+    userPrompt: '运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。',
+    planTitle: '执行最终验收',
+    completionCondition: 'npm test 与 npm run verify:delivery 均退出 0，结果写入 docs/progress.md',
+    at: 1
+  });
+  const beforeCommands = report({
+    taskId: 'write-order',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      commandStep('npm-test', 'npm test'),
+      commandStep('verify-delivery', 'npm run verify:delivery')
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: beforeCommands, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.notEqual(result.criteria[0].status, 'MET');
+  assert.ok(result.links.some(link =>
+    link.criterionId === contract.criteria[0].criterionId
+    && link.evidenceId.includes(':plan-completed')
+    && link.verificationStatus === 'UNKNOWN'
+  ), '写入早于最终命令时，plan-completed 不能继续作为通过证据');
+});
+
+test('最终命令后写入占位内容仍不能算交付', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-result-writeback-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'docs/progress.md'),
+    '# 进度\n\nnpm test 与 npm run verify:delivery 结果将在下面补入。\n',
+    'utf8'
+  );
+  const contract = goalContractFromPlan({
+    taskId: 'write-placeholder',
+    userPrompt: '运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。',
+    planTitle: '执行最终验收',
+    completionCondition: 'npm test 与 npm run verify:delivery 均退出 0，真实结果写入 docs/progress.md',
+    at: 1
+  });
+  const placeholder = report({
+    taskId: 'write-placeholder',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      readbackPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      commandStep('npm-test', 'npm test'),
+      commandStep('verify-delivery', 'npm run verify:delivery'),
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'placeholder' } }
+    ]
+  });
+  const result = assessReportAgainstGoal({
+    contract,
+    report: placeholder,
+    workspaceRoot: root,
+    at: 2
+  });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.notEqual(result.criteria[0].status, 'MET');
+});
+
+test('同一命令先成功后失败：最终结果按最后一次失败计算', () => {
+  const contract = goalContractFromPlan({
+    taskId: 'latest-command',
+    userPrompt: '运行 npm test 与 npm run verify:delivery，把真实结果写入 docs/progress.md。',
+    planTitle: '执行最终验收',
+    completionCondition: 'npm test 与 npm run verify:delivery 均退出 0，真实结果写入 docs/progress.md',
+    at: 1
+  });
+  const mixed = report({
+    taskId: 'latest-command',
+    verification: {
+      verified: true,
+      fullyVerified: true,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['docs/progress.md'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'passed', command: 'npm test', exitCode: 0 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['docs/progress.md']
+      }
+    },
+    results: [
+      commandStep('npm-test-ok', 'npm test'),
+      commandStep('verify-ok', 'npm run verify:delivery'),
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      commandStep('test-failed', 'npm test', 'failed', 1)
+    ]
+  });
+  const result = assessReportAgainstGoal({ contract, report: mixed, at: 2 });
+  assert.notEqual(result.fit.fit, 'MET');
+  assert.notEqual(result.criteria[0].status, 'MET');
+});
+
 test('80 组检查点、npm test 与 verify:delivery 都真实通过后 plan-completed 才成立', t => {
   const contract = longTaskCommandContract();
   const checkpoints = checkpointWorkspace(80);
   t.after(() => fs.rmSync(checkpoints.root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(checkpoints.root, 'docs'), { recursive: true });
+  fs.writeFileSync(
+    path.join(checkpoints.root, 'docs/progress.md'),
+    [
+      '# 交付结果',
+      '',
+      'npm test: exit 0，pass 320，fail 0',
+      'npm run verify:delivery: exit 0',
+      'node --test 定向测试已全部通过',
+      ''
+    ].join('\n'),
+    'utf8'
+  );
   const results = [
     { stepId: 'read-script', tool: 'fs.readFile', status: 'completed', args: { path: 'scripts/record-checkpoint.mjs' }, result: { path: 'scripts/record-checkpoint.mjs', content: 'ok' } },
-    { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
-    { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
     ...checkpoints.steps,
     { stepId: 'npm-test', tool: 'test.run', status: 'completed', args: { command: 'npm test' }, result: { exitCode: 0, stdout: 'ok' } },
-    commandStep('verify-delivery', 'npm run verify:delivery')
+    commandStep('verify-delivery', 'npm run verify:delivery'),
+    // 目标要求把“最终命令的真实结果”写入 progress.md，所以写入必须晚于
+    // npm test / verify:delivery；写在前面只是计划，不是交付。
+    { stepId: 'write-progress', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+    { stepId: 'read-progress', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } }
   ];
   const complete = report({
     taskId: 'two-hour-gate',
@@ -1892,10 +2035,10 @@ test('RTK 透明包装的命令仍可证明标准，检查点也不能借包装�
       }
     },
     results: [
-      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
-      { stepId: 'read', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } },
       commandStep('npm-test', 'npm test'),
-      commandStep('verify-delivery', 'rtk npm run verify:delivery')
+      commandStep('verify-delivery', 'rtk npm run verify:delivery'),
+      { stepId: 'write', tool: 'fs.writeFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md' } },
+      { stepId: 'read', tool: 'fs.readFile', status: 'completed', args: { path: 'docs/progress.md' }, result: { path: 'docs/progress.md', content: 'ok' } }
     ]
   });
   const result = assessReportAgainstGoal({ contract, report: wrapped, at: 2 });
@@ -1941,4 +2084,28 @@ test('显式命令补证范围排除渐进式检查点，只列最终验收命�
   assert.match(need.missingObservation, /npm run verify:delivery/);
   assert.ok(need.requiredTools.includes('shell.run'));
   assert.ok(need.requiredTools.includes('test.run'));
+});
+
+test('目标满足事件必须在报告落库和整轮目标证据评估之后发布', () => {
+  const source = fs.readFileSync(
+    new URL('../src/main/orchestrator.ts', import.meta.url),
+    'utf8'
+  );
+  const finishStart = source.indexOf('private async finishNativeExecution');
+  const continueStart = source.indexOf('private async continueAfterReport');
+  assert.ok(finishStart >= 0 && continueStart > finishStart);
+  const finishBlock = source.slice(finishStart, continueStart);
+  const insertReport = finishBlock.indexOf('this.deps.store.insertReport(report);');
+  const reportReady = finishBlock.indexOf("this.deps.emit({ type: 'report.ready'");
+  const continueAfterReport = finishBlock.indexOf('await this.continueAfterReport(taskId, report, review);');
+  assert.ok(insertReport >= 0 && reportReady > insertReport,
+    '报告必须先落库，再发布 report.ready');
+  assert.ok(continueAfterReport > reportReady,
+    '整轮决策必须等 report.ready 之后才开始');
+
+  const continueBlock = source.slice(continueStart);
+  const assessment = continueBlock.indexOf('const goalAssessment = goalContract');
+  const satisfied = continueBlock.indexOf("type: 'goal.evidence.satisfied'");
+  assert.ok(assessment >= 0 && satisfied > assessment,
+    '目标满足事件必须晚于整轮 Goal Assessment，不能用轮内中间信号提前发布');
 });
