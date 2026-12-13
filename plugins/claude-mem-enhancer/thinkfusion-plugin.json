@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-mem-enhancer",
+  "name": "Claude-Mem 记忆增强器",
+  "version": "1.1.0",
+  "description": "通过本地适配器连接 Claude-Mem：任务摘要写入 Claude-Mem，并只读检索其记忆。",
+  "compatibility": {
+    "thinkfusion": ">=0.3.0 <0.4.0"
+  },
+  "connections": [
+    {
+      "id": "claude-mem",
+      "name": "Claude-Mem MCP",
+      "required": true
+    }
+  ],
+  "memoryEnhancer": {
+    "schemaVersion": 1,
+    "id": "claude-mem-enhancer",
+    "name": "Claude-Mem 记忆增强器",
+    "version": "1.1.0",
+    "connectionId": "claude-mem",
+    "capabilities": [
+      "observe",
+      "search"
+    ],
+    "tools": {
+      "health": "health_check",
+      "observe": "observe_event",
+      "search": "search_memory"
+    },
+    "allowsGlobal": false,
+    "dedicatedConnection": true,
+    "timeoutMs": 15000,
+    "maxResults": 10,
+    "maxEventChars": 4000,
+    "dataPolicy": {
+      "retention": "session",
+      "deleteOnDisable": false,
+      "externalDeletion": "manual"
+    }
+  },
+  "permissions": {
+    "mcpTools": [
+      "health_check",
+      "observe_event",
+      "search_memory"
+    ],
+    "filesystem": "read-only"
+  }
+}
