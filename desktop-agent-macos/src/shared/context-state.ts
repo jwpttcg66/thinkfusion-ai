@@ -51,6 +51,39 @@ export interface ContextRebuildRow {
   } | null;
 }
 
+export type ContextUsageLevel = 'normal' | 'warning' | 'compaction' | 'overflow' | 'unknown';
+
+/**
+ * 界面用的容量快照。
+ *
+ * `budget` 仍保留「最后一条带预算字段的事件」的原始口径；`usage` 则按字段独立
+ * 合并：压缩 started 只更新已用 token，不能把上一次已知的窗口/可用上限清空。
+ */
+export interface ContextUsageView {
+  at: number;
+  usedTokens: number | null;
+  contextWindow: number | null;
+  inputLimit: number | null;
+  usageRatio: number | null;
+  level: ContextUsageLevel;
+  /** 当前值来自估算器，不是 Provider 计费值。 */
+  estimated: boolean;
+}
+
+export type ContextCompactionPhase = 'idle' | 'running' | 'committed' | 'failed' | 'stale';
+
+/** 最近一次压缩的生命周期。历史逐条事件仍在 entries 里。 */
+export interface ContextCompactionView {
+  phase: ContextCompactionPhase;
+  stage: 'summarizing' | 'validating' | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  beforeTokens: number | null;
+  afterTokens: number | null;
+  reason: string | null;
+  checkpointId: string | null;
+}
+
 export interface ContextStateView {
   /** 当前 contextId：时间最新一条**非空** contextId，并记下它是哪条事件给的。 */
   contextId: string | null;
@@ -75,10 +108,25 @@ export interface ContextStateView {
     contextWindow: number | null;
     usageRatio: number | null;
   } | null;
+  /** 界面常驻容量条使用的字段独立快照。 */
+  usage: ContextUsageView | null;
+  /** 最近一次压缩；没有压缩过时为 idle。 */
+  compaction: ContextCompactionView;
   /** §8 的详情检查入口：逐条原文（含 payload），按时间升序。 */
   entries: Array<{ at: number; type: string; text: string; tone: 'warn' | 'muted'; detail: Record<string, unknown> }>;
   hasEvents: boolean;
 }
+
+export const EMPTY_COMPACTION: ContextCompactionView = {
+  phase: 'idle',
+  stage: null,
+  startedAt: null,
+  finishedAt: null,
+  beforeTokens: null,
+  afterTokens: null,
+  reason: null,
+  checkpointId: null
+};
 
 export const EMPTY_CONTEXT_STATE: ContextStateView = {
   contextId: null,
@@ -88,6 +136,8 @@ export const EMPTY_CONTEXT_STATE: ContextStateView = {
   lastRebuild: null,
   lastReconciliation: null,
   budget: null,
+  usage: null,
+  compaction: EMPTY_COMPACTION,
   entries: [],
   hasEvents: false
 };
@@ -97,6 +147,43 @@ const text = (value: unknown): string | null =>
 
 const count = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const usageLevel = (value: unknown): ContextUsageLevel | null =>
+  value === 'normal' || value === 'warning' || value === 'compaction' || value === 'overflow' || value === 'unknown'
+    ? value
+    : null;
+
+function applyUsage(
+  current: ContextUsageView | null,
+  at: number,
+  payload: ContextEventPayload,
+  fallbackTokens: number | null = null
+): ContextUsageView | null {
+  const nextTokens = count(payload.estimatedTokens) ?? fallbackTokens;
+  const nextWindow = count(payload.contextWindow);
+  const nextLimit = count(payload.inputLimit);
+  const nextRatio = count(payload.usageRatio);
+  const nextLevel = usageLevel(payload.level);
+  const hasUpdate = nextTokens !== null || nextWindow !== null || nextLimit !== null
+    || nextRatio !== null || nextLevel !== null;
+  if (!hasUpdate && current === null) return null;
+
+  const usedTokens = nextTokens ?? current?.usedTokens ?? null;
+  const contextWindow = nextWindow ?? current?.contextWindow ?? null;
+  const inputLimit = nextLimit ?? current?.inputLimit ?? null;
+  const computedRatio = usedTokens !== null && inputLimit !== null && inputLimit > 0
+    ? usedTokens / inputLimit
+    : null;
+  return {
+    at,
+    usedTokens,
+    contextWindow,
+    inputLimit,
+    usageRatio: nextRatio ?? computedRatio ?? current?.usageRatio ?? null,
+    level: nextLevel ?? current?.level ?? 'unknown',
+    estimated: true
+  };
+}
 
 const REBUILD_KIND: Partial<Record<ContextEventType, ContextRebuildRow['kind']>> = {
   'context.recovered': 'recovered',
@@ -146,7 +233,10 @@ function rebuildRow(
   };
 }
 
-export function projectContextState(events: readonly AgentEvent[]): ContextStateView {
+export function projectContextState(
+  events: readonly AgentEvent[],
+  options: { taskTerminal?: boolean } = {}
+): ContextStateView {
   // 同刻事件按 sequence 保序：恢复打点与续跑判定常落在同一毫秒。
   const ordered = [...events].sort(
     (a, b) => a.at - b.at || (a.sequence ?? 0) - (b.sequence ?? 0)
@@ -158,6 +248,8 @@ export function projectContextState(events: readonly AgentEvent[]): ContextState
   let contextIdFrom: ContextStateView['contextIdFrom'] = null;
   let reconciliation: ContextStateView['lastReconciliation'] = null;
   let budget: ContextStateView['budget'] = null;
+  let usage: ContextUsageView | null = null;
+  let compaction: ContextCompactionView = EMPTY_COMPACTION;
 
   for (const event of ordered) {
     // 暂停/取消存档是一等事件（contracts.ts:2401），带任务版本与待核对条数。
@@ -251,6 +343,63 @@ export function projectContextState(events: readonly AgentEvent[]): ContextState
         usageRatio: count(payload.usageRatio)
       };
     }
+    if (
+      event.event === 'context.prepared'
+      || event.event === 'context.budget.warning'
+      || event.event === 'context.compaction.started'
+      || event.event === 'context.compaction.failed'
+    ) {
+      usage = applyUsage(usage, at, payload);
+    } else if (event.event === 'context.compaction.committed') {
+      // committed 没有 estimatedTokens；after 是这次压缩后真正要用的输入估算。
+      usage = applyUsage(usage, at, payload, count(payload.inputTokensAfter));
+    }
+    if (event.event === 'context.compaction.started') {
+      compaction = {
+        phase: 'running',
+        stage: 'summarizing',
+        startedAt: at,
+        finishedAt: null,
+        beforeTokens: count(payload.estimatedTokens),
+        afterTokens: null,
+        reason: null,
+        checkpointId: null
+      };
+    } else if (event.event === 'context.compaction.summary.ready') {
+      compaction = {
+        ...compaction,
+        phase: 'running',
+        stage: 'validating',
+        startedAt: compaction.startedAt ?? at
+      };
+    } else if (event.event === 'context.compaction.committed') {
+      compaction = {
+        phase: 'committed',
+        stage: null,
+        startedAt: compaction.startedAt ?? at,
+        finishedAt: at,
+        beforeTokens: count(payload.inputTokensBefore) ?? compaction.beforeTokens,
+        afterTokens: count(payload.inputTokensAfter) ?? compaction.afterTokens,
+        reason: null,
+        checkpointId: text(payload.checkpointId) ?? compaction.checkpointId
+      };
+    } else if (event.event === 'context.compaction.failed') {
+      compaction = {
+        ...compaction,
+        phase: 'failed',
+        stage: null,
+        finishedAt: at,
+        reason: text(payload.reason)
+      };
+    } else if (event.event === 'context.compaction.stale') {
+      compaction = {
+        ...compaction,
+        phase: 'stale',
+        stage: null,
+        finishedAt: at,
+        reason: text(payload.reason)
+      };
+    }
     if (event.event === 'context.compaction.committed' && text(payload.checkpointId)) {
       checkpoints.push({
         at,
@@ -278,6 +427,16 @@ export function projectContextState(events: readonly AgentEvent[]): ContextState
     }
   }
 
+  if (options.taskTerminal && compaction.phase === 'running') {
+    compaction = {
+      ...compaction,
+      phase: 'stale',
+      stage: null,
+      finishedAt: compaction.finishedAt ?? ordered.at(-1)?.at ?? null,
+      reason: compaction.reason ?? '任务已结束，上次压缩未完成'
+    };
+  }
+
   return {
     contextId,
     contextIdFrom,
@@ -286,6 +445,8 @@ export function projectContextState(events: readonly AgentEvent[]): ContextState
     lastRebuild: rebuilds.at(-1) ?? null,
     lastReconciliation: reconciliation,
     budget,
+    usage,
+    compaction,
     entries,
     hasEvents: entries.length > 0
   };

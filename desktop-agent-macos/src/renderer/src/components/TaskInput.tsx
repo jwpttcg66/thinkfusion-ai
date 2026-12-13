@@ -3,7 +3,9 @@ import type { CloudMemberView, PermissionPreset } from '../../../shared/contract
 import type { TaskModeOverride } from '../../../shared/workspace';
 import type { ConversationReference, TurnSource } from '../../../shared/conversation';
 import { describeBytes, type ConversationAttachment } from '../../../shared/attachments';
+import type { ContextStateView } from '../../../shared/context-state';
 import { PlusMenu, type PlusMenuProps } from './PlusMenu';
+import { ContextMeter } from './ContextMeter';
 
 const PERMISSIONS: Array<{ value: PermissionPreset; label: string; desc: string }> = [
   { value: 'read-only', label: '仅可查看', desc: '列目录、读文件，不允许写入；计划仍需你确认一次' },
@@ -92,6 +94,8 @@ export function TaskInput(props: {
   followupTitle?: string | null;
   /** 这一问要带出去的文件（「＋ · 添加文件」挑的）。 */
   attachments: ConversationAttachment[];
+  /** 当前任务的上下文容量；由 App 的单一投影传入，组件不再自己算。 */
+  contextState?: ContextStateView | null;
   /**
    * 「＋」菜单要的全部东西。
    *
@@ -379,6 +383,7 @@ export function TaskInput(props: {
         </div>
 
         <div className="chips">
+          <ContextMeter state={props.contextState ?? null} />
           <span className="hint">Enter 发送</span>
           <button
             className="send"

@@ -198,6 +198,10 @@ export class DefaultContextManager implements ContextManager {
             ownerType: owner.ownerType,
             ownerId: owner.ownerId,
             estimatedTokens: estimated,
+            contextWindow: normalized.contextWindow,
+            inputLimit: decision.inputLimit,
+            usageRatio: decision.usageRatio,
+            level: decision.level,
             sourceEventIdsPreview: compressible.slice(0, 20).map(item => item.eventId)
           }
         });
@@ -312,6 +316,10 @@ export class DefaultContextManager implements ContextManager {
                 modelId: summarized.modelId,
                 inputTokensBefore: tokensBefore,
                 inputTokensAfter: estimated,
+                contextWindow: normalized.contextWindow,
+                inputLimit: decision.inputLimit,
+                usageRatio: decision.usageRatio,
+                level: decision.level,
                 sourceEventIdsPreview: summarized.sourceEventIds.slice(0, 20)
               }
             });
@@ -378,6 +386,7 @@ export class DefaultContextManager implements ContextManager {
         ...(checkpointId ? { checkpointId } : {}),
         estimatedTokens: estimated,
         contextWindow: normalized.contextWindow,
+        inputLimit: decision.inputLimit,
         usageRatio: decision.usageRatio,
         level: decision.level
       };
