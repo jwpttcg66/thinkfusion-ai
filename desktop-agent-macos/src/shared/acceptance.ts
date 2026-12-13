@@ -16,6 +16,7 @@ import type { GoalContractFit } from './goal-contract';
 import { mergedChecksAcrossReports } from './repair-loop';
 import { verificationIsComplete } from './task-view';
 import { checkFailureBusinessReason } from './check-failures';
+import type { AcceptanceIssue, AcceptanceOutcome } from './goal-acceptance';
 
 export type AcceptanceVerdict =
   /** 必要条件都有当前有效证据。 */
@@ -108,6 +109,13 @@ export interface AcceptanceInput {
   evidenceVersion?: string;
   /** 判定时读取的目标版本；进入证据版本，目标改版后旧风险接受自动失效。 */
   goalVersion?: number;
+  /**
+   * 同一模型的逐项验收结果（步骤 5）。应用已校验证据归属、版本与显式失败；
+   * 这里只把它并进同一份验收投影，不重新解释模型正文。
+   */
+  modelAcceptance?: AcceptanceOutcome | null;
+  /** 验收项 ID → 可读标签（来自目标标准）；缺失时用 ID。 */
+  modelAcceptanceLabels?: Record<string, string>;
 }
 
 /** 当前证据版本：最后一份报告的轮次与生成时间。 */
@@ -317,6 +325,33 @@ function conditionsFor(input: AcceptanceInput): AcceptanceCondition[] {
       status: 'passed',
       evidenceRefs: refs
     });
+  }
+
+  if (input.modelAcceptance) {
+    const labels = input.modelAcceptanceLabels ?? {};
+    if (input.modelAcceptance.kind === 'pending') {
+      conditions.push({
+        id: 'model-acceptance',
+        label: '模型逐项验收',
+        status: 'unverified',
+        detail: `验收待确认：${input.modelAcceptance.detail ?? input.modelAcceptance.reason}`,
+        evidenceRefs: []
+      });
+    } else {
+      for (const item of input.modelAcceptance.items) {
+        const issues = item.issues.map((issue: AcceptanceIssue) => issue.detail).join('；');
+        const gaps = item.gaps.length > 0 ? `待补：${item.gaps.join('；')}` : '';
+        conditions.push({
+          id: `model-acceptance:${item.itemId}`,
+          label: labels[item.itemId] ?? `验收项 ${item.itemId}`,
+          status: item.status === 'satisfied' ? 'passed' : item.status === 'unmet' ? 'failed' : 'unverified',
+          ...(item.status === 'satisfied' && !issues
+            ? {}
+            : { detail: [item.reason, issues, gaps].filter(Boolean).join('；') || '证据不足' }),
+          evidenceRefs: item.evidenceRefs
+        });
+      }
+    }
   }
 
   return conditions;
