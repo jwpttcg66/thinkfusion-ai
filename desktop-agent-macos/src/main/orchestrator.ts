@@ -3135,6 +3135,7 @@ export class AgentOrchestrator {
       if (round) this.adapterFor(taskId).cancelWait(round.requestId);
       this.cancelPeers(taskId);
       const cancel = await (this.deps.cancelPlan ?? cancelPlan)(taskId);
+    this.tasks.recordNativeActionCancel(taskId, { phase: 'confirmed', at: Date.now(), confirmed: cancel.confirmed === true });
       if (cancel.sent && !cancel.confirmed) {
         this.deps.emit({
           type: 'log', at: Date.now(), taskId, level: 'warn',
@@ -4054,6 +4055,7 @@ export class AgentOrchestrator {
     // 取消后排队指令不能再冒出来执行：任务已经结束，用户最后的选择是停。
     if (task.pendingInstruction) this.tasks.patch(taskId, { pendingInstruction: undefined });
     // 未结算的下一动作（含已写派发意图的）不能继续生效；已发生的结果留在报告里。
+    this.tasks.recordNativeActionCancel(taskId, { phase: 'requested', at: Date.now() });
     this.tasks.supersedeOpenNativeActions(taskId, '用户取消任务，未结算的下一动作不再派发');
 
     // 请求态先落库：用户在 Runtime 回执前就能看到「取消已发出」。

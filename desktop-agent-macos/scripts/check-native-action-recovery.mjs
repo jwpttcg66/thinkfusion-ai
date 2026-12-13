@@ -260,3 +260,27 @@ test('迟到报告：结果未知的动作在报告落盘后只结算一次，�
   assert.deepEqual(continued, [{ taskId: task.taskId, roundId: prepared.round.roundId }]);
   assert.equal(env.tasks.listRounds(task.taskId).length, 1);
 });
+
+test('动作级取消时间线：请求与确认分开记录，已结算动作不参与', () => {
+  const env = harness();
+  const task = createTask(env);
+  const prepared = prepare(env, task);
+  assert.ok(env.tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId));
+
+  assert.equal(env.tasks.recordNativeActionCancel(task.taskId, { phase: 'requested', at: 100 }), 1);
+  env.tasks.supersedeOpenNativeActions(task.taskId, '取消');
+  env.tasks.recordNativeActionCancel(task.taskId, { phase: 'confirmed', at: 200, confirmed: false });
+  const action = env.tasks.getNativeAction(task.taskId, prepared.action.actionId);
+  assert.equal(action.cancelRequestedAt, 100);
+  assert.equal(action.cancelConfirmedAt, 200);
+  assert.equal(action.cancelOutcome, 'unconfirmed');
+  assert.equal(action.state, 'superseded');
+
+  // 已关闭（superseded/settled）的动作不再接受新的取消请求。
+  const second = createTask(env);
+  const prepared2 = prepare(env, second);
+  env.tasks.beginNativeActionDispatch(second.taskId, prepared2.action.actionId);
+  env.tasks.supersedeOpenNativeActions(second.taskId, '已结束');
+  env.tasks.recordNativeActionCancel(second.taskId, { phase: 'requested', at: 300 });
+  assert.equal(env.tasks.getNativeAction(second.taskId, prepared2.action.actionId).cancelRequestedAt, undefined);
+});
