@@ -98,7 +98,13 @@ import {
 } from '../shared/cycle-decision';
 import type { BudgetState, TaskBudget } from '../shared/task-budget';
 import { isContinueRoundAllowed, isDeliveryCloseAllowed, isInstructionQueueAllowed, autoContinueOf, meansOfRound, decideRecheckClose } from '../shared/task-continue';
-import { classifyFault, stopIntent, PlanUnusableError, describeIgnoredAnnotations } from '../shared/task-fault';
+import {
+  classifyFault,
+  isChannelRetryableFault,
+  stopIntent,
+  PlanUnusableError,
+  describeIgnoredAnnotations
+} from '../shared/task-fault';
 import { cliExecutionBinding } from './cli-agents';
 import { compareNativeCheckpoint } from '../shared/cli-checkpoint';
 import { buildGoalEvidenceQuestion, buildRepairQuestion, buildInstructionRoundQuestion, deliveryFromReport, evidenceFacts, repeatedCommands, reportGaps, shouldOpenRepairRound, type RepairGateResult } from '../shared/repair-loop';
@@ -262,6 +268,23 @@ function nativeStepResult(result: ToolCallResult): StepResult {
         : {})
   };
 }
+
+function waitForChannelRetry(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise(resolve => {
+    if (signal.aborted) return resolve(false);
+    const finish = (ready: boolean) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      resolve(ready);
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(true), ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+// 十二小时级长跑里上游流偶发断开并不罕见；单轮内有限重连，失败才落终态。
+const CHANNEL_RETRY_LIMIT = 5;
 
 export interface OrchestratorDeps {
   tasks: TaskManager;
@@ -1046,100 +1069,118 @@ export class AgentOrchestrator {
         ...memoryTail
       ];
       try {
-        outcome = await runNativeTask({
-          taskId: input.taskId,
-          runId,
-          roundId: input.roundId,
-          goalVersion: task.goalVersion ?? 1,
-          ...(participantId ? { participantId } : {}),
-          question: task.acceptedConversationPlan
-            ? [
-                input.question,
-                `会话计划 v${task.acceptedConversationPlan.version}（用户已确认）`,
-                JSON.stringify(task.acceptedConversationPlan)
-              ].join('\n\n')
-            : input.question,
-          ...(systemLines.length > 0 ? { system: systemLines } : {}),
-          rootDir,
-          grant,
-          planner: input.planner,
-          dbPath: this.deps.dbPath(),
-          emit: event => this.deps.emit(event),
-          signal,
-          ...(nativeContextManager ? { contextManager: nativeContextManager } : {}),
-          ...(this.deps.runTool ? { runTool: this.deps.runTool } : {}),
-          ...(task.nativeHistory?.length ? { history: task.nativeHistory } : {}),
-          ...(resumeSessionId ? { sessionId: resumeSessionId } : {}),
-          ...(lockedMode ? { lockedMode } : {}),
-          onCheckpoint: checkpoint =>
-            checkpointMeta
-              ? this.persistNativeCheckpoint(input.taskId, checkpoint, { ...checkpointMeta, mode: checkpoint.mode })
-              : this.persistNativeCheckpoint(input.taskId, checkpoint),
-          // 模型只提交阶段建议与依据；能不能切、切到第几次实例由应用校验。
-          onStageProposal: proposal => this.handleStageProposal(input.taskId, input.roundId, proposal),
-          // 同一轮里一旦真实证据已经满足目标，就不再执行后续分析工具：
-          // 长任务不该因为模型反复「再分析一下」而一直跑下去。
-          onProgress: results => this.goalEvidenceSatisfied(input.taskId, results),
-          onModelCallFinished: (call: NativeModelCallEvidence) => {
-            if (finalizedMemoryCalls.has(call.callId)) return;
-            finalizedMemoryCalls.add(call.callId);
-            nativeMemoryCalls += 1;
-            if (!memoryService || !memoryAttach) return;
-            try {
-              finalizeNativeMemoryCall(memoryService, memoryAttach.pending, call);
-            } catch {
-              // 记忆证据是旁路；写失败不能让已经完成的模型调用变成任务失败。
-            }
-          },
-          // 执行中插入局部验证：工具结果落库后，如果它是一个真实检查（编译/测试/
-          // 运行断言/诊断），影子记录一次「验证 → 回到执行」。当前只记录事实，
-          // 不改变工具派发；同轮切换由后续批次接入。
-          onSafePoint: point => {
-            if (point.phase !== 'after-result' || point.status !== 'completed') return;
-            // Provider 调用的是原生名（shell_run / fs_writeFile）；证据判定认的是
-            // 规范名（shell.run / fs.writeFile），不转一次会把真实检查漏掉。
-            const canonical = canonicalToolName(point.tool) ?? point.tool;
-            let kinds: string[] = [];
-            try {
-              kinds = stepEvidenceKinds({ tool: canonical, args: point.args });
-            } catch {
-              kinds = [];
-            }
-            if (kinds.length === 0) return;
-            const result = point.result && typeof point.result === 'object'
-              ? point.result as Record<string, unknown>
-              : null;
-            const command = typeof result?.command === 'string' ? result.command : '';
-            const exitCode = typeof result?.exitCode === 'number' ? result.exitCode : null;
-            const refs = [
-              `tool:${canonical}${point.sourceCallId ? `:${point.sourceCallId}` : ''}`,
-              ...(command ? [`cmd:${command}#${String(exitCode ?? 'unknown')}`] : [])
-            ];
-            const checked = `执行中核对 ${canonical}${command ? `：${command}` : ''}${exitCode !== null ? `（退出码 ${String(exitCode)}）` : ''}`;
-            this.emitCycleStage(input.taskId, 'VERIFICATION', 'started', checked, {
-              trigger: 'LOCAL_VERIFICATION',
-              evidenceRefs: refs
+        for (let attempt = 1; ; attempt += 1) {
+          const liveTask = this.tasks.get(input.taskId);
+          try {
+            outcome = await runNativeTask({
+              taskId: input.taskId,
+              runId,
+              roundId: input.roundId,
+              goalVersion: task.goalVersion ?? 1,
+              ...(participantId ? { participantId } : {}),
+              question: task.acceptedConversationPlan
+                ? [
+                    input.question,
+                    `会话计划 v${task.acceptedConversationPlan.version}（用户已确认）`,
+                    JSON.stringify(task.acceptedConversationPlan)
+                  ].join('\n\n')
+                : input.question,
+              ...(systemLines.length > 0 ? { system: systemLines } : {}),
+              rootDir,
+              grant,
+              planner: input.planner,
+              dbPath: this.deps.dbPath(),
+              emit: event => this.deps.emit(event),
+              signal,
+              ...(nativeContextManager ? { contextManager: nativeContextManager } : {}),
+              ...(this.deps.runTool ? { runTool: this.deps.runTool } : {}),
+              ...(liveTask.nativeHistory?.length ? { history: liveTask.nativeHistory } : {}),
+              ...(liveTask.nativeSessionId ? { sessionId: liveTask.nativeSessionId } : {}),
+              ...((liveTask.nativeExecutionMode ?? lockedMode)
+                ? { lockedMode: liveTask.nativeExecutionMode ?? lockedMode }
+                : {}),
+              onCheckpoint: checkpoint =>
+                checkpointMeta
+                  ? this.persistNativeCheckpoint(input.taskId, checkpoint, { ...checkpointMeta, mode: checkpoint.mode })
+                  : this.persistNativeCheckpoint(input.taskId, checkpoint),
+              // 模型只提交阶段建议与依据；能不能切、切到第几次实例由应用校验。
+              onStageProposal: proposal => this.handleStageProposal(input.taskId, input.roundId, proposal),
+              // 同一轮里一旦真实证据已经满足目标，就不再执行后续分析工具：
+              // 长任务不该因为模型反复「再分析一下」而一直跑下去。
+              onProgress: results => this.goalEvidenceSatisfied(input.taskId, results),
+              onModelCallFinished: (call: NativeModelCallEvidence) => {
+                if (finalizedMemoryCalls.has(call.callId)) return;
+                finalizedMemoryCalls.add(call.callId);
+                nativeMemoryCalls += 1;
+                if (!memoryService || !memoryAttach) return;
+                try {
+                  finalizeNativeMemoryCall(memoryService, memoryAttach.pending, call);
+                } catch {
+                  // 记忆证据是旁路；写失败不能让已经完成的模型调用变成任务失败。
+                }
+              },
+              // 执行中插入局部验证：工具结果落库后，如果它是一个真实检查（编译/测试/
+              // 运行断言/诊断），影子记录一次「验证 → 回到执行」。当前只记录事实，
+              // 不改变工具派发；同轮切换由后续批次接入。
+              onSafePoint: point => {
+                if (point.phase !== 'after-result' || point.status !== 'completed') return;
+                // Provider 调用的是原生名（shell_run / fs_writeFile）；证据判定认的是
+                // 规范名（shell.run / fs.writeFile），不转一次会把真实检查漏掉。
+                const canonical = canonicalToolName(point.tool) ?? point.tool;
+                let kinds: string[] = [];
+                try {
+                  kinds = stepEvidenceKinds({ tool: canonical, args: point.args });
+                } catch {
+                  kinds = [];
+                }
+                if (kinds.length === 0) return;
+                const result = point.result && typeof point.result === 'object'
+                  ? point.result as Record<string, unknown>
+                  : null;
+                const command = typeof result?.command === 'string' ? result.command : '';
+                const exitCode = typeof result?.exitCode === 'number' ? result.exitCode : null;
+                const refs = [
+                  `tool:${canonical}${point.sourceCallId ? `:${point.sourceCallId}` : ''}`,
+                  ...(command ? [`cmd:${command}#${String(exitCode ?? 'unknown')}`] : [])
+                ];
+                const checked = `执行中核对 ${canonical}${command ? `：${command}` : ''}${exitCode !== null ? `（退出码 ${String(exitCode)}）` : ''}`;
+                this.emitCycleStage(input.taskId, 'VERIFICATION', 'started', checked, {
+                  trigger: 'LOCAL_VERIFICATION',
+                  evidenceRefs: refs
+                });
+                this.emitCycleStage(input.taskId, 'VERIFICATION', 'completed');
+                this.emitCycleStage(input.taskId, 'IMPLEMENTATION', 'started', '验证结果已拿到，继续执行', {
+                  trigger: 'LOCAL_VERIFICATION',
+                  evidenceRefs: refs
+                });
+              }
             });
-            this.emitCycleStage(input.taskId, 'VERIFICATION', 'completed');
-            this.emitCycleStage(input.taskId, 'IMPLEMENTATION', 'started', '验证结果已拿到，继续执行', {
-              trigger: 'LOCAL_VERIFICATION',
-              evidenceRefs: refs
+            break;
+          } catch (error) {
+            nativeRunError = error instanceof Error ? error.message : String(error);
+            if (this.taskIsStopping(this.tasks.get(input.taskId).status) || signal.aborted) {
+              this.deps.emit({
+                type: 'log',
+                at: Date.now(),
+                taskId: input.taskId,
+                level: 'warn',
+                message: `原生工具循环已停止：${error instanceof Error ? error.message : String(error)}`
+              });
+              return;
+            }
+            if (!isChannelRetryableFault(error) || attempt >= CHANNEL_RETRY_LIMIT) throw error;
+            this.deps.emit({
+              type: 'log',
+              at: Date.now(),
+              taskId: input.taskId,
+              level: 'warn',
+              message:
+                `模型通道中断：${nativeRunError}；保留已落盘的工具结果与检查点，` +
+                `自动重连（${String(attempt + 1)}/${String(CHANNEL_RETRY_LIMIT)}）。`
             });
+            if (!await waitForChannelRetry(500 * 2 ** (attempt - 1), signal)) return;
           }
-        });
-      } catch (error) {
-        nativeRunError = error instanceof Error ? error.message : String(error);
-        if (this.taskIsStopping(this.tasks.get(input.taskId).status) || signal.aborted) {
-          this.deps.emit({
-            type: 'log',
-            at: Date.now(),
-            taskId: input.taskId,
-            level: 'warn',
-            message: `原生工具循环已停止：${error instanceof Error ? error.message : String(error)}`
-          });
-          return;
         }
-        throw error;
       } finally {
         // 正常路径由每个真实模型回合各自收口。只有调用层在产生任何回合前
         // 失败/退出时才写轮级兜底，不能拿一次 undefined 覆盖多回合事实。

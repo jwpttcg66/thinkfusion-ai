@@ -701,6 +701,34 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
   assert.equal(merged.monitorSamples.length, 2);
 });
 
+test('后续 checkpoint 终态快照覆盖先前 step.started', () => {
+  const merged = mergeUnattendedFacts(
+    {
+      checkpointAttempts: [{
+        key: 'round-1:step-1',
+        group: 2,
+        type: 'step.started',
+        startedAt: 10,
+        at: 10,
+        exitCode: null
+      }]
+    },
+    {
+      checkpointAttempts: [{
+        key: 'round-1:step-1',
+        group: 2,
+        type: 'step.completed',
+        startedAt: 10,
+        at: 12,
+        exitCode: 0
+      }]
+    }
+  );
+  assert.equal(merged.checkpointAttempts.length, 1);
+  assert.equal(merged.checkpointAttempts[0].type, 'step.completed');
+  assert.equal(merged.checkpointAttempts[0].exitCode, 0);
+});
+
 test('生产事件 step.completed 不带 args 时，用 step.started 配对识别 checkpoint 来源', () => {
   const sha256 = 'a'.repeat(64);
   const facts = summarizeUnattendedEvidence({

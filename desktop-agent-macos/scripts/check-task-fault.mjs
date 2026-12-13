@@ -17,7 +17,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { PlanUnusableError, classifyFault, describeIgnoredAnnotations, stopIntent } from '../out-test/shared/task-fault.js';
+import {
+  PlanUnusableError,
+  classifyFault,
+  describeIgnoredAnnotations,
+  isChannelRetryableFault,
+  stopIntent
+} from '../out-test/shared/task-fault.js';
 import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 import { AgentStore } from '../out-test/main/store.js';
 import { TaskManager } from '../out-test/main/task-manager.js';
@@ -38,10 +44,11 @@ test('通道停住不落终态：模型无输出停在可恢复那侧', () => {
 });
 
 test('通道超时与网络断同样停在「已中断」', () => {
-  for (const message of ['请求超时', 'fetch failed', 'socket hang up', 'read ECONNRESET']) {
+  for (const message of ['请求超时', 'fetch failed', 'socket hang up', 'read ECONNRESET', 'terminated']) {
     const verdict = classifyFault(new Error(message));
     assert.equal(verdict.kind, 'channel_timeout', message);
     assert.equal(verdict.status, 'interrupted', message);
+    assert.equal(isChannelRetryableFault(new Error(message)), true, message);
   }
 });
 
@@ -176,6 +183,11 @@ test('主进程：原生循环异常交给 fail() 分类，不再有自己的判
   assert.ok(start > 0);
   const body = main.slice(start, main.indexOf('\n  private ', start + 10));
   assert.match(body, /runNativeTask\(\{/);
+  assert.match(body, /for \(let attempt = 1; ; attempt \+= 1\)/);
+  assert.match(body, /isChannelRetryableFault\(error\)/);
+  assert.match(main, /CHANNEL_RETRY_LIMIT = 5/);
+  assert.match(body, /attempt >= CHANNEL_RETRY_LIMIT/);
+  assert.match(body, /自动重连/);
   assert.doesNotMatch(body, /transition\([^)]*'failed'/, '原生轮次里不许直接写终态');
   assert.match(main, /\.catch\(error => this\.fail\((?:taskId|task\.taskId), error\)\)/);
 });

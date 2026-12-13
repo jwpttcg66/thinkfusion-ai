@@ -1057,8 +1057,19 @@ export function mergeUnattendedFacts(previous = {}, next = {}) {
   }
   merged.checkpointRuns = [...checkpointRunsById.values()]
     .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0));
-  merged.checkpointAttempts = [...(previous.checkpointAttempts ?? []), ...(next.checkpointAttempts ?? [])]
-    .filter((item, index, list) => list.findIndex(candidate => candidate.key === item.key) === index)
+  const checkpointAttemptRank = item =>
+    item?.type === 'step.failed' ? 2 : item?.type === 'step.completed' ? 1 : 0;
+  const checkpointAttemptsByKey = new Map();
+  for (const item of [
+    ...(previous.checkpointAttempts ?? []),
+    ...(next.checkpointAttempts ?? [])
+  ]) {
+    const existing = checkpointAttemptsByKey.get(item.key);
+    if (!existing || checkpointAttemptRank(item) >= checkpointAttemptRank(existing)) {
+      checkpointAttemptsByKey.set(item.key, item);
+    }
+  }
+  merged.checkpointAttempts = [...checkpointAttemptsByKey.values()]
     .sort((left, right) => Number(left.startedAt ?? left.at ?? 0) - Number(right.startedAt ?? right.at ?? 0));
   // 同一条 step 后续补到作业终态/完整日志时，必须用新快照覆盖旧快照，
   // 不能保留第一次看到的 null 退出码。

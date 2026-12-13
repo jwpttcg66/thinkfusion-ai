@@ -56,7 +56,7 @@ if (expectedSourceId !== DEFAULT_SOURCE_ID) {
   throw new Error(`正式两小时验收固定来源必须是 ${DEFAULT_SOURCE_ID}，不能改为 ${expectedSourceId}`);
 }
 const pollMs = Number(process.env.TWO_HOUR_POLL_MS ?? 30_000);
-const watchHours = Number(process.env.TWO_HOUR_WATCH_HOURS ?? 12);
+const watchHours = Number(process.env.TWO_HOUR_WATCH_HOURS ?? 24);
 if (!(watchHours > 0 && watchHours <= 24)) {
   throw new Error('两小时监测窗口必须大于 0 且不超过 24 小时');
 }
@@ -410,7 +410,7 @@ if (phase === 'watch') {
   const state = loadState();
   const app = await openApp({ evalTimeoutMs: 180_000 });
   // 真实任务可能远长于两小时门槛，监测必须持续覆盖到终态，最后 10 分钟
-  // 的连续性也要成立。默认最多等 12 小时，可由环境变量显式调整。
+  // 的连续性也要成立。320 个模块实测约需 12.5 小时，默认最多等 24 小时。
   const deadline = (state.submittedAt ?? Date.now()) + watchHours * 60 * 60 * 1000;
   let terminalSeen = false;
   try {
