@@ -1321,6 +1321,7 @@ scripts	desktop-agent-macos/scripts/check-model-route.mjs	131	literal	/没有可
 scripts	desktop-agent-macos/scripts/check-model-route.mjs	142	literal	/主导人由用户指定/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-model-route.mjs	157	literal	/没有可用的网页通道/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-native-action-recovery.mjs	190	literal	/可能已经派发/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-native-action-recovery.mjs	234	literal	/可能已经派发/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-native-execution.mjs	28	literal	/未登记/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-native-execution.mjs	35	literal	/停止/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-native-execution.mjs	37	literal	/源失败/		no	keep	测试/工具脚本：登记即可	done

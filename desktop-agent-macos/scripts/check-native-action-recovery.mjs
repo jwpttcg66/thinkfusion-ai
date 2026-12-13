@@ -221,3 +221,42 @@ test('用户明确给出新方案：旧动作结算或取代，新尝试另起�
   assert.equal(launched.length, 1);
   assert.equal(launched[0].actionId, nextAction.actionId);
 });
+
+test('迟到报告：结果未知的动作在报告落盘后只结算一次，不重新派发', async () => {
+  const env = harness();
+  const task = createTask(env);
+  const prepared = prepare(env, task);
+  assert.ok(env.tasks.beginNativeActionDispatch(task.taskId, prepared.action.actionId));
+  env.tasks.transition(task.taskId, 'interrupted');
+
+  let calls = 0;
+  env.orchestrator.runNativeRound = async () => { calls += 1; };
+  await assert.rejects(() => env.orchestrator.resume(task.taskId), /可能已经派发/);
+  assert.equal(env.tasks.getNativeAction(task.taskId, prepared.action.actionId).state, 'unknown');
+
+  // 执行其实已经产生结果，只是报告晚到。
+  env.store.insertReport({
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: task.taskId,
+    roundId: prepared.round.roundId,
+    planId: `native-${prepared.round.roundId}`,
+    status: 'completed',
+    results: [],
+    errors: [],
+    nextAction: 'complete',
+    createdAt: Date.now()
+  });
+  const continued = [];
+  env.orchestrator.continueAfterReport = async (taskId, report) => {
+    continued.push({ taskId, roundId: report.roundId });
+  };
+
+  await env.orchestrator.resume(task.taskId);
+  const action = env.tasks.getNativeAction(task.taskId, prepared.action.actionId);
+  assert.equal(action.state, 'settled');
+  assert.equal(action.settlement.reportRoundId, prepared.round.roundId);
+  assert.equal(calls, 0, '迟到报告只能结算，不能再调执行器');
+  assert.deepEqual(continued, [{ taskId: task.taskId, roundId: prepared.round.roundId }]);
+  assert.equal(env.tasks.listRounds(task.taskId).length, 1);
+});
