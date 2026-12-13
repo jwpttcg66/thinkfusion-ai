@@ -1,0 +1,22 @@
+{
+  "cdpTarget": {
+    "description": "",
+    "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:9333/devtools/page/EF2757385B44A194E5C04DF385A7E43F",
+    "id": "EF2757385B44A194E5C04DF385A7E43F",
+    "title": "ThinkFusion",
+    "type": "page",
+    "url": "http://localhost:5173/",
+    "webSocketDebuggerUrl": "ws://127.0.0.1:9333/devtools/page/EF2757385B44A194E5C04DF385A7E43F"
+  },
+  "evaluation": {
+    "title": "ThinkFusion",
+    "url": "http://localhost:5173/",
+    "agentAPI": "object",
+    "platform": "darwin",
+    "readyState": "complete",
+    "viewport": {
+      "width": 1396,
+      "height": 800
+    }
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "root": "/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-generic-production-YNGIJA",
+  "providers": [
+    {
+      "id": "typescript",
+      "label": "TypeScript / JavaScript",
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".mts",
+        ".cts"
+      ],
+      "available": true
+    },
+    {
+      "id": "java",
+      "label": "Java（JDT LS）",
+      "extensions": [
+        ".java"
+      ],
+      "available": false,
+      "detail": "没有找到 JDT LS；用 THINKFUSION_JDTLS 指向 jdtls 或安装目录，或安装 jdtls"
+    },
+    {
+      "id": "python",
+      "label": "Python（Pyright / pylsp）",
+      "extensions": [
+        ".py",
+        ".pyi"
+      ],
+      "available": false,
+      "detail": "没有找到 Python 语言服务；安装 pyright（pyright-langserver）或 python-lsp-server（pylsp），或用 THINKFUSION_PYTHON_LSP 指向可执行文件或安装目录"
+    },
+    {
+      "id": "generic",
+      "label": "通用 LSP",
+      "extensions": [
+        ".go",
+        ".rs",
+        ".c",
+        ".h",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".hpp",
+        ".hh",
+        ".hxx",
+        ".m",
+        ".mm",
+        ".swift",
+        ".kt",
+        ".kts",
+        ".lua",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".dart",
+        ".zig",
+        ".rb",
+        ".php",
+        ".vue",
+        ".svelte"
+      ],
+      "available": true,
+      "detail": "通用 LSP：25 个扩展名；配置：/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-generic-production-YNGIJA/lsp-servers.json",
+      "fallback": true
+    }
+  ],
+  "selection": {
+    "a.ts": "typescript",
+    "Main.java": "java",
+    "main.py": "python",
+    "main.go": "generic",
+    "main.rs": "generic",
+    "notes.unknown": "generic"
+  },
+  "generic": {
+    "main.go": {
+      "client": null,
+      "unavailable": "LSP_UNAVAILABLE：通用 LSP 为 .go 配置了 gopls，但没有找到可执行文件；检查 PATH 或写成绝对路径"
+    },
+    "main.rs": {
+      "client": null,
+      "unavailable": "LSP_UNAVAILABLE：通用 LSP 为 .rs 配置了 rust-analyzer，但没有找到可执行文件；检查 PATH 或写成绝对路径"
+    },
+    "notes.unknown": {
+      "client": null,
+      "unavailable": "LSP_UNAVAILABLE：通用 LSP 没有为 .unknown 配置语言服务；在 /var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-generic-production-YNGIJA/lsp-servers.json 里为 .unknown 配置 command / args / languageId"
+    }
+  },
+  "typescript": [
+    {
+      "path": "pkg/a.ts",
+      "line": 1,
+      "character": 17,
+      "preview": "export function greet(name: string): string { return `hi ${name}`; }"
+    }
+  ]
+}

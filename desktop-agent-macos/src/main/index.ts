@@ -243,6 +243,7 @@ import { appearanceWindowBackground, mergeAppearance, normalizeAppearance, termi
 import { LspProviderRegistry, TypeScriptProvider } from './lsp/providers';
 import { JavaProvider } from './lsp/java';
 import { PythonProvider } from './lsp/python';
+import { GenericLspProvider } from './lsp/generic';
 import type { LanguageServerClient } from './lsp/types';
 import {
   createTeamTask,
@@ -932,7 +933,7 @@ let pendingReview: {
   labels: Map<string, string>; maxRounds: number | null;
   sourceTypes: Map<string, ModelCallSourceType>;
 } | null = null;
-/** 语义导航：按工作区根复用语言服务；只读，不联网。Provider：tsserver、JDT LS、Python LSP。 */
+/** 语义导航：按工作区根复用语言服务；只读，不联网。专用 Provider 优先，其余走通用 LSP。 */
 let appearanceStore: AppearanceStore | null = null;
 let appearance: AppearancePreferences = normalizeAppearance(null);
 let lspRegistry: LspProviderRegistry | null = null;
@@ -8800,16 +8801,24 @@ app.whenReady().then(async () => {
     return conversation;
   };
 
-  lspRegistry = new LspProviderRegistry([
-    new TypeScriptProvider([path.join(app.getAppPath(), 'node_modules', 'typescript', 'lib', 'tsserver.js')]),
-    new JavaProvider({
-      dataDir: path.join(app.getPath('userData'), 'jdtls-workspaces'),
-      diagnosticsTimeoutMs: Number(process.env.THINKFUSION_LSP_DIAGNOSTICS_TIMEOUT_MS) || 15_000
-    }),
-    new PythonProvider({
-      diagnosticsTimeoutMs: Number(process.env.THINKFUSION_LSP_DIAGNOSTICS_TIMEOUT_MS) || 15_000
+  const lspDiagnosticsTimeoutMs = Number(process.env.THINKFUSION_LSP_DIAGNOSTICS_TIMEOUT_MS) || 15_000;
+  lspRegistry = new LspProviderRegistry(
+    [
+      new TypeScriptProvider([path.join(app.getAppPath(), 'node_modules', 'typescript', 'lib', 'tsserver.js')]),
+      new JavaProvider({
+        dataDir: path.join(app.getPath('userData'), 'jdtls-workspaces'),
+        diagnosticsTimeoutMs: lspDiagnosticsTimeoutMs
+      }),
+      new PythonProvider({
+        diagnosticsTimeoutMs: lspDiagnosticsTimeoutMs
+      })
+    ],
+    new GenericLspProvider({
+      configPath: process.env.THINKFUSION_LSP_SERVERS
+        || path.join(app.getPath('userData'), 'lsp-servers.json'),
+      diagnosticsTimeoutMs: lspDiagnosticsTimeoutMs
     })
-  ]);
+  );
   snapshotStore = new SnapshotStore(path.join(app.getPath('userData'), 'snapshots'));
   codeIntelligenceConfigStore = new CodeIntelligenceConfigStore(path.join(app.getPath('userData'), 'code-intelligence.json'));
   codeIntelligenceConfig = codeIntelligenceConfigStore.read(apiKeys?.has('code-intelligence') ?? false);

@@ -201,7 +201,7 @@ test('按需 AST：列出声明与调用点', async () => {
 });
 
 
-test('Provider 层：TypeScript 有客户端，未支持语言明确 LSP_UNAVAILABLE', () => {
+test('Provider 层：未配置兜底时，其他语言明确 LSP_UNAVAILABLE', () => {
   const registry = new LspProviderRegistry([new TypeScriptProvider([tsserver])]);
   assert.equal(registry.providerFor(join(root, 'src/a.ts'))?.id, 'typescript');
   assert.equal(registry.providerFor(join(root, 'src/a.go')), null);

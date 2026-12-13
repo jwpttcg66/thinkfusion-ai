@@ -11,13 +11,16 @@ LspProviderRegistry（按扩展名选 Provider）
         │
         ├─ TypeScriptProvider → TsServerClient → tsserver（自有协议）
         ├─ JavaProvider       → StdioLspClient → JDT LS（标准 LSP / stdio）
-        └─ PythonProvider     → StdioLspClient → pyright-langserver / basedpyright-langserver / pylsp
+        ├─ PythonProvider     → StdioLspClient → pyright-langserver / basedpyright-langserver / pylsp
+        └─ GenericLspProvider → StdioLspClient → gopls / rust-analyzer / clangd / 用户配置的服务（兜底）
 ```
 
 - 位置一律 **1-based**（行、列），协议内部的 0-based 转换在客户端里完成。
 - 客户端按工作区根缓存：同一个 root 复用一个语言服务进程；不同 root 互不影响。
 - 查询串行：同一个服务一次只跑一个文档生命周期，`didOpen` / 请求 / `didClose` 不交错。
 - 拿不到语言服务时明确报 `LSP_UNAVAILABLE` / `LSP_TIMEOUT`，不拿空数组或文本搜索冒充语义结果。
+- Provider 选择顺序：专用 Provider（TypeScript / Java / Python）先按扩展名匹配；没有专用
+  Provider 的其他语言统一落到通用 LSP Provider，而不是直接判定「没有 Provider」。
 
 ## TypeScript / JavaScript
 
@@ -102,6 +105,55 @@ Java 运行时：优先 `JAVA_HOME/bin/java`，其次 PATH 与 Homebrew 常见�
 - 未安装 Python 语言服务时，`.py` / `.pyi` 会得到明确的 `LSP_UNAVAILABLE`，
   不会静默换源、自动安装或用文本搜索兜底。
 
+## 通用 LSP Provider（兜底）
+
+`GenericLspProvider` 处理没有专用 Provider 的语言。它按「扩展名 → 语言服务」查表，
+仍通过 `StdioLspClient` 启动真实 stdio LSP；不是文本搜索或空结果替代。
+
+默认表覆盖启动方式稳定的常见服务：
+
+- Go：`gopls`
+- Rust：`rust-analyzer`
+- C / C++ / Objective-C：`clangd`
+- Swift：`sourcekit-lsp`
+- Kotlin：`kotlin-language-server`
+- Lua：`lua-language-server`
+- Shell：`bash-language-server start`
+- Dart：`dart language-server`
+- Zig：`zls`
+- Ruby：`ruby-lsp`
+- PHP：`intelephense --stdio`
+- Vue：`vue-language-server --stdio`
+- Svelte：`svelteserver --stdio`
+
+### 配置
+
+默认配置文件：`<userData>/lsp-servers.json`。也可以用
+`THINKFUSION_LSP_SERVERS` 指向另一个文件。配置会合并到默认表，同名扩展名覆盖默认值：
+
+```json
+{
+  "servers": {
+    ".go": { "command": "gopls", "args": [], "languageId": "go" },
+    ".xyz": { "command": "/opt/tools/xyz-lsp", "args": ["--stdio"], "languageId": "xyz" },
+    "*": { "command": "/opt/tools/universal-lsp", "args": ["--stdio"], "languageId": "plaintext" }
+  }
+}
+```
+
+- `command` 可以是 PATH 里的命令、绝对路径，或相对工作区根的路径。
+- `args` 省略时按空数组处理。
+- `languageId` 省略时用扩展名去掉点；`"*"` 通配项建议显式写 `languageId`。
+- `"*"` 只给没有专门条目的扩展名兜底；专用 Provider 和具体扩展名配置仍然优先。
+
+### 失败行为
+
+- 扩展名没有配置：明确报 `LSP_UNAVAILABLE：通用 LSP 没有为 .xxx 配置语言服务`。
+- 配置了命令但找不到可执行文件：明确报命令与扩展名，不静默换服务。
+- 服务启动失败、超时或能力不支持：沿用 `LSP_UNAVAILABLE` / `LSP_TIMEOUT` /
+  `LSP_UNSUPPORTED_OPERATION`，不返回假结果。
+- 应用不自动安装任何通用语言服务；默认表只负责「已安装时能直接找到」。
+
 ## 验证
 
 ```bash
@@ -109,4 +161,5 @@ npm run typecheck
 npm run test:lsp        # 原有 tsserver 链路
 npm run test:lsp-java   # 通用 stdio 客户端 + Java Provider（假 LSP 子进程，不需要安装 JDT LS）
 npm run test:lsp-python # Python Provider（假 pyright/pylsp 子进程，不需要安装 Python 语言服务）
+npm run test:lsp-generic # 通用 Provider 兜底、配置覆盖与 * 通配（假 LSP 子进程）
 ```
