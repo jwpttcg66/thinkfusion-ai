@@ -13,6 +13,15 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 > 设计说明不是实现证据；单测不是真机证据；一个真机样本不代表所有环境。
 > 缺证据时标“未确认”，不要从目录、类型或任务书标题推断完成。
 
+2026-12-13 编程 Agent 整体改造实施计划（`task/engineering-agent-overall`，基线 `main@9b61397`）：
+- 步骤 1～12 已逐批合入 `main`：验收链误判样本与探针、全库正则台账（3897 项）与守卫、
+  执行事实契约、`test.run` 真实事实、逐项验收引擎、统一问题身份与下一动作投影、
+  来源绑定守卫、摘要字段白名单、进展/重试口径、迟到报告结算回归、上下文恢复核对。
+- `IMPLEMENTED / TESTED`，不是真机 VERIFIED：完整 `npm run verify` 退出码 0
+  （记忆专项 213/213）。真机窗口、模型验收接线、其余工具迁移、动作级取消时间线
+  仍未完成；10m 及以上长任务专项保持暂停。
+- 最终记录：[ENGINEERING-AGENT-STEP12-FINAL](audits/ENGINEERING-AGENT-STEP12-FINAL.md)。
+
 2026-12-13 单模型长任务整体实施：
 - `IMPLEMENTED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批集成、回归、构建、
   短程真机预检）。任务分支 `task/single-model-long-task`，验收提交 `b47b882`；
