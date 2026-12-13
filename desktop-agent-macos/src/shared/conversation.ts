@@ -5,6 +5,7 @@ import type { PageEvidence } from './evidence';
 import type { ModelRoute } from './model-route';
 import type { DebateMode, TaskModeOverride, TaskRouting, WorkspaceMode } from './workspace';
 import type { ConversationPlanArtifact } from './conversation-plan';
+import type { ContextComponentEvent } from './context-component-events';
 import { normalizeCollaborationProfile, type CollaborationProfile } from './execution-policy';
 
 /**
@@ -557,6 +558,8 @@ export type ConversationEvent = { at: number } & (
   /** Emitted by whoever deletes, so every open list drops the row. */
   | { type: 'conversation.deleted'; conversationId: string }
   | { type: 'message.added'; message: ConversationMessage }
+  /** 技能正文或插件工具真实参与本轮上下文；主对话按 `at` 插入旁注。 */
+  | ContextComponentEvent
   | { type: 'channel.phase'; conversationId: string; channelId: string; phase: ChannelPhase; detail?: string }
   /**
    * 流式增量。只对能观察输出的本地/云端 Provider 发；网页通道没有流。

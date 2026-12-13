@@ -8,6 +8,7 @@ import type { EmbeddingRequest, EmbeddingResult, EmbeddingStatus } from './embed
 import type { CodeIndexLink, CodeIndexLinkInput, CodeIndexMemory, CodeIndexMemoryInput, CodeIndexSearchInput, CodeIndexSearchResult, CodeIndexStatus, CodeIndexVectorResult } from './code-index';
 import type { MemoryApi } from './memory-api';
 import type { ContextEventPayload, ContextEventType } from './context';
+import type { ContextComponentEvent } from './context-component-events';
 import type { CodeIntelligenceConfig, CodeIntelligenceManagedAction, CodeIntelligenceManagedResult, CodeIntelligencePatch, CodeIntelligenceStatus } from './code-intelligence';
 import type { PageSource } from './sources';
 import type { AppearancePatch, AppearancePreferences } from './appearance';
@@ -3119,6 +3120,8 @@ export type AgentEvent = AgentEventBase &
         event: ContextEventType;
         context: ContextEventPayload;
       }
+    /** 技能 / 插件真实参与本轮；与普通对话共用同一套事件与措辞。 */
+    | ContextComponentEvent
     /** P0-4：暂停/取消检查点，带足以在恢复前核对的任务状态。 */
     | {
         type: 'context.checkpoint.paused';

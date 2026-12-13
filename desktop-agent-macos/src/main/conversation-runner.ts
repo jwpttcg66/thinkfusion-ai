@@ -2,6 +2,7 @@ import { routeTaskComposer } from '../shared/task-continue';
 import { randomUUID } from 'node:crypto';
 import { buildAttachmentMaterial, describeAttachments, composeQuestionWithAttachments, dedupeAttachments, type AttachmentText, type ConversationAttachment } from '../shared/attachments';
 import type { AgentTask } from '../shared/contracts';
+import type { ContextSkillRef } from '../shared/context-component-events';
 import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ConversationReference, ConversationTurnDecision, ExecutionMode, Synthesis, TurnSource } from '../shared/conversation';
 import { composeQuestionWithReferences, describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
 import { isSingleModelProfile } from '../shared/execution-policy';
@@ -301,6 +302,8 @@ export interface ConversationDeps {
     system: string[];
     note: string;
     loaded: string[];
+    /** 真实加载的技能；旧注入方不返回时只少了主对话旁注，不影响 system。 */
+    skills?: ContextSkillRef[];
   };
   /**
    * 「＋ · 添加文件」挑中的路径 → 这一刻的正文。
@@ -558,6 +561,28 @@ export class ConversationRunner {
 
   private traceSourceOf(agentId: string): TraceSource {
     return this.deps.agentSource?.(agentId) ?? (this.deps.registry.get(agentId) ? 'web' : 'system');
+  }
+
+  /**
+   * 技能正文已经拼进本轮 system 之后才发事件。
+   *
+   * 事件只说「已加载到本轮上下文」，不替模型宣称「已经使用」——模型是否照做
+   * 由最终回答和执行证据判断。
+   */
+  private emitExpertiseLoaded(
+    conversation: Conversation,
+    expertise: { skills?: readonly ContextSkillRef[] }
+  ): void {
+    for (const skill of expertise.skills ?? []) {
+      this.deps.emit({
+        type: 'context.skill.loaded',
+        contextEventId: randomUUID(),
+        at: Date.now(),
+        conversationId: conversation.conversationId,
+        status: 'loaded',
+        skill
+      });
+    }
   }
 
   private traceLabelOf(agentId: string): string {
@@ -2595,6 +2620,7 @@ export class ConversationRunner {
           question
         }) ?? { system: [], note: '', loaded: [] }
       : { system: [], note: '', loaded: [] };
+    if (needsLocalRead) this.emitExpertiseLoaded(conversation, expertise);
     if (expertise.note) trace?.note(expertise.note);
 
     const engineered = needsLocalRead
@@ -3322,6 +3348,7 @@ export class ConversationRunner {
           workspaceMode: conversation.workspaceMode,
           question
         }) ?? { system: [], note: '', loaded: [] };
+    if (target.kind !== 'web') this.emitExpertiseLoaded(conversation, expertise);
     const pageMaterial = target.kind === 'web' || conversation.intent !== 'extract'
       ? null
       : this.pageMaterialFor(conversation);

@@ -434,7 +434,10 @@ export interface OrchestratorDeps {
   /** 记忆身份的唯一工作区清单；缺少它时只使用可从真实目录证明的项目身份。 */
   workspaces?: () => readonly Pick<WorkspaceEntry, 'workspaceId' | 'root'>[];
   /** E2：按任务冻结版本读出技能正文；缺失的版本要如实返回。 */
-  skillContext?: (task: AgentTask) => { system: string[]; missing: string[] };
+  skillContext?: (
+    task: AgentTask,
+    context?: { runId?: string; roundId?: string }
+  ) => { system: string[]; missing: string[] };
   /** E3：已连接的对内 MCP 工具契约与 Java 分析优先链路，作为 system 数据注入。 */
   dynamicToolHints?: (task?: AgentTask) => string[];
   /** 恢复流程产生的副作用核对；已含在 result 里，这里只给测试/旁路观察。 */
@@ -1045,7 +1048,10 @@ export class AgentOrchestrator {
       const finalizedMemoryCalls = new Set<string>();
       // 技能正文与对内 MCP 工具契约属于本轮 system 数据；技能副本缺失时只记
       // 日志、如实少加载，不用别的版本顶上。
-      const skillContext = this.deps.skillContext?.(task) ?? { system: [], missing: [] };
+      const skillContext = this.deps.skillContext?.(task, {
+        runId,
+        roundId: input.roundId
+      }) ?? { system: [], missing: [] };
       for (const reason of skillContext.missing) {
         this.deps.emit({
           type: 'log',

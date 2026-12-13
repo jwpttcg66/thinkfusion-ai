@@ -11,6 +11,7 @@
  */
 
 import type { ExpertiseId } from '../../shared/expertise';
+import type { ContextSkillRef } from '../../shared/context-component-events';
 import type { WorkspaceMode } from '../../shared/workspace';
 import { docOf, type ExpertiseState } from './loader';
 import { shouldLoadEngineeringSkill } from './trigger';
@@ -28,15 +29,18 @@ export interface BuiltExpertise {
   /** 只有真正加载了技能才给一条系统消息；默认状态不刷屏。 */
   note: string;
   loaded: ExpertiseId[];
+  /** 可以直接落成 `context.skill.loaded` 的真实加载项；常驻专家不在这里冒充技能。 */
+  skills: ContextSkillRef[];
 }
 
 export function buildEngineeringExpertise(input: BuildExpertiseInput): BuiltExpertise {
-  const empty: BuiltExpertise = { system: [], note: '', loaded: [] };
+  const empty: BuiltExpertise = { system: [], note: '', loaded: [], skills: [] };
   if (input.workspaceMode !== 'engineering') return empty;
 
   const off = new Set(input.disabled);
   const lines: string[] = [];
   const loaded: ExpertiseId[] = [];
+  const skills: ContextSkillRef[] = [];
 
   const expert = docOf(input.state, 'senior-developer');
   if (!off.has('senior-developer') && !expert.error && expert.body.trim()) {
@@ -49,6 +53,14 @@ export function buildEngineeringExpertise(input: BuildExpertiseInput): BuiltExpe
   if (!off.has('engineering-design') && !skill.error && skill.body.trim() && trigger.load) {
     lines.push(`【本次加载的技能】${skill.meta.title}（${skill.meta.version}）`, skill.body);
     loaded.push('engineering-design');
+    skills.push({
+      id: 'engineering-design',
+      name: skill.meta.title,
+      version: skill.meta.version,
+      source: '内置技能',
+      sourceKind: 'builtin',
+      trigger: trigger.reason
+    });
   }
 
   return {
@@ -56,6 +68,7 @@ export function buildEngineeringExpertise(input: BuildExpertiseInput): BuiltExpe
     note: loaded.includes('engineering-design')
       ? `已加载技能「${skill.meta.title}」：${trigger.reason}`
       : '',
-    loaded
+    loaded,
+    skills
   };
 }
