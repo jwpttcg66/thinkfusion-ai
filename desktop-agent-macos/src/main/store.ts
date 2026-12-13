@@ -100,6 +100,24 @@ function taskIdOfEvent(event: AgentEvent): string | null {
   return null;
 }
 
+type TaskUpdatedEvent = Extract<AgentEvent, { type: 'task.updated' }>;
+
+/**
+ * 落盘的任务快照不重复保存可由任务表重建的大字段。
+ *
+ * `task.updated` 是给界面与结论投影看的状态快照；完整的 `nativeHistory` 与
+ * `nativeActions` 已经由 `tasks` 里的当前任务持有，动作变化也有独立的
+ * `task.next_action.*` 事件。真机 journal 曾因此膨胀到 309MB：1824 条快照里
+ * `nativeHistory` 占 235MB，每次状态更新整库重写，主进程持续高 CPU。
+ */
+function compactTaskUpdatedEvent(event: TaskUpdatedEvent): TaskUpdatedEvent {
+  if (!event.task.nativeHistory?.length && !event.task.nativeActions?.length) return event;
+  const task = { ...event.task };
+  delete task.nativeHistory;
+  delete task.nativeActions;
+  return { ...event, task };
+}
+
 /**
  * Atomic JSON journal for task state.
  *
@@ -144,7 +162,9 @@ export class AgentStore {
         messages: parsed.messages ?? [],
         collaborations: parsed.collaborations ?? [],
         goals: parsed.goals ?? []
-      };    } catch (error) {
+      };
+      this.compactTaskUpdates();
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         // Corrupt journal: keep it for forensics, start clean rather than crash on boot.
         const backup = `${this.file}.corrupt-${Date.now()}`;
@@ -155,6 +175,41 @@ export class AgentStore {
         }
       }
     }
+  }
+
+  /**
+   * 同一任务连续同状态的快照只留最后一条，同时去掉可重建的大字段。
+   *
+   * 不能按状态全局去重：任务可能经历 executing → verifying → executing，
+   * 两段 executing 都是真实迁移。这里只合并相邻同状态，保留完整状态序列。
+   */
+  private compactTaskUpdates(): boolean {
+    const events: AgentEvent[] = [];
+    const lastIndexByTask = new Map<string, number>();
+    let changed = false;
+    for (const event of this.state.events) {
+      if (event.type !== 'task.updated') {
+        events.push(event);
+        continue;
+      }
+      const compacted = compactTaskUpdatedEvent(event);
+      if (compacted !== event) changed = true;
+      const lastIndex = lastIndexByTask.get(compacted.task.taskId);
+      const previous = lastIndex === undefined ? undefined : events[lastIndex];
+      if (
+        previous?.type === 'task.updated' &&
+        previous.task.status === compacted.task.status
+      ) {
+        events[lastIndex!] = compacted;
+        changed = true;
+        continue;
+      }
+      lastIndexByTask.set(compacted.task.taskId, events.length);
+      events.push(compacted);
+    }
+    if (events.length !== this.state.events.length) changed = true;
+    this.state.events = events;
+    return changed;
   }
 
   /** delta 的落盘节流：10k 次 token 各写一次 journal 会把事件循环拖死。 */
@@ -403,7 +458,22 @@ export class AgentStore {
       this.scheduleDeltaFlush();
       return;
     }
-    this.state.events.push(event);
+    if (event.type === 'task.updated') {
+      const compacted = compactTaskUpdatedEvent(event);
+      let replaced = false;
+      for (let index = this.state.events.length - 1; index >= 0; index -= 1) {
+        const item = this.state.events[index];
+        if (item.type !== 'task.updated' || item.task.taskId !== compacted.task.taskId) continue;
+        if (item.task.status === compacted.task.status) {
+          this.state.events[index] = compacted;
+          replaced = true;
+        }
+        break;
+      }
+      if (!replaced) this.state.events.push(compacted);
+    } else {
+      this.state.events.push(event);
+    }
     this.trimEvents();
     this.persist();
   }

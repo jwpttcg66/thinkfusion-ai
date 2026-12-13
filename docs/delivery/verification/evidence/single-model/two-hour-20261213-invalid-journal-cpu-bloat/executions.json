@@ -1,0 +1,49 @@
+[
+  {
+    "executionId": "9849f3ef-2b48-4fb9-81c6-abdce99f2b37",
+    "taskId": "7a50eed5-a3ff-4ebd-8c2d-61b344bad3a9",
+    "roundId": "9849f3ef-2b48-4fb9-81c6-abdce99f2b37",
+    "roundNumber": 1,
+    "inputType": "user_prompt",
+    "runId": "7a50eed5-a3ff-4ebd-8c2d-61b344bad3a9",
+    "planId": null,
+    "roundStatus": "sending",
+    "outcome": null,
+    "nextAction": null,
+    "startedAt": 1797129430601,
+    "endedAt": null,
+    "durationMs": null,
+    "participants": [
+      {
+        "id": "opencode-go:deepseek-v4.1-flash",
+        "label": "opencode-go/deepseek-v4.1-flash",
+        "providerId": "opencode-go",
+        "modelId": "deepseek-v4.1-flash",
+        "status": null,
+        "answered": true
+      }
+    ],
+    "steps": {
+      "total": 23,
+      "completed": 18,
+      "failed": 5,
+      "skipped": 0,
+      "unknown": false
+    },
+    "verified": null,
+    "fullyVerified": null,
+    "changedFiles": null,
+    "deliverables": [],
+    "evidenceRefs": [],
+    "failureReasons": [
+      "code.run: 代码退出码 1",
+      "shell.run: 命令退出码 1",
+      "test.run: 命令退出码 1"
+    ],
+    "sources": {
+      "round": true,
+      "report": false,
+      "events": 108
+    }
+  }
+]
