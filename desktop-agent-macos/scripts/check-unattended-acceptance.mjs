@@ -23,6 +23,8 @@ const TEST_CHECKPOINTS = TEST_FEATURES / 4;
 const TEST_START = 1;
 const TEST_FEATURE_END = 1 + TWO_HOURS_MS - 10_000;
 const TEST_TERMINAL = 1 + TWO_HOURS_MS + 10_000;
+const [DEFAULT_PROVIDER_ID, ...DEFAULT_MODEL_ID_PARTS] = DEFAULT_SOURCE_ID.split(':');
+const DEFAULT_MODEL_ID = DEFAULT_MODEL_ID_PARTS.join(':');
 
 function testFeatureAt(index) {
   // 最后一个模块在终态前 10 秒写完；每组还要在其后运行测试与 checkpoint。
@@ -77,8 +79,8 @@ function testModelIdentities() {
         callId,
         at,
         participantId: DEFAULT_SOURCE_ID,
-        providerId: 'opencode-go',
-        modelId: 'deepseek-v4.1-flash',
+        providerId: DEFAULT_PROVIDER_ID,
+        modelId: DEFAULT_MODEL_ID,
         sourceType: 'cloud'
       },
       {
@@ -87,8 +89,8 @@ function testModelIdentities() {
         callId,
         at: at + 100,
         participantId: DEFAULT_SOURCE_ID,
-        providerId: 'opencode-go',
-        modelId: 'deepseek-v4.1-flash',
+        providerId: DEFAULT_PROVIDER_ID,
+        modelId: DEFAULT_MODEL_ID,
         sourceType: 'cloud'
       }
     ];
@@ -290,6 +292,12 @@ const optionsFor = (fixture, overrides = {}) => ({
   ...(fixture.fullTestRuns ? { fullTestRuns: fixture.fullTestRuns } : {}),
   ...(fixture.workspaceHashes ? { workspaceHashes: fixture.workspaceHashes } : {}),
   ...overrides
+});
+
+test('默认验收来源锁定为用户选定的 SubQ Savant 1.4 Free 单一模型', () => {
+  assert.equal(DEFAULT_SOURCE_ID, 'opencode-go:subq-savant-1.4-free');
+  assert.equal(DEFAULT_PROVIDER_ID, 'opencode-go');
+  assert.equal(DEFAULT_MODEL_ID, 'subq-savant-1.4-free');
 });
 
 test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文件可哈希', () => {
@@ -613,8 +621,8 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
     purpose: 'tool_loop',
     sourceType: 'cloud',
     participantId: DEFAULT_SOURCE_ID,
-    providerId: 'opencode-go',
-    modelId: 'deepseek-v4.1-flash'
+    providerId: DEFAULT_PROVIDER_ID,
+    modelId: DEFAULT_MODEL_ID
   };
   const facts = summarizeUnattendedEvidence({
     task: {

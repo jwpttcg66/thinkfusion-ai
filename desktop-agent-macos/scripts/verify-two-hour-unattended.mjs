@@ -67,8 +67,8 @@ const evidenceDir = process.env.TWO_HOUR_EVIDENCE_DIR
   );
 const statePath = valueOf('state') ?? process.env.TWO_HOUR_STATE ?? path.join(evidenceDir, 'state.json');
 const expectedSourceId = valueOf('source') ?? process.env.TWO_HOUR_SOURCE ?? DEFAULT_SOURCE_ID;
-if (expectedSourceId !== DEFAULT_SOURCE_ID) {
-  throw new Error(`正式两小时验收固定来源必须是 ${DEFAULT_SOURCE_ID}，不能改为 ${expectedSourceId}`);
+if (!/^[^:\s]+:\S+$/.test(expectedSourceId)) {
+  throw new Error(`验收来源必须是 provider:model，当前为 ${expectedSourceId}`);
 }
 const pollMs = Number(process.env.TWO_HOUR_POLL_MS ?? 30_000);
 const watchHours = Number(process.env.TWO_HOUR_WATCH_HOURS ?? 24);
@@ -137,6 +137,16 @@ function assertSameApp(state, appInfo) {
   }
   if (recorded.builtMtimeMs !== appInfo.builtMtimeMs) {
     throw new Error('运行实例构建产物已变化；两小时现场必须保持同一构建');
+  }
+}
+
+/** 同一阶段从 prepare 到 finalize 必须锁定同一个来源，不允许中途换源。 */
+function assertStateSource(state) {
+  if (state.expectedSourceId !== expectedSourceId) {
+    throw new Error(
+      `状态固定来源 ${state.expectedSourceId ?? '(none)'} 与本次 ${expectedSourceId} 不一致；` +
+      '同一阶段不能用不同来源'
+    );
   }
 }
 
@@ -326,6 +336,7 @@ if (phase === 'start') {
     throw new Error('禁止设置 THINKFUSION_USER_DATA；两小时专项必须使用默认数据目录');
   }
   const state = loadState();
+  assertStateSource(state);
   const stateStage = STAGE_PRESETS[state.stage ?? '2h'];
   if (!stateStage || stateStage.name !== stage.name) {
     throw new Error(
@@ -337,8 +348,7 @@ if (phase === 'start') {
     throw new Error(`状态已提交任务 ${state.taskId}；正式样本禁止重复 start 产生第二个任务`);
   }
   if (
-    state.expectedSourceId !== DEFAULT_SOURCE_ID
-    || state.features !== stateStage.features
+    state.features !== stateStage.features
     || state.modulesPerRound !== 2
   ) {
     throw new Error(
@@ -427,6 +437,7 @@ if (phase === 'start') {
 
 if (phase === 'status') {
   const state = loadState();
+  assertStateSource(state);
   const app = await openApp({ evalTimeoutMs: 180_000 });
   try {
     assertSameApp(state, await captureAppInfo(app));
@@ -439,6 +450,7 @@ if (phase === 'status') {
 
 if (phase === 'watch') {
   const state = loadState();
+  assertStateSource(state);
   const app = await openApp({ evalTimeoutMs: 180_000 });
   // 真实任务可能远长于两小时门槛，监测必须持续覆盖到终态，最后 10 分钟
   // 的连续性也要成立。320 个模块实测约需 12.5 小时，默认最多等 24 小时。
@@ -472,6 +484,7 @@ if (phase === 'watch') {
 
 if (phase === 'finalize') {
   const state = loadState();
+  assertStateSource(state);
   const stateStage = STAGE_PRESETS[state.stage ?? '2h'];
   if (!stateStage || stateStage.name !== stage.name) {
     throw new Error(
@@ -480,13 +493,12 @@ if (phase === 'finalize') {
     );
   }
   if (
-    state.expectedSourceId !== DEFAULT_SOURCE_ID
-    || state.features !== stateStage.features
+    state.features !== stateStage.features
     || state.modulesPerRound !== 2
   ) {
     throw new Error(
       `阶段 ${stateStage.name} 验收配置不是固定的 ${String(stateStage.features)} 模块 / ` +
-      '每轮 2 模块 / DeepSeek Flash'
+      '每轮 2 模块 / 单一来源'
     );
   }
   if (!state.initialTest || !Number.isInteger(state.initialTest.exitCode)) {
