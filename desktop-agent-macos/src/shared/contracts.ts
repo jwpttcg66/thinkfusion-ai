@@ -17,6 +17,7 @@ import type { PluginPermissionDelta, PluginView } from './plugins';
 import type { HookEntryView } from './hooks';
 import type { FilePreviewInput, FilePreviewView } from './file-preview';
 import type { UnresolvedCheckFailure } from './check-failures';
+import type { ExecutionFact } from './execution-fact';
 import type { CliPermissionPreset } from './cli-events';
 import type { IntentKind } from './intent';
 import type { TaskBudget } from './task-budget';
@@ -1977,6 +1978,11 @@ export interface ExecutionReport {
   answer?: { chars: number; sha256: string };
   /** 执行证据账本；老报告没有这个字段，读取方要按缺失处理。 */
   evidence?: EvidenceLedger;
+  /**
+   * 执行事实（步骤 3）：每一步的真实程序、参数、目录、退出码归属与执行状态。
+   * 老报告没有这个字段，读取方用 `factsFromReport()` 按 results 推导并标 legacy。
+   */
+  executionFacts?: ExecutionFact[];
   /**
    * 本轮验没验过：改了文件却没有成功的测试/诊断时 verified=false。
    * 老报告没有这个字段，读取方按「未记录」处理，不默认算过。
