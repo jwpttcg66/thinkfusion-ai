@@ -48,6 +48,12 @@ export interface ExecutionCheckScope {
   detail?: string;
 }
 
+/**
+ * 这步实际证明了哪类检查。由工具返回的结构化登记写入，不从命令文本推断；
+ * 旧报告没有这个字段时保持缺失，由消费者按各自兼容口径处理。
+ */
+export type ExecutionEvidenceKind = 'compile' | 'tests' | 'run' | 'diagnostics';
+
 /** 退出码属于哪一个进程 / 外壳 / 后台作业。 */
 export interface ExecutionExitOwner {
   kind: 'process' | 'shell' | 'job';
@@ -84,6 +90,7 @@ export interface ExecutionFact {
   stderr?: ExecutionOutputRef;
   artifacts?: string[];
   checkScope?: ExecutionCheckScope;
+  evidenceKind?: ExecutionEvidenceKind;
   reportRef?: string;
   /** 由旧报告推导：缺失字段保持缺失，不补默认值。 */
   legacy?: boolean;
@@ -150,6 +157,13 @@ function checkScopeOf(tool: string, result: Record<string, unknown> | null): Exe
   return undefined;
 }
 
+function evidenceKindOf(result: Record<string, unknown> | null): ExecutionEvidenceKind | undefined {
+  const kind = result?.evidenceKind;
+  return kind === 'compile' || kind === 'tests' || kind === 'run' || kind === 'diagnostics'
+    ? kind
+    : undefined;
+}
+
 function outcomeOfStep(step: StepResult, result: Record<string, unknown> | null): ExecutionOutcome {
   if (step.status === 'skipped') return 'not-executed';
   if (result?.timedOut === true) return 'timed-out';
@@ -205,6 +219,7 @@ export function factFromStep(step: StepResult, context: FactContext = {}): Execu
       ? { artifacts: result.workspaceChangedPaths.filter((item): item is string => typeof item === 'string') }
       : {}),
     ...(checkScopeOf(step.tool, result) ? { checkScope: checkScopeOf(step.tool, result) } : {}),
+    ...(evidenceKindOf(result) ? { evidenceKind: evidenceKindOf(result) } : {}),
     ...(context.reportRef ? { reportRef: context.reportRef } : {})
   };
 }
