@@ -143,6 +143,18 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
   assert.deepEqual(requestedEvidenceKinds('先跑测试，改完不要再运行任何命令'), ['tests']);
   assert.deepEqual(requestedEvidenceKinds('不要运行程序，只改文本'), []);
   assert.deepEqual(requestedEvidenceKinds('运行 npm test，但不要修改测试文件'), ['tests']);
+  assert.deepEqual(
+    requestedEvidenceKinds('每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。'),
+    ['tests']
+  );
+  assert.deepEqual(
+    requestedEvidenceKinds('全部完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码'),
+    ['tests']
+  );
+  assert.deepEqual(
+    requestedEvidenceKinds('每累计 4 个模块时执行 node scripts/record-checkpoint.mjs 01'),
+    []
+  );
   assert.deepEqual(requestedEvidenceKinds('不要改测试，只改源码'), []);
   assert.deepEqual(requestedEvidenceKinds('不用测试，只改文本'), []);
   assert.deepEqual(requestedEvidenceKinds('只改文本，不用测试'), []);

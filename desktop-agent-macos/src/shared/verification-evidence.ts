@@ -265,7 +265,7 @@ const PROMPT_TEST_NEGATED = /(?:不用|无需|不要|跳过|不跑|别跑|禁止
 /** 「修改/改测试文件」只是禁止改测试，不代表要求跑测试。 */
 const TEST_EDIT_PHRASE = /(?:修改|改写|改|动|写|更新|编辑)\s*(?:一下|一遍)?\s*测试(?:文件|代码|用例)?/g;
 const PROMPT_COMPILE = /(编译|\btypecheck\b|\bcompile\b|\bbuild\b|\btsc\b|\bjavac\b|\bmvn\s+(?:package|install)\b|\bgo\s+build\b)/i;
-const PROMPT_RUN = /(运行|跑起来|启动程序|\brun\s+(?:the\s+)?(?:program|app|it)\b)/i;
+const PROMPT_RUN = /(?:运行|启动)\s*(?:一下|一次|一遍)?\s*(?:程序|应用|项目|服务|它|这个)|跑起来|(?<!重)跑\s*(?:一下|一次|一遍)?\s*(?:程序|应用|项目|服务|它)|\brun\s+(?:the\s+)?(?:program|app|it)\b/i;
 const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\bgo\s+vet\b|\btsc\s+--noEmit\b)/i;
 /**
  * 「运行 npm test / 跑测试」里的动词不是「运行程序」。
@@ -273,7 +273,11 @@ const PROMPT_DIAGNOSTICS = /(诊断|静态检查|\blint\b|\beslint\b|\bruff\b|\b
  * 之前 PROMPT_RUN 直接匹配「运行」，于是「运行 npm test」同时被记成 run 与 tests；
  * 真实任务里只跑了测试、没有单独运行程序，完成检查就永远缺 run，验收被判待补证。
  */
-const TEST_PHRASE = /(?:运行|执行|跑|再跑|重跑|re-?run)\s*(?:一下|一次|一遍)?\s*(?:npm\s+(?:run\s+)?test|pnpm\s+test|yarn\s+test|pytest|go\s+test|node\s+--test|测试)/gi;
+const TEST_PHRASE = /(?:运行|执行|跑|再跑|重跑|re-?run)\s*(?:一下|一次|一遍)?\s*(?:完整的?|独立的?)?\s*(?:npm\s+(?:run\s+)?test|pnpm\s+test|yarn\s+test|pytest|go\s+test|node\s+--test|测试)/gi;
+/** 检查点是验收辅助命令，不是用户要求启动程序。 */
+const CHECKPOINT_PHRASE = /(?:先|再|并|然后)?\s*(?:独立)?\s*(?:运行|执行|跑|重跑)\s*(?:一下|一次|一遍)?\s*(?:node\s+scripts\/record-checkpoint\.mjs(?:\s+\S+)?|checkpoint(?:脚本)?)/gi;
+/** 运行验收脚本（尤其 npm run verify:delivery）不是“运行程序”。 */
+const VERIFY_SCRIPT_PHRASE = /(?:先|再|并|然后)?\s*(?:独立)?\s*(?:运行|执行|跑|重跑)\s*(?:一下|一次|一遍)?\s*npm\s+run\s+(?!test\b)[\w:-]+/gi;
 /** 「不要运行任何命令」是禁止，不是要求程序运行。 */
 const NEGATED_RUN = /(?:不要|不用|无需|禁止|别|勿|不)\s*(?:再|去|要|用)?\s*(?:运行|跑|执行)/g;
 
@@ -290,7 +294,11 @@ export function requestedEvidenceKinds(text: string): EvidenceKind[] {
   if (PROMPT_COMPILE.test(text)) kinds.push('compile');
   // 先去掉「运行 npm test」「跑一遍测试」这类测试短语，剩下的「运行」才是程序运行；
   // 「不要运行任何命令」是禁止，也不能被当成要求运行。
-  const runText = text.replace(TEST_PHRASE, ' ').replace(NEGATED_RUN, ' ');
+  const runText = text
+    .replace(TEST_PHRASE, ' ')
+    .replace(CHECKPOINT_PHRASE, ' ')
+    .replace(VERIFY_SCRIPT_PHRASE, ' ')
+    .replace(NEGATED_RUN, ' ');
   if (PROMPT_RUN.test(runText)) kinds.push('run');
   if (PROMPT_DIAGNOSTICS.test(text)) kinds.push('diagnostics');
   return kinds;

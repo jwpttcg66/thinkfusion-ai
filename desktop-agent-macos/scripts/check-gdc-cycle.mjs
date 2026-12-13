@@ -10,6 +10,7 @@ import {
   projectGoalDrivenWorkbench,
   projectWorkCycleFromEvents
 } from '../out-test/shared/goal-driven-cycle.js';
+import { activeCycleConclusionType } from '../out-test/shared/cycle-labels.js';
 
 const taskId = 'task-gdc';
 
@@ -86,6 +87,15 @@ test('循环：无争议辩论标记 skipped；needsFix 回退到实现', () => 
   assert.ok(cycle.rollback);
   assert.equal(cycle.rollback.to, 'implementation');
   assert.equal(cycle.currentStage, 'implementation');
+});
+
+test('循环结论跟随本轮决策：正常差证据续轮不再钉成 needs_fix', () => {
+  assert.equal(activeCycleConclusionType({ decision: 'REANALYZE' }), 'in_progress');
+  assert.equal(activeCycleConclusionType({ decision: 'REPLAN' }), 'in_progress');
+  assert.equal(activeCycleConclusionType({ decision: 'REPAIR' }), 'needs_fix');
+  assert.equal(activeCycleConclusionType({ decision: 'REANALYZE', reviewNeedsFix: true }), 'needs_fix');
+  assert.equal(activeCycleConclusionType({ decision: 'REDESIGN' }), 'needs_redesign');
+  assert.equal(activeCycleConclusionType({ decision: 'WAIT_USER' }), 'blocked');
 });
 
 test('产物：第二份计划 supersedes 第一份', () => {

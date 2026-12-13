@@ -52,6 +52,7 @@ import { applyReviewDispositions, buildReviewMaterial, reviewDecisionInput, type
 import { assessExecutionCompletion, verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { getMemoryService } from './memory/runtime';
 import { MEMORY_BLOCK_PREFIX } from '../shared/memory';
+import { activeCycleConclusionType } from '../shared/cycle-labels';
 import {
   finalizeNativeMemoryCall,
   finalizeNativeMemoryFallback
@@ -5290,7 +5291,12 @@ export class AgentOrchestrator {
         : 'unresolved')
       : nextAction === 'stop_and_wait' || nextAction === 'pause_budget'
         ? 'blocked'
-        : workbench.cycle.conclusionType;
+        : activeCycleConclusionType({
+            decision: cycleDecision.decision,
+            acceptanceVerdict: acceptance.verdict,
+            reviewNeedsFix: Boolean(review?.needsFix),
+            desktopStillOpen
+          });
     const snapshotNext = finished
       ? '无需下一轮；可做整体验收'
       : cycleDecision.reason;

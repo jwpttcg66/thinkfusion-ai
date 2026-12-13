@@ -40,6 +40,13 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   保留上一份全量基线，任务绝对工作区路径归一成同一相对条件；完成判定和轨迹页的
   `failed + open_next_round` 统一显示“先修复再进下一轮”，`needs_fix` 结论显示
   “需要修复，修完再进下一轮”。
+- 修复后的第一份 `10m` 重跑（任务 `2c7b7bdb-18d0-4ece-9fb6-9bcf342b628a`）被人工
+  中止，`accepted=false`，暴露两项会造成重复进轮的缺陷：原生工具循环没有结构化
+  写入计划时，规则审核把用户明确要求写入的 `src/f001.js`、`src/f002.js` 误报为
+  “计划外改动”；用户原话中的“运行 checkpoint / 运行完整 npm test”被错误当成
+  “运行程序”，让写前探索性 `code.run` 成为过期的必检 `run`。现在只有计划明确
+  声明写入目标时才比较计划外写入；测试、检查点和 `npm run verify:*` 命令不再推导
+  为程序运行证据；循环 snapshot 的正常续轮结论不再沿用上一轮 `needs_fix`。
 - 用户裁决：删除 SubQ 专属文本回放与所有按模型名特判，默认验收来源改为
   `opencode-go:hy4-flash`；以后只允许通过通用 Provider 协议接入新模型。
   终态任务从 store 消失时退回已验证快照收口属于通用修复，继续保留。
@@ -48,7 +55,8 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 失败证据：
   [two-hour-20261213-stage-10m-subq](verification/evidence/single-model/two-hour-20261213-stage-10m-subq/)
   [two-hour-20261213-stage-10m-subq-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/)
-  与 [two-hour-20261213-stage-10m-hy4-flash](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/)。
+  [two-hour-20261213-stage-10m-hy4-flash](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/)
+  与 [two-hour-20261213-stage-10m-hy4-flash-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r2/)。
 
 2026-12-13 Python 通用 LSP 接口：
 - `IMPLEMENTED / TESTED / VERIFIED（Provider 选择与缺失服务行为）`。新增

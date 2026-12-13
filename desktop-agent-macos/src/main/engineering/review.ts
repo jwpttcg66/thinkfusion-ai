@@ -470,8 +470,13 @@ export function ruleReview(
         '本轮没有任何文件改动：交付为空'
     );
   }
-  for (const target of facts.unplannedWrites.slice(0, 5)) {
-    issues.push(`执行改了计划里没有的文件：${target}`);
+  // 原生工具循环没有结构化步骤计划（plan.steps 为空）时，不能把用户原话
+  // 明确要求写入的每个文件都当成“计划外”。只有计划真的声明了写入目标，
+  // 才有“计划与实际不一致”的可核对基线。
+  if (facts.plannedWrites.length > 0) {
+    for (const target of facts.unplannedWrites.slice(0, 5)) {
+      issues.push(`执行改了计划里没有的文件：${target}`);
+    }
   }
 
   // —— 权限与安全约束。计划里写了的不可逆命令不在这里下结论，只作为「需要独立审核」

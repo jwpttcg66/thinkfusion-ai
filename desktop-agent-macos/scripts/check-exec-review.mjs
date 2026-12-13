@@ -258,6 +258,24 @@ test('计划要求写文件却一个都没落盘：规则层报交付为空', ()
   assert.ok(base.issues.some(issue => /交付为空/.test(issue)), base.issues.join(' | '));
 });
 
+test('原生工具循环没有结构化写入计划时，不把用户要求写入的文件误报为计划外', () => {
+  const p = plan([]);
+  const r = report([
+    step('fs.writeFile', { path: 'src/f001.js' }),
+    step('fs.writeFile', { path: 'src/f002.js' }),
+    step('shell.run', { command: 'node --test test/f001.test.js test/f002.test.js' })
+  ], {
+    verification: {
+      ...passedChecks,
+      changedFiles: 2,
+      changedPaths: ['src/f001.js', 'src/f002.js'],
+      checks: { ...passedChecks.checks, changedFiles: ['src/f001.js', 'src/f002.js'] }
+    }
+  });
+  const base = ruleReview(r, p, { workspaceRoot: '/tmp/ws' });
+  assert.equal(base.issues.filter(issue => /计划里没有的文件/.test(issue)).length, 0, base.issues.join(' | '));
+});
+
 test('计划里写了的不可逆命令不算执行偏差，只作为升级审核的证据', () => {
   const command = 'rm -rf dist';
   const p = plan([{ id: '1', tool: 'shell.run', args: { command } }]);

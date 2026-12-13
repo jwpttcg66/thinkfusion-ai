@@ -46,7 +46,7 @@
 
 | 阶段 | 状态 | 证据目录 | 任务 | 结论 |
 | --- | --- | --- | --- | --- |
-| `10m` | 修复后待重跑 | [`subq`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-subq/) · [`subq-r2`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/) · [`hy4-flash`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/) | `21b19cdd-…` · `750c12bb-…` · `d934c532-…` | SubQ 两样本失败于工具历史协议；Hy4 Flash 样本在第 4 轮误停，但全量失败数已 16→12，定位为定向轮覆盖全量基线，已修复并补回归 |
+| `10m` | 修复后待重跑 | [`subq`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-subq/) · [`subq-r2`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/) · [`hy4-flash`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/) · [`hy4-flash-r2`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r2/) | `21b19cdd-…` · `750c12bb-…` · `d934c532-…` · `2c7b7bdb-…` | SubQ 两样本失败于工具历史协议；Hy4 Flash 首样本误停于定向轮覆盖全量基线；r2 被人工中止并暴露空计划写入误报、测试/检查点被误判为程序运行、旧 `needs_fix` 污染正常续轮三项缺陷，均已修复 |
 | `30m` | 未开始 | — | — | 依赖 `10m` 通过 |
 | `1h` | 未开始 | — | — | 依赖 `30m` 通过 |
 | `2h` | 未开始 | — | — | 依赖 `1h` 通过 |

@@ -114,6 +114,41 @@ export function completionNextActionText(
   return cycleNextActionText(next);
 }
 
+/**
+ * 未结束任务的循环结论必须跟随本轮决策。正常的“差证据、继续下一批模块”
+ * 不是修复结论；只有决策确实要求修复、验收失败或高风险审核问题未关闭时，
+ * 才显示 needs_fix。历史 snapshot 的旧结论不能把后续正常轮次一直钉在修复态。
+ */
+export function activeCycleConclusionType(input: {
+  decision: string | null | undefined;
+  acceptanceVerdict?: string | null;
+  reviewNeedsFix?: boolean;
+  desktopStillOpen?: boolean;
+}): CycleConclusionType {
+  const decision = rawText(input.decision);
+  if (
+    input.reviewNeedsFix
+    || input.desktopStillOpen
+    || rawText(input.acceptanceVerdict) === 'failed'
+    || decision === 'REPAIR'
+    || decision === 'FAIL_DELIVERY'
+  ) {
+    return 'needs_fix';
+  }
+  if (decision === 'REDESIGN') return 'needs_redesign';
+  if (decision === 'ABORT') return 'aborted';
+  if (
+    decision === 'BLOCKED'
+    || decision === 'WAIT_USER'
+    || decision === 'CLARIFY_GOAL'
+    || decision === 'CHANGE_PROPOSED'
+    || decision === 'PAUSE'
+  ) {
+    return 'blocked';
+  }
+  return 'in_progress';
+}
+
 export function cycleConclusionTypeText(value: string | null | undefined): string {
   const raw = rawText(value);
   if (!raw) return '未记录';
