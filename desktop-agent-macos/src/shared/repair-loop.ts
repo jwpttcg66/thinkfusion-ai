@@ -15,7 +15,7 @@ import type { ExecutionReport } from './contracts';
 import type { DeliveryState, GoalContractFit } from './goal-contract';
 import type { GoalEvidenceGap } from './completion-decision';
 import { verificationIsComplete } from './task-view';
-import { maskedExitCode } from './verification-evidence';
+import { isCheckpointCommand, maskedExitCode } from './verification-evidence';
 
 export interface RepairLoopState {
   /** 报告里能核对的事实指纹（见 `evidenceFacts`）。 */
@@ -38,6 +38,13 @@ export interface RepairLoopState {
    * 修复是否有进展，最终要能回答「未满足的条件有没有真的少一条」。
    */
   gaps?: readonly string[];
+  /**
+   * 这一轮是否有可核验的项内进展（失败测试数下降等）。
+   *
+   * 仅凭事实指纹和验证总状态无法识别“仍在 PARTIAL，但失败项确实减少”。
+   * 只有显式为 true 才放行；老调用方不传时保持原行为。
+   */
+  progressAdvanced?: boolean;
 }
 
 /** 会真正改变工作区的工具；只有它们才可能构成「修复有进展」。 */
@@ -271,6 +278,9 @@ export function reportGaps(report: ExecutionReport): string[] {
     for (const [id, raw] of rows) {
       const check = asRecord(raw);
       if (!check) continue;
+      // 验收检查点内部会跑测试，但它不是用户要求的运行/测试证据；它的
+      // 过期也不能变成修复轮的缺口，否则会命令模型重跑已存在的组。
+      if ((id === 'run' || id === 'tests') && isCheckpointCommand(textOf(check.command))) continue;
       if (check.stale === true) gaps.add(`check:${id}:stale`);
       else if (check.status === 'failed') gaps.add(`check:${id}:failed`);
     }
@@ -335,6 +345,9 @@ function rerunChecksOf(report: ExecutionReport): Array<{ label: string; command?
   for (const [kind, label] of kinds) {
     const check = checks[kind];
     if (!check) continue;
+    // 检查点命令只负责写快照；重跑已存在的组会被脚本拒绝，不能作为
+    // “必须用同一条命令重新执行”的修复项。
+    if (isCheckpointCommand(typeof check.command === 'string' ? check.command : undefined)) continue;
     if (check.status === 'failed' || check.stale === true) {
       rerun.push({ label, ...(typeof check.command === 'string' ? { command: check.command } : {}) });
     }
@@ -515,6 +528,15 @@ export function shouldOpenRepairRound(input: {
   const newFacts = current.facts.filter(fact => !before.has(fact)).length;
   const known = new Set(normalizeIssues(previous.issues));
   const newIssues = normalizeIssues(current.issues).filter(issue => !known.has(issue));
+
+  if (current.progressAdvanced === true) {
+    return {
+      open: true,
+      reason: '项内检查出现可核验进展（如失败测试数下降），可以在预算内继续修复剩余条件',
+      newFacts,
+      newIssues
+    };
+  }
 
   // 未满足条件从多到少＝真实进展，哪怕总验证状态仍是 FAILED。
   // 只在两边都给了条件集合时比较；老调用方不传时保持原行为。

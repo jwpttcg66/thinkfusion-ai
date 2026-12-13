@@ -113,8 +113,6 @@
 
 - 重启验收：[live.json](../evidence/single-model/real-job-restart-20261213/live.json)、
   [scenarios.json](../evidence/single-model/real-job-restart-20261213/scenarios.json)
-- 应用日志：[app-A.log](../evidence/single-model/real-job-restart-20261213/app-A.log)、
-  [app-B.log](../evidence/single-model/real-job-restart-20261213/app-B.log)
 - 任务事件：[events-A.json](../evidence/single-model/real-job-restart-20261213/events-A.json)、
   [events-B.json](../evidence/single-model/real-job-restart-20261213/events-B.json)
 - 作业归档：[jobs-A](../evidence/single-model/real-job-restart-20261213/jobs-A)、
@@ -122,6 +120,9 @@
 - 界面截图：[a-restarted-interrupted.png](../evidence/single-model/real-job-restart-20261213/a-restarted-interrupted.png)、
   [a-after-kill.png](../evidence/single-model/real-job-restart-20261213/a-after-kill.png)、
   [b-restarted.png](../evidence/single-model/real-job-restart-20261213/b-restarted.png)
+
+应用运行日志因仓库 `.gitignore` 排除 `*.log` 未入库；重启进程事实、任务事件与
+场景断言以 `live.json`、`scenarios.json`、`events-*.json` 为准。
 
 ## 7. 边界
 

@@ -129,6 +129,29 @@ test('事件探针去掉任务全文与流式增量，但保留验收事实', ()
   assert.equal('results' in compacted[3].report, false);
 });
 
+test('大输出截断时保留中间的结构化测试汇总行', () => {
+  const output = [
+    'x'.repeat(20_000),
+    'ℹ tests 320',
+    'ℹ suites 0',
+    'ℹ pass 4',
+    'ℹ fail 316',
+    'ℹ duration_ms 1234',
+    'y'.repeat(20_000)
+  ].join('\n');
+  const [compacted] = compactTaskEvents([{
+    type: 'step.failed',
+    at: 1,
+    tool: 'test.run',
+    args: { command: 'npm test' },
+    result: { exitCode: 1, stdout: output }
+  }]);
+  assert.match(compacted.result.stdout, /\[structured summary\]/);
+  assert.match(compacted.result.stdout, /ℹ fail 316/);
+  assert.match(compacted.result.stdout, /ℹ tests 320/);
+  assert.ok(compacted.result.stdout.length < 5_000);
+});
+
 test('探针登记的任务/会话/夹具在 finalize 时逐一清理并复查', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-harness-'));
   const fixture = path.join(root, 'fixture');

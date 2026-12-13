@@ -649,7 +649,16 @@ test('项内进展：同一条测试命令只换日志重定向，失败数下�
   });
   assert.equal(
     structuredTestFailureCondition(pipedReport),
-    structuredTestFailureCondition(secondReport),
+    structuredTestFailureCondition(testReport({
+      roundId: 'r3-plain',
+      results: [{
+        stepId: 'plain-test',
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test' },
+        result: { exitCode: 0, stdout: 'ℹ tests 344\nℹ pass 32\nℹ fail 316' }
+      }]
+    })),
     '只读输出过滤管道不改变全量测试条件'
   );
   assert.equal(structuredTestFailureCount(pipedReport), 316);
@@ -703,7 +712,7 @@ test('项内进展：真实退出码 echo 与只读日志摘要不改变全量�
       }
     }]
   });
-  assert.equal(structuredTestFailureCondition(report), 'checks.tests:npm test');
+  assert.equal(structuredTestFailureCondition(report), 'full-test:.:npm test');
   assert.equal(structuredTestFailureCount(report), 306);
 });
 
@@ -850,6 +859,164 @@ test('结构化测试失败数：只认明确数字，解析不到就是 null', 
   })), 'checks.tests:npm test');
 });
 
+test('项内进展：后台 npm test 从作业日志读取失败数，重复检查点失败不冲掉测试进展', () => {
+  const backgroundReport = (roundId, failed) => testReport({
+    roundId,
+    verification: {
+      verified: false,
+      reasons: [],
+      changedFiles: 2,
+      changedPaths: ['src/f001.js', 'src/f002.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: 'passed',
+          exitCode: 0,
+          command: 'node --test test/f001.test.js test/f002.test.js'
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f001.js', 'src/f002.js']
+      }
+    },
+    results: [
+      {
+        stepId: `full-${roundId}`,
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'npm test', background: true },
+        result: {
+          exitCode: null,
+          stdout: '',
+          job: { id: `job-${roundId}`, status: 'running', logPath: `/tmp/job-${roundId}.log` }
+        }
+      },
+      {
+        stepId: `grep-${roundId}`,
+        tool: 'shell.run',
+        status: 'completed',
+        args: {
+          command: `rtk grep -E "^(ℹ|#) (tests|pass|fail)" "/tmp/job-${roundId}.log"`
+        },
+        result: {
+          exitCode: 0,
+          stdout: `ℹ tests 326\nℹ pass 8\nℹ fail ${String(failed)}\n`
+        }
+      },
+      {
+        stepId: `checkpoint-duplicate-${roundId}`,
+        tool: 'shell.run',
+        status: 'failed',
+        args: { command: 'node scripts/record-checkpoint.mjs 01' },
+        result: {
+          exitCode: 1,
+          stdout: 'CHECKPOINT_REFUSED=already-exists\nCHECKPOINT_GROUP=1\n'
+        }
+      }
+    ]
+  });
+
+  assert.equal(
+    structuredTestFailureCount(backgroundReport('r1', 318)),
+    318,
+    '后台测试本身没有 stdout，必须从同一作业的后续日志读取失败数'
+  );
+  assert.equal(
+    structuredTestFailureCount(testReport({
+      verification: {
+        verified: false,
+        reasons: [],
+        changedFiles: 0,
+        checks: {
+          compile: { status: 'skipped' },
+          run: { status: 'skipped' },
+          tests: { status: 'failed', command: 'npm test', exitCode: 1 },
+          diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+          changedFiles: []
+        }
+      },
+      results: [
+        {
+          stepId: 'background-test',
+          tool: 'shell.run',
+          status: 'completed',
+          args: { command: 'npm test', background: true },
+          result: {
+            exitCode: null,
+            stdout: '',
+            job: { id: 'job-background', status: 'running', logPath: '/tmp/job-background.log' }
+          }
+        },
+        {
+          stepId: 'job-output',
+          tool: 'job.output',
+          status: 'completed',
+          args: { id: 'job-background' },
+          result: {
+            id: 'job-background',
+            status: 'exited',
+            exitCode: 1,
+            output: 'ℹ tests 326\nℹ pass 8\nℹ fail 316\n'
+          }
+        }
+      ]
+    })),
+    316,
+    'job.output 读取到的完整日志同样必须被识别'
+  );
+
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '完成实现并让 npm test 全部通过',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c1',
+      goalId: 'g',
+      goalVersion: 1,
+      description: 'npm test 全部通过',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '测试',
+      acceptanceThreshold: '通过',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  let progress = null;
+  for (const [index, failed] of [318, 316, 314, 312, 310].entries()) {
+    const report = backgroundReport(`series-${String(index)}`, failed);
+    const criteria = criterionProgressFromEvidence({
+      contract,
+      links: [],
+      reports: [report],
+      currentReport: report
+    });
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `series-${String(index)}`,
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria
+    });
+    if (index > 0) {
+      assert.equal(progress.progressAdvanced, true, `第 ${String(index + 1)} 轮必须识别测试失败数下降`);
+      assert.equal(progress.criterionDeltas[0].failedTestsDelta, -2);
+    }
+  }
+  assert.equal(progress.bestCriteria[0].failedTests, 310);
+  assert.equal(progress.improvedCriteria.includes('c1'), true);
+});
+
 test('项内进展：checks.tests 是定向测试时，仍优先采用同轮全量 npm test', () => {
   const report = testReport({
     roundId: 'mixed-tests',
@@ -905,6 +1072,113 @@ test('项内进展：checks.tests 是定向测试时，仍优先采用同轮全�
     structuredTestFailureCount(unreadableFull),
     null,
     '全量测试存在但读不到数字时，不能退回定向测试的 fail 0'
+  );
+});
+
+test('项内进展：checks.tests 全量/定向交替时，同一条 npm test 的失败数仍连续可比', () => {
+  const workspace = '/Users/yalla/data/localLab/thinkfusion-two-hour-regression/workspace';
+  const reportFor = (roundId, failed, checksFull, cwd = workspace) => testReport({
+    roundId,
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 2,
+      changedPaths: ['src/f001.js', 'src/f002.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: checksFull
+          ? { status: 'failed', command: 'npm test', exitCode: 1 }
+          : {
+              status: 'passed',
+              command: 'node --test test/f001.test.js test/f002.test.js',
+              exitCode: 0
+            },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/f001.js', 'src/f002.js']
+      }
+    },
+    results: [
+      {
+        stepId: `full-${roundId}`,
+        tool: 'test.run',
+        status: 'failed',
+        args: { command: 'npm test', cwd },
+        result: {
+          exitCode: 1,
+          stdout: `ℹ tests 1280\nℹ pass ${String(1280 - failed)}\nℹ fail ${String(failed)}`
+        }
+      },
+      {
+        stepId: `targeted-${roundId}`,
+        tool: 'shell.run',
+        status: 'completed',
+        args: { command: 'node --test test/f001.test.js test/f002.test.js', cwd },
+        result: { exitCode: 0, stdout: 'ℹ tests 8\nℹ pass 8\nℹ fail 0' }
+      }
+    ]
+  });
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '完成实现并让 npm test 全部通过',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c1',
+      goalId: 'g',
+      goalVersion: 1,
+      description: '每轮先独立运行 npm test',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '真实测试证据',
+      acceptanceThreshold: '全部通过',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  let progress = null;
+  for (const [index, failed] of [318, 316, 314, 312, 310].entries()) {
+    const report = reportFor(`mixed-${String(index)}`, failed, index % 2 === 0);
+    const criteria = criterionProgressFromEvidence({
+      contract,
+      links: [],
+      reports: [report],
+      currentReport: report
+    });
+    assert.equal(
+      criteria[0].failedTestsKey,
+      `full-test:${workspace}:npm test`,
+      '全量测试步骤必须优先于忽明忽暗的 checks.tests 表示'
+    );
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `mixed-${String(index)}`,
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria
+    });
+    if (index > 0) {
+      assert.equal(progress.progressAdvanced, true, `第 ${String(index + 1)} 轮必须识别失败数下降`);
+      assert.equal(progress.criterionDeltas[0].failedTestsDelta, -2);
+      assert.equal(progress.criteriaStreak, 0);
+    }
+  }
+  assert.equal(progress.bestCriteria[0].failedTests, 310);
+  assert.equal(progress.criterionStalled, false);
+  assert.notEqual(
+    structuredTestFailureCondition(reportFor('other-workspace', 310, false, '/tmp/other-workspace')),
+    structuredTestFailureCondition(reportFor('same-workspace', 310, false)),
+    '不同工作目录的同名命令仍必须视为不同测试套件'
   );
 });
 
@@ -1115,7 +1389,7 @@ test('计划标准只接受整体结果时，点名 npm test 仍能记录并取�
     currentReport: report
   });
   assert.equal(current[0].failedTests, 312);
-  assert.equal(current[0].failedTestsKey, 'checks.tests:npm test');
+  assert.equal(current[0].failedTestsKey, 'full-test:.:npm test');
 
   const first = detectNoProgress({
     previous: null,
@@ -1341,7 +1615,8 @@ test('判定句：只认带落点的循环判定，取最近一条', async () =>
   ];
   assert.equal(latestCycleDecision(decisions)?.decisionId, 'd2');
   assert.equal(cycleDecisionText(latestCycleDecision(decisions)),
-    '最近一次周期判定：COMPLETE · 按完成收尾｜目标标准已满足');
+    '最近一次周期判定：本轮已完成 · 按完成收尾｜目标标准已满足');
+  assert.doesNotMatch(cycleDecisionText(latestCycleDecision(decisions)), /COMPLETE|finish_completed/);
   assert.equal(cycleDecisionText(latestCycleDecision([decisions[0]])), '', '处置决定不能显示成周期判定');
   assert.equal(cycleDecisionText(null), '');
   assert.ok(cycleDecisionText({ ...decisions[2], nextAction: 'action_not_in_enum' })

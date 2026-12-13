@@ -1,17 +1,18 @@
 /** 只读流程观察：复用任务、GDC 和原始事件，不调度、不推断阶段完成。 */
 import type { AgentEvent, AgentTask } from './contracts';
 import type { GoalDrivenWorkbenchView } from './goal-driven-cycle';
-import { CYCLE_NEXT_ACTION_TEXT } from './cycle-decision';
+import {
+  cycleNextActionText,
+  cycleStageText,
+  GCE_CYCLE_STAGE_TEXT
+} from './cycle-labels';
 import { fromAgentEvent, type ObservabilityEvent } from './observability';
 import { gceStageOfReentrantStage, projectStageTransitions } from './reentrant-stage';
 import { sessionStatus } from './session-progress';
 import { buildConclusion, deliverablesOfReport } from './task-conversation';
 
-export const FLOW_STAGE_LABEL: Record<string, string> = {
-  GOAL_REASONING: '目标理解', ANALYSIS: '问题分析', DESIGN: '方案设计', DESIGN_DEBATE: '方案辩论',
-  PLANNING: '规划', IMPLEMENTATION: '实施', VERIFICATION: '验证', REVIEW: '审核', REVIEW_DEBATE: '审核辩论',
-  CONCLUSION: '交付结论', GOAL_FIT: '目标符合度', NEXT_DECISION: '后续决策'
-};
+/** 兼容旧导入；阶段说法统一来自 CycleStage 的共享映射。 */
+export const FLOW_STAGE_LABEL = GCE_CYCLE_STAGE_TEXT;
 const WAITING: Record<string, string> = {
   awaiting_approval: '等待你确认执行计划', awaiting_clarification: '等待你补充信息',
   awaiting_next_round: '等待你决定是否继续', budget_exhausted: '等待追加预算或结束任务',
@@ -59,13 +60,13 @@ export function projectFlowObservation(task: AgentTask, input: readonly AgentEve
       const base = `${raw.cycleId}:${raw.stage}:`;
       const stageKey = base + (event.roundId ?? '');
       const state = raw.type === 'cycle.stage.started' ? '开始' : raw.type === 'cycle.stage.completed' ? '完成' : '已跳过';
-      stages.push({ event, stage: raw.stage, label: FLOW_STAGE_LABEL[raw.stage] ?? raw.stage, state, reason: raw.reason ?? '', roundNumber: event.roundId ? roundNumbers.get(event.roundId) : undefined });
+      stages.push({ event, stage: raw.stage, label: cycleStageText(raw.stage), state, reason: raw.reason ?? '', roundNumber: event.roundId ? roundNumbers.get(event.roundId) : undefined });
       if (raw.type === 'cycle.stage.started') {
-        if (openStages.has(stageKey)) warnings.push({ text: `${FLOW_STAGE_LABEL[raw.stage]}重复开始，需核对原始事件`, event });
+        if (openStages.has(stageKey)) warnings.push({ text: `${cycleStageText(raw.stage)}重复开始，需核对原始事件`, event });
         openStages.set(stageKey, event);
       } else {
         const matchingKey = openStages.has(stageKey) ? stageKey : base;
-        if (raw.type === 'cycle.stage.completed' && !openStages.has(matchingKey)) warnings.push({ text: `${FLOW_STAGE_LABEL[raw.stage]}完成前未找到对应开始记录`, event });
+        if (raw.type === 'cycle.stage.completed' && !openStages.has(matchingKey)) warnings.push({ text: `${cycleStageText(raw.stage)}完成前未找到对应开始记录`, event });
         openStages.delete(matchingKey);
       }
     }
@@ -119,13 +120,13 @@ export function projectFlowObservation(task: AgentTask, input: readonly AgentEve
   });
   return {
     taskId: task.taskId, status: sessionStatus(task.status, '').label, stopped, waitingReason,
-    currentStage: currentStage && !stopped ? FLOW_STAGE_LABEL[String(currentStage.payload.stage)] ?? String(currentStage.payload.stage) : null,
+    currentStage: currentStage && !stopped ? cycleStageText(String(currentStage.payload.stage)) : null,
     latestStage, active, stages, warnings: filteredWarnings, reports, reviews, proposals, reviewRequests,
     transitions: stageFlow.transitions,
     stageSource: stageFlow.source,
     stageCounts: stageFlow.stageCounts,
     stageWarnings: stageFlow.warnings,
-    decision, next: currentRoundDecision ? CYCLE_NEXT_ACTION_TEXT[currentRoundDecision.value.nextAction] : null,
+    decision, next: currentRoundDecision ? cycleNextActionText(currentRoundDecision.value.nextAction) : null,
     criteria: criterionEvent && workbench?.workId === task.taskId ? workbench.goal.criteria ?? [] : [], criterionEvent,
     files: [...files].map(([path, event]) => ({ path, event })),
     conclusion,

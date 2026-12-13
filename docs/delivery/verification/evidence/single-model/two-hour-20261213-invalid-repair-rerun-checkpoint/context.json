@@ -1,0 +1,239 @@
+{
+  "contextId": "pause:4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d:1797121623052",
+  "contextIdFrom": {
+    "at": 1797121623847,
+    "label": "取消已提交检查点 cp_4fb4d0fd-a83b-42e8-8032-4d5b8b250374"
+  },
+  "checkpoints": [
+    {
+      "at": 1797121623847,
+      "checkpointId": "cp_4fb4d0fd-a83b-42e8-8032-4d5b8b250374",
+      "source": "cancel",
+      "contextId": "pause:4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d:1797121623052",
+      "needsReconciliation": 10,
+      "goalVersion": 1,
+      "taskRevision": 1,
+      "unavailableReason": null
+    }
+  ],
+  "rebuilds": [],
+  "lastRebuild": null,
+  "lastReconciliation": {
+    "at": 1797121623847,
+    "applied": null,
+    "missing": null,
+    "needsReconciliation": 10,
+    "source": "cancel"
+  },
+  "budget": {
+    "at": 1797121614891,
+    "level": "unknown",
+    "estimatedTokens": 38055,
+    "contextWindow": null,
+    "usageRatio": null
+  },
+  "entries": [
+    {
+      "at": 1797120701515,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_e80e19fc3726735ed836d7f272ae094c",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 8693,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    },
+    {
+      "at": 1797120849602,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_c0afb6103c48c4c3b21b5fc0b333e35a",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 13267,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    },
+    {
+      "at": 1797121070536,
+      "type": "context.event:context.compaction.started",
+      "text": "开始压缩上下文",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_36c63dd2b5bf701b9d5e919b79e56fa4",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 20139,
+        "sourceEventIdsPreview": [
+          "native:0:2feb28debf93",
+          "native:1:b96756455d3e",
+          "native:2:1a236eda5e11",
+          "native:3:6c94dad04537",
+          "native:4:719faa3a5974",
+          "native:5:1aa478281389",
+          "native:6:ae426ce96c1b",
+          "native:7:7601d2f916c9",
+          "native:8:d6c9427ec623",
+          "native:9:14a897d6153c",
+          "native:10:00342f1ad6ae",
+          "native:11:d6e580fa0dad",
+          "native:12:2439fa3f9e53",
+          "native:13:63c37b366325",
+          "native:14:25e370dc0c6f",
+          "native:15:518fa2fb5660",
+          "native:16:7f1d6bc79408",
+          "native:17:c4d5fc36ca39",
+          "native:18:e07db2b54052",
+          "native:19:690318a25170"
+        ]
+      }
+    },
+    {
+      "at": 1797121132720,
+      "type": "context.event:context.compaction.failed",
+      "text": "上下文压缩失败",
+      "tone": "warn",
+      "detail": {
+        "contextId": "ctx_36c63dd2b5bf701b9d5e919b79e56fa4",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "reason": "摘要生成超时（60000ms）"
+      }
+    },
+    {
+      "at": 1797121133431,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_36c63dd2b5bf701b9d5e919b79e56fa4",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 20139,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    },
+    {
+      "at": 1797121359547,
+      "type": "context.event:context.compaction.started",
+      "text": "开始压缩上下文",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_ce387eef823507089a043ae4faf0d877",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 29447,
+        "sourceEventIdsPreview": [
+          "native:0:2feb28debf93",
+          "native:1:b96756455d3e",
+          "native:2:1a236eda5e11",
+          "native:3:6c94dad04537",
+          "native:4:719faa3a5974",
+          "native:5:1aa478281389",
+          "native:6:ae426ce96c1b",
+          "native:7:7601d2f916c9",
+          "native:8:d6c9427ec623",
+          "native:9:14a897d6153c",
+          "native:10:00342f1ad6ae",
+          "native:11:d6e580fa0dad",
+          "native:12:2439fa3f9e53",
+          "native:13:63c37b366325",
+          "native:14:25e370dc0c6f",
+          "native:15:518fa2fb5660",
+          "native:16:7f1d6bc79408",
+          "native:17:c4d5fc36ca39",
+          "native:18:e07db2b54052",
+          "native:19:690318a25170"
+        ]
+      }
+    },
+    {
+      "at": 1797121402933,
+      "type": "context.event:context.compaction.failed",
+      "text": "上下文压缩失败",
+      "tone": "warn",
+      "detail": {
+        "contextId": "ctx_ce387eef823507089a043ae4faf0d877",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "reason": "摘要未通过校验：completed[0] 引用不存在事件：native:1、native:2、native:3；completed[1] 引用不存在事件：native:7；completed[2] 引用不存在事件：native:8、native:11；completed[3] 引用不存在事件：native:15；completed[4] 引用不存在事件：native:16、native:18；completed[5] 引用不存在事件：native:19；completed[6] 引用不存在事件：native:24；completed[7] 引用不存在事件：native:25；completed[8] 引用不存在事件：native:27、native:28；completed[9] 引用不存在事件：native:29；completed[10] 引用不存在事件：native:23、native:26；completed[11] 引用不存在事件：native:37；completed[12] 引用不存在事件：native:38；completed[13] 引用不存在事件：native:38、native:39；completed[14] 引用不存在事件：native:40；completed[15] 引用不存在事件：native:20、native:30；decisions[0] 引用不存在事件：native:0、native:13、native:22、native:35；decisions[1] 引用不存在事件：native:19、native:26、native:29；decisions[2] 引用不存在事件：native:20、native:30"
+      }
+    },
+    {
+      "at": 1797121403651,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_ce387eef823507089a043ae4faf0d877",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 29447,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    },
+    {
+      "at": 1797121614891,
+      "type": "context.event:context.compaction.started",
+      "text": "开始压缩上下文",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_931e771e0b02a8c0e21ef078fb09f3ed",
+        "ownerType": "agent-task",
+        "ownerId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d",
+        "estimatedTokens": 38055,
+        "sourceEventIdsPreview": [
+          "native:0:2feb28debf93",
+          "native:1:b96756455d3e",
+          "native:2:1a236eda5e11",
+          "native:3:6c94dad04537",
+          "native:4:719faa3a5974",
+          "native:5:1aa478281389",
+          "native:6:ae426ce96c1b",
+          "native:7:7601d2f916c9",
+          "native:8:d6c9427ec623",
+          "native:9:14a897d6153c",
+          "native:10:00342f1ad6ae",
+          "native:11:d6e580fa0dad",
+          "native:12:2439fa3f9e53",
+          "native:13:63c37b366325",
+          "native:14:25e370dc0c6f",
+          "native:15:518fa2fb5660",
+          "native:16:7f1d6bc79408",
+          "native:17:c4d5fc36ca39",
+          "native:18:e07db2b54052",
+          "native:19:690318a25170"
+        ]
+      }
+    },
+    {
+      "at": 1797121623847,
+      "type": "context.checkpoint.paused",
+      "text": "取消已提交检查点 cp_4fb4d0fd-a83b-42e8-8032-4d5b8b250374",
+      "tone": "muted",
+      "detail": {
+        "reason": "cancel",
+        "goalVersion": 1,
+        "taskRevision": 1,
+        "needsReconciliation": 10,
+        "checkpointId": "cp_4fb4d0fd-a83b-42e8-8032-4d5b8b250374",
+        "contextId": "pause:4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d:1797121623052",
+        "activeRunId": "4ba6cc2e-e43b-4dd4-9fe4-c739dd61077d"
+      }
+    }
+  ],
+  "hasEvents": true
+}

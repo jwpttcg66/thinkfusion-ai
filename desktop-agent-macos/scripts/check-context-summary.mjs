@@ -88,6 +88,44 @@ test('Summarizer：解析围栏 JSON，返回 hash 与完整来源', async () =>
   assert.match(result.summaryHash, /^sha256:/);
 });
 
+test('Summarizer：native:N 短事件 ID 唯一命中时还原成完整 ID', async () => {
+  const nativeHistory = [
+    { eventId: 'native:0:aaa', kind: 'message', role: 'user', text: '目标', at: 1 },
+    { eventId: 'native:1:bbb', kind: 'tool', text: '写入 f001', at: 2 }
+  ];
+  const short = {
+    ...summary,
+    completed: [{ text: '完成实现', certainty: 'verified', eventIds: ['native:1'] }],
+    decisions: [],
+    evidence: []
+  };
+  const result = await summarizeHistory(
+    { owner, runId: 'r1', history: nativeHistory, evidenceRefs: [], modelId: 'm' },
+    { ask: async () => JSON.stringify(short) }
+  );
+  assert.deepEqual(result.summary.completed[0].eventIds, ['native:1:bbb']);
+});
+
+test('Summarizer：短事件 ID 有歧义时仍然拒绝', async () => {
+  const ambiguousHistory = [
+    { eventId: 'native:1:aaa', kind: 'message', role: 'user', text: '目标', at: 1 },
+    { eventId: 'native:1:bbb', kind: 'tool', text: '写入 f001', at: 2 }
+  ];
+  const short = {
+    ...summary,
+    completed: [{ text: '完成实现', certainty: 'verified', eventIds: ['native:1'] }],
+    decisions: [],
+    evidence: []
+  };
+  await assert.rejects(
+    () => summarizeHistory(
+      { owner, runId: 'r1', history: ambiguousHistory, evidenceRefs: [], modelId: 'm' },
+      { ask: async () => JSON.stringify(short) }
+    ),
+    error => error instanceof SummaryValidationError && /native:1/.test(error.message)
+  );
+});
+
 test('Summarizer：校验失败不返回摘要', async () => {
   const forged = { ...summary, completed: [{ text: '测试通过', certainty: 'verified', eventIds: [] }], evidence: [] };
   await assert.rejects(

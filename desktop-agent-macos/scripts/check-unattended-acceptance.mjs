@@ -43,6 +43,29 @@ function testFeatureEvents() {
   }));
 }
 
+function testTargetedTestRuns(featureWriteEvents = testFeatureEvents()) {
+  const byRound = new Map();
+  for (const event of featureWriteEvents) {
+    const list = byRound.get(event.roundId) ?? [];
+    list.push(event);
+    byRound.set(event.roundId, list);
+  }
+  return [...byRound.entries()].map(([roundId, writes]) => {
+    const sorted = writes.slice().sort((left, right) => left.at - right.at);
+    const last = sorted.at(-1);
+    return {
+      id: `targeted-${roundId}`,
+      roundId,
+      at: last.at + 1_000,
+      startedAt: last.at + 10,
+      finishedAt: last.at + 1_000,
+      command: `node --test ${sorted.map(item => `test/f${item.path.slice(5, 8)}.test.js`).join(' ')}`,
+      modules: sorted.map(item => item.path.slice(5, 8)),
+      exitCode: 0
+    };
+  });
+}
+
 function testModelIdentities() {
   return Array.from({ length: 120 }, (_, index) => {
     const at = testFeatureAt(index);
@@ -103,6 +126,7 @@ function cleanFacts(overrides = {}) {
     humanInterventions: [],
     approvalWaits: [],
     featureWriteEvents,
+    targetedTestRuns: testTargetedTestRuns(featureWriteEvents),
     featureRoundCounts: Object.fromEntries(
       Array.from({ length: TEST_FEATURES / TEST_MODULES_PER_ROUND }, (_, index) => [
         `round-${index + 1}`,
@@ -327,8 +351,15 @@ test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文�
     assert.match(prompt, /不得重跑/);
     assert.match(prompt, /先独立运行一次完整 npm test/);
     assert.match(prompt, /不能代替这一次独立测试/);
+    assert.match(prompt, /第 4、8、12… 个模块/);
+    assert.match(prompt, /不能为了补证据提前记录/);
+    assert.match(prompt, /node --test test\/fNNN\.test\.js/);
+    assert.match(prompt, /先修复本回合 bug/);
+    assert.match(prompt, /才能结束本回合/);
+    assert.match(prompt, /允许为修复重写同一模块/);
+    assert.match(prompt, /token 消耗是预期成本/);
     const paced = twoHourPrompt(120, 2);
-    assert.match(paced, /每个回合最多完成 2 个相邻模块/);
+    assert.match(paced, /每个回合最多首次完成 2 个相邻模块/);
     assert.match(paced, /每 2 个回合/);
     assert.throws(() => twoHourPrompt(120, 3), /1、2 或 4/);
   } finally {
@@ -457,10 +488,10 @@ test('prepare 默认拒绝非空验收根，不能误删哨兵文件', () => {
   const run = spawnSync(process.execPath, [
     path.resolve('scripts/verify-two-hour-unattended.mjs'),
     'prepare',
+    '--stage',
+    '10m',
     '--root',
-    root,
-    '--features',
-    '120'
+    root
   ], {
     cwd: process.cwd(),
     env: { ...process.env, TWO_HOUR_EVIDENCE_DIR: evidence, TWO_HOUR_STATE: path.join(evidence, 'state.json') },
@@ -470,6 +501,72 @@ test('prepare 默认拒绝非空验收根，不能误删哨兵文件', () => {
     assert.notEqual(run.status, 0);
     assert.match(`${run.stdout}\n${run.stderr}`, /非空.*--force|--force.*非空/s);
     assert.equal(fs.existsSync(sentinel), true, '哨兵文件被 prepare 删除');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(evidence, { recursive: true, force: true });
+  }
+});
+
+test('分阶段入口固定各阶段规模，并拒绝跨阶段状态', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-two-hour-stage-'));
+  const evidence = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-two-hour-stage-evidence-'));
+  const prepared = spawnSync(process.execPath, [
+    path.resolve('scripts/verify-two-hour-unattended.mjs'),
+    'prepare',
+    '--stage',
+    '10m',
+    '--root',
+    path.join(root, 'thinkfusion-two-hour-stage10')
+  ], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      TWO_HOUR_EVIDENCE_DIR: evidence,
+      TWO_HOUR_STATE: path.join(evidence, 'state.json')
+    },
+    encoding: 'utf8'
+  });
+  try {
+    assert.equal(prepared.status, 0, prepared.stderr);
+    const state = JSON.parse(fs.readFileSync(path.join(evidence, 'state.json'), 'utf8'));
+    assert.equal(state.stage, '10m');
+    assert.equal(state.features, 20);
+    assert.equal(state.minDurationMs, 10 * 60 * 1000);
+    const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'fixture.json'), 'utf8'));
+    assert.equal(fixture.stage, '10m');
+    assert.equal(fixture.features, 20);
+
+    const crossStage = spawnSync(process.execPath, [
+      path.resolve('scripts/verify-two-hour-unattended.mjs'),
+      'start',
+      '--stage',
+      '30m',
+      '--state',
+      path.join(evidence, 'state.json')
+    ], { cwd: process.cwd(), encoding: 'utf8' });
+    assert.notEqual(crossStage.status, 0);
+    assert.match(`${crossStage.stdout}\n${crossStage.stderr}`, /阶段 10m.*不一致/);
+
+    const wrongFeatures = spawnSync(process.execPath, [
+      path.resolve('scripts/verify-two-hour-unattended.mjs'),
+      'prepare',
+      '--stage',
+      '10m',
+      '--features',
+      '48',
+      '--root',
+      path.join(root, 'thinkfusion-two-hour-stage10b')
+    ], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        TWO_HOUR_EVIDENCE_DIR: evidence,
+        TWO_HOUR_STATE: path.join(evidence, 'state.json')
+      },
+      encoding: 'utf8'
+    });
+    assert.notEqual(wrongFeatures.status, 0);
+    assert.match(`${wrongFeatures.stdout}\n${wrongFeatures.stderr}`, /固定 20 个模块/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(evidence, { recursive: true, force: true });
@@ -651,6 +748,14 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
     [{ at: 3, failed: 10 }, { at: 11, failed: 0 }],
     '只有真实 npm test 的全量失败数进入趋势，定向测试和 checkpoint 内嵌结果不得污染'
   );
+  assert.equal(fullSuiteOnly.targetedTestRuns.length, 1);
+  assert.deepEqual(fullSuiteOnly.targetedTestRuns[0].modules, ['001']);
+  assert.equal(fullSuiteOnly.targetedTestRuns[0].exitCode, 0);
+  assert.equal(
+    fullSuiteOnly.fullTestRuns.some(item => item.command.startsWith('node --test')),
+    false,
+    '定向测试不能伪装成独立全量测试'
+  );
 
   const absolute = summarizeUnattendedEvidence({
     task: { taskId: 't1', createdAt: 1, status: 'executing' },
@@ -697,6 +802,34 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
   assert.deepEqual(merged.deliverables, ['a', 'b']);
   assert.equal(merged.terminalAt, 200);
   assert.equal(merged.monitorSamples.length, 2);
+});
+
+test('后续 checkpoint 终态快照覆盖先前 step.started', () => {
+  const merged = mergeUnattendedFacts(
+    {
+      checkpointAttempts: [{
+        key: 'round-1:step-1',
+        group: 2,
+        type: 'step.started',
+        startedAt: 10,
+        at: 10,
+        exitCode: null
+      }]
+    },
+    {
+      checkpointAttempts: [{
+        key: 'round-1:step-1',
+        group: 2,
+        type: 'step.completed',
+        startedAt: 10,
+        at: 12,
+        exitCode: 0
+      }]
+    }
+  );
+  assert.equal(merged.checkpointAttempts.length, 1);
+  assert.equal(merged.checkpointAttempts[0].type, 'step.completed');
+  assert.equal(merged.checkpointAttempts[0].exitCode, 0);
 });
 
 test('生产事件 step.completed 不带 args 时，用 step.started 配对识别 checkpoint 来源', () => {
@@ -833,30 +966,72 @@ test('外关心跳凑时长、模块批量提前完成、检查点末尾补写�
   assert.equal(heartbeat.checks['engineering-progress-not-stalled'], false);
 });
 
-test('每轮超过 2 个模块、重复写模块或使用 fs.edit 均不得通过', t => {
+test('每轮超过 2 个模块、修 bug 后未重测或使用 fs.edit 均不得通过', t => {
   const fixture = withWorkspace();
   t.after(fixture.cleanup);
-  const overrun = cleanFacts({
-    featureRoundCounts: {
-      ...cleanFacts().featureRoundCounts,
-      'round-1': TEST_MODULES_PER_ROUND + 1
+  const overrunEvents = [
+    ...testFeatureEvents(),
+    {
+      id: 'feature-003-overrun',
+      path: 'src/f003.js',
+      at: testFeatureEvents()[1].at + 100,
+      roundId: 'round-1',
+      tool: 'fs.writeFile'
     }
-  });
+  ];
+  const overrun = cleanFacts({ featureWriteEvents: overrunEvents });
   const overrunResult = evaluateUnattendedAcceptance(overrun, optionsFor(fixture));
   assert.equal(overrunResult.checks['rounds-within-module-budget'], false);
   assert.equal(overrunResult.accepted, false);
 
   const baseEvents = testFeatureEvents();
+  const baseTargeted = testTargetedTestRuns(baseEvents);
   const duplicateEvents = [
     ...baseEvents,
-    { ...baseEvents[0], id: 'feature-001-duplicate', at: baseEvents[1].at }
+    { ...baseEvents[0], id: 'feature-001-duplicate', at: baseTargeted[0].finishedAt + 1 }
   ];
   const duplicate = evaluateUnattendedAcceptance(
-    cleanFacts({ featureWriteEvents: duplicateEvents }),
+    cleanFacts({
+      featureWriteEvents: duplicateEvents,
+      targetedTestRuns: baseTargeted
+    }),
     optionsFor(fixture)
   );
-  assert.equal(duplicate.checks['feature-write-events-observed'], false);
-  assert.equal(duplicate.checks['feature-writes-unique'], false);
+  assert.equal(duplicate.checks['feature-write-events-observed'], true);
+  assert.equal(duplicate.checks['feature-writes-all-modules'], true);
+  assert.equal(duplicate.checks['module-targeted-tests-passed-before-next-round'], false);
+  assert.match(
+    duplicate.targetedTests.invalid.map(item => item.reason).join('；'),
+    /没有通过的定向测试/
+  );
+  const repairedEvents = [
+    ...baseEvents,
+    {
+      ...baseEvents[0],
+      id: 'feature-001-fixed',
+      at: baseEvents[1].at,
+      contentSha256: 'fixed'
+    }
+  ];
+  const repairedTargeted = baseTargeted.map((item, index) =>
+    index === 0
+      ? {
+          ...item,
+          at: baseEvents[1].at + 300,
+          startedAt: baseEvents[1].at + 100,
+          finishedAt: baseEvents[1].at + 300
+        }
+      : item
+  );
+  const repaired = evaluateUnattendedAcceptance(
+    cleanFacts({
+      featureWriteEvents: repairedEvents,
+      targetedTestRuns: repairedTargeted
+    }),
+    optionsFor(fixture)
+  );
+  assert.equal(repaired.checks['feature-writes-all-modules'], true);
+  assert.equal(repaired.checks['module-targeted-tests-passed-before-next-round'], true);
 
   const edited = evaluateUnattendedAcceptance(
     cleanFacts({
@@ -1053,7 +1228,56 @@ test('后台完整测试按作业真实结束时间、退出码与日志取证',
   assert.equal(run.failed, 316);
   assert.equal(run.exitCode, 1);
   assert.equal(run.jobId, 'job-123456-abcdef');
+  assert.deepEqual(facts.failedSeries.map(item => item.failed), [316]);
+  assert.equal(facts.latestFailedCount, 316);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('test.run 的直接 npm test 也是独立全量测试，管道摘要不占绑定', () => {
+  const facts = summarizeUnattendedEvidence({
+    task: { taskId: 'task-test-run', createdAt: 1 },
+    events: [
+      {
+        type: 'step.started',
+        at: 100,
+        taskId: 'task-test-run',
+        roundId: 'round-test-run',
+        stepId: 'step-test-run',
+        tool: 'test.run',
+        args: { command: 'npm test' }
+      },
+      {
+        type: 'step.failed',
+        at: 110,
+        taskId: 'task-test-run',
+        roundId: 'round-test-run',
+        stepId: 'step-test-run',
+        tool: 'test.run',
+        result: {
+          exitCode: 1,
+          stdout: 'ℹ tests 320\nℹ pass 4\nℹ fail 316\n'
+        }
+      },
+      {
+        type: 'step.completed',
+        at: 120,
+        taskId: 'task-test-run',
+        roundId: 'round-test-run',
+        stepId: 'step-piped',
+        tool: 'shell.run',
+        args: { command: 'npm test 2>&1 | grep -E "fail"' },
+        result: { exitCode: 0, stdout: 'ℹ fail 316\n' }
+      }
+    ],
+    selectedSourceId: DEFAULT_SOURCE_ID,
+    workspace: null,
+    protectedFiles: {}
+  });
+  assert.equal(facts.fullTestRuns.length, 2);
+  assert.equal(facts.fullTestRuns[0].failed, 316);
+  assert.equal(facts.fullTestRuns[0].independent, true);
+  assert.equal(facts.fullTestRuns[1].failed, 316);
+  assert.equal(facts.fullTestRuns[1].independent, false, '管道摘要不能占用独立测试绑定');
 });
 
 test('任何 CHECKPOINT_REFUSED、重复组或跳组尝试都失败关闭', t => {

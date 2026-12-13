@@ -13,6 +13,11 @@ import type { GoalDrivenWorkbenchView } from '../../../shared/goal-driven-cycle'
 import { cycleDecisionText, latestCycleDecision } from '../../../shared/goal-driven-cycle';
 import type { DmocaWorkbenchView } from '../../../shared/dmoca';
 import type { EcoWorkbenchView } from '../../../shared/eco';
+import {
+  cycleConclusionTypeText,
+  cycleNextActionText,
+  cycleStageText
+} from '../../../shared/cycle-labels';
 import { MarkdownBody } from './MarkdownBody';
 import { ArtifactLink } from './ArtifactLink';
 
@@ -184,14 +189,14 @@ const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.d
             <summary>
               循环进度
               <span className="muted">
-                {' '}· 第 {String(workbench.cycle.cycleNumber)} 轮 · {stageLabel(workbench.cycle.currentStage)}
+                {' '}· 第 {String(workbench.cycle.cycleNumber)} 轮 · {cycleStageText(workbench.cycle.currentStage)}
               </span>
             </summary>
             <div className="collab-result-body">
               <ul className="collab-result-facts">
                 {workbench.cycle.stages.map(item => (
                   <li key={item.stage}>
-                    {stageLabel(item.stage)}
+                    {cycleStageText(item.stage)}
                     {' · '}
                     {item.status === 'active' ? '进行中' : item.status === 'done' ? '完成' : item.status === 'skipped' ? '跳过' : '待定'}
                     {item.reason ? `（${item.reason}）` : ''}
@@ -204,12 +209,12 @@ const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.d
               </p>
               {workbench.cycle.rollback && (
                 <p className="collab-result-open">
-                  回退：{stageLabel(workbench.cycle.rollback.from)} → {stageLabel(workbench.cycle.rollback.to)}
+                  回退：{cycleStageText(workbench.cycle.rollback.from)} → {cycleStageText(workbench.cycle.rollback.to)}
                   （{workbench.cycle.rollback.reason}）
                 </p>
               )}
               {workbench.cycle.nextAction && (
-                <p className="muted">当前下一步：{workbench.cycle.nextAction}</p>
+                <p className="muted">当前下一步：{cycleNextActionText(workbench.cycle.nextAction)}</p>
               )}
             </div>
           </details>
@@ -518,7 +523,7 @@ const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.d
             {conversationScene
               ? (result.conclusion ? '结果已展示' : '进行中')
               : workbench
-                ? conclusionLabel(workbench.cycle.conclusionType)
+                ? cycleConclusionTypeText(workbench.cycle.conclusionType)
                 : (result.conclusion ? '已生成' : '进行中')}
           </span>
         </div>
@@ -554,7 +559,7 @@ const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.d
                     : (result.progress.summary || '等待收尾'))
                 : workbench
                   ? [
-                      conclusionLabel(workbench.cycle.conclusionType),
+                      cycleConclusionTypeText(workbench.cycle.conclusionType),
                       workbench.cycle.conclusionSummary,
                       workbench.goal.gceFit
                         ? `符合度 ${gceFitLabel(workbench.goal.gceFit)}`
@@ -579,7 +584,7 @@ const deliverablePaths = (result.conclusion?.deliverables && result.conclusion.d
               {conversationScene
                 ? '可继续追问，或转入工程任务实施'
                 : result.conclusion?.executionGoal
-                  ?? workbench?.cycle.nextAction
+                  ?? (workbench?.cycle.nextAction ? cycleNextActionText(workbench.cycle.nextAction) : null)
                   ?? '尚无明确下一步'}
             </p>
           </div>
@@ -756,38 +761,6 @@ function criterionStatusLabel(status: string): string {
     case 'UNVERIFIED': return '未验证';
     case 'WAIVED': return '已豁免';
     default: return '待验证';
-  }
-}
-
-function stageLabel(stage: string): string {
-  switch (stage) {
-    case 'goal_reasoning': return '目标理解';
-    case 'analysis': return '分析';
-    case 'design': return '设计';
-    case 'design_debate': return '方案辩论';
-    case 'planning': return '计划';
-    case 'implementation': return '实现';
-    case 'verification': return '验证';
-    case 'review': return '审核';
-    case 'review_debate': return '审核辩论';
-    case 'conclusion': return '结论';
-    case 'done': return '完成';
-    default: return stage;
-  }
-}
-
-function conclusionLabel(type: string): string {
-  switch (type) {
-    case 'accepted': return '已通过';
-    case 'accepted_with_risks': return '带风险接受';
-    case 'needs_fix': return '需修复';
-    case 'needs_review': return '需补充审核';
-    case 'needs_redesign': return '需重新设计';
-    case 'needs_analysis': return '需再分析';
-    case 'unresolved': return '争议未决';
-    case 'blocked': return '阻塞';
-    case 'aborted': return '已终止';
-    default: return '进行中';
   }
 }
 

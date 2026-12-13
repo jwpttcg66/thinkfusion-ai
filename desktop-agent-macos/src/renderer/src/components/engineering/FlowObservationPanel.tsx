@@ -5,6 +5,7 @@ import { projectFlowObservation } from '../../../../shared/flow-observation';
 import { REENTRANT_STAGE_LABEL } from '../../../../shared/reentrant-stage';
 import { activityDescription, type ObservabilityEvent } from '../../../../shared/observability';
 import { TASK_MODEL_PURPOSE_LABEL } from '../../../../shared/task-stream';
+import { cycleDecisionTypeText } from '../../../../shared/cycle-labels';
 import { EventInspector } from '../EventInspector';
 
 const criterionText: Record<string, string> = { MET:'已满足', PARTIAL:'部分满足', UNMET:'未满足', UNVERIFIED:'未验证', WAIVED:'已豁免' };
@@ -128,7 +129,7 @@ export function FlowObservationPanel(props: {
           </li>)}</ul></div>}
           {view.reviews.length ? view.reviews.map(({event,review}) => <div key={event.eventId}><p>{review.backend === 'rules' ? '规则检查（不代表模型审核已执行）' : '模型审核'} · {review.needsFix ? '需要修复' : '未要求修复'}</p>{review.reviewSkippedReason && <p>{review.reviewSkippedReason}</p>}{inspect(event, '查看审核依据')}</div>) : <p>尚未记录审核结果。</p>}</section>
 
-        <section aria-label="循环决策"><h3>最近循环决策</h3>{view.decision ? <><p>{view.decision.value.decisionType} · {view.decision.value.reason}</p><p>{view.decision.value.requiresUser ? '需要用户处理' : '无需用户介入'} · {time(view.decision.event.occurredAt)}</p>{props.task.currentRoundId && view.decision.event.roundId !== props.task.currentRoundId && <p className="muted">这是历史轮次决策，不作为当前轮下一步。</p>}{inspect(view.decision.event, '查看决策与输入证据')}</> : <p>尚未记录循环决策。</p>}</section>
+        <section aria-label="循环决策"><h3>最近循环决策</h3>{view.decision ? <><p>循环决策：{cycleDecisionTypeText(view.decision.value.decisionType)} · {view.decision.value.reason}</p><p>{view.decision.value.requiresUser ? '需要用户处理' : '无需用户介入'} · {time(view.decision.event.occurredAt)}</p>{props.task.currentRoundId && view.decision.event.roundId !== props.task.currentRoundId && <p className="muted">这是历史轮次决策，不作为当前轮下一步。</p>}{inspect(view.decision.event, '查看决策与输入证据')}</> : <p>尚未记录循环决策。</p>}</section>
 
         <section aria-label="交付文件"><h3>当前目标物 · {view.deliverables.length}</h3>{view.deliverables.length ? <ul>{view.deliverables.map(path => { const source = view.files.find(file => file.path === path); return <li key={path}><code>{path}</code>{source ? <> {inspect(source.event, '来源报告')}</> : null}</li>; })}</ul> : <p>没有记录到交付文件。</p>}</section>
 

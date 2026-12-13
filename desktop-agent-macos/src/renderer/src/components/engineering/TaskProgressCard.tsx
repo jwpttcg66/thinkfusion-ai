@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { AgentEvent, AgentTask, PlanPreview } from '../../../../shared/contracts';
 import type { TaskMemberStream } from '../../../../shared/task-stream';
-import { COMPLETION_EXIT_TEXT } from '../../../../shared/completion-decision';
+import { completionExitText } from '../../../../shared/completion-decision';
+import { cycleNextActionText } from '../../../../shared/cycle-labels';
 
 /**
  * 主任务进度容器（V2.1 §16.2）。
@@ -285,7 +286,7 @@ export function TaskProgressCard(props: {
       {completionDecision && (
         <p className="task-progress-line">
           <span className="task-progress-key">完成判定</span>
-          {`${COMPLETION_EXIT_TEXT[completionDecision.exit]} · 下一动作 ${completionDecision.nextAction}` +
+          {`${completionExitText(completionDecision.exit)} · 下一动作 ${cycleNextActionText(completionDecision.nextAction)}` +
             (completionDecision.missingEvidence.length > 0
               ? ` · 缺 ${String(completionDecision.missingEvidence.length)} 项证据：${completionDecision.missingEvidence
                   .slice(0, 2)

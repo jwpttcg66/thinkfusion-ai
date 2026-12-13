@@ -49,7 +49,7 @@ const TIMEOUT = /请求超时|响应超时|等待超时|provider[_ ]?timeout/i;
  * 包成了中文），于是判成 `task_fault → failed` 终态——正是本模块要堵的那个口。
  * 生产方是英文异常时也在同一句里带上 `fetch failed`/`ECONNREFUSED`，所以两侧都收。
  */
-const NETWORK = /fetch failed|socket hang up|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|network error|连不上|无法连接|连接被拒绝|连接失败/i;
+const NETWORK = /fetch failed|socket hang up|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|network error|premature close|other side closed|\bterminated\b|连不上|无法连接|连接被拒绝|连接失败/i;
 const CONTEXT_FULL = /上下文已满/;
 /**
  * 网页源被关掉时主进程抛的原文（`index.ts` 的 `activateSource`/`reloadPage` 与追问恢复路径）。
@@ -188,6 +188,11 @@ export function classifyFault(error: unknown): FaultVerdict {
     headline: '任务失败',
     howBack: '看下面的原因后重新提问。'
   };
+}
+
+export function isChannelRetryableFault(error: unknown): boolean {
+  const kind = classifyFault(error).kind;
+  return kind === 'channel_timeout' || kind === 'channel_stall';
 }
 
 /**

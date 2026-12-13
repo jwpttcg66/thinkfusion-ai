@@ -1,0 +1,21 @@
+{
+  "capturedAt": 1797118676459,
+  "head": "63ce3e9e95fa5c151978e98055459c4b3b5c076e",
+  "commitTimeMs": 1797118607000,
+  "builtMtimeMs": 1797118623059.6345,
+  "staleBuild": false,
+  "endpoint": "http://127.0.0.1:9333/json",
+  "targetUrl": "http://localhost:5173/",
+  "runtime": {
+    "appVersion": "0.3.0",
+    "packaged": false,
+    "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+    "appData": "/Users/yalla/Library/Application Support",
+    "resourcesPath": "/Users/yalla/.codex/worktrees/two-hour/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/Electron.app/Contents/Resources",
+    "electron": "45.1.0",
+    "chrome": "156.0.8078.49",
+    "node": "24.22.1",
+    "platform": "darwin",
+    "arch": "arm64"
+  }
+}

@@ -4,6 +4,8 @@ import type { AgentEvent } from './contracts';
 import type { ConversationEvent } from './conversation';
 import type { TraceEntry } from './trace';
 import { conversationEventToTaskEvent, taskIdOf } from './task-events';
+import { completionExitText } from './completion-decision';
+import { cycleNextActionText, cycleStageText } from './cycle-labels';
 
 export type ObservabilityActorType = 'system' | 'model' | 'tool' | 'subagent' | 'user';
 export type ObservabilityCategory =
@@ -94,8 +96,7 @@ export function activityDescription(event: ObservabilityEvent): string {
     return payload.backend === 'rules' ? '规则检查完成（不代表模型审核已执行）' : '模型审核结果';
   }
   if (String(payload.type).startsWith('cycle.stage.')) {
-    const labels: Record<string, string> = { GOAL_REASONING: '目标分析', ANALYSIS: '工程分析', PLANNING: '规划', IMPLEMENTATION: '实施', REVIEW: '检查与审核', CONCLUSION: '交付结论', GOAL_FIT: '目标符合度', NEXT_DECISION: '后续决策' };
-    return `${labels[String(payload.stage)] ?? payload.stage}${payload.reason ? `：${payload.reason}` : ''}`;
+    return `${cycleStageText(String(payload.stage))}${payload.reason ? `：${payload.reason}` : ''}`;
   }
   if (String(payload.type).startsWith('task.model.call.')) {
     return `模型调用 · ${String(payload.purpose ?? '未记录用途')}`;
@@ -123,7 +124,7 @@ export function activityDescription(event: ObservabilityEvent): string {
   }
   if (payload.type === 'task.completion.decided') {
     const decision = payload.decision as { exit?: string; nextAction?: string; reason?: string } | undefined;
-    return `完成判定：${String(decision?.exit)} · 下一动作 ${String(decision?.nextAction)}` +
+    return `完成判定：${completionExitText(decision?.exit)} · 下一动作 ${cycleNextActionText(decision?.nextAction)}` +
       (decision?.reason ? `：${decision.reason}` : '');
   }
   return '';

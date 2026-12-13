@@ -14,7 +14,8 @@ import {
   type ReentrantStage,
   type StageFlowTransition
 } from './reentrant-stage';
-import { COMPLETION_EXIT_TEXT } from './completion-decision';
+import { COMPLETION_EXIT_TEXT, completionExitText } from './completion-decision';
+import { cycleDecisionTypeText, cycleNextActionText } from './cycle-labels';
 
 export type CallStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'rejected' | 'unknown';
 
@@ -379,7 +380,7 @@ export function buildTrajectory(
         at: item.occurredAt,
         key: `decision:${item.eventId}`,
         eventId: item.eventId,
-        label: `循环决策 · ${String(item.payload.decisionType ?? '')}`,
+        label: `循环决策 · ${cycleDecisionTypeText(String(item.payload.decisionType ?? ''))}`,
         detail: String(item.payload.reason ?? ''),
         tone: item.payload.decisionType === 'COMPLETE' ? 'ok' : 'warn',
         ...(roundId ? { roundId } : {})
@@ -475,9 +476,9 @@ export function buildTrajectory(
         at: item.occurredAt,
         key: `completion:${item.eventId}`,
         eventId: item.eventId,
-        label: `完成判定 · ${decision?.exit ? COMPLETION_EXIT_TEXT[decision.exit] : '未记录'}`,
+        label: `完成判定 · ${completionExitText(decision?.exit)}`,
         detail: [
-          decision?.nextAction ? `下一动作：${decision.nextAction}` : '',
+          decision?.nextAction ? `下一动作：${cycleNextActionText(decision.nextAction)}` : '',
           decision?.reason ? `理由：${decision.reason}` : '',
           ...missing.slice(0, 3).map(gap =>
             `缺证据：${gap.description ?? ''}｜需要 ${gap.missingObservation ?? '未记录'}`

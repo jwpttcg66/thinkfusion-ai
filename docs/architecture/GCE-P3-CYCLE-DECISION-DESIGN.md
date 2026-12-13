@@ -188,7 +188,7 @@ Orchestrator 每轮结束
   → 发 cycle.decision.created
   → 按 decision 执行：
        COMPLETE → 完成任务，保留 Goal Fit
-       REPAIR → 现有修复轮（受无进展门禁）
+       REPAIR → 现有修复轮（受无进展门禁，消费本轮统一 progressAdvanced）
        REPLAN → 修改 TDL/计划，不重跑已完成写入
        REDESIGN → 回到 DESIGN，新设计产物
        REANALYZE → 重新收集事实/ECO
@@ -198,6 +198,10 @@ Orchestrator 每轮结束
 ```
 
 旧四出口保留兼容映射：
+
+修复闸门不得重新维护一套进展判定。它应直接消费本轮 `detectNoProgress()` 的
+`progressAdvanced`：同一验收项仍是 `PARTIAL`，但失败测试数下降等可核验指标已改善时，
+不得仅因验证总状态和未满足条件集合未变而停止修复。
 
 | 旧 | 新 |
 | --- | --- |

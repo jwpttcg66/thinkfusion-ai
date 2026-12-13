@@ -1,0 +1,66 @@
+{
+  "contextId": "ctx_74f9de18d63a7218a77a746a2f4c546b",
+  "contextIdFrom": {
+    "at": 1797128220619,
+    "label": "上下文已准备"
+  },
+  "checkpoints": [],
+  "rebuilds": [],
+  "lastRebuild": null,
+  "lastReconciliation": null,
+  "budget": {
+    "at": 1797128220619,
+    "level": "unknown",
+    "estimatedTokens": 32907,
+    "contextWindow": null,
+    "usageRatio": null
+  },
+  "entries": [
+    {
+      "at": 1797127676436,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_5269dda25751d3ba5fc39c6c4148573e",
+        "ownerType": "agent-task",
+        "ownerId": "f23c289c-cfd6-4751-8a11-38b1cbb8cece",
+        "estimatedTokens": 16995,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    },
+    {
+      "at": 1797127939103,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_2e690a51badd830223e8e42b5becb086",
+        "ownerType": "agent-task",
+        "ownerId": "f23c289c-cfd6-4751-8a11-38b1cbb8cece",
+        "estimatedTokens": 24737,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    },
+    {
+      "at": 1797128220619,
+      "type": "context.event:context.prepared",
+      "text": "上下文已准备",
+      "tone": "muted",
+      "detail": {
+        "contextId": "ctx_74f9de18d63a7218a77a746a2f4c546b",
+        "ownerType": "agent-task",
+        "ownerId": "f23c289c-cfd6-4751-8a11-38b1cbb8cece",
+        "estimatedTokens": 32907,
+        "contextWindow": null,
+        "usageRatio": null,
+        "level": "unknown"
+      }
+    }
+  ],
+  "hasEvents": true
+}

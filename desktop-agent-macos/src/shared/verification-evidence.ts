@@ -38,6 +38,21 @@ const SHELL_ASSERT = /\[\s*"?\$[A-Za-z_]\w*"?\s*=\s*"|\[\s*"?\$\(|\btest\s+"?\$[
 /** 静态检查/诊断：和编译不同，它不产出可执行文件，但要单独记一项。 */
 const SHELL_DIAGNOSTICS = /(?:\bgo\s+vet\b|\bcargo\s+clippy\b|\btsc\s+--noEmit\b|\bnode\s+--check\b|\beslint\b|\bruff\b|\blint\b)/;
 
+/**
+ * 验收检查点命令不是普通程序运行，也不是测试。
+ *
+ * 它内部会跑一次 npm test，但这条命令的职责是写受保护的 checkpoint 快照；
+ * 一旦把它归类成 run/tests，修复轮会要求“用同一条命令重跑”，而检查点
+ * 脚本对已存在的组会明确拒绝（真机 2026-12-13：模型被修复提示带着重跑
+ * `record-checkpoint.mjs 01`，产生 CHECKPOINT_REFUSED，整轮验收作废）。
+ */
+const CHECKPOINT_COMMAND =
+  /(?:^|[;&|(]\s*)node\s+(?:\.\/)?(?:scripts\/)?record-checkpoint\.mjs(?:\s|$)/i;
+
+export function isCheckpointCommand(command: string | null | undefined): boolean {
+  return typeof command === 'string' && CHECKPOINT_COMMAND.test(command);
+}
+
 /** 去掉 `javac -version` / `java --version` 这类探测，免得「查了版本」被读成「编译过」。 */
 export function stripVersionProbes(command: string): string {
   return command.replace(
@@ -192,6 +207,9 @@ function stripQuotedKeepSubstitution(command: string): string {
 
 /** 一条 shell 命令能读出哪几类证据（可能同时有编译与断言）。 */
 export function shellEvidenceKinds(command: string): EvidenceKind[] {
+  // 检查点不是运行/测试证据。它内部跑的测试不能替代独立测试，命令本身
+  // 也不该进入修复轮的重跑清单。
+  if (isCheckpointCommand(command)) return [];
   const executed = stripVersionProbes(stripQuoted(command));
   const executedForRun = stripVersionProbes(stripQuotedKeepSubstitution(command))
     .replace(/(^|[;&|(]\s*|\n)\.\/[^\s;&|]+\s+(?:-h|--help|--version)(?=\s|[;&|)]|$)/g, '$1');

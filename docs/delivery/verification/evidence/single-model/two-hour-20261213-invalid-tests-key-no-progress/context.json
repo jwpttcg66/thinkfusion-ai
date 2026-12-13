@@ -1,0 +1,47 @@
+{
+  "contextId": "pause:74d6fd61-48fa-4212-b359-a0ed340de5e3:1797131781370",
+  "contextIdFrom": {
+    "at": 1797131781508,
+    "label": "取消已提交检查点 cp_604a7e52-fef6-4d59-9937-22f4c2a93cc0"
+  },
+  "checkpoints": [
+    {
+      "at": 1797131781508,
+      "checkpointId": "cp_604a7e52-fef6-4d59-9937-22f4c2a93cc0",
+      "source": "cancel",
+      "contextId": "pause:74d6fd61-48fa-4212-b359-a0ed340de5e3:1797131781370",
+      "needsReconciliation": 13,
+      "goalVersion": 1,
+      "taskRevision": 1,
+      "unavailableReason": null
+    }
+  ],
+  "rebuilds": [],
+  "lastRebuild": null,
+  "lastReconciliation": {
+    "at": 1797131781508,
+    "applied": null,
+    "missing": null,
+    "needsReconciliation": 13,
+    "source": "cancel"
+  },
+  "budget": null,
+  "entries": [
+    {
+      "at": 1797131781508,
+      "type": "context.checkpoint.paused",
+      "text": "取消已提交检查点 cp_604a7e52-fef6-4d59-9937-22f4c2a93cc0",
+      "tone": "muted",
+      "detail": {
+        "reason": "cancel",
+        "goalVersion": 1,
+        "taskRevision": 1,
+        "needsReconciliation": 13,
+        "checkpointId": "cp_604a7e52-fef6-4d59-9937-22f4c2a93cc0",
+        "contextId": "pause:74d6fd61-48fa-4212-b359-a0ed340de5e3:1797131781370",
+        "activeRunId": "74d6fd61-48fa-4212-b359-a0ed340de5e3"
+      }
+    }
+  ],
+  "hasEvents": true
+}

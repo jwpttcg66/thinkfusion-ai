@@ -539,6 +539,68 @@ test('同一验证缺口重复：评审无新问题、验证结论不变，重�
   assert.match(gate.reason, /自动修复到此为止/);
 });
 
+test('同一验证缺口但项内失败数下降：允许继续修复', () => {
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:aaaa'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    },
+    current: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:bbbb'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2'],
+      progressAdvanced: true
+    }
+  });
+  assert.equal(gate.open, true);
+  assert.match(gate.reason, /项内检查出现可核验进展/);
+});
+
+test('项内进展未成立时，同一验证缺口仍然停下', () => {
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:aaaa'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    },
+    current: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:bbbb'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2'],
+      progressAdvanced: false
+    }
+  });
+  assert.equal(gate.open, false);
+  assert.match(gate.reason, /验证结论仍与上一轮相同/);
+});
+
+test('未传 progressAdvanced 的旧调用方保持原有闸门行为', () => {
+  const gap = '改了文件，但没有任何成功的构建 / 运行 / 测试 / 诊断：本轮不能算已验证';
+  const gate = shouldOpenRepairRound({
+    previous: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:aaaa'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    },
+    current: {
+      facts: ['check:tests:failed', 'write:fs.writeFile:completed:bbbb'],
+      issues: [gap],
+      verification: 'PARTIAL',
+      gaps: ['criterion-1', 'criterion-2']
+    }
+  });
+  assert.equal(gate.open, false);
+  assert.match(gate.reason, /验证结论仍与上一轮相同/);
+});
+
 test('验证结论真的变了：即使没有新评审问题也放行（验证从部分到通过）', () => {
   const issue = '执行改了计划里没有的文件：/tmp/extra.html';
   const gate = shouldOpenRepairRound({
@@ -948,6 +1010,35 @@ test('修复轮点明必须重跑的命令，不用别的检查替代', () => {
   const question = buildRepairQuestion('原话', broken);
   assert.match(question, /必须用同一条命令重新执行/);
   assert.match(question, /测试：npm test/);
+});
+
+test('检查点命令不算运行证据，修复轮不能要求重跑已存在的组', () => {
+  const broken = report();
+  broken.verification = {
+    verified: false,
+    fullyVerified: false,
+    plannedKinds: ['run', 'tests'],
+    reasons: ['运行证据已过期，需要重新验证', '测试失败（npm test，退出码 1）'],
+    changedFiles: 1,
+    changedPaths: ['src/f005.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: {
+        status: 'skipped',
+        stale: true,
+        exitCode: 0,
+        command: 'node scripts/record-checkpoint.mjs 01'
+      },
+      tests: { status: 'failed', exitCode: 1, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/f005.js']
+    }
+  };
+  assert.deepEqual(reportGaps(broken), ['check:tests:failed'], '检查点不能变成运行缺口');
+  const question = buildRepairQuestion('原话', broken);
+  assert.match(question, /测试：npm test/);
+  assert.doesNotMatch(question, /record-checkpoint/, '不能让模型重跑已存在的检查点');
+  assert.doesNotMatch(question, /运行：/, '辅助检查点不能占运行重跑项');
 });
 
 test('必需截图：没有截图调用时挡住，文本交付不能顶替', () => {

@@ -78,6 +78,33 @@ test('S-02b：授权过期后任何路径都不再可解析', async () => {
   await assert.rejects(() => resolveGrantedPath(expired, 'src/index.ts'), /过期/);
 });
 
+test('test.run 长输出截断保留首尾，Node 失败汇总仍可读', async () => {
+  const longRoot = join(base, 'long-test-run');
+  mkdirSync(longRoot, { recursive: true });
+  writeFileSync(
+    join(longRoot, 'package.json'),
+    JSON.stringify({ name: 'long-test-run', scripts: { test: 'node emit.mjs' } })
+  );
+  writeFileSync(
+    join(longRoot, 'emit.mjs'),
+    [
+      "process.stdout.write('x'.repeat(40_000));",
+      "process.stdout.write('\\nℹ tests 320\\nℹ pass 4\\nℹ fail 316\\n');",
+      "process.stdout.write('y'.repeat(40_000));",
+      'process.exit(1);'
+    ].join('\n')
+  );
+  const result = await runTest({
+    ...grant('danger-full-access', ['test.run']),
+    taskId: 'task-long-test-run',
+    rootDir: longRoot
+  }, { command: 'npm test' });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.truncated, true);
+  assert.match(result.stdout, /ℹ fail 316/);
+  assert.match(result.stdout, /…\[truncated \d+ bytes\]…/);
+});
+
 // ---------------------------------------------------------------------------
 // S-03 未授权执行 Shell → 拒绝
 // ---------------------------------------------------------------------------

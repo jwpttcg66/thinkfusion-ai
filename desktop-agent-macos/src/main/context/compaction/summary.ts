@@ -25,6 +25,44 @@ function missingEvents(eventIds: readonly string[], context: SummaryValidationCo
   return eventIds.filter(id => !context.eventIds.has(id));
 }
 
+/**
+ * 模型偶尔把 `native:12:abcd…` 缩写成 `native:12`。历史事件 ID 在一次
+ * 摘要请求里是唯一有序集合，唯一命中同一前缀时把它还原成完整 ID；有歧义
+ * 就保持原样，让校验器继续拒绝，不能猜。
+ */
+function resolveEventId(id: string, eventIds: ReadonlySet<string>): string {
+  if (eventIds.has(id)) return id;
+  const short = /^([A-Za-z][\w-]*:\d+)$/.exec(id);
+  if (!short) return id;
+  const matches = [...eventIds].filter(eventId => eventId.startsWith(`${short[1]}:`));
+  return matches.length === 1 ? matches[0] : id;
+}
+
+/**
+ * 在写入检查点之前把摘要里的短事件 ID 还原成完整 ID。
+ *
+ * 只改 eventIds；文本与其它字段保持模型原样，避免把推断写进事实。
+ */
+export function canonicalizeContextSummary(
+  summary: ContextSummary,
+  eventIds: ReadonlySet<string>
+): void {
+  const raw = summary as unknown as Record<string, unknown>;
+  const sections = ['completed', 'decisions', 'evidence'];
+  for (const section of sections) {
+    const items = raw[section];
+    if (!Array.isArray(items)) continue;
+    for (const value of items) {
+      if (!value || typeof value !== 'object') continue;
+      const item = value as Record<string, unknown>;
+      if (!Array.isArray(item.eventIds)) continue;
+      item.eventIds = item.eventIds.map(id =>
+        typeof id === 'string' ? resolveEventId(id, eventIds) : id
+      );
+    }
+  }
+}
+
 function stringValue(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }

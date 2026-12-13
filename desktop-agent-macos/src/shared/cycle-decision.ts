@@ -857,6 +857,7 @@ export function structuredTestFailureCount(report: ExecutionReport): number | nu
     typeof command === 'string'
     && /^node\s+scripts\/record-checkpoint\.mjs(?:\s|$)/i.test(command.trim());
   let sawFullSuite = false;
+  let checkpointFallback: number | null = null;
   // 全量测试优先于验收器的 checks.tests。真机一轮可以先跑 npm test，再跑
   // 两模块定向测试；前者给出 320→318 的项内进展，后者只是 fail 0。旧逻辑
   // 先读 checks.tests 的定向结果，会把同一个验收项切成不同测试条件并误停。
@@ -866,32 +867,18 @@ export function structuredTestFailureCount(report: ExecutionReport): number | nu
     const checkpointSuite = isCheckpointSuite(command);
     if (!isTestLikeStep(step) && !checkpointSuite) continue;
     if (!isFullSuite(command) && !checkpointSuite) continue;
-    if (!checkpointSuite) sawFullSuite = true;
-    const result = step.result && typeof step.result === 'object'
-      ? step.result as { stdout?: unknown; stderr?: unknown }
-      : null;
-    const output = [result?.stdout, result?.stderr]
-      .filter((value): value is string => typeof value === 'string')
-      .join('\n');
-    const count = failureCountInText(output);
-    if (count !== null) return count;
-    const logPaths = redirectedLogPaths(command);
-    if (logPaths.length === 0) continue;
-    for (const later of steps.slice(index + 1)) {
-      const laterCommand = typeof later.args?.command === 'string'
-        ? later.args.command
-        : '';
-      if (!logPaths.some(logPath => laterCommand.includes(logPath))) continue;
-      const laterResult = later.result && typeof later.result === 'object'
-        ? later.result as { stdout?: unknown; stderr?: unknown }
-        : null;
-      const laterOutput = [laterResult?.stdout, laterResult?.stderr]
-        .filter((value): value is string => typeof value === 'string')
-        .join('\n');
-      const laterCount = failureCountInText(laterOutput);
-      if (laterCount !== null) return laterCount;
+    if (checkpointSuite) {
+      // 检查点内部也会跑 npm test，但它是兜底而不是独立测试的替代品。
+      // 先扫独立全量测试，整轮都拿不到数字时才用检查点记录。
+      const count = failureCountInText(reportStepOutput(step));
+      if (count !== null && checkpointFallback === null) checkpointFallback = count;
+      continue;
     }
+    sawFullSuite = true;
+    const count = fullTestFailureCountFromStep(step, steps, index);
+    if (count !== null) return count;
   }
+  if (checkpointFallback !== null) return checkpointFallback;
   // 本轮存在全量测试但取不到可识别数字时，不能退回 checks.tests 的定向
   // 小套件数字。否则同一条标准会在“全量 318”和“定向 0”之间切换条件。
   if (sawFullSuite) return null;
@@ -952,6 +939,69 @@ export function structuredTestFailureCount(report: ExecutionReport): number | nu
   return null;
 }
 
+function reportStepOutput(step: ExecutionReport['results'][number]): string {
+  const result = step.result && typeof step.result === 'object'
+    ? step.result as { stdout?: unknown; stderr?: unknown; output?: unknown; error?: unknown }
+    : null;
+  return [result?.stdout, result?.stderr, result?.output, result?.error]
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n');
+}
+
+function backgroundJobRef(step: ExecutionReport['results'][number]): {
+  id: string | null;
+  logPath: string | null;
+} | null {
+  const result = step.result && typeof step.result === 'object'
+    ? step.result as { job?: unknown }
+    : null;
+  const job = result?.job && typeof result.job === 'object'
+    ? result.job as { id?: unknown; logPath?: unknown }
+    : null;
+  if (!job) return null;
+  const id = typeof job.id === 'string' ? job.id : null;
+  const logPath = typeof job.logPath === 'string' ? job.logPath : null;
+  return id || logPath ? { id, logPath } : null;
+}
+
+/**
+ * 后台 `npm test` 只返回作业句柄，真实失败数在作业日志里。后续 `job.output`
+ * 或 `rtk grep .../job-*.log` 才是同一轮的可核对数字；不能因为测试步骤本身
+ * 没有 stdout 就把进展冲成 null，也不能去捡后面的定向小套件。
+ */
+function fullTestFailureCountFromStep(
+  step: ExecutionReport['results'][number],
+  steps: readonly ExecutionReport['results'][number][],
+  index: number
+): number | null {
+  const direct = failureCountInText(reportStepOutput(step));
+  if (direct !== null) return direct;
+  const command = typeof step.args?.command === 'string' ? step.args.command : '';
+  const job = backgroundJobRef(step);
+  const logPaths = redirectedLogPaths(command);
+  if (job?.logPath) logPaths.push(job.logPath);
+  const logNames = logPaths
+    .map(value => value.split('/').filter(Boolean).at(-1))
+    .filter((value): value is string => typeof value === 'string' && value.length > 0);
+  for (const later of steps.slice(index + 1)) {
+    const laterArgs = later.args && typeof later.args === 'object' ? later.args : {};
+    const laterCommand = typeof laterArgs.command === 'string' ? laterArgs.command : '';
+    const readsJob = Boolean(
+      job?.id
+      && (
+        (later.tool === 'job.output' && laterArgs.id === job.id)
+        || laterCommand.includes(job.id)
+      )
+    );
+    const readsLog = logPaths.some(logPath => laterCommand.includes(logPath))
+      || logNames.some(name => laterCommand.includes(name));
+    if (!readsJob && !readsLog) continue;
+    const count = failureCountInText(reportStepOutput(later));
+    if (count !== null) return count;
+  }
+  return null;
+}
+
 function redirectedLogPaths(command: string): string[] {
   const paths = new Set<string>();
   for (const match of command.matchAll(/(?:^|\s)\d?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
@@ -970,16 +1020,28 @@ function redirectedLogPaths(command: string): string[] {
  */
 export function structuredTestFailureCondition(report: ExecutionReport): string | null {
   const checksCommand = report.verification?.checks?.tests?.command?.trim();
-  if (checksCommand && isFullTestCommand(checksCommand)) {
-    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
-  }
-  for (const step of [...report.results].reverse()) {
+  // 失败数优先取自同轮真实全量测试步骤；条件键必须跟着同一来源走。验收器的
+  // checks.tests 在有的回合记录完整 npm test，有的回合只记录两模块定向测试；
+  // 若条件先读 checks.tests，就会出现 `checks.tests:npm test` 与
+  // `test.run:<workspace>:npm test` 交替，真实 318→316→314→312→310 全被
+  // 当成换了测试套件，failedTestsDelta 永远为 null 并误停长任务。
+  let fullTestFallback: string | null = null;
+  for (let index = report.results.length - 1; index >= 0; index -= 1) {
+    const step = report.results[index];
     if (!isTestLikeStep(step)) continue;
     const args = step.args ?? {};
     const command = typeof args.command === 'string' ? args.command.trim() : '';
     if (!isFullTestCommand(command)) continue;
     const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
-    return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
+    const condition = `full-test:${normalizeTestCwd(cwd)}:${normalizeTestCommand(command)}`;
+    if (fullTestFallback === null) fullTestFallback = condition;
+    if (fullTestFailureCountFromStep(step, report.results, index) !== null) {
+      return condition;
+    }
+  }
+  if (fullTestFallback !== null) return fullTestFallback;
+  if (checksCommand && isFullTestCommand(checksCommand)) {
+    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
   }
   if (checksCommand) return `checks.tests:${normalizeTestCommand(checksCommand)}`;
   for (const step of [...report.results].reverse()) {
@@ -991,6 +1053,11 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
     return `${step.tool}:${cwd}:${normalizeTestCommand(command)}`;
   }
   return null;
+}
+
+function normalizeTestCwd(cwd: string): string {
+  const normalized = cwd.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '');
+  return normalized || (cwd.trim().startsWith('/') ? '/' : '.');
 }
 
 function isFullTestCommand(command: string): boolean {

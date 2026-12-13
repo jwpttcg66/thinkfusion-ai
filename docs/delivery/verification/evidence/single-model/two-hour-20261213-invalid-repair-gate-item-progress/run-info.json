@@ -1,0 +1,53 @@
+{
+  "fixtureCommit": "c4fc03c5206432ea09501d2ad784d88c04d5c9c7",
+  "app": {
+    "capturedAt": 1797132466661,
+    "head": "0be02d7ac8377e4aea2ea7a04cde46d791f36d71",
+    "commitTimeMs": 1797132285000,
+    "builtMtimeMs": 1797132372529.7039,
+    "staleBuild": false,
+    "endpoint": "http://127.0.0.1:9333/json",
+    "targetUrl": "http://localhost:5173/",
+    "runtime": {
+      "appVersion": "0.3.0",
+      "packaged": true,
+      "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+      "appData": "/Users/yalla/Library/Application Support",
+      "resourcesPath": "/Users/yalla/.codex/worktrees/two-hour/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/ThinkFusion.app/Contents/Resources",
+      "electron": "45.1.0",
+      "chrome": "156.0.8078.49",
+      "node": "24.22.1",
+      "platform": "darwin",
+      "arch": "arm64"
+    }
+  },
+  "finalApp": {
+    "capturedAt": 1797133594910,
+    "head": "0be02d7ac8377e4aea2ea7a04cde46d791f36d71",
+    "commitTimeMs": 1797132285000,
+    "builtMtimeMs": 1797132372529.7039,
+    "staleBuild": false,
+    "endpoint": "http://127.0.0.1:9333/json",
+    "targetUrl": "http://localhost:5173/",
+    "runtime": {
+      "appVersion": "0.3.0",
+      "packaged": true,
+      "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+      "appData": "/Users/yalla/Library/Application Support",
+      "resourcesPath": "/Users/yalla/.codex/worktrees/two-hour/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/ThinkFusion.app/Contents/Resources",
+      "electron": "45.1.0",
+      "chrome": "156.0.8078.49",
+      "node": "24.22.1",
+      "platform": "darwin",
+      "arch": "arm64"
+    }
+  },
+  "taskId": "f89ca422-875e-4b28-b1e5-baa64ebf85e4",
+  "selectedSourceId": "opencode-go:deepseek-v4.1-flash",
+  "features": 320,
+  "modulesPerRound": 2,
+  "checks": {
+    "hashesStableDuringFinalValidation": true
+  },
+  "finishedAt": 1797133598468
+}
