@@ -370,7 +370,8 @@
     "verify:sources-off": "node scripts/verify-sources-default-off-live.mjs",
     "test:goal-binding": "npm run build:test && node --test scripts/check-goal-binding.mjs",
     "test:local-checks": "npm run build:test && node --test scripts/check-local-checks.mjs",
-    "test:hooks": "npm run build:test && node --test scripts/check-hooks.mjs"
+    "test:hooks": "npm run build:test && node --test scripts/check-hooks.mjs",
+    "test:regexp-ledger": "node scripts/check-regexp-ledger.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
