@@ -1209,19 +1209,19 @@ scripts	desktop-agent-macos/scripts/check-local-tools.mjs	888	literal	/finished/
 scripts	desktop-agent-macos/scripts/check-local-tools.mjs	897	literal	/finished/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-local-tools.mjs	915	literal	/trusted-log/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-local-tools.mjs	916	literal	/localhost/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1030	literal	/应用内浏览器/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1050	literal	/超时/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1064	literal	/bing\.com\/search/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1073	literal	/跨平台/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1074	literal	/免凭据/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1084	literal	/没有搜到/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1085	literal	/设置 → 联网搜索/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1111	literal	/HTTP 401/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1125	literal	/本机|私网/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1131	literal	/没有搜到/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1135	literal	/^https?:\/\//		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1166	literal	/boom/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1179	literal	/仅可查看/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1031	literal	/应用内浏览器/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1051	literal	/超时/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1065	literal	/bing\.com\/search/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1074	literal	/跨平台/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1075	literal	/免凭据/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1085	literal	/没有搜到/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1086	literal	/设置 → 联网搜索/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1112	literal	/HTTP 401/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1126	literal	/本机|私网/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1132	literal	/没有搜到/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1136	literal	/^https?:\/\//		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1181	literal	/boom/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-local-tools.mjs	1194	literal	/仅可查看/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-lsp.mjs	72	literal	/greet/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-lsp.mjs	84	literal	/not assignable|不能将|不可分配|number/i		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-lsp.mjs	169	literal	/greet/		no	keep	测试/工具脚本：登记即可	done
@@ -2661,7 +2661,7 @@ desktop-src	desktop-agent-macos/src/agent/computer/types.ts	181	literal	/passwor
 desktop-src	desktop-agent-macos/src/agent/policy.ts	45	literal	/[\\/]/	desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/app-open.ts,desktop-agent-macos/src/agent/tools/archive.ts	maybe	keep	路径/安全/输入校验：保留前核对边界与反例	todo
 desktop-src	desktop-agent-macos/src/agent/tools/archive.ts	66	literal	/\\/g	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/agent/tools/archive.ts	67	literal	/^[A-Za-z]:/	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/agent/tools/code-run.ts	72	literal	/[-:.TZ]/g	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/agent/tools/code-run.ts	80	literal	/[-:.TZ]/g	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/agent/tools/data-tools.ts	53	literal	/~1/g	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/agent/tools/data-tools.ts	53	literal	/~0/g	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/agent/tools/data-tools.ts	54	literal	/^\d+$/	desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts,desktop-agent-macos/src/agent/tools/computer.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
