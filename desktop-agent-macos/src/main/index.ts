@@ -153,6 +153,7 @@ import {
   type CloudPreset
 } from './providers/cloud-presets';
 import { pruneCloudParticipantsForProvider } from '../shared/cloud-selection';
+import { OPENCODE_GO_TEXT_TOOL_REPLAY_MODELS } from '../shared/opencode-models';
 import {
   buildRoutingQuestion,
   parseRoutingVerdict,
@@ -1122,7 +1123,13 @@ function rebuildProviders() {
         defaultModel: resolved.models[0],
         keyStore: apiKeys,
         ...(resolved.id === 'opencode-go'
-          ? { extraHeaders: { 'user-agent': `ThinkFusion/${app.getVersion() || '0.1.0'}`, 'x-opencode-session': openCodeSession } }
+          ? {
+              extraHeaders: {
+                'user-agent': `ThinkFusion/${app.getVersion() || '0.1.0'}`,
+                'x-opencode-session': openCodeSession
+              },
+              replayToolCallsAsTextModels: OPENCODE_GO_TEXT_TOOL_REPLAY_MODELS
+            }
           : {})
       });
       cloudProviders.push(provider);
