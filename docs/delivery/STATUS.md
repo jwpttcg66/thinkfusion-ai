@@ -58,7 +58,8 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `test:diagnostics` 2/2、`test:local-tools` 70/70、`test:docs-paths` 2/2；
   typecheck、build 通过。默认数据目录真机窗口正常启动；生产注册核对
   `.go/.rs/.unknown -> generic`，`.ts/.java/.py` 专用 Provider 不受影响。
-- 本机未安装 gopls / rust-analyzer，真实通用语言语义未验证。
+- 本机 `clangd` 已对临时 C 文件完成真实定义/符号验证；gopls / rust-analyzer
+  等未安装，其余通用语言语义与大型工程表现未验证。
 - 验收报告：[generic-lsp-provider-20261213](verification/reports/generic-lsp-provider-20261213/README.md)。
 
 2026-12-12 全局记忆 GM01～GM05 专项：

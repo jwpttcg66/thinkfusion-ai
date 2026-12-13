@@ -1,0 +1,22 @@
+{
+  "provider": "generic",
+  "source": "clangd",
+  "definitions": [
+    {
+      "path": "/private/var/folders/67/wwgq5pv14wsc30489jtftvt00000gn/T/tf-clangd-probe-EHzlXp/main.c",
+      "line": 1,
+      "character": 5,
+      "preview": "int add(int a, int b) { return a + b; }"
+    }
+  ],
+  "symbols": [
+    {
+      "name": "add",
+      "line": 1
+    },
+    {
+      "name": "main",
+      "line": 3
+    }
+  ]
+}

@@ -63,6 +63,11 @@ npm run test:docs-paths    # 2/2
 
 原始结果：[production-probe.json](../../evidence/generic-lsp-provider-20261213/production-probe.json)。
 
+补充真实服务验证：本机已安装 `clangd`，用临时 `main.c` 走生产构建的
+`GenericLspProvider`，`providerFor()` 返回 `generic`，定义跳转回到 `add`
+声明（1-based `line=1, character=5`），`documentSymbol` 列出 `add` 与 `main`。
+原始结果：[clangd-probe.json](../../evidence/generic-lsp-provider-20261213/clangd-probe.json)。
+
 ## 真机
 
 启动方式：
@@ -88,7 +93,8 @@ env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS npm run dev:local
 
 ## 未验证
 
-- 真实 gopls / rust-analyzer / clangd 等服务的工程导入与语义结果。
+- 真实 gopls / rust-analyzer / clangd 大型工程的工程导入与语义结果；本机
+  `clangd` 的小型 C 文件定义/符号已验证，但不能替代大型工程验收。
 - 各通用语言服务在大型工程上的内存、启动时延与诊断发布时延。
 
 这些项需要本机安装对应服务后补做；假 LSP 子进程通过不能替代真实服务验收。
