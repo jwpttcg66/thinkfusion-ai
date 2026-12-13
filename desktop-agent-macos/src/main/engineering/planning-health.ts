@@ -49,3 +49,48 @@ export function uniqueByProvider<T extends PlanningHealthAgent>(agents: readonly
   }
   return out;
 }
+
+/**
+ * 规划前探活允许一次短暂的失败。
+ *
+ * Provider 冷启动、代理刚拉起或机器恢复网络时，第一次 `/models` 可能瞬时
+ * 失败；紧接着再探一次就恢复。这里只做有限重试，最终仍不可用就原样返回，
+ * 不换源、不把失败改写成可用。
+ */
+export async function probePlanningHealthWithRetry<T extends { available: boolean }>(
+  probe: () => Promise<T>,
+  options: {
+    attempts?: number;
+    delayMs?: number;
+    timeoutMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {}
+): Promise<T> {
+  const attempts = Math.max(1, Math.floor(options.attempts ?? 2));
+  const delayMs = Math.max(0, options.delayMs ?? 500);
+  const timeoutMs = Math.max(1, options.timeoutMs ?? 5_500);
+  const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  for (let attempt = 1; ; attempt += 1) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let result: T;
+    try {
+      result = await Promise.race([
+        probe(),
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`规划探活超过 ${String(timeoutMs)}ms`)),
+            timeoutMs
+          );
+        })
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      await sleep(delayMs);
+      continue;
+    }
+    if (result.available || attempt >= attempts) return result;
+    await sleep(delayMs);
+  }
+}

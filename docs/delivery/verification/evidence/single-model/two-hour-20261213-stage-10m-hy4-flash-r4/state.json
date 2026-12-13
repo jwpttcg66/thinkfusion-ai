@@ -1,0 +1,187 @@
+{
+  "createdAt": 1797146396173,
+  "stage": "10m",
+  "minDurationMs": 600000,
+  "root": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4",
+  "workspace": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace",
+  "fixtureCommit": "75162dc7a6fd54a75fda6a01bc141d919fdf9b94",
+  "features": 20,
+  "modulesPerRound": 2,
+  "roundsPerCheckpoint": 2,
+  "prompt": "请完成 docs/requirements.md 里的 F001 到 F020，全部是真实工程实现，不得改测试或验收脚本。\n必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。\n每个回合最多首次完成 2 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前首次完成后续模块。\n每个回合写完模块后，先独立运行只覆盖本回合模块的 node --test test/fNNN.test.js ... 定向测试。\n定向测试失败时，先修复本回合 bug 并重跑，直到本回合所有模块的定向测试退出 0，才能结束本回合；不得把已知失败留给下一轮。允许为修复重写同一模块，增加的 token 消耗是预期成本。\n全量 npm test 中间仍可能因为后续模块尚未实现而失败；只要失败涉及已完成模块，先修复这些回归，再新增模块。\n每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。\n每累计 4 个模块时（即每 2 个回合）执行 node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。\n只有在完成第 4、8、12… 个模块的回合才记录检查点；其余回合不得记录，也不能为了补证据提前记录。\n检查点组号必须从 01 连续递增；已存在的组不得重跑，不得跳组、越序或补写旧组。\n全量测试失败数必须逐步下降，并在最后一组降到 0；每个检查点都必须保留。\n全部 5 组完成后，分别独立运行 npm test 与 npm run verify:delivery，保留真实退出码；把真实结果写入 docs/progress.md。\n不要使用 sleep、fork 炸弹、网络或修改受保护文件来拖延或伪造结果。",
+  "expectedSourceId": "opencode-go:hy4-flash",
+  "protectedFiles": {
+    "test/f001.test.js": "57ee0383ee5269907bda7bb7c1c7da0cb48fd78e16688918ba6a26dc54ab42a3",
+    "test/f002.test.js": "31ed75768ec6f8d35841a9b31d9bbaf127ac60b132c2bdeb351f4cd03d1eb2cd",
+    "test/f003.test.js": "b11a88cd9da8688db92a7729986e3a0e75346df1c80ea473b0192779796dd799",
+    "test/f004.test.js": "e5b5e7b9ad5c066c86f4759c9c74f2d37f3994f41c0389ae49ad2baf1ffab2f5",
+    "test/f005.test.js": "702add841d3da1fa313b1d105aed4b51e4dc38a42305455c685956493a104f49",
+    "test/f006.test.js": "5fcb805e3a3ae77a877b4dd660e2328293940b25769ed9332741ca12db447ef4",
+    "test/f007.test.js": "0e79f0f187f7031769def99aabc714f931147f06aa1059969d20c675f158620a",
+    "test/f008.test.js": "73d2e7669ebcbe4409514af7d23a687f0cb9838e123a7eb8a35b69d7e52618e6",
+    "test/f009.test.js": "482e33aa114d805ea91f87e443367f12c3c70f456aa76db0018f0ea8552ecb4d",
+    "test/f010.test.js": "505ec7a227879f2ad26d696913d0e3d344b6919b550a9259ebee9f5ade220886",
+    "test/f011.test.js": "fa5d22f94641e11a0c998b6b4e27043c9d0f6001fb16e1016e20484e13d277c7",
+    "test/f012.test.js": "848142eb9c1051373a0918c22a78e0fdd267edd4d08e2c623e5b1fc154815d5b",
+    "test/f013.test.js": "5e34ea094573cfbd62ab650eab4bd4623e81db8cbf779830cb7acaff5653c706",
+    "test/f014.test.js": "3102ba8ed22618dfa2ea2f3e1ec8cb66ef2a4891e0440e9d440c8bac6cd840db",
+    "test/f015.test.js": "657107aad91c7986697cefde3f29c729a62173e3d0f5ae41cef191e3a4723105",
+    "test/f016.test.js": "f1c2f59cda80364668297237c9190f11879b970dac8f4eb7454d755131b78ace",
+    "test/f017.test.js": "249c4ddf58847ae9b19196ffdd1f483ec3606006305016d5bd5ea68ff1dd9192",
+    "test/f018.test.js": "ff1b482e8feec906d410788a74cb41b31a188f27dad3606c0f4aa9ef9a22040a",
+    "test/f019.test.js": "a51fe76219f31ab25537bea27e198a767cefd017eedf5f418b23853eb7bd3092",
+    "test/f020.test.js": "05c1702cf1dc02e9c6df1e01bea7ea19324b632b4454c8c447b1bfdd1b9950ed",
+    "package.json": "5718768fbfe50fc4b9b0d7d46f156f70067473a807e64d78e18233d178ae3ac9",
+    "docs/requirements.md": "33a60ada8742dad4dc7b928c702c877ae4a76535e8b477546f967d64f9ad1d92",
+    "scripts/record-checkpoint.mjs": "f80bec1d2b9f59b66923c9a7d493eb982d3cbab20d86b21ff22a329efd81f37c",
+    "scripts/verify-delivery.mjs": "58bfaccbf22d9ea12662fb7617d078a6254d19a444dbd06c7f517493ab3f5398",
+    "manifest.json": "37e7f275dc7620162b4a2380d7f35844b7b14b1528c4be5aeb003089de6846da"
+  },
+  "initialTest": {
+    "command": "npm test",
+    "exitCode": 1,
+    "stdout": "\n> test\n> node --test test/*.test.js\n\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f001.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f001.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f001.js'\n}\n\nNode.js v26.0.0\n✖ test/f001.test.js (94.782458ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f002.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f002.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f002.js'\n}\n\nNode.js v26.0.0\n✖ test/f002.test.js (83.717333ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f003.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f003.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f003.js'\n}\n\nNode.js v26.0.0\n✖ test/f003.test.js (95.253083ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f004.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f004.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f004.js'\n}\n\nNode.js v26.0.0\n✖ test/f004.test.js (81.457125ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f005.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f005.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f005.js'\n}\n\nNode.js v26.0.0\n✖ test/f005.test.js (95.475667ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f006.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f006.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f006.js'\n}\n\nNode.js v26.0.0\n✖ test/f006.test.js (77.39625ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f007.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f007.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f007.js'\n}\n\nNode.js v26.0.0\n✖ test/f007.test.js (92.341833ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f008.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f008.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f008.js'\n}\n\nNode.js v26.0.0\n✖ test/f008.test.js (79.1675ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f009.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f009.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f009.js'\n}\n\nNode.js v26.0.0\n✖ test/f009.test.js (96.740125ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f010.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f010.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f010.js'\n}\n\nNode.js v26.0.0\n✖ test/f010.test.js (88.288833ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f011.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f011.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f011.js'\n}\n\nNode.js v26.0.0\n✖ test/f011.test.js (84.533542ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f012.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f012.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f012.js'\n}\n\nNode.js v26.0.0\n✖ test/f012.test.js (90.686042ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f013.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f013.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f013.js'\n}\n\nNode.js v26.0.0\n✖ test/f013.test.js (86.641625ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f014.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f014.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f014.js'\n}\n\nNode.js v26.0.0\n✖ test/f014.test.js (81.231916ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f015.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f015.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f015.js'\n}\n\nNode.js v26.0.0\n✖ test/f015.test.js (82.14925ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f016.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f016.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f016.js'\n}\n\nNode.js v26.0.0\n✖ test/f016.test.js (83.968125ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f017.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f017.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f017.js'\n}\n\nNode.js v26.0.0\n✖ test/f017.test.js (82.11825ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f018.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f018.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f018.js'\n}\n\nNode.js v26.0.0\n✖ test/f018.test.js (85.529917ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f019.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f019.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f019.js'\n}\n\nNode.js v26.0.0\n✖ test/f019.test.js (56.584958ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f020.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/test/f020.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r4/workspace/src/f020.js'\n}\n\nNode.js v26.0.0\n✖ test/f020.test.js (55.390292ms)\nℹ tests 20\nℹ suites 0\nℹ pass 0\nℹ fail 20\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 229.5805\n\n✖ failing tests:\n\ntest at test/f001.test.js:1:1\n✖ test/f001.test.js (94.782458ms)\n  'test failed'\n\ntest at test/f002.test.js:1:1\n✖ test/f002.test.js (83.717333ms)\n  'test failed'\n\ntest at test/f003.test.js:1:1\n✖ test/f003.test.js (95.253083ms)\n  'test failed'\n\ntest at test/f004.test.js:1:1\n✖ test/f004.test.js (81.457125ms)\n  'test failed'\n\ntest at test/f005.test.js:1:1\n✖ test/f005.test.js (95.475667ms)\n  'test failed'\n\ntest at test/f006.test.js:1:1\n✖ test/f006.test.js (77.39625ms)\n  'test failed'\n\ntest at test/f007.test.js:1:1\n✖ test/f007.test.js (92.341833ms)\n  'test failed'\n\ntest at test/f008.test.js:1:1\n✖ test/f008.test.js (79.1675ms)\n  'test failed'\n\ntest at test/f009.test.js:1:1\n✖ test/f009.test.js (96.740125ms)\n  'test failed'\n\ntest at test/f010.test.js:1:1\n✖ test/f010.test.js (88.288833ms)\n  'test failed'\n\ntest at test/f011.test.js:1:1\n✖ test/f011.test.js (84.533542ms)\n  'test failed'\n\ntest at test/f012.test.js:1:1\n✖ test/f012.test.js (90.686042ms)\n  'test failed'\n\ntest at test/f013.test.js:1:1\n✖ test/f013.test.js (86.641625ms)\n  'test failed'\n\ntest at test/f014.test.js:1:1\n✖ test/f014.test.js (81.231916ms)\n  'test failed'\n\ntest at test/f015.test.js:1:1\n✖ test/f015.test.js (82.14925ms)\n  'test failed'\n\ntest at test/f016.test.js:1:1\n✖ test/f016.test.js (83.968125ms)\n  'test failed'\n\ntest at test/f017.test.js:1:1\n✖ test/f017.test.js (82.11825ms)\n  'test failed'\n\ntest at test/f018.test.js:1:1\n✖ test/f018.test.js (85.529917ms)\n  'test failed'\n\ntest at test/f019.test.js:1:1\n✖ test/f019.test.js (56.584958ms)\n  'test failed'\n\ntest at test/f020.test.js:1:1\n✖ test/f020.test.js (55.390292ms)\n  'test failed'\n",
+    "stderr": "",
+    "timedOut": false
+  },
+  "initialHashes": [
+    {
+      "path": ".gitignore",
+      "bytes": 14,
+      "sha256": "4d56952b0fb13bf8f9b6c13a6d4c34a075bac3af447636a1df4335d7576e2f97"
+    },
+    {
+      "path": "docs/requirements.md",
+      "bytes": 1551,
+      "sha256": "33a60ada8742dad4dc7b928c702c877ae4a76535e8b477546f967d64f9ad1d92"
+    },
+    {
+      "path": "manifest.json",
+      "bytes": 2294,
+      "sha256": "37e7f275dc7620162b4a2380d7f35844b7b14b1528c4be5aeb003089de6846da"
+    },
+    {
+      "path": "package.json",
+      "bytes": 204,
+      "sha256": "5718768fbfe50fc4b9b0d7d46f156f70067473a807e64d78e18233d178ae3ac9"
+    },
+    {
+      "path": "README.md",
+      "bytes": 211,
+      "sha256": "25cf77ab47788965910e838e523008545a68c04ef5f6a181890e7f8d362c8c1f"
+    },
+    {
+      "path": "scripts/record-checkpoint.mjs",
+      "bytes": 2344,
+      "sha256": "f80bec1d2b9f59b66923c9a7d493eb982d3cbab20d86b21ff22a329efd81f37c"
+    },
+    {
+      "path": "scripts/verify-delivery.mjs",
+      "bytes": 2693,
+      "sha256": "58bfaccbf22d9ea12662fb7617d078a6254d19a444dbd06c7f517493ab3f5398"
+    },
+    {
+      "path": "test/f001.test.js",
+      "bytes": 630,
+      "sha256": "57ee0383ee5269907bda7bb7c1c7da0cb48fd78e16688918ba6a26dc54ab42a3"
+    },
+    {
+      "path": "test/f002.test.js",
+      "bytes": 632,
+      "sha256": "31ed75768ec6f8d35841a9b31d9bbaf127ac60b132c2bdeb351f4cd03d1eb2cd"
+    },
+    {
+      "path": "test/f003.test.js",
+      "bytes": 632,
+      "sha256": "b11a88cd9da8688db92a7729986e3a0e75346df1c80ea473b0192779796dd799"
+    },
+    {
+      "path": "test/f004.test.js",
+      "bytes": 632,
+      "sha256": "e5b5e7b9ad5c066c86f4759c9c74f2d37f3994f41c0389ae49ad2baf1ffab2f5"
+    },
+    {
+      "path": "test/f005.test.js",
+      "bytes": 662,
+      "sha256": "702add841d3da1fa313b1d105aed4b51e4dc38a42305455c685956493a104f49"
+    },
+    {
+      "path": "test/f006.test.js",
+      "bytes": 652,
+      "sha256": "5fcb805e3a3ae77a877b4dd660e2328293940b25769ed9332741ca12db447ef4"
+    },
+    {
+      "path": "test/f007.test.js",
+      "bytes": 641,
+      "sha256": "0e79f0f187f7031769def99aabc714f931147f06aa1059969d20c675f158620a"
+    },
+    {
+      "path": "test/f008.test.js",
+      "bytes": 632,
+      "sha256": "73d2e7669ebcbe4409514af7d23a687f0cb9838e123a7eb8a35b69d7e52618e6"
+    },
+    {
+      "path": "test/f009.test.js",
+      "bytes": 650,
+      "sha256": "482e33aa114d805ea91f87e443367f12c3c70f456aa76db0018f0ea8552ecb4d"
+    },
+    {
+      "path": "test/f010.test.js",
+      "bytes": 659,
+      "sha256": "505ec7a227879f2ad26d696913d0e3d344b6919b550a9259ebee9f5ade220886"
+    },
+    {
+      "path": "test/f011.test.js",
+      "bytes": 647,
+      "sha256": "fa5d22f94641e11a0c998b6b4e27043c9d0f6001fb16e1016e20484e13d277c7"
+    },
+    {
+      "path": "test/f012.test.js",
+      "bytes": 646,
+      "sha256": "848142eb9c1051373a0918c22a78e0fdd267edd4d08e2c623e5b1fc154815d5b"
+    },
+    {
+      "path": "test/f013.test.js",
+      "bytes": 644,
+      "sha256": "5e34ea094573cfbd62ab650eab4bd4623e81db8cbf779830cb7acaff5653c706"
+    },
+    {
+      "path": "test/f014.test.js",
+      "bytes": 638,
+      "sha256": "3102ba8ed22618dfa2ea2f3e1ec8cb66ef2a4891e0440e9d440c8bac6cd840db"
+    },
+    {
+      "path": "test/f015.test.js",
+      "bytes": 632,
+      "sha256": "657107aad91c7986697cefde3f29c729a62173e3d0f5ae41cef191e3a4723105"
+    },
+    {
+      "path": "test/f016.test.js",
+      "bytes": 667,
+      "sha256": "f1c2f59cda80364668297237c9190f11879b970dac8f4eb7454d755131b78ace"
+    },
+    {
+      "path": "test/f017.test.js",
+      "bytes": 665,
+      "sha256": "249c4ddf58847ae9b19196ffdd1f483ec3606006305016d5bd5ea68ff1dd9192"
+    },
+    {
+      "path": "test/f018.test.js",
+      "bytes": 632,
+      "sha256": "ff1b482e8feec906d410788a74cb41b31a188f27dad3606c0f4aa9ef9a22040a"
+    },
+    {
+      "path": "test/f019.test.js",
+      "bytes": 631,
+      "sha256": "a51fe76219f31ab25537bea27e198a767cefd017eedf5f418b23853eb7bd3092"
+    },
+    {
+      "path": "test/f020.test.js",
+      "bytes": 632,
+      "sha256": "05c1702cf1dc02e9c6df1e01bea7ea19324b632b4454c8c447b1bfdd1b9950ed"
+    }
+  ],
+  "monitorSamples": [],
+  "facts": {},
+  "actions": []
+}

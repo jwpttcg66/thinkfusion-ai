@@ -301,7 +301,11 @@ import {
   planReviewRounds,
   summarizePlanDebate
 } from './engineering/plan-review';
-import { planningHealthShortlist, uniqueByProvider } from './engineering/planning-health';
+import {
+  planningHealthShortlist,
+  probePlanningHealthWithRetry,
+  uniqueByProvider
+} from './engineering/planning-health';
 import { assignPlanningLead } from './engineering/lead-assignment';
 import { compactPlanDebateResult } from './engineering/plan-debate-result';
 import {
@@ -7399,10 +7403,10 @@ app.whenReady().then(async () => {
     // 以前这里 3s 先判负，冷启动时云端明明有 Key 也会报「Planner 不可用」并让人
     // 误以为要去登 ChatGPT。
     await Promise.all(probes.map(async item => {
-      const available = await Promise.race([
-        item.agent.health().then(status => status.available).catch(() => false),
-        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 5500))
-      ]);
+      const available = await probePlanningHealthWithRetry(
+        () => item.agent.health(),
+        { timeoutMs: 5_500 }
+      ).then(status => status.available).catch(() => false);
       healthByProvider.set(item.providerId ?? item.id, available);
     }));
     const available = shortlist
