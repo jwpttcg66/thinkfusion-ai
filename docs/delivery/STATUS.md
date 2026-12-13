@@ -38,6 +38,12 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `build:agent` 与台账守卫通过。真机窗口未验证。
 - 记录：[ENGINEERING-AGENT-DIAGNOSTICS-MIGRATION](audits/ENGINEERING-AGENT-DIAGNOSTICS-MIGRATION.md)。
 
+2026-12-13 工具迁移第三类（程序运行，分支 `task/tool-migration-code-run`）：
+- `IMPLEMENTED / TESTED`：`code.run` 结果记录证据类别、解释器程序与 argv、
+  信号及起止时间，执行事实得到进程归属。`test:local-tools` 70/70、
+  `test:execution-fact` 10/10，typecheck 与台账守卫通过。真机窗口未验证。
+- 记录：[ENGINEERING-AGENT-PROGRAM-RUN-MIGRATION](audits/ENGINEERING-AGENT-PROGRAM-RUN-MIGRATION.md)。
+
 2026-12-13 单模型长任务整体实施：
 - `IMPLEMENTED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批集成、回归、构建、
   短程真机预检）。任务分支 `task/single-model-long-task`，验收提交 `b47b882`；

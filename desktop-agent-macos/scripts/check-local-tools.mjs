@@ -968,6 +968,7 @@ test('保留策略只清理本任务已终态作业，unknown/running 保留', a
 
 import { webSearch, dedupe as dedupeHits } from '../out/agent/tools/web-search.js';
 import { runCode } from '../out/agent/tools/code-run.js';
+import { factFromStep } from '../out/shared/execution-fact.js';
 
 function jsonResponse(body, status = 200) {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
@@ -1147,8 +1148,22 @@ test('code.run 真的跑 node / python3 / bash，退出码与输出都来自子�
   const node = await runCode(g, { language: 'node', code: 'console.log(2 + 3)' });
   assert.equal(node.exitCode, 0);
   assert.equal(node.stdout.trim(), '5');
+  assert.equal(node.evidenceKind, 'run');
+  assert.equal(node.program, 'node');
+  assert.equal(node.argv.length, 1);
+  assert.ok(node.argv[0].endsWith('.mjs'));
+  assert.equal(node.signal, null);
+  assert.ok(node.endedAt >= node.startedAt);
   assert.ok(existsSync(join(root, node.scriptPath)), '脚本要真的落盘，报告里的路径得能打开');
   assert.ok(node.scriptPath.endsWith('.mjs'));
+  const fact = factFromStep({
+    stepId: 'run-1', tool: 'code.run', status: 'completed', verified: true,
+    durationMs: node.durationMs, args: { language: 'node', code: 'console.log(2 + 3)' }, result: node
+  });
+  assert.equal(fact.evidenceKind, 'run');
+  assert.equal(fact.program, 'node');
+  assert.equal(fact.exitCode, 0);
+  assert.equal(fact.exitOf.kind, 'process');
 
   const py = await runCode(g, { language: 'python3', code: 'print(6 * 7)' });
   assert.equal(py.exitCode, 0);

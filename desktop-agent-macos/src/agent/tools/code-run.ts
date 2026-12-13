@@ -41,6 +41,11 @@ const SPEC: Record<CodeLanguage, { ext: string; bin: string; argv: (file: string
 
 export interface CodeRunResult {
   language: CodeLanguage;
+  /** 这步证明的是运行证据；与编译、测试、诊断分开记。 */
+  evidenceKind: 'run';
+  /** 逻辑上的解释器与参数；外层可能还有沙箱包装，以 cwd/退出码为准。 */
+  program: string;
+  argv: string[];
   /** 脚本落盘位置（相对工作区），报告里给出，便于人复核。 */
   scriptPath: string;
   scriptSource: string;
@@ -48,8 +53,11 @@ export interface CodeRunResult {
   sandboxed: boolean;
   sandboxReason: string;
   exitCode: number | null;
+  signal: string | null;
   stdout: string;
   stderr: string;
+  startedAt: number;
+  endedAt: number;
   durationMs: number;
   timedOut: boolean;
   truncated: boolean;
@@ -85,7 +93,7 @@ export async function runCode(
   // 这段代码是模型写的，比构建命令更该关进笼子：它能干的只有跑一次、看结果。
   const sandbox = wrapWithSandbox(spec.bin, spec.argv(file), { rootDir: grant.rootDir });
 
-  const result = await new Promise<{ code: number | null; out: string; err: string; timedOut: boolean; truncated: boolean }>(
+  const result = await new Promise<{ code: number | null; signal: string | null; out: string; err: string; timedOut: boolean; truncated: boolean }>(
     resolve => {
       const child = spawn(sandbox.command, sandbox.argv, {
         cwd,
@@ -133,11 +141,11 @@ export async function runCode(
 
       child.on('error', error => {
         clearTimeout(timer);
-        resolve({ code: null, out, err: `${err}${error.message}`, timedOut, truncated });
+        resolve({ code: null, signal: null, out, err: `${err}${error.message}`, timedOut, truncated });
       });
-      child.on('close', code => {
+      child.on('close', (code, signal) => {
         clearTimeout(timer);
-        resolve({ code, out, err, timedOut, truncated });
+        resolve({ code, signal: signal ?? null, out, err, timedOut, truncated });
       });
     }
   );
@@ -156,17 +164,24 @@ export async function runCode(
     // 保留绝对路径。
   }
 
+  const ended = Date.now();
   return {
     language: args.language,
+    evidenceKind: 'run',
+    program: spec.bin,
+    argv: spec.argv(file),
     scriptPath,
     scriptSource: args.code,
     cwd,
     sandboxed: sandbox.sandboxed,
     sandboxReason: sandbox.reason,
     exitCode: result.code,
+    signal: result.signal,
     stdout: result.out,
     stderr: result.err,
-    durationMs: Date.now() - started,
+    startedAt: started,
+    endedAt: ended,
+    durationMs: ended - started,
     timedOut: result.timedOut,
     truncated: result.truncated
   };
