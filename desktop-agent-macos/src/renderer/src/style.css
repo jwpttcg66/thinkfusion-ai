@@ -2019,21 +2019,20 @@ button:disabled {
 }
 
 .context-meter-ring {
-  --context-percent: 0%;
-  position: relative;
+  display: block;
   flex: 0 0 14px;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--context-percent), var(--line-strong) 0);
+  transform: rotate(-90deg);
 }
 
-.context-meter-ring::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: var(--bg);
+.context-meter-ring-bg {
+  stroke: var(--line-strong);
+}
+
+.context-meter-ring-fg {
+  stroke: var(--accent);
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 .context-meter-label {
@@ -2046,8 +2045,8 @@ button:disabled {
   color: var(--text-3);
 }
 
-.context-meter.is-warning .context-meter-ring {
-  background: conic-gradient(#c98a00 var(--context-percent), var(--line-strong) 0);
+.context-meter.is-warning .context-meter-ring-fg {
+  stroke: #c98a00;
 }
 
 .context-meter.is-warning .context-meter-label,
@@ -2055,9 +2054,10 @@ button:disabled {
   color: #9a6700;
 }
 
-.context-meter.is-compaction .context-meter-ring,
-.context-meter.is-overflow .context-meter-ring {
-  background: conic-gradient(#c2412d var(--context-percent), var(--line-strong) 0);
+.context-meter.is-compaction .context-meter-ring-fg,
+.context-meter.is-overflow .context-meter-ring-fg,
+.context-meter.is-failed .context-meter-ring-fg {
+  stroke: #c2412d;
 }
 
 .context-meter.is-compaction .context-meter-label,
@@ -2069,11 +2069,11 @@ button:disabled {
   color: #b42318;
 }
 
-.context-meter.is-unknown .context-meter-ring {
-  background: conic-gradient(var(--line-strong) 0 100%);
+.context-meter.is-capacity-unknown .context-meter-ring-fg {
+  stroke: transparent;
 }
 
-.context-meter.is-running .context-meter-ring {
+.context-meter.is-running .context-meter-ring-fg {
   animation: context-meter-pulse 1.2s ease-in-out infinite;
 }
 

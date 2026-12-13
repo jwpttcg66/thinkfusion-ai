@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ContextStateView } from '../../../shared/context-state';
 
 export function formatContextTokens(value: number): string {
@@ -14,6 +14,47 @@ export function formatContextTokens(value: number): string {
 function formatPercent(ratio: number | null): string | null {
   if (ratio === null || !Number.isFinite(ratio)) return null;
   return `${String(Math.min(100, Math.max(0, Math.round(ratio * 100))))}%`;
+}
+
+/**
+ * 与 opencode 的 ProgressCircle 同一口径：14px、1.5px 描边、从 12 点方向起画。
+ * 未知容量只画底环，不拿 0% 冒充一个已经算过的分母。
+ */
+function ContextRing({ percent }: { percent: number | null }) {
+  const size = 14;
+  const strokeWidth = 1.5;
+  const center = size / 2;
+  const radius = center - strokeWidth / 2;
+  const circumference = 2 * Math.PI * radius;
+  const value = percent === null ? 0 : Math.min(100, Math.max(0, percent));
+  const offset = circumference * (1 - value / 100);
+  return (
+    <svg
+      className="context-meter-ring"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        className="context-meter-ring-bg"
+        cx={center}
+        cy={center}
+        r={radius}
+        strokeWidth={strokeWidth}
+      />
+      <circle
+        className="context-meter-ring-fg"
+        cx={center}
+        cy={center}
+        r={radius}
+        strokeWidth={strokeWidth}
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
+      />
+    </svg>
+  );
 }
 
 /**
@@ -74,6 +115,7 @@ export function ContextMeter({
   const ratio = usage?.usageRatio
     ?? (usedTokens !== null && denominator !== null && denominator > 0 ? usedTokens / denominator : null);
   const percent = formatPercent(ratio);
+  const percentValue = percent === null ? null : Number.parseInt(percent, 10);
   const estimated = usage?.estimated ?? true;
   const level = usage?.level ?? 'unknown';
   const running = compaction?.phase === 'running' && showRunning;
@@ -128,13 +170,10 @@ export function ContextMeter({
     running ? 'is-running' : '',
     failed ? 'is-failed' : '',
     stale ? 'is-stale' : '',
-    unknown ? 'is-unknown' : '',
+    unknown ? 'is-capacity-unknown' : '',
     variant === 'inline' ? 'is-inline' : ''
   ].filter(Boolean).join(' ');
-  const ringStyle = {
-    '--context-percent': `${percent === null ? 0 : Number.parseInt(percent, 10)}%`
-  } as React.CSSProperties;
-  const ring = <span className="context-meter-ring" style={ringStyle} aria-hidden="true" />;
+  const ring = <ContextRing percent={percentValue} />;
   const label = <span className="context-meter-label">{variant === 'inline' ? inlineText : primaryText}</span>;
 
   if (variant === 'inline') {
