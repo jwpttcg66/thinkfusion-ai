@@ -44,6 +44,12 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `test:execution-fact` 10/10，typecheck 与台账守卫通过。真机窗口未验证。
 - 记录：[ENGINEERING-AGENT-PROGRAM-RUN-MIGRATION](audits/ENGINEERING-AGENT-PROGRAM-RUN-MIGRATION.md)。
 
+2026-12-13 工具迁移第四类（显式命令，分支 `task/tool-migration-shell-command`）：
+- `IMPLEMENTED / TESTED`：`shell.run` 结果记录真实起止时间；执行事实保持
+  外壳退出归属与原始命令，不按命令文本声明证据类别。`test:shell-interrupt`
+  7/7 与 4/4、typecheck、`build:agent` 与台账守卫通过。真机窗口未验证。
+- 记录：[ENGINEERING-AGENT-SHELL-COMMAND-MIGRATION](audits/ENGINEERING-AGENT-SHELL-COMMAND-MIGRATION.md)。
+
 2026-12-13 单模型长任务整体实施：
 - `IMPLEMENTED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批集成、回归、构建、
   短程真机预检）。任务分支 `task/single-model-long-task`，验收提交 `b47b882`；

@@ -1735,15 +1735,15 @@ scripts	desktop-agent-macos/scripts/check-session-ui.mjs	120	literal	/turnSource
 scripts	desktop-agent-macos/scripts/check-session-ui.mjs	121	literal	/aria-label="@ 候选"/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-session-ui.mjs	122	literal	/window\.agentAPI\.switchTaskSource\(/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-settings.mjs	388	literal	/kimi/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	55	literal	/began/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	72	literal	/runShell\(ctx\.grant,\s*\{\s*\.\.\.args,\s*isCancelled:\s*ctx\.isCancelled\s*\}\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	73	literal	/COMMAND_INTERRUPTED/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	76	literal	/type:\s*'task\.cancel\.ack'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	79	literal	/typed\.type === 'task\.cancel\.ack'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	80	literal	/export async function cancelPlan/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	85	literal	/const cancel = await \(this\.deps\.cancelPlan \?\? cancelPlan\)\(taskId\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	86	literal	/未能确认在途工具终止/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	87	literal	/const stopUnconfirmed = cancel\.sent && !cancel\.confirmed/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	58	literal	/began/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	84	literal	/runShell\(ctx\.grant,\s*\{\s*\.\.\.args,\s*isCancelled:\s*ctx\.isCancelled\s*\}\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	85	literal	/COMMAND_INTERRUPTED/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	88	literal	/type:\s*'task\.cancel\.ack'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	91	literal	/typed\.type === 'task\.cancel\.ack'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	92	literal	/export async function cancelPlan/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	97	literal	/const cancel = await \(this\.deps\.cancelPlan \?\? cancelPlan\)\(taskId\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	98	literal	/未能确认在途工具终止/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-shell-interrupt.mjs	99	literal	/const stopUnconfirmed = cancel\.sent && !cancel\.confirmed/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-single-model-sm02.mjs	56	literal	/不问网页/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-single-model-sm02.mjs	57	literal	/没有在这一轮被选中/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-single-model.mjs	119	literal	/taskId：(\S+)/		no	keep	测试/工具脚本：登记即可	done

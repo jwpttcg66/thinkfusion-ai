@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { runShell } from '../out-test/agent/tools/shell.js';
+import { factFromStep } from '../out-test/shared/execution-fact.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-shell-interrupt-'));
 const grant = {
@@ -34,6 +35,7 @@ test('启动前已取消：不 spawn，直接给 interrupted 结果', async () =
   assert.equal(result.exitCode, null);
   assert.equal(result.stdout, '');
   assert.equal(result.durationMs, 0);
+  assert.equal(result.startedAt, result.endedAt, '没有启动进程时起止时间相同');
 });
 
 test('执行中取消：进程组被终止，结果如实记 interrupted 与信号', async () => {
@@ -52,7 +54,16 @@ test('执行中取消：进程组被终止，结果如实记 interrupted 与信�
   assert.equal(result.interrupted, true);
   assert.equal(result.timedOut, false);
   assert.ok(result.signal, '应当记录发给进程组的信号');
+  assert.ok(result.endedAt >= result.startedAt, '真实起止时间必须保留');
   assert.match(result.stdout, /began/);
+  const fact = factFromStep({
+    stepId: 'shell-1', tool: 'shell.run', status: 'failed', verified: false,
+    durationMs: result.durationMs, args: { command: 'sleep 5' }, result
+  });
+  assert.equal(fact.exitOf.kind, 'shell', '退出码属于外壳，不冒充某个子命令');
+  assert.equal(fact.evidenceKind, undefined, '开放 shell 不声明结构化证据类别');
+  assert.equal(fact.outcome, 'executed');
+  assert.equal(fact.signal, result.signal);
   assert.ok(Date.now() - started < 4000, `取消后没有及时返回：${String(Date.now() - started)}ms`);
   // 给 SIGTERM 的宽限期留一点时间：marker 绝不该在中断后继续写出来。
   await new Promise(resolve => setTimeout(resolve, 400));
@@ -63,6 +74,7 @@ test('超时语义仍在：没有取消时按原路径 SIGKILL，不误标 inter
   const result = await runShell(grant, { command: 'sleep 2', timeoutMs: 1000 });
   assert.equal(result.timedOut, true);
   assert.equal(result.interrupted, false);
+  assert.ok(result.endedAt - result.startedAt >= 900, '超时也要记录真实跨度');
 });
 
 test('生产链路：取消集合透传、Runtime 发回执、主进程等待确认', () => {

@@ -88,6 +88,9 @@ export interface ShellRunResult {
   stdout: string;
   stderr: string;
   durationMs: number;
+  /** 真实起止时间；后台作业只有启动时间，结束时间在作业记录里。 */
+  startedAt: number;
+  endedAt: number;
   timedOut: boolean;
   /** 用户取消导致的中断，与 timedOut 区分开。 */
   interrupted: boolean;
@@ -154,10 +157,12 @@ export async function runShell(
 
   // 启动前已经取消：不能先 spawn 再补一刀，直接给可核对的中断结果。
   if (args.isCancelled?.()) {
+    const at = Date.now();
     return {
       command: args.command, cwd, policy, shell: '/bin/sh',
       sandboxed: false, sandboxReason: '命令启动前已取消，没有进程可核对沙箱状态',
       exitCode: null, signal: null, stdout: '', stderr: '', durationMs: 0,
+      startedAt: at, endedAt: at,
       timedOut: false, interrupted: true, truncated: false
     };
   }
@@ -177,6 +182,8 @@ export async function runShell(
       stdout: '',
       stderr: '',
       durationMs: Date.now() - startedAt,
+      startedAt,
+      endedAt: Date.now(),
       timedOut: false,
       interrupted: false,
       truncated: false,
@@ -298,6 +305,7 @@ export async function runShell(
   const truncated = stdoutResult.truncated || stderrResult.truncated;
   const changedPaths = changedPathsBetween(beforeSnapshot, snapshotWorkspace(cwd), cwd);
   const changedSha256 = fingerprintChanged(cwd, changedPaths);
+  const endedAt = Date.now();
 
   return {
     command: args.command,
@@ -310,7 +318,9 @@ export async function runShell(
     signal: lastSignal,
     stdout: stdoutResult.text,
     stderr: stderrResult.text,
-    durationMs: Date.now() - started,
+    durationMs: endedAt - started,
+    startedAt: started,
+    endedAt,
     timedOut,
     interrupted,
     truncated,
