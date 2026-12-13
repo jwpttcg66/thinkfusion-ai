@@ -201,12 +201,12 @@ test('按需 AST：列出声明与调用点', async () => {
 });
 
 
-test('Provider 层：TypeScript 有客户端，其他语言明确 LSP_UNAVAILABLE', () => {
+test('Provider 层：TypeScript 有客户端，未支持语言明确 LSP_UNAVAILABLE', () => {
   const registry = new LspProviderRegistry([new TypeScriptProvider([tsserver])]);
   assert.equal(registry.providerFor(join(root, 'src/a.ts'))?.id, 'typescript');
-  assert.equal(registry.providerFor(join(root, 'src/a.py')), null);
-  assert.match(registry.unavailableReason('a.py'), /LSP_UNAVAILABLE/);
+  assert.equal(registry.providerFor(join(root, 'src/a.go')), null);
+  assert.match(registry.unavailableReason('a.go'), /LSP_UNAVAILABLE/);
   assert.ok(registry.get(root, join(root, 'src/a.ts')));
-  assert.equal(registry.get(root, join(root, 'src/a.py')), null);
+  assert.equal(registry.get(root, join(root, 'src/a.go')), null);
   registry.dispose();
 });

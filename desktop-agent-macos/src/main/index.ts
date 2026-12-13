@@ -242,6 +242,7 @@ import { AppearanceStore } from './appearance-store';
 import { appearanceWindowBackground, mergeAppearance, normalizeAppearance, terminalPalette, type AppearancePatch, type AppearancePreferences } from '../shared/appearance';
 import { LspProviderRegistry, TypeScriptProvider } from './lsp/providers';
 import { JavaProvider } from './lsp/java';
+import { PythonProvider } from './lsp/python';
 import type { LanguageServerClient } from './lsp/types';
 import {
   createTeamTask,
@@ -931,7 +932,7 @@ let pendingReview: {
   labels: Map<string, string>; maxRounds: number | null;
   sourceTypes: Map<string, ModelCallSourceType>;
 } | null = null;
-/** 语义导航：按工作区根复用语言服务；只读，不联网。Provider：tsserver、JDT LS。 */
+/** 语义导航：按工作区根复用语言服务；只读，不联网。Provider：tsserver、JDT LS、Python LSP。 */
 let appearanceStore: AppearanceStore | null = null;
 let appearance: AppearancePreferences = normalizeAppearance(null);
 let lspRegistry: LspProviderRegistry | null = null;
@@ -8803,6 +8804,9 @@ app.whenReady().then(async () => {
     new TypeScriptProvider([path.join(app.getAppPath(), 'node_modules', 'typescript', 'lib', 'tsserver.js')]),
     new JavaProvider({
       dataDir: path.join(app.getPath('userData'), 'jdtls-workspaces'),
+      diagnosticsTimeoutMs: Number(process.env.THINKFUSION_LSP_DIAGNOSTICS_TIMEOUT_MS) || 15_000
+    }),
+    new PythonProvider({
       diagnosticsTimeoutMs: Number(process.env.THINKFUSION_LSP_DIAGNOSTICS_TIMEOUT_MS) || 15_000
     })
   ]);

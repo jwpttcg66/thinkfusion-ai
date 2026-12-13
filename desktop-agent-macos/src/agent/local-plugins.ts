@@ -91,7 +91,7 @@ async function captureBeforeWrite(ctx: LocalContext, path: string): Promise<void
 }
 
 /**
- * 写完之后顺手要一次诊断：有语言服务就用它（tsserver / JDT LS，快、带位置），
+ * 写完之后顺手要一次诊断：有语言服务就用它（tsserver / JDT LS / Python LSP，快、带位置），
  * 没有就跳过——不自动跑 tsc，避免每次小改都等几秒编译。
  *
  * 结果挂在工具返回值里（`diagnostics`），模型下一步能直接看到错误位置；
@@ -290,7 +290,7 @@ const PLUGINS = [
   }),
 
   /**
-   * 诊断：先问语言服务（tsserver / JDT LS），拿不到再退回一次性的 tsc / eslint / ruff。
+   * 诊断：先问语言服务（tsserver / JDT LS / Python LSP），拿不到再退回一次性的 tsc / eslint / ruff。
    * 回退不是失败——它只是换一种检查器，结论里会写明 source。
    */
   local('code.diagnostics', async (args, ctx) => {

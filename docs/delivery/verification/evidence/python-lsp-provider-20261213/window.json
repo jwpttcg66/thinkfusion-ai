@@ -1,0 +1,22 @@
+{
+  "cdpTarget": {
+    "description": "",
+    "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:9333/devtools/page/040EFF4259B970321803C3330F281805",
+    "id": "040EFF4259B970321803C3330F281805",
+    "title": "ThinkFusion",
+    "type": "page",
+    "url": "http://localhost:5173/",
+    "webSocketDebuggerUrl": "ws://127.0.0.1:9333/devtools/page/040EFF4259B970321803C3330F281805"
+  },
+  "evaluation": {
+    "title": "ThinkFusion",
+    "url": "http://localhost:5173/",
+    "agentAPI": "object",
+    "platform": "darwin",
+    "body": "◈\nThinkFusion\n新对话\n工作区\n2\nSkillScopeA\n1\ntest\n0\n未归类\n1\n请在当前项目根目录创建 gm05-runtime.txt，内容为 GM05-RUNT\n14 小时\nDownloads\n我的验收口令和项目口令分别是什么？请只回答两个口令。\n14 小时\n未分组\n5\n请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…\n15 分钟\n请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…\n55 分钟\n请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…\n1 小时\n请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…\n1 小时\n请完成 docs/requirements.md 里的 F001 到 F320，全部是真实工程实现，不得改测试或验收脚本…\n2 小时\nJ\njwp\n▤\nDownloads\n◈\n探索未至之境\n预览版\n\n直接提问，问题会发给 AI 并交叉比较；只有当你需要改动本地文件时，才会生成计划、请求授权、在目录内执行。\n\n＋\n◐\n完全权限\n▾\n模型与 CLI\n▾\n◎\n研究设置\n·\n云端主导\nEnter 发送\n↑",
+    "viewport": {
+      "width": 1396,
+      "height": 800
+    }
+  }
+}

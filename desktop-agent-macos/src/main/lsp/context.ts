@@ -2,7 +2,7 @@
  * ContextBuilder：把一个「位置或文件」整理成有证据的上下文包。
  *
  * 只做组装，不猜：符号、定义、引用、hover、可能相关的测试，全部来自
- * 当前文件的 Provider（tsserver 或 JDT LS）；每条都带具体来源，不用
+ * 当前文件的 Provider（tsserver / JDT LS / Python LSP）；每条都带具体来源，不用
  * 「lsp」这种泛称。拿不到语言服务时上层会抛出 LSP_UNAVAILABLE，这里不
  * 返回半真半假的结果。
  */

@@ -39,7 +39,7 @@ export interface CodeDiagnostic {
   column: number;
   severity: 'error' | 'warning';
   message: string;
-  /** 产生这条诊断的语言服务：tsserver / jdtls 等。 */
+  /** 产生这条诊断的语言服务：tsserver / jdtls / pyright-langserver / pylsp 等。 */
   source: string;
   code?: string;
 }

@@ -3,7 +3,8 @@
  *
  * 对齐 DSH 的分层（Tool → Service → Provider → Language Server）：
  * - TypeScript / JavaScript 用工程自带的 tsserver（它说自己的协议）；
- * - Java 用 JDT LS，走标准 LSP（`StdioLspClient`）。
+ * - Java 用 JDT LS，Python 用 pyright-langserver / basedpyright-langserver / pylsp，
+ *   都走标准 LSP（`StdioLspClient`）。
  *
  * 没有装语言服务器时明确 `LSP_UNAVAILABLE`，不拿正则/文本搜索冒充语义结果。
  *
