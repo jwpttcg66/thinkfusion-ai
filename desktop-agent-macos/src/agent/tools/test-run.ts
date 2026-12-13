@@ -16,16 +16,13 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
-import { TEST_COMMANDS, type TaskGrant, type TestCommand } from '../../shared/contracts';
+import type { TaskGrant } from '../../shared/contracts';
+import {
+  testCommandSpec,
+  type TestCommand,
+  type TestCommandEvidenceKind
+} from '../../shared/test-commands';
 import { wrapWithSandbox } from './sandbox';
-
-const ARGV: Record<TestCommand, string[]> = {
-  'npm test': ['npm', 'test'],
-  'npm run typecheck': ['npm', 'run', 'typecheck'],
-  'npm run build': ['npm', 'run', 'build'],
-  'npm run build:agent': ['npm', 'run', 'build:agent'],
-  'npm run test:protocol': ['npm', 'run', 'test:protocol']
-};
 
 const MAX_OUTPUT = 64 * 1024;
 const MAX_DURATION_MS = 120_000;
@@ -41,6 +38,8 @@ export interface TestRunResult {
   /** 实际程序与参数：模型与消费者看到的是真正跑过的东西，不是命令文本。 */
   program: string;
   argv: string[];
+  /** 这步能证明的证据类别，来自命令登记而不是命令文本里的 build/typecheck 字样。 */
+  evidenceKind: TestCommandEvidenceKind;
   /**
    * 覆盖范围：npm test 是全量套件；test:protocol 等固定脚本是定向套件。
    * 编译类命令不是测试，不给 tests 范围。
@@ -58,7 +57,8 @@ export interface TestRunResult {
 }
 
 export async function runTest(grant: TaskGrant, args: { command: string }): Promise<TestRunResult> {
-  if (!TEST_COMMANDS.includes(args.command as TestCommand)) {
+  const spec = testCommandSpec(args.command);
+  if (!spec) {
     throw new Error(`不在允许的命令清单里：${args.command}`);
   }
   const command = args.command as TestCommand;
@@ -70,7 +70,7 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
 
   const started = Date.now();
   // 构建与测试要往工作区写产物，除此之外不该有写权限。
-  const sandbox = wrapWithSandbox(ARGV[command][0], ARGV[command].slice(1), { rootDir: cwd });
+  const sandbox = wrapWithSandbox(spec.argv[0], spec.argv.slice(1), { rootDir: cwd });
   const child = spawn(sandbox.command, sandbox.argv, {
     cwd,
     shell: false,
@@ -167,11 +167,7 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
   endedAt = Date.now();
   const stdoutResult = stdoutCollector.finish();
   const stderrResult = stderrCollector.finish();
-  const checkScope = command === 'npm test'
-    ? { kind: 'full' as const, suite: 'npm test' }
-    : command.startsWith('npm run test:')
-      ? { kind: 'targeted' as const, suite: command }
-      : undefined;
+  const { scope: checkScope } = spec;
 
   return {
     command,
@@ -180,8 +176,9 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
     sandboxReason: sandbox.reason,
     exitCode: closed.exitCode,
     signal: closed.signal,
-    program: ARGV[command][0],
-    argv: ARGV[command],
+    program: spec.argv[0],
+    argv: [...spec.argv],
+    evidenceKind: spec.evidenceKind,
     ...(checkScope ? { checkScope } : {}),
     summary: stdoutCollector.summaries(),
     startedAt: started,

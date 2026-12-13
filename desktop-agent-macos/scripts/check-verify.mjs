@@ -14,7 +14,8 @@ import {
   maskedExitCode,
   planEvidenceKinds,
   requestedEvidenceKinds,
-  shellEvidenceKinds
+  shellEvidenceKinds,
+  stepEvidenceKinds
 } from '../out-test/shared/verification-evidence.js';
 import { changedPathsBetween, removedPathsBetween, snapshotWorkspace } from '../out-test/agent/tools/workspace-snapshot.js';
 
@@ -194,6 +195,18 @@ test('编译与测试分开记：typecheck 归 compile，npm test 归 tests', ()
   assert.equal(outcome.verified, false, '测试失败是任务级未通过项，不能因编译通过就算验过');
   assert.equal(outcome.unresolvedChecks.length, 1);
   assert.match(outcome.reasons.join('；'), /测试失败/);
+});
+
+test('test.run 的证据类别来自命令登记，不靠命令文本猜', () => {
+  assert.deepEqual(stepEvidenceKinds({ tool: 'test.run', args: { command: 'npm run build' } }), ['compile']);
+  assert.deepEqual(stepEvidenceKinds({ tool: 'test.run', args: { command: 'npm run build:agent' } }), ['compile']);
+  assert.deepEqual(stepEvidenceKinds({ tool: 'test.run', args: { command: 'npm run typecheck' } }), ['compile']);
+  assert.deepEqual(stepEvidenceKinds({ tool: 'test.run', args: { command: 'npm test' } }), ['tests']);
+  assert.deepEqual(
+    stepEvidenceKinds({ tool: 'test.run', args: { command: 'java -cp out MainTest' } }),
+    ['tests'],
+    '未登记命令沿用旧默认测试；当前 schema 只接受登记命令，旧数据不从字样猜编译'
+  );
 });
 
 test('changedPaths 去重：同一文件改两次，路径只留一个', () => {

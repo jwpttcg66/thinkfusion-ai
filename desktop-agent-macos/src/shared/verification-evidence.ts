@@ -12,10 +12,9 @@
  * 还是 npm test，由模型按任务自己设计。
  */
 
-export type EvidenceKind = 'compile' | 'tests' | 'run' | 'diagnostics';
+import { testCommandSpec } from './test-commands';
 
-/** 与 `test.run` 的老口径保持一致：命令里带 typecheck / build 就算编译。 */
-export const COMPILE_COMMAND = /typecheck|build/i;
+export type EvidenceKind = 'compile' | 'tests' | 'run' | 'diagnostics';
 
 const SHELL_TEST =
   /(?:\bnpm\s+(?:run\s+)?test\b|\byarn\s+test\b|\bpnpm\s+test\b|\bnode\s+--test\b|\bmvn\b[^&|;]*?\b(?:test|verify)\b|\bgradlew?\b[^&|;]*?\btest\b|\bpytest\b|\bgo\s+test\b|\bcargo\s+test\b|\bdotnet\s+test\b|\bvitest\b|\brspec\b|\bphpunit\b|\bctest\b)/;
@@ -227,15 +226,19 @@ export function shellEvidenceKinds(command: string): EvidenceKind[] {
 /**
  * 一个步骤能读出哪几类证据。
  *
- * `test.run` 沿用老口径：没写命令或命令不像构建的，都算测试。`shell.run` 按
- * 命令形态判。其他工具（echo 式的 fs.list、chmod 之类）一律没有证据。
+ * `test.run` 读命令登记：每条固定命令自己声明是测试还是编译。`shell.run` 是
+ * 开放命令，只能按形态判。其他工具（echo 式的 fs.list、chmod 之类）一律没有证据。
  */
 export function stepEvidenceKinds(step: { tool: string; args?: unknown }): EvidenceKind[] {
   const args = step.args as { command?: unknown } | undefined;
   const command = typeof args?.command === 'string' ? args.command : undefined;
   if (step.tool === 'test.run') {
     if (command === undefined) return ['tests'];
-    return COMPILE_COMMAND.test(command) ? ['compile'] : ['tests'];
+    const spec = testCommandSpec(command);
+    if (spec) return [spec.evidenceKind];
+    // 旧数据 / 测试夹具里不在登记表里的命令：沿用 test.run 的旧默认「测试」，
+    // 但不再看命令文本里有没有 build/typecheck 字样。当前 schema 只接受登记命令。
+    return ['tests'];
   }
   // `code.run` 不是「写了一段代码」：它在真实解释器里跑完并返回退出码，
   // 与 `node x.js` / `python3 x.py` / `bash x.sh` 是同一类运行证据。

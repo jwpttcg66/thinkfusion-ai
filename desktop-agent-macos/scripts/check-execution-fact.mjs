@@ -113,3 +113,12 @@ test('覆盖结论与退出事实分开写入；工具未声明范围时是 unkn
   assert.equal(targeted.checkScope.kind, 'targeted');
   assert.equal(targeted.exitCode, 0);
 });
+
+test('证据类别：只接受登记过的结构化值，不从命令文本推断', () => {
+  const build = factFromStep(step({ args: { command: 'npm run build' }, result: { exitCode: 0, evidenceKind: 'compile' } }));
+  assert.equal(build.evidenceKind, 'compile');
+  const testKind = factFromStep(step({ result: { exitCode: 0, evidenceKind: 'tests' } }));
+  assert.equal(testKind.evidenceKind, 'tests');
+  const unknown = factFromStep(step({ args: { command: 'npm run build' }, result: { exitCode: 0, evidenceKind: 'build' } }));
+  assert.equal(unknown.evidenceKind, undefined, '未登记的值不能被当成证据类别');
+});

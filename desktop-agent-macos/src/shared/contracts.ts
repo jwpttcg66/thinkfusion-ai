@@ -33,6 +33,7 @@ import type {
   WorkspaceState
 } from './workspace';
 import type { EffectiveExecutionPolicy } from './execution-policy';
+import { TEST_COMMANDS, type TestCommand } from './test-commands';
 import type { LearnSelectorsReport } from './selectors';
 import type { SearchSettingsPatch, SearchSettingsView, SearchTestResult } from './search';
 import type {
@@ -185,14 +186,7 @@ export const MUTATING_TOOLS: readonly ToolName[] = [
 export const CODE_LANGUAGES = ['node', 'python3', 'bash'] as const;
 export type CodeLanguage = (typeof CODE_LANGUAGES)[number];
 
-export const TEST_COMMANDS = [
-  'npm test',
-  'npm run typecheck',
-  'npm run build',
-  'npm run build:agent',
-  'npm run test:protocol'
-] as const;
-export type TestCommand = (typeof TEST_COMMANDS)[number];
+export { TEST_COMMANDS, type TestCommand };
 
 export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access';
 

@@ -22,6 +22,15 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   仍未完成；10m 及以上长任务专项保持暂停。
 - 最终记录：[ENGINEERING-AGENT-STEP12-FINAL](audits/ENGINEERING-AGENT-STEP12-FINAL.md)。
 
+2026-12-13 工具迁移第一类（构建，分支 `task/tool-migration-build`，基线 `main@011655c`）：
+- `IMPLEMENTED / TESTED`，不是真机 VERIFIED：固定命令清单改为单一登记源，
+  `test.run` 返回结构化 `evidenceKind`，执行事实记录证据类别，
+  验证闸门不再用 `/typecheck|build/i` 从命令文本猜。定向回归
+  `test:execution-fact` 10/10、`test:test-run-facts` 6/6、`test:verify` 83/83，
+  typecheck、`build:agent` 与台账守卫通过。
+- 真机窗口、审批/事件展示、诊断、程序运行与显式命令迁移仍未完成。
+- 记录：[ENGINEERING-AGENT-BUILD-MIGRATION](audits/ENGINEERING-AGENT-BUILD-MIGRATION.md)。
+
 2026-12-13 单模型长任务整体实施：
 - `IMPLEMENTED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批集成、回归、构建、
   短程真机预检）。任务分支 `task/single-model-long-task`，验收提交 `b47b882`；
