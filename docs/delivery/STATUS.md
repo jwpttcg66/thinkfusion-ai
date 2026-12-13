@@ -44,6 +44,23 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   Pyright / pylsp，真实 Python 类型推断、跨文件引用与诊断时延尚未验证。
 - 验收报告：[python-lsp-provider-20261213](verification/reports/python-lsp-provider-20261213/README.md)。
 
+2026-12-13 通用 LSP Provider 兜底：
+- `IMPLEMENTED / TESTED / VERIFIED（Provider fallback 与缺失命令行为）`。
+  `LspProviderRegistry` 现在先匹配专用 Provider（TypeScript / Java / Python）；
+  匹配不到时统一落到 `GenericLspProvider`，不再直接判定「没有 Provider」。
+- 默认表覆盖 gopls、rust-analyzer、clangd、sourcekit-lsp、kotlin-language-server、
+  lua-language-server、bash-language-server、dart、zls、ruby-lsp、intelephense、
+  vue-language-server、svelteserver；用户可通过 `<userData>/lsp-servers.json`
+  或 `THINKFUSION_LSP_SERVERS` 增加/覆盖条目，`"*"` 可作为未配置扩展名的通配兜底。
+- 通用 Provider 仍走同一个 `StdioLspClient`；命令缺失、扩展名未配置、启动失败
+  分别明确报错，不拿文本搜索或空数组冒充语义结果。
+- `test:lsp-generic` 4/4；LSP 四件套合计 31/31；`test:capabilities` 18/18、
+  `test:diagnostics` 2/2、`test:local-tools` 70/70、`test:docs-paths` 2/2；
+  typecheck、build 通过。默认数据目录真机窗口正常启动；生产注册核对
+  `.go/.rs/.unknown -> generic`，`.ts/.java/.py` 专用 Provider 不受影响。
+- 本机未安装 gopls / rust-analyzer，真实通用语言语义未验证。
+- 验收报告：[generic-lsp-provider-20261213](verification/reports/generic-lsp-provider-20261213/README.md)。
+
 2026-12-12 全局记忆 GM01～GM05 专项：
 - `IMPLEMENTED / TESTED / INTEGRATED（宿主连接治理）；未 VERIFIED`。范围身份、
   写入治理、修订冲突、保守窗口预算、工程逐请求证据、编程经验生成、记忆中心和
@@ -1102,7 +1119,7 @@ F1–F13/F15 的代码修复已全部合入 `main`（合并提交 `cf3540d`、`d
 | 长任务上下文 | 预算、压缩、检查点、恢复、副作用核对、版本链核对 | 恢复分档 `needs_context_refresh` / `needs_replan`；`resume` 发 `version.consistency` 并改写继续提示词 | `test:context-*` 系列、`test:version-consistency`（7） | 历史证据见 acceptance | 默认仍关闭；刷新后由下一轮真实读取重建 ECO 包，不强制同步重算 | `main/context/`、`shared/version-consistency.ts` |
 | Workflow | 定义、校验、拓扑序、条件/循环/并行/审批节点、生产注册表、按目标选择 | `Orchestrator.submitWorkflow` + IPC `workflow:run` 复用审批/授权/报告 | `test:workflow`（10） | 未验证 | `until` 运行时循环明确拒绝；parallel 如实串行；只有 IPC 无界面入口 | `shared/workflow.ts`、`shared/workflow-registry.ts`、`main/orchestrator.ts` |
 | Java 工程理解 | 文本检索与正则定位 | 代码索引/搜索路径 | `test:code-index*` | 部分 | P2-01：AST、类型绑定、调用图、增量索引 | `main/code-index/` |
-| 语言服务（LSP） | Provider 注册层 + 通用 stdio LSP 客户端；TypeScript 走 tsserver，Java 走 JDT LS，Python 走 pyright-langserver / basedpyright-langserver / pylsp（definition/references/hover/documentSymbol/diagnostics） | `code.definition` / `code.references` / `code.hover` / `code.symbols` / `code.context` / `code.impact` / `code.diagnostics.lsp` 统一经 `LspProviderRegistry`；`.java`、`.py`、`.pyi` 按 Provider 选择 | `test:lsp`、`test:lsp-java`、`test:lsp-python`（假 LSP 子进程；不要求本机装 JDT LS 或 Python 语言服务） | 窗口 + 生产模块已点验 Provider 选择与「未装服务明确报错」；JDT / Pyright / pylsp 真实语义未验证 | JDT LS / Python LSP 需用户安装或配置；工程导入与真实 Java/Python 语义未在本机验收；`code.ast` 仍只支持 TS/JS | `main/lsp/`、`docs/spec/LANGUAGE_SERVICES.md`、[Java 验收](verification/reports/java-lsp-provider-20261209/README.md)、[Python 验收](verification/reports/python-lsp-provider-20261213/README.md) |
+| 语言服务（LSP） | Provider 注册层 + 通用 stdio LSP 客户端；TypeScript 走 tsserver，Java 走 JDT LS，Python 走 pyright-langserver / basedpyright-langserver / pylsp；其他语言默认落到通用 LSP Provider（gopls / rust-analyzer / clangd 等，可配置） | `code.definition` / `code.references` / `code.hover` / `code.symbols` / `code.context` / `code.impact` / `code.diagnostics.lsp` 统一经 `LspProviderRegistry`；专用 Provider 优先，其余扩展名走 `lsp-servers.json` / `THINKFUSION_LSP_SERVERS` 配置的通用服务 | `test:lsp`、`test:lsp-java`、`test:lsp-python`、`test:lsp-generic`（假 LSP 子进程；不要求本机装 JDT LS、Python 语言服务或通用服务） | 窗口 + 生产模块已点验 Provider 选择与「未装服务明确报错」；JDT / Pyright / pylsp / 通用服务真实语义未验证 | 真实语言服务需用户安装或配置；工程导入与真实语义未在本机验收；`code.ast` 仍只支持 TS/JS | `main/lsp/`、`docs/spec/LANGUAGE_SERVICES.md`、[Java 验收](verification/reports/java-lsp-provider-20261209/README.md)、[Python 验收](verification/reports/python-lsp-provider-20261213/README.md)、[通用 LSP 验收](verification/reports/generic-lsp-provider-20261213/README.md) |
 | 工程对话流（TaskConversation） | A/B 定位轨·计时·稳定 ID·统一状态·diff 汇总；阶段 1 逐文件 Diff；C1 subtype 映射、C2 step 聚合、C3a/b/c 三元素、C4 MarkdownBody；D1 子 Agent 卡片；D2 并行对话浮层 | `buildTaskConversation` + `TaskConversation.tsx` 生产链路，`clusterSteps`/`noteEmphasisOf`/`diffSummaryOf`/`teamProposalsOf` 纯函数接线；`shared/parallel-lanes.ts` + `ParallelConversationRail.tsx` + App 挂点 | `test:task-conversation`（65） | 冒烟（A 完整证据；C 见 stage-c，D1/D2 见 stage-d1d2，样本未触发 agent/diff/表格/并行 lane） | C4 协议正文仍按既有设计走纯文本；D1/D2 真机缺 `code.team.run` 与多通道样本，由单测覆盖 | `docs/spec/TASK_CONVERSATION_STREAM.md`、`docs/delivery/verification/evidence/stage-{a,c,d1d2}/` |
 
 ## V3 全局生产闭环（计划书 P0–P5）
