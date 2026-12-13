@@ -73,6 +73,7 @@ function verificationLabel(record: ExecutionRecord): string {
   if (record.verified === true) {
     return record.fullyVerified === true ? '已验证（编译/运行/测试/诊断全过）' : '已验证';
   }
+  if (record.outcome === 'partial') return '阶段检查待续';
   return '未通过验证';
 }
 

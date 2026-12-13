@@ -496,7 +496,9 @@ export function projectEngineeringCollaborationResult(input: {
         ? '已验证'
         : entry.verified
           ? '部分通过'
-          : '未验证 / 未通过';
+          : entry.reportStatus === 'partial'
+            ? '阶段待续'
+            : '未验证 / 未通过';
       const source = ref({
         subjectId: taskId,
         kind: 'verification',

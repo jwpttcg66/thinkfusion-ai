@@ -48,6 +48,25 @@ import {
 
 export type ConversationTone = 'info' | 'ok' | 'warn' | 'error' | 'muted';
 
+/**
+ * 验证卡和流定位共用同一句结论。
+ *
+ * `partial` 是长任务中间轮的真实状态：本轮的局部工作已经完成，但全量检查
+ * 仍可能因为后续模块尚未实现而失败。它不能画成终态「未通过」，否则用户会
+ * 把正常的续轮误认为修复失败；真实 failed 报告仍必须明确写「未通过」。
+ */
+export function verificationOutcomeText(entry: {
+  verified: boolean;
+  fullyVerified: boolean;
+  reportStatus: ExecutionReport['status'];
+}): string {
+  if (entry.fullyVerified) return '已通过';
+  if (entry.verified) return '部分通过';
+  if (entry.reportStatus === 'partial') return '阶段待续';
+  if (entry.reportStatus === 'cancelled') return '已取消';
+  return '未通过';
+}
+
 export type ConversationProtocol =
   | 'plan'
   | 'execution_report'
@@ -2598,7 +2617,7 @@ export function buildStreamLandmarks(entries: readonly ConversationEntry[]): Str
       out.push({
         id: `lm-${entry.key}`,
         kind: 'verification',
-        label: entry.fullyVerified ? '验证通过' : entry.verified ? '验证部分通过' : '验证未通过',
+        label: verificationOutcomeText(entry),
         entryKey: entry.key,
         at: entry.at
       });

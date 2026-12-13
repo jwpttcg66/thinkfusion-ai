@@ -149,3 +149,38 @@ test('续跑报告的复用步骤带「复用自上次执行」', () => {
   assert.match(detail, /1\. \[fs\.writeFile\] completed（复用自上次执行） · \/tmp\/f1\.txt/);
   assert.match(detail, /2\. \[shell\.run\] completed · node --test \./);
 });
+
+test('中间轮 partial 报告写成阶段完成待续轮，不直接显示英文状态和终态未验证', () => {
+  const report = {
+    protocol: 'desktop-agent/v1',
+    type: 'execution_report',
+    taskId: 't1',
+    roundId: 'r9',
+    planId: 'p1',
+    status: 'partial',
+    errors: [],
+    nextAction: 'retry',
+    createdAt: 900,
+    results: [
+      { stepId: 's1', tool: 'fs.writeFile', status: 'completed', verified: true, durationMs: 12 },
+      { stepId: 's2', tool: 'test.run', status: 'failed', verified: false, durationMs: 30 }
+    ],
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: ['后续模块尚未实现，全量测试仍有失败'],
+      changedFiles: 1,
+      checks: {
+        compile: { status: 'skipped' },
+        tests: { status: 'failed', exitCode: 1, command: 'npm test' },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 }
+      }
+    }
+  };
+  const items = buildTimeline([{ type: 'report.ready', at: 900, taskId: 't1', roundId: 'r9', report }]);
+  const milestone = items.find(item => item.kind === 'milestone');
+  assert.ok(milestone);
+  assert.match(milestone.text, /执行报告：阶段完成 · 1 步完成 · 待续轮/);
+  assert.doesNotMatch(milestone.text, /partial|未验证/);
+  assert.equal(milestone.tone, 'info');
+});

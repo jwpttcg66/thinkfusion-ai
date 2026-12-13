@@ -17,7 +17,8 @@ import {
   memberBodyView,
   protocolDerivation,
   protocolKind,
-  protocolSummary
+  protocolSummary,
+  verificationOutcomeText
 } from '../out-test/shared/task-conversation.js';
 import { buildTaskStopDecision } from '../out-test/shared/task-stop.js';
 
@@ -714,6 +715,32 @@ test('每次验证各占一条并编号：后一次不覆盖前一次', () => {
   const reportNotes = entries.filter(entry => entry.kind === 'note' && entry.text.startsWith('执行报告：'));
   assert.equal(reportNotes.length, 2);
   assert.ok(reportNotes.every(entry => typeof entry.detail === 'string' && entry.detail.includes('[shell.run]')));
+});
+
+test('长任务中间轮 partial 显示阶段待续，不冒充终态验证失败', () => {
+  const partial = reportEvent(2000, verificationOf(false, ['后续模块尚未实现，全量测试仍有失败']));
+  partial.report.status = 'partial';
+  partial.report.nextAction = 'retry';
+  partial.report.verification.checks.tests = {
+    status: 'failed',
+    exitCode: 1,
+    command: 'npm test'
+  };
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'user_prompt'),
+    partial
+  ], { status: 'executing' });
+
+  const verification = entries.find(entry => entry.kind === 'verification');
+  assert.ok(verification);
+  assert.equal(verification.reportStatus, 'partial');
+  assert.equal(verification.verified, false);
+  assert.equal(verificationOutcomeText(verification), '阶段待续');
+
+  const reportNote = entries.find(entry => entry.kind === 'note' && entry.text.startsWith('执行报告：'));
+  assert.ok(reportNote);
+  assert.match(reportNote.text, /执行报告：阶段完成 · 1 步完成 · 待续轮/);
+  assert.doesNotMatch(reportNote.text, /partial|未验证/);
 });
 
 test('独立评审按时间落进时间线，位置在两次验证之间', () => {

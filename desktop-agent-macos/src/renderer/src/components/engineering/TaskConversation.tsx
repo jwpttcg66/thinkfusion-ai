@@ -20,6 +20,7 @@ import {
   protocolSummary,
   stepElapsedMs,
   streamAnchorId,
+  verificationOutcomeText,
   type ConversationEntry,
   type ConversationEntryView,
   type ConversationProtocol,
@@ -722,13 +723,14 @@ export function TaskConversation(props: {
           return wrapAnchor(entry.key, <BridgeStreamNote key={entry.key} entry={entry} />);
         }
         if (entry.kind === 'verification') {
-          const label = entry.fullyVerified
-            ? '已通过'
-            : entry.verified
-              ? '部分通过'
-              : '未通过';
+          const label = verificationOutcomeText(entry);
+          const tone = entry.verified
+            ? 'ok'
+            : entry.reportStatus === 'partial' || entry.reportStatus === 'cancelled'
+              ? 'info'
+              : 'warn';
           return wrapAnchor(entry.key, (
-            <div className={`chat-note is-aside ${ToneClass(entry.verified ? 'ok' : 'warn')}`}>
+            <div className={`chat-note is-aside ${ToneClass(tone)}`}>
               <span className="chat-note-text">
                 第 {String(entry.index)} 次验证 · {label} · {timeText(entry.at)}
               </span>

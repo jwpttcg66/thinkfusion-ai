@@ -195,6 +195,21 @@ function milestone(
       return { kind: 'milestone', key, at: event.at, text: `需要澄清：${event.questions.join(' / ')}`, tone: 'warn' };
     case 'report.ready': {
       const done = event.report.results.filter(item => item.status === 'completed').length;
+      const statusText: Record<typeof event.report.status, string> = {
+        completed: '已完成',
+        partial: '阶段完成',
+        failed: '失败',
+        cancelled: '已取消'
+      };
+      const verificationText = !event.report.verification
+        ? ''
+        : verificationIsComplete(event.report.verification)
+          ? ' · 已验证'
+          : event.report.verification.verified
+            ? ' · 部分验证'
+            : event.report.status === 'partial'
+              ? ' · 待续轮'
+              : ' · 未验证';
       const detailLines = event.report.results.map((step, index) => {
         const path = typeof step.args?.path === 'string' ? step.args.path : '';
         const command = typeof step.args?.command === 'string' ? step.args.command : '';
@@ -218,8 +233,8 @@ function milestone(
         kind: 'milestone',
         key,
         at: event.at,
-        text: `执行报告：${event.report.status} · ${String(done)} 步完成${event.report.verification ? ` · ${verificationIsComplete(event.report.verification) ? '已验证' : event.report.verification.verified ? '部分验证' : '未验证'}` : ''}`,
-        tone: event.report.status === 'completed' ? 'ok' : 'warn',
+        text: `执行报告：${statusText[event.report.status]} · ${String(done)} 步完成${verificationText}`,
+        tone: event.report.status === 'completed' ? 'ok' : event.report.status === 'partial' ? 'info' : 'warn',
         ...(detailLines.length > 0 ? { detail: detailLines.join('\n\n') } : {})
       };
     }
