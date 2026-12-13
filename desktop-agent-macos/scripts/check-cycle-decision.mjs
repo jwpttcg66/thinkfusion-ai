@@ -1615,7 +1615,8 @@ test('判定句：只认带落点的循环判定，取最近一条', async () =>
   ];
   assert.equal(latestCycleDecision(decisions)?.decisionId, 'd2');
   assert.equal(cycleDecisionText(latestCycleDecision(decisions)),
-    '最近一次周期判定：COMPLETE · 按完成收尾｜目标标准已满足');
+    '最近一次周期判定：本轮已完成 · 按完成收尾｜目标标准已满足');
+  assert.doesNotMatch(cycleDecisionText(latestCycleDecision(decisions)), /COMPLETE|finish_completed/);
   assert.equal(cycleDecisionText(latestCycleDecision([decisions[0]])), '', '处置决定不能显示成周期判定');
   assert.equal(cycleDecisionText(null), '');
   assert.ok(cycleDecisionText({ ...decisions[2], nextAction: 'action_not_in_enum' })
