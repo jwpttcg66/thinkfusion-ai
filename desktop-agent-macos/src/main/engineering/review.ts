@@ -29,6 +29,7 @@ import {
   isStagedFailureStep,
   type StagedVerification
 } from '../../shared/staged-verification';
+import { issuesFromVerification, type IssueRecord } from '../../shared/task-projection';
 
 type CommandRef = Extract<EvidenceRef, { kind: 'command' }>;
 
@@ -447,7 +448,7 @@ export function ruleReview(
     /** 目标明确允许中间组全量测试失败；只影响本轮评审，不篡改报告事实。 */
     stagedVerification?: StagedVerification | null;
   } = {}
-): { issues: string[]; summary: string; facts: ExecutionFacts } {
+): { issues: string[]; summary: string; facts: ExecutionFacts; issueRecords: IssueRecord[] } {
   const issues: string[] = [];
   const failed = report.results.filter(item => item.status === 'failed');
   // 失败仍然逐条留在报告与活动流里，但「已由相同调用恢复」和「本轮已有
@@ -549,11 +550,23 @@ export function ruleReview(
     (completion.recoveredFailures.length > 0 || completion.auxiliaryFailures.length > 0
       ? ` 失败步骤中 ${String(completion.recoveredFailures.length)} 条已恢复、${String(completion.auxiliaryFailures.length)} 条为辅助失败。`
       : '');
+  // 结构化问题记录：验证结论与执行失败各记一条，供统一投影按稳定 ID 聚合。
+  // 文本 issues 继续原样保留给界面与旧消费者。
+  const issueRecords: IssueRecord[] = [
+    ...issuesFromVerification(report.verification),
+    ...blockingFailures.map(step => ({
+      source: 'review' as const,
+      code: 'tool-failed',
+      conditionKey: `tool:${step.tool}:${step.stepId}`,
+      detail: step.error ?? `${step.tool} 执行失败`,
+      evidenceRefs: [step.stepId]
+    }))
+  ];
   const deduped = [...new Map(issues.map(text => [issueFactKey(text), text])).values()];
   const stagedNote = options.stagedVerification && deduped.length === 0
     ? ` ${options.stagedVerification.reason}。`
     : '';
-  return { issues: deduped, summary: `${summary}${stagedNote}`, facts };
+  return { issues: deduped, summary: `${summary}${stagedNote}`, facts, issueRecords };
 }
 
 // ---------------------------------------------------------------------------
