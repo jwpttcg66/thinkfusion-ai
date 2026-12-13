@@ -2133,7 +2133,8 @@ scripts	desktop-agent-macos/scripts/check-task-members.mjs	128	literal	/key=\{me
 scripts	desktop-agent-macos/scripts/check-task-persistence.mjs	26	literal	/非法状态转换/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-persistence.mjs	39	literal	/中断/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-persistence.mjs	47	literal	/取消未确认/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-projection.mjs	100	literal	/运行旧数据读取测试/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-projection.mjs	102	literal	/运行旧数据读取测试/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-projection.mjs	156	literal	/上限/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-resume.mjs	83	literal	/Planner 不可用|无法重建/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-resume.mjs	118	literal	/检查点不可用/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-resume.mjs	136	literal	/旧执行引擎.*只能查看/		no	keep	测试/工具脚本：登记即可	done
