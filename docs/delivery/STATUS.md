@@ -31,6 +31,13 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 真机窗口、审批/事件展示、诊断、程序运行与显式命令迁移仍未完成。
 - 记录：[ENGINEERING-AGENT-BUILD-MIGRATION](audits/ENGINEERING-AGENT-BUILD-MIGRATION.md)。
 
+2026-12-13 工具迁移第二类（诊断，分支 `task/tool-migration-diagnostics`）：
+- `IMPLEMENTED / TESTED`：`code.diagnostics` 结果记录证据类别、起止时间与
+  每个检查器的程序/argv/退出码/超时/问题数，执行事实逐项保留内部进程。
+  `test:diagnostics-facts` 3/3、`test:execution-fact` 10/10，typecheck、
+  `build:agent` 与台账守卫通过。真机窗口未验证。
+- 记录：[ENGINEERING-AGENT-DIAGNOSTICS-MIGRATION](audits/ENGINEERING-AGENT-DIAGNOSTICS-MIGRATION.md)。
+
 2026-12-13 单模型长任务整体实施：
 - `IMPLEMENTED / TESTED / VERIFIED`（实施批次 1～4 与第 5 批集成、回归、构建、
   短程真机预检）。任务分支 `task/single-model-long-task`，验收提交 `b47b882`；
