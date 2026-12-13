@@ -28,6 +28,17 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 验收报告：[single-model-long-task-20261212](verification/reports/single-model-long-task-20261212.md)；
   重启证据：[real-job-restart-20261213](verification/evidence/single-model/real-job-restart-20261213/live.json)。
 
+2026-12-13 单模型分阶段验收 10m 首轮：
+- `FAILED / FIXED / RERUN PENDING`。默认数据目录、SubQ 单模型的 `10m` 首轮在第二次
+  模型调用时被 OpenCode Go 拒绝：`role=tool` 回放触发 `input/N/output` 400
+  validation_error；任务按真实失败收口，`verdict.accepted=false`。
+- 已修复两处根因：OpenCode Go 的 SubQ 历史改为文本回放工具调用/结果，工具定义
+  仍原生下发；终态任务从 store 消失时，`finalize` 退回已验证的终态快照并继续用
+  事件账本判定，不再把失败样本吞成脚本异常。
+- `test:cloud` 21/21、`check-unattended-acceptance` 28/28；完整 `npm run verify`
+  825/825，记忆 213/213，文档路径 2/2。失败证据：
+  [two-hour-20261213-stage-10m-subq](verification/evidence/single-model/two-hour-20261213-stage-10m-subq/)。
+
 2026-12-13 Python 通用 LSP 接口：
 - `IMPLEMENTED / TESTED / VERIFIED（Provider 选择与缺失服务行为）`。新增
   `PythonProvider`，把 `.py` / `.pyi` 接入现有 `LspProviderRegistry` 与

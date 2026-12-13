@@ -233,17 +233,26 @@ async function collectWithApp(app, state) {
     apiCall(app.call, 'getTaskBudget', taskId).catch(() => null),
     apiCall(app.call, 'getTaskContext', taskId).catch(() => null)
   ]);
-  if (!task) throw new Error(`任务 ${taskId} 不存在`);
+  // 终态任务可能先从 store 的任务表消失，但事件账本和最后一次终态快照
+  // 仍由本脚本持有。收口时允许退回这份快照，不能把真实失败改写成脚本异常；
+  // 运行中或没有终态时仍必须失败关闭。
+  const terminalSnapshot = state.terminalAt
+    && state.raw?.task?.taskId === taskId
+    && ['completed', 'failed', 'cancelled'].includes(state.raw.task.status)
+    ? state.raw.task
+    : null;
+  const taskForFacts = task ?? terminalSnapshot;
+  if (!taskForFacts) throw new Error(`任务 ${taskId} 不存在，也没有可核对的终态快照`);
   const now = Date.now();
   const eventLedger = mergeEventLedger(state.eventLedger ?? [], events ?? []);
   state.eventLedger = eventLedger;
   const facts = summarizeUnattendedEvidence({
-    task,
+    task: taskForFacts,
     events: eventLedger,
     executions: executions ?? [],
     workspace: state.workspace,
     protectedFiles: state.protectedFiles,
-    selectedSourceId: task.executionPolicy?.selectedSourceId ?? state.selectedSourceId,
+    selectedSourceId: taskForFacts.executionPolicy?.selectedSourceId ?? state.selectedSourceId,
     state,
     now,
     monitorSamples: state.monitorSamples ?? []
@@ -254,7 +263,7 @@ async function collectWithApp(app, state) {
   if (state.facts.terminalAt && !state.terminalAt) state.terminalAt = state.facts.terminalAt;
   state.last = {
     at: now,
-    status: task.status,
+    status: taskForFacts.status,
     events: (events ?? []).length,
     executions: (executions ?? []).length,
     rounds: state.facts.rounds,
@@ -263,7 +272,7 @@ async function collectWithApp(app, state) {
     features: state.facts.featureWrites.length,
     latestFailedCount: state.facts.latestFailedCount
   };
-  state.raw = { task, events, executions, budget, context, collectedAt: now };
+  state.raw = { task: taskForFacts, events, executions, budget, context, collectedAt: now };
   saveState(state);
   console.log(JSON.stringify({ phase: 'status', statePath, last: state.last }, null, 2));
   return state;

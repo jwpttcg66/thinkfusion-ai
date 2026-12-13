@@ -56,6 +56,13 @@ export interface CloudOptions {
    * 稳定的会话标识；不能放鉴权头里，也不该让每个调用点自己拼。
    */
   extraHeaders?: Record<string, string>;
+  /**
+   * 部分网关会把 Chat Completions 的 assistant.tool_calls / role=tool 转成
+   * Responses 的 function_call/function_call_output，却在上游校验时丢掉
+   * tool result 的 output。对这些模型把历史回放成普通文本，工具定义仍照常
+   * 下发；当前回放只影响后续回合的上下文，不改变本轮真实工具调用。
+   */
+  replayToolCallsAsTextModels?: readonly string[];
   fetchImpl?: typeof fetch;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -108,6 +115,35 @@ interface ChatCompletion {
   error?: { message?: string; type?: string };
 }
 
+/**
+ * 某些 Responses 后端不接受回放的 function_call/function_call_output。
+ * 把这两类消息折成普通 assistant/user 文本，保留调用 id、工具名、参数和
+ * 结果原文，让模型仍能看懂上一回合做了什么；工具定义本身继续按原生下发。
+ */
+export function replayToolHistoryAsText(history: readonly NativeMessage[]): NativeMessage[] {
+  return history.map(message => {
+    if (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0) {
+      const calls = (message.tool_calls ?? []).map(call =>
+        `[tool_call ${call.id}] ${call.function.name}(${call.function.arguments})`
+      );
+      const content = [message.content?.trim() ? message.content : '调用工具：', ...calls].join('\n');
+      return {
+        role: 'assistant',
+        content,
+        ...(message.reasoning_content ? { reasoning_content: message.reasoning_content } : {})
+      };
+    }
+    if (message.role === 'tool') {
+      const id = message.tool_call_id ?? message.name ?? 'unknown';
+      return {
+        role: 'user',
+        content: `[tool_result ${id}]\n${message.content}`
+      };
+    }
+    return message;
+  });
+}
+
 export interface UsageRecord {
   at: number;
   modelId: string;
@@ -139,6 +175,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly budget: CloudOptions['budget'];
   private readonly extraHeaders: Record<string, string>;
+  private readonly replayToolCallsAsTextModels: Set<string>;
   private readonly inflight = new Map<string, AbortController>();
   private readonly usageLog: UsageRecord[] = [];
   private seq = 0;
@@ -160,6 +197,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     this.sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
     this.budget = options.budget;
     this.extraHeaders = { ...(options.extraHeaders ?? {}) };
+    this.replayToolCallsAsTextModels = new Set(options.replayToolCallsAsTextModels ?? []);
   }
 
   async capabilities(): Promise<ProviderCapabilities> {
@@ -268,9 +306,12 @@ export class OpenAICompatibleProvider implements ModelProvider {
   ): Promise<NativeTurn> {
     this.assertBudget();
     const model = modelId ?? this.defaultModel;
+    const historyForRequest = this.replayToolCallsAsTextModels.has(model)
+      ? replayToolHistoryAsText(history)
+      : history;
     const providerMessages = [
       ...(system?.length ? [{ role: 'system', content: system.join('\n\n') }] : []),
-      ...history
+      ...historyForRequest
     ];
     const systemHash = systemHashFromMessages(providerMessages);
     const body = {
