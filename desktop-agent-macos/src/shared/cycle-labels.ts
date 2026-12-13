@@ -5,6 +5,7 @@ import type {
 } from './cycle-decision';
 import { CYCLE_NEXT_ACTION_TEXT } from './cycle-decision';
 import type { CycleConclusionType, CycleStage } from './goal-driven-cycle';
+import type { CompletionExit } from './completion-decision';
 
 /** 界面只展示这些中文说法；原始枚举只保留在事件、日志与详情参数中。 */
 export const CYCLE_DECISION_TYPE_TEXT: Record<CycleDecisionType, string> = {
@@ -35,7 +36,7 @@ export const CYCLE_SNAPSHOT_DECISION_TEXT = {
 export const CYCLE_CONCLUSION_TYPE_TEXT: Record<CycleConclusionType, string> = {
   accepted: '已通过',
   accepted_with_risks: '带风险通过',
-  needs_fix: '需要修复，继续下一轮',
+  needs_fix: '需要修复，修完再进下一轮',
   needs_review: '需要补充审核',
   needs_redesign: '需要重新设计',
   needs_analysis: '需要继续分析',
@@ -96,6 +97,21 @@ export function cycleNextActionText(value: string | null | undefined): string {
   const raw = rawText(value);
   if (!raw) return '未记录';
   return CYCLE_NEXT_ACTION_TEXT[raw as CycleNextAction] ?? raw;
+}
+
+/**
+ * 完成判定里的下一动作。验收未通过但下一动作是开轮时，这一轮实际是修复轮；
+ * 只写「开下一轮」会像跳过失败直接继续，必须把「先修复」说出来。
+ */
+export function completionNextActionText(
+  exit: CompletionExit | string | null | undefined,
+  nextAction: string | null | undefined
+): string {
+  const next = rawText(nextAction);
+  if (rawText(exit) === 'failed' && next === 'open_next_round') {
+    return '先修复再进下一轮';
+  }
+  return cycleNextActionText(next);
 }
 
 export function cycleConclusionTypeText(value: string | null | undefined): string {

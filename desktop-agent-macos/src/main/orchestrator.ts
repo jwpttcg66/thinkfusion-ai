@@ -5144,7 +5144,8 @@ export class AgentOrchestrator {
         contract: liveContract,
         links: goalAssessment?.links ?? [],
         reports,
-        currentReport: report
+        currentReport: report,
+        workspaceRoot: currentTask.workspaceRoot
       })
     });
     const repairGate = this.guardRepairRound(

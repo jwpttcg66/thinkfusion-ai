@@ -1182,6 +1182,102 @@ test('项内进展：checks.tests 全量/定向交替时，同一条 npm test �
   );
 });
 
+test('项内进展：定向轮不冲掉全量基线，绝对/相对工作区都归一到同一条 npm test', () => {
+  const workspace = '/Users/yalla/data/localLab/thinkfusion-two-hour-regression/workspace';
+  const contract = {
+    goalId: 'g',
+    goalVersion: 1,
+    status: 'READY',
+    goal: '逐模块实现并保持全量失败数下降',
+    constraints: [],
+    acceptanceCriteria: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c1',
+      goalId: 'g',
+      goalVersion: 1,
+      description: '全量测试失败数必须逐步下降',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '真实测试证据',
+      acceptanceThreshold: '逐步下降并最终为 0',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  const report = (roundId, command, cwd, failed, targeted = false) => testReport({
+    roundId,
+    results: [{
+      stepId: `${roundId}-test`,
+      tool: 'shell.run',
+      status: failed > 0 ? 'failed' : 'completed',
+      args: { command, ...(cwd ? { cwd } : {}) },
+      result: {
+        exitCode: failed > 0 ? 1 : 0,
+        stdout: `ℹ tests 20\nℹ pass ${String(20 - failed)}\nℹ fail ${String(failed)}`
+      }
+    }],
+    verification: {
+      verified: failed === 0,
+      fullyVerified: failed === 0,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: [targeted ? 'src/f003.js' : 'src/f001.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: failed > 0 ? 'failed' : 'passed',
+          exitCode: failed > 0 ? 1 : 0,
+          command
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  });
+
+  let progress = null;
+  for (const [index, current] of [
+    report('r1', 'npm test', '.', 16),
+    report('r2', 'node --test test/f003.test.js', '.', 0, true),
+    report('r3', 'npm test', workspace, 12)
+  ].entries()) {
+    const criteria = criterionProgressFromEvidence({
+      contract,
+      links: [],
+      reports: [current],
+      currentReport: current,
+      workspaceRoot: workspace
+    });
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `round-${String(index)}`,
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria
+    });
+    if (index === 0) {
+      assert.equal(criteria[0].failedTestsKey, 'full-test:.:npm test');
+      assert.equal(criteria[0].failedTests, 16);
+    }
+    if (index === 1) {
+      assert.equal(criteria[0].failedTestsKey, null, '定向轮不能产生新的全量基线');
+      assert.equal(criteria[0].failedTests, 0, '定向轮自己的 fail 0 只作为本轮展示');
+      assert.equal(progress.bestCriteria[0].failedTests, 16, '定向轮必须保留上一全量基线');
+    }
+  }
+  assert.equal(progress.progressAdvanced, true, '全量 16→12 必须识别为真实进展');
+  assert.equal(progress.criterionDeltas[0].failedTestsDelta, -4);
+  assert.equal(progress.criteriaStreak, 0);
+  assert.equal(progress.criterionStalled, false);
+});
+
 test('逐验收项进展：只数真实核验产物和本轮失败证据', () => {
   const report = testReport({
     roundId: 'r2',

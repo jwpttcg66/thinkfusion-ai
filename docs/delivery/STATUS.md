@@ -33,14 +33,22 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   首轮第二次模型调用被 OpenCode Go 以 `input/N/output` 400 拒绝；次轮加入历史文本
   回放后，模型把回放文本当成最终答案，连续两轮没有写模块并自行停下，人工取消后
   `verdict.accepted=false`。
+- Hy4 Flash 第一份 `10m` 真机样本（任务 `d934c532-578f-4b2a-aaf6-1325e8d7dc08`）
+  在 4 轮后以 `accepted=false` 停下。实际全量测试失败数已从 16 降到 12，但第 3 轮
+  只有定向测试，失败数 0 被错误写成新的全量基线，第 4 轮因此读不出 16→12 的项内
+  进展，误判“连续无进展”。现在只有完整 `npm test` 能建立跨轮失败数基线，定向轮
+  保留上一份全量基线，任务绝对工作区路径归一成同一相对条件；完成判定和轨迹页的
+  `failed + open_next_round` 统一显示“先修复再进下一轮”，`needs_fix` 结论显示
+  “需要修复，修完再进下一轮”。
 - 用户裁决：删除 SubQ 专属文本回放与所有按模型名特判，默认验收来源改为
   `opencode-go:hy4-flash`；以后只允许通过通用 Provider 协议接入新模型。
   终态任务从 store 消失时退回已验证快照收口属于通用修复，继续保留。
 - 通用清理已通过 `typecheck`、`build`、完整 `npm run verify`（主套件 825/825、
-  记忆 213/213）和文档路径 2/2；真机 `10m` 重跑待执行。
+  记忆 213/213）和文档路径 2/2。
 - 失败证据：
   [two-hour-20261213-stage-10m-subq](verification/evidence/single-model/two-hour-20261213-stage-10m-subq/)
-  与 [two-hour-20261213-stage-10m-subq-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/)。
+  [two-hour-20261213-stage-10m-subq-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/)
+  与 [two-hour-20261213-stage-10m-hy4-flash](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/)。
 
 2026-12-13 Python 通用 LSP 接口：
 - `IMPLEMENTED / TESTED / VERIFIED（Provider 选择与缺失服务行为）`。新增

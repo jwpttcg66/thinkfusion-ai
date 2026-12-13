@@ -5,7 +5,7 @@ import type { ConversationEvent } from './conversation';
 import type { TraceEntry } from './trace';
 import { conversationEventToTaskEvent, taskIdOf } from './task-events';
 import { completionExitText } from './completion-decision';
-import { cycleNextActionText, cycleStageText } from './cycle-labels';
+import { completionNextActionText, cycleStageText } from './cycle-labels';
 
 export type ObservabilityActorType = 'system' | 'model' | 'tool' | 'subagent' | 'user';
 export type ObservabilityCategory =
@@ -124,7 +124,7 @@ export function activityDescription(event: ObservabilityEvent): string {
   }
   if (payload.type === 'task.completion.decided') {
     const decision = payload.decision as { exit?: string; nextAction?: string; reason?: string } | undefined;
-    return `完成判定：${completionExitText(decision?.exit)} · 下一动作 ${cycleNextActionText(decision?.nextAction)}` +
+    return `完成判定：${completionExitText(decision?.exit)} · 下一动作 ${completionNextActionText(decision?.exit, decision?.nextAction)}` +
       (decision?.reason ? `：${decision.reason}` : '');
   }
   return '';

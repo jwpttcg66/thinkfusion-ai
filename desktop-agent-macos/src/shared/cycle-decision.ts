@@ -714,7 +714,10 @@ export function detectNoProgress(input: {
           artifactTotal: Math.max(before.artifactTotal, current.artifactTotal),
           verifiedArtifacts: Math.max(before.verifiedArtifacts, current.verifiedArtifacts),
           failedChecks: Math.min(before.failedChecks, current.failedChecks),
-          failedTests: minimumNullable(before.failedTests, current.failedTests)
+          failedTests: current.failedTestsKey
+            ? minimumNullable(before.failedTests, current.failedTests)
+            : before.failedTests,
+          failedTestsKey: current.failedTestsKey ?? before.failedTestsKey
         }
       : { ...current };
     bestCriteria.push(best);
@@ -731,7 +734,7 @@ export function detectNoProgress(input: {
       && current.failedTests !== null
       ? current.failedTests - comparableBefore.failedTests
       : null;
-    if (!testConditionSame) {
+    if (current.failedTestsKey && !testConditionSame) {
       best.failedTests = current.failedTests;
       best.failedTestsKey = current.failedTestsKey;
     }
@@ -1018,7 +1021,10 @@ function redirectedLogPaths(command: string): string[] {
  * 只有同一条测试命令下比较才有意义；从「八个失败的大套件」换到「一个失败的小套件」
  * 不是进展。没有可核对命令时返回 null，失败数只记录不参与改善判定。
  */
-export function structuredTestFailureCondition(report: ExecutionReport): string | null {
+export function structuredTestFailureCondition(
+  report: ExecutionReport,
+  workspaceRoot?: string | null
+): string | null {
   const checksCommand = report.verification?.checks?.tests?.command?.trim();
   // 失败数优先取自同轮真实全量测试步骤；条件键必须跟着同一来源走。验收器的
   // checks.tests 在有的回合记录完整 npm test，有的回合只记录两模块定向测试；
@@ -1033,7 +1039,7 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
     const command = typeof args.command === 'string' ? args.command.trim() : '';
     if (!isFullTestCommand(command)) continue;
     const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
-    const condition = `full-test:${normalizeTestCwd(cwd)}:${normalizeTestCommand(command)}`;
+    const condition = `full-test:${normalizeTestCwd(cwd, workspaceRoot)}:${normalizeTestCommand(command)}`;
     if (fullTestFallback === null) fullTestFallback = condition;
     if (fullTestFailureCountFromStep(step, report.results, index) !== null) {
       return condition;
@@ -1043,7 +1049,9 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
   if (checksCommand && isFullTestCommand(checksCommand)) {
     return `checks.tests:${normalizeTestCommand(checksCommand)}`;
   }
-  if (checksCommand) return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+  // 定向测试的命令每轮都在换。把它的失败数当成跨轮基线，会让完成模块的
+  // `fail 0` 冲掉上一次全量测试的真实失败数，随后全量 16→12 也读不出来。
+  if (checksCommand) return null;
   for (const step of [...report.results].reverse()) {
     if (!isTestLikeStep(step)) continue;
     const args = step.args ?? {};
@@ -1055,8 +1063,14 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
   return null;
 }
 
-function normalizeTestCwd(cwd: string): string {
+function normalizeTestCwd(cwd: string, workspaceRoot?: string | null): string {
   const normalized = cwd.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '');
+  const root = typeof workspaceRoot === 'string' && workspaceRoot.trim()
+    ? workspaceRoot.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '')
+    : '';
+  if (root && (normalized === root || normalized.startsWith(`${root}/`))) {
+    return normalized.slice(root.length).replace(/^\/+/, '') || '.';
+  }
   return normalized || (cwd.trim().startsWith('/') ? '/' : '.');
 }
 
@@ -1159,11 +1173,12 @@ export function criterionProgressFromEvidence(input: {
   links: readonly GoalEvidenceLink[];
   reports: readonly ExecutionReport[];
   currentReport: ExecutionReport;
+  workspaceRoot?: string | null;
 }): CriterionProgressValue[] {
   const contract = input.contract;
   if (!contract) return [];
+  const testFailureKey = structuredTestFailureCondition(input.currentReport, input.workspaceRoot);
   const testFailures = structuredTestFailureCount(input.currentReport);
-  const testFailureKey = structuredTestFailureCondition(input.currentReport);
   const currentRoundFailures = input.links.filter(link =>
     link.roundId === input.currentReport.roundId
     && link.verificationStatus === 'FAILED'

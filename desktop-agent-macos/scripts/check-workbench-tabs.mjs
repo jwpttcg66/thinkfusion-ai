@@ -116,7 +116,7 @@ test('轨迹显示下一动作、目标收口与完成判定，并能看到具�
       decision: {
         taskId: 't1',
         evidenceVersion: 'g1:r1:1',
-        exit: 'missing_evidence',
+        exit: 'failed',
         nextAction: 'open_next_round',
         reason: '目标还差一项',
         acceptance: { verdict: 'unverified', conditions: [], unmet: [], evidenceVersion: 'g1:r1:1', evaluatedAt: 30, source: 'current' },
@@ -139,7 +139,8 @@ test('轨迹显示下一动作、目标收口与完成判定，并能看到具�
   const decision = nodes.find(node => node.label?.startsWith('完成判定'));
   assert.ok(decision, '轨迹要有完成判定节点');
   assert.match(decision.detail, /reports\/out\.json/);
-  assert.match(decision.detail, /下一动作：开下一轮/);
+  assert.match(decision.detail, /下一动作：先修复再进下一轮/);
+  assert.doesNotMatch(decision.detail, /下一动作：开下一轮/);
   assert.doesNotMatch(decision.detail, /open_next_round|missing_evidence/);
 });
 

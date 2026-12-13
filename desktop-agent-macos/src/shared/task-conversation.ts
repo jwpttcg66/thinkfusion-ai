@@ -39,6 +39,7 @@ import {
   type CompletionDecision
 } from './completion-decision';
 import {
+  completionNextActionText,
   cycleConclusionTypeText,
   cycleDecisionTypeText,
   cycleNextActionText,
@@ -1078,7 +1079,7 @@ export function buildTaskConversation(
           : event.decision.exit === 'failed' || event.decision.exit === 'cancelled'
             ? 'warn'
             : 'info',
-        text: `完成判定 · ${completionExitText(event.decision.exit)} · 下一动作 ${cycleNextActionText(event.decision.nextAction)}`,
+        text: `完成判定 · ${completionExitText(event.decision.exit)} · 下一动作 ${completionNextActionText(event.decision.exit, event.decision.nextAction)}`,
         detail: [
           `理由：${event.decision.reason}`,
           `验收：${acceptanceSentence(event.decision.acceptance)}`,
@@ -2463,7 +2464,7 @@ export function buildConclusion(
     'warn';
   if (completionDecision) {
     facts.push(
-      `完成判定：${completionExitText(completionDecision.exit)} · 下一动作 ${cycleNextActionText(completionDecision.nextAction)}`
+      `完成判定：${completionExitText(completionDecision.exit)} · 下一动作 ${completionNextActionText(completionDecision.exit, completionDecision.nextAction)}`
     );
     for (const gap of completionDecision.missingEvidence.slice(0, 4)) {
       facts.push(
