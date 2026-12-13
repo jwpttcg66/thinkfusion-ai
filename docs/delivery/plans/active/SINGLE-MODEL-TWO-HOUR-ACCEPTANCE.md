@@ -24,7 +24,7 @@
 
 ## 开跑前
 
-- 使用唯一的 ThinkFusion Dev 实例和默认数据目录，核实实际运行的提交、构建时间与页面身份。用户指定优先使用自己已选的 DeepSeek Flash。默认配置应读到 `single-model` 及 `opencode-go:deepseek-v4.1-flash`。提交前核对实时配置，提交后核对预检与正式任务的 `executionPolicy.selectedSourceId` 均为该 ID。来源不可用时记录原因并停止，换源须经用户确认。
+- 使用唯一的 ThinkFusion Dev 实例和默认数据目录，核实实际运行的提交、构建时间与页面身份。使用用户当前选定的单一模型，当前为 `opencode-go:subq-savant-1.4-free`。默认配置应读到 `single-model` 及该来源 ID。提交前核对实时配置，提交后核对预检与正式任务的 `executionPolicy.selectedSourceId` 均为该 ID。来源不可用时记录原因并停止，换源须经用户确认。
 - 用短程 Git 夹具预检提交、执行权限、自动续轮开关与事件取证。预检工作区为 `thinkfusion-pilot/workspace`，初始文件哈希见 `thinkfusion-pilot/state.json`。本机已确认夹具初始 `npm test` 因缺少 `median` 导出按预期退出 1。现有 P1 脚本的 `start` 会自动挑选首个可用 CLI，预检提交应通过真实应用入口使用当前已选来源。
 - 正式任务使用独立工程工作区。选择有多阶段真实工程工作、可重现初始失败、交付物明确且可以独立验收的任务。预检阶段确认所选任务具备足够工作量。短程 Git 夹具只用于预检。
 - 正式样本必须使用全新的证据目录与夹具目录，开跑前用 `test -e` 确认不存在，禁止复用已失效样本目录。
