@@ -113,6 +113,7 @@ import { extractLocalChecks } from '../shared/local-checks';
 import { WORKSPACE_WRITE_TOOLS } from '../shared/workspace-write-tools';
 import { parseGoalUnderstanding, type GoalUnderstanding } from '../shared/goal-understanding';
 import { snapshotWorkspace, changedPathsBetween, removedPathsBetween, type WorkspaceSnapshot } from '../agent/tools/workspace-snapshot';
+import { factFromStep } from '../shared/execution-fact';
 import { listJobs, type JobMeta } from '../agent/tools/jobs';
 import { checkFailureBusinessReason } from '../shared/check-failures';
 import {
@@ -1632,6 +1633,18 @@ export class AgentOrchestrator {
         : undefined,
       requireScreenshot: /截图|截屏|屏幕截图|screenshot/i.test(task.userPrompt)
     });
+    // 工作区版本：提交 + 脏改动指纹。事实写入时带上它，重启/漂移后可以判断
+    // 这条证据是否仍属于当前工作区。
+    const versionSnapshot = task.workspaceRoot ? snapshotWorkspace(task.workspaceRoot) : null;
+    const workspaceVersion = versionSnapshot?.head
+      ? `${versionSnapshot.head}:${createHash('sha256')
+          .update([...versionSnapshot.entries.entries()]
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([path, entry]) => `${path}\u0000${entry}`)
+            .join('\n'))
+          .digest('hex')
+          .slice(0, 16)}`
+      : undefined;
     const report: ExecutionReport = {
       protocol: PROTOCOL,
       type: 'execution_report',
@@ -1640,6 +1653,11 @@ export class AgentOrchestrator {
       planId: `native-${roundId}`,
       status: completion.status,
       results: stepResults,
+      executionFacts: stepResults.map(step => factFromStep(step, {
+        taskId,
+        roundId,
+        ...(workspaceVersion ? { workspaceVersion } : {})
+      })),
       errors: stepResults
         .filter(item => item.status === 'failed')
         .map(item => ({

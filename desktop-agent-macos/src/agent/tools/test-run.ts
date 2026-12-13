@@ -36,6 +36,20 @@ export interface TestRunResult {
   sandboxed: boolean;
   sandboxReason: string;
   exitCode: number | null;
+  /** 真实信号（被信号终止时有值）；正常退出为 null。 */
+  signal: string | null;
+  /** 实际程序与参数：模型与消费者看到的是真正跑过的东西，不是命令文本。 */
+  program: string;
+  argv: string[];
+  /**
+   * 覆盖范围：npm test 是全量套件；test:protocol 等固定脚本是定向套件。
+   * 编译类命令不是测试，不给 tests 范围。
+   */
+  checkScope?: { kind: 'full' | 'targeted'; suite: string };
+  /** 机器可读的汇总行（ℹ tests/pass/fail 等），与 stdout 独立保存。 */
+  summary: string[];
+  startedAt: number;
+  endedAt: number;
   stdout: string;
   stderr: string;
   durationMs: number;
@@ -115,6 +129,9 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
           tail = tail.subarray(tail.length - tailLimit);
         }
       },
+      summaries(): string[] {
+        return [...new Set(summaries)];
+      },
       finish(): { text: string; truncated: boolean } {
         collectSummary(decoder.end());
         const headText = Buffer.concat(head).toString('utf8');
@@ -136,28 +153,42 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
   child.stderr?.on('data', (chunk: Buffer) => { stderrCollector.push(chunk); });
 
   let timedOut = false;
+  let endedAt = started;
   const timer = setTimeout(() => {
     timedOut = true;
     try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* 已经退了 */ }
   }, MAX_DURATION_MS);
 
-  const exitCode = await new Promise<number | null>(resolve => {
-    child.on('error', () => resolve(null));
-    child.on('close', code => resolve(code));
+  const closed = await new Promise<{ exitCode: number | null; signal: string | null }>(resolve => {
+    child.on('error', () => resolve({ exitCode: null, signal: null }));
+    child.on('close', (code, signal) => resolve({ exitCode: code, signal: signal ?? null }));
   });
   clearTimeout(timer);
+  endedAt = Date.now();
   const stdoutResult = stdoutCollector.finish();
   const stderrResult = stderrCollector.finish();
+  const checkScope = command === 'npm test'
+    ? { kind: 'full' as const, suite: 'npm test' }
+    : command.startsWith('npm run test:')
+      ? { kind: 'targeted' as const, suite: command }
+      : undefined;
 
   return {
     command,
     cwd,
     sandboxed: sandbox.sandboxed,
     sandboxReason: sandbox.reason,
-    exitCode,
+    exitCode: closed.exitCode,
+    signal: closed.signal,
+    program: ARGV[command][0],
+    argv: ARGV[command],
+    ...(checkScope ? { checkScope } : {}),
+    summary: stdoutCollector.summaries(),
+    startedAt: started,
+    endedAt,
     stdout: stdoutResult.text,
     stderr: stderrResult.text,
-    durationMs: Date.now() - started,
+    durationMs: endedAt - started,
     timedOut,
     truncated: stdoutResult.truncated || stderrResult.truncated
   };

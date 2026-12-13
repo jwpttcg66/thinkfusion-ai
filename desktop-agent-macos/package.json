@@ -372,7 +372,8 @@
     "test:local-checks": "npm run build:test && node --test scripts/check-local-checks.mjs",
     "test:hooks": "npm run build:test && node --test scripts/check-hooks.mjs",
     "test:regexp-ledger": "node scripts/check-regexp-ledger.mjs",
-    "test:execution-fact": "npm run build:test && node --test scripts/check-execution-fact.mjs"
+    "test:execution-fact": "npm run build:test && node --test scripts/check-execution-fact.mjs",
+    "test:test-run-facts": "npm run build:test && node --test scripts/check-test-run-facts.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
