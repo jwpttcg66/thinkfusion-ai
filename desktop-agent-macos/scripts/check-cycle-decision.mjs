@@ -346,6 +346,63 @@ test('指纹与进展：同证据连续重复才算空转', () => {
   assert.equal(isNoProgress({ ...third, repeatLimit: 9, criterionStalled: false }), false);
 });
 
+test('进展：首次交付且验证通过的新路径能抵住高层标准尚未完成', () => {
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'round-1',
+    criterionKey: 'same-open-criteria',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+    verifiedChangedPaths: ['src/f001.js', 'src/f002.js']
+  });
+  const second = detectNoProgress({
+    previous: first,
+    fingerprint: 'round-2',
+    criterionKey: 'same-open-criteria',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+    verifiedChangedPaths: ['src/f003.js', 'src/f004.js']
+  });
+  assert.equal(second.progressAdvanced, true);
+  assert.equal(second.criterionStalled, false);
+  assert.equal(second.criteriaStreak, 0);
+  assert.equal(isNoProgress(second), false);
+  assert.deepEqual(second.novelVerifiedPaths, ['src/f003.js', 'src/f004.js']);
+  assert.match(second.progressSummary, /新增已验证改动路径 2 个/);
+
+  const repeated = detectNoProgress({
+    previous: second,
+    fingerprint: 'round-3',
+    criterionKey: 'same-open-criteria',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+    verifiedChangedPaths: ['src/f003.js', 'docs/progress.md']
+  });
+  assert.equal(repeated.progressAdvanced, true, 'docs/progress.md 首次出现仍是可核对的新路径');
+  assert.deepEqual(repeated.novelVerifiedPaths, ['docs/progress.md']);
+  assert.deepEqual(
+    repeated.verifiedChangedPaths,
+    ['docs/progress.md', 'src/f001.js', 'src/f002.js', 'src/f003.js', 'src/f004.js']
+  );
+});
+
+test('进展：重复改同一路径不算新进展，仍会累计空转', () => {
+  let progress = null;
+  for (let round = 0; round < 3; round += 1) {
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `same-file-${String(round)}`,
+      criterionKey: 'same-open-criteria',
+      goalVersion: 1,
+      criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+      verifiedChangedPaths: ['./src/f001.js']
+    });
+  }
+  assert.equal(progress.progressAdvanced, false);
+  assert.equal(progress.novelVerifiedPaths, undefined);
+  assert.equal(isNoProgress(progress), true);
+});
+
 test('进展：标准集合变化后停滞计数归零', () => {
   const first = detectNoProgress({ previous: null, fingerprint: 'f1', criterionKey: 'open-a' });
   const second = detectNoProgress({ previous: first, fingerprint: 'f2', criterionKey: 'open-a' });
@@ -2033,6 +2090,11 @@ test('守卫：反空转真的接进了执行层（阈值、分类、指令三�
   assert.ok(
     /detectNoProgress\(\{[\s\S]{0,400}repeatLimit: limits\.repeatLimit/.test(orch),
     '阈值没有传进 detectNoProgress——配置化就只剩一个没人读的常量'
+  );
+  assert.match(
+    orch,
+    /verifiedChangedPaths:\s*report\.verification\?\.verified === true[\s\S]{0,120}changedPaths/,
+    '验证通过的新增改动路径没有接进进展判定，逐模块长任务仍会被误停'
   );
   assert.ok(orch.includes('deriveNoProgressCause({'), '空转分类没有从两轮报告的硬事实推导');
   // 截取冒号前的 code 只准有一处：诊断与分类共用同一份 errorCodes，各截一次迟早不一致。

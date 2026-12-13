@@ -142,6 +142,10 @@ export interface CycleProgress {
   improvedCriteria?: string[];
   /** 本轮项内进展是否足以否定空转；只来自上面的可核验增量。 */
   progressAdvanced?: boolean;
+  /** 同一目标版本下，历史上已由“验证通过”的报告确认过的改动路径。 */
+  verifiedChangedPaths?: string[];
+  /** 本轮首次出现且验证通过的改动路径；重复改同一文件不再算新进展。 */
+  novelVerifiedPaths?: string[];
   /** 给人看的一句进展摘要；没有可识别增量时为空。 */
   progressSummary?: string;
   /**
@@ -683,6 +687,8 @@ export function detectNoProgress(input: {
   goalVersion?: number;
   /** 当前各验收项的进展观测；老调用方不传时保持原判定。 */
   criteria?: readonly CriterionProgressValue[];
+  /** 当前报告验证通过时由应用回读到的改动路径；未验证的路径不能算进展。 */
+  verifiedChangedPaths?: readonly string[];
   /** 同一证据指纹连续重复几轮算空转；调大即等效关闭这条判定。 */
   repeatLimit?: number;
   /** 未满足标准集合连续几轮不变算停滞；调大即等效关闭这条判定。 */
@@ -707,6 +713,16 @@ export function detectNoProgress(input: {
     }
   }
   const criteria = [...(input.criteria ?? [])].map(item => ({ ...item }));
+  const normalizedChangedPaths = [...new Set(
+    (input.verifiedChangedPaths ?? [])
+      .map(normalizeChangedPath)
+      .filter((path): path is string => path !== null)
+  )].sort();
+  const seenChangedPaths = new Set(
+    versionChanged ? [] : (previous.verifiedChangedPaths ?? [])
+  );
+  const novelVerifiedPaths = normalizedChangedPaths.filter(path => !seenChangedPaths.has(path));
+  for (const path of normalizedChangedPaths) seenChangedPaths.add(path);
   const bestCriteria: CriterionProgressValue[] = [];
   const criterionDeltas: CriterionProgressDelta[] = [];
   for (const current of criteria) {
@@ -757,7 +773,10 @@ export function detectNoProgress(input: {
   const improvedCriteria = criterionDeltas
     .filter(item => item.improved)
     .map(item => item.criterionId);
-  const progressAdvanced = improvedCriteria.length > 0;
+  // 完成一个从未交付过的新文件，本身就是可核对的工程进展；只比较“整个目标是否
+  // 已满足”会让 F001→F006 这种逐模块任务在第一组检查点前被误停。重复改写同一
+  // 路径不计，未验证的改动由调用方过滤，不允许拿无关新文件洗掉空转。
+  const progressAdvanced = improvedCriteria.length > 0 || novelVerifiedPaths.length > 0;
   const sameCriteria = !progressAdvanced
     && Boolean(input.criterionKey)
     && previous.criterionKey === input.criterionKey;
@@ -777,6 +796,8 @@ export function detectNoProgress(input: {
     criteriaLimit,
     criterionStalled: criteriaStreak >= criteriaLimit,
     noProgressStreak: noProgress ? (previous.noProgressStreak ?? 0) + 1 : 0,
+    verifiedChangedPaths: [...seenChangedPaths].sort(),
+    ...(novelVerifiedPaths.length > 0 ? { novelVerifiedPaths } : {}),
     ...(criteria.length > 0
       ? {
           progressKey: cycleFingerprint(criteria),
@@ -786,11 +807,27 @@ export function detectNoProgress(input: {
           improvedCriteria,
           progressAdvanced,
           ...(progressAdvanced
-            ? { progressSummary: criterionProgressSummary(criterionDeltas) }
+            ? {
+                progressSummary:
+                  criterionProgressSummary(criterionDeltas)
+                  || `新增已验证改动路径 ${String(novelVerifiedPaths.length)} 个：${
+                    novelVerifiedPaths.slice(0, 5).join('、')
+                  }${novelVerifiedPaths.length > 5 ? '…' : ''}`
+              }
             : {})
         }
       : {})
   };
+}
+
+function normalizeChangedPath(value: string): string | null {
+  const path = value
+    .trim()
+    .replaceAll('\\', '/')
+    .replace(/\/+/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/\/+$/, '');
+  return path && path !== '.' ? path : null;
 }
 
 /** 判定「这一轮是不是空转」的口径：重复轮数阈值 + 标准集合停滞都来自同一份进展状态。 */

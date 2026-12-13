@@ -5147,7 +5147,10 @@ export class AgentOrchestrator {
         reports,
         currentReport: report,
         workspaceRoot: currentTask.workspaceRoot
-      })
+      }),
+      verifiedChangedPaths: report.verification?.verified === true
+        ? (report.verification.changedPaths ?? [])
+        : []
     });
     const repairGate = this.guardRepairRound(
       report,
