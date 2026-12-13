@@ -167,7 +167,7 @@ function normalizeTestCommand(command) {
 
 function isFullTestRun(event, startedArgs = new Map()) {
   if (event?.type !== 'step.completed' && event?.type !== 'step.failed') return false;
-  if (event.tool !== 'shell.run') return false;
+  if (event.tool !== 'shell.run' && event.tool !== 'test.run') return false;
   const started = startedArgs.get(`${event.roundId ?? ''}:${event.stepId ?? ''}`);
   const command = String(
     event.args?.command
@@ -180,8 +180,11 @@ function isFullTestRun(event, startedArgs = new Map()) {
 
 function isIndependentFullTestRun(event, startedArgs = new Map()) {
   if (event?.type !== 'step.completed' && event?.type !== 'step.failed') return false;
-  if (event.tool !== 'shell.run') return false;
-  return /^npm\s+test$/i.test(commandForEvent(event, startedArgs));
+  if (event.tool !== 'shell.run' && event.tool !== 'test.run') return false;
+  // 只认直接执行的 npm test。管道/重定向/尾部 echo 是日志取证，不是
+  // 独立的测试结果；这类步骤可以进入 fullTestRuns 用于读取摘要，
+  // 但不能占用 checkpoint 的独立测试绑定。
+  return /^npm\s+(?:run\s+)?test$/i.test(commandForEvent(event, startedArgs));
 }
 
 function testTotalFromText(text) {

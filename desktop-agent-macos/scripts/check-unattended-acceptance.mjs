@@ -1058,6 +1058,53 @@ test('后台完整测试按作业真实结束时间、退出码与日志取证',
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('test.run 的直接 npm test 也是独立全量测试，管道摘要不占绑定', () => {
+  const facts = summarizeUnattendedEvidence({
+    task: { taskId: 'task-test-run', createdAt: 1 },
+    events: [
+      {
+        type: 'step.started',
+        at: 100,
+        taskId: 'task-test-run',
+        roundId: 'round-test-run',
+        stepId: 'step-test-run',
+        tool: 'test.run',
+        args: { command: 'npm test' }
+      },
+      {
+        type: 'step.failed',
+        at: 110,
+        taskId: 'task-test-run',
+        roundId: 'round-test-run',
+        stepId: 'step-test-run',
+        tool: 'test.run',
+        result: {
+          exitCode: 1,
+          stdout: 'ℹ tests 320\nℹ pass 4\nℹ fail 316\n'
+        }
+      },
+      {
+        type: 'step.completed',
+        at: 120,
+        taskId: 'task-test-run',
+        roundId: 'round-test-run',
+        stepId: 'step-piped',
+        tool: 'shell.run',
+        args: { command: 'npm test 2>&1 | grep -E "fail"' },
+        result: { exitCode: 0, stdout: 'ℹ fail 316\n' }
+      }
+    ],
+    selectedSourceId: DEFAULT_SOURCE_ID,
+    workspace: null,
+    protectedFiles: {}
+  });
+  assert.equal(facts.fullTestRuns.length, 2);
+  assert.equal(facts.fullTestRuns[0].failed, 316);
+  assert.equal(facts.fullTestRuns[0].independent, true);
+  assert.equal(facts.fullTestRuns[1].failed, 316);
+  assert.equal(facts.fullTestRuns[1].independent, false, '管道摘要不能占用独立测试绑定');
+});
+
 test('任何 CHECKPOINT_REFUSED、重复组或跳组尝试都失败关闭', t => {
   const fixture = withWorkspace();
   t.after(fixture.cleanup);

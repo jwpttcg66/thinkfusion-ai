@@ -15,6 +15,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { StringDecoder } from 'node:string_decoder';
 import { TEST_COMMANDS, type TaskGrant, type TestCommand } from '../../shared/contracts';
 import { wrapWithSandbox } from './sandbox';
 
@@ -71,19 +72,68 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
-  let stdout = '';
-  let stderr = '';
-  let truncated = false;
-  const append = (current: string, chunk: Buffer): string => {
-    const next = current + chunk.toString('utf8');
-    if (next.length > MAX_OUTPUT) {
-      truncated = true;
-      return next.slice(0, MAX_OUTPUT);
-    }
-    return next;
+  // 截断时保留头部与尾部。Node 测试的 `ℹ tests / pass / fail` 汇总可能
+  // 出现在大段失败明细之前；只留头部会在长输出里把失败数截掉，独立测试
+  // 就无法与 checkpoint 的真实失败数对账。
+  const createCollector = () => {
+    const headLimit = Math.floor(MAX_OUTPUT / 2);
+    const tailLimit = MAX_OUTPUT - headLimit;
+    const head: Buffer[] = [];
+    let headBytes = 0;
+    let tail = Buffer.alloc(0);
+    let droppedBytes = 0;
+    const decoder = new StringDecoder('utf8');
+    let summaryCarry = '';
+    const summaries: string[] = [];
+    const summaryPattern = /^\s*(?:ℹ|#)\s*(?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\b|^\s*CHECKPOINT_(?:GROUP|FAILED|EXIT_CODE|SHA|REFUSED)=/;
+    const collectSummary = (text: string) => {
+      const lines = (summaryCarry + text).split('\n');
+      summaryCarry = lines.pop() ?? '';
+      if (summaryCarry.length > 8_000) summaryCarry = summaryCarry.slice(-8_000);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed && summaryPattern.test(trimmed)) summaries.push(trimmed);
+        if (summaries.length >= 40) summaries.splice(0, summaries.length - 40);
+      }
+    };
+    return {
+      push(chunk: Buffer) {
+        collectSummary(decoder.write(chunk));
+        let rest = chunk;
+        if (headBytes < headLimit) {
+          const take = Math.min(headLimit - headBytes, rest.length);
+          if (take > 0) {
+            head.push(rest.subarray(0, take));
+            headBytes += take;
+            rest = rest.subarray(take);
+          }
+        }
+        if (rest.length === 0) return;
+        tail = Buffer.concat([tail, rest]);
+        if (tail.length > tailLimit) {
+          droppedBytes += tail.length - tailLimit;
+          tail = tail.subarray(tail.length - tailLimit);
+        }
+      },
+      finish(): { text: string; truncated: boolean } {
+        collectSummary(decoder.end());
+        const headText = Buffer.concat(head).toString('utf8');
+        const tailText = tail.toString('utf8');
+        if (droppedBytes === 0) return { text: headText + tailText, truncated: false };
+        const summary = [...new Set(summaries)]
+          .filter(line => line && !headText.includes(line) && !tailText.includes(line));
+        return {
+          text: `${headText}\n…[truncated ${String(droppedBytes)} bytes]…` +
+            `${summary.length ? `\n…[structured summary]\n${summary.join('\n')}` : ''}\n${tailText}`,
+          truncated: true
+        };
+      }
+    };
   };
-  child.stdout?.on('data', (chunk: Buffer) => { stdout = append(stdout, chunk); });
-  child.stderr?.on('data', (chunk: Buffer) => { stderr = append(stderr, chunk); });
+  const stdoutCollector = createCollector();
+  const stderrCollector = createCollector();
+  child.stdout?.on('data', (chunk: Buffer) => { stdoutCollector.push(chunk); });
+  child.stderr?.on('data', (chunk: Buffer) => { stderrCollector.push(chunk); });
 
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -96,6 +146,8 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
     child.on('close', code => resolve(code));
   });
   clearTimeout(timer);
+  const stdoutResult = stdoutCollector.finish();
+  const stderrResult = stderrCollector.finish();
 
   return {
     command,
@@ -103,10 +155,10 @@ export async function runTest(grant: TaskGrant, args: { command: string }): Prom
     sandboxed: sandbox.sandboxed,
     sandboxReason: sandbox.reason,
     exitCode,
-    stdout,
-    stderr,
+    stdout: stdoutResult.text,
+    stderr: stderrResult.text,
     durationMs: Date.now() - started,
     timedOut,
-    truncated
+    truncated: stdoutResult.truncated || stderrResult.truncated
   };
 }

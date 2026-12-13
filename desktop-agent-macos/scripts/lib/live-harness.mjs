@@ -46,9 +46,24 @@ export function isStaleBuild({ commitTimeMs, builtMtimeMs }) {
 export function compactTaskEvents(events) {
   const MAX_STRING = 2_000;
   const MAX_ARRAY = 100;
-  const trimString = value => value.length <= MAX_STRING
-    ? value
-    : `…[truncated ${String(value.length - MAX_STRING)} chars]\n${value.slice(-MAX_STRING)}`;
+  const trimString = value => {
+    if (value.length <= MAX_STRING) return value;
+    const tail = value.slice(-MAX_STRING);
+    // Node test 的 `ℹ tests/pass/fail` 汇总可能出现在大段失败明细之前；
+    // 只保留尾部会把结构化失败数丢掉。验收趋势仍要基于真实汇总行，
+    // 因此截断时额外保留这些摘要（已在尾部的不重复追加）。
+    const summaryPatterns = [
+      /^\s*(?:ℹ|#)\s*(?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\b.*$/gm,
+      /^\s*CHECKPOINT_(?:GROUP|FAILED|EXIT_CODE|SHA|REFUSED)=.*$/gm
+    ];
+    const summary = [...new Set(summaryPatterns.flatMap(pattern =>
+      [...value.matchAll(pattern)].map(match => match[0].trim())
+    ))]
+      .filter(line => line && !tail.includes(line))
+      .slice(0, 40);
+    return `…[truncated ${String(value.length - MAX_STRING)} chars]` +
+      `${summary.length ? `\n…[structured summary]\n${summary.join('\n')}` : ''}\n${tail}`;
+  };
   const walk = value => {
     if (typeof value === 'string') return trimString(value);
     if (Array.isArray(value)) return value.slice(0, MAX_ARRAY).map(walk);
