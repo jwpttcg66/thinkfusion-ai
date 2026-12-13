@@ -1,0 +1,28 @@
+{
+  "title": "ThinkFusion",
+  "settingsOpen": true,
+  "mcpTabSelected": true,
+  "groups": [],
+  "manualAddVisible": false,
+  "projectInputVisible": false,
+  "rows": [
+    {
+      "id": "openidea",
+      "switchChecked": "true",
+      "status": "已连接",
+      "discoveredTools": 66,
+      "enabledTools": 66,
+      "buttons": ["刷新工具", "断开", "选择工具"]
+    },
+    {
+      "id": "jetbrains",
+      "switchChecked": "true",
+      "status": "未连接",
+      "buttons": ["连接", "选择工具", "移除"]
+    }
+  ],
+  "viewport": {
+    "width": 1396,
+    "height": 800
+  }
+}
