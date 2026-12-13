@@ -462,6 +462,36 @@ export class TaskManager {
     return { action, round, created: true };
   }
 
+  /**
+   * 记录动作级取消时间线：请求时刻与运行器确认时刻分开保存。
+   *
+   * 已结算/已取代的动作不再接受“请求”，但已经请求过的动作仍要补“确认”，
+   * 否则取消未确认时无从核对是哪一次在途执行。
+   */
+  recordNativeActionCancel(
+    taskId: string,
+    input: { phase: 'requested' | 'confirmed'; at: number; confirmed?: boolean }
+  ): number {
+    const current = this.get(taskId);
+    let touched = 0;
+    const nativeActions = (current.nativeActions ?? []).map(item => {
+      if (input.phase === 'requested') {
+        if (item.state === 'settled' || item.state === 'superseded') return item;
+        touched += 1;
+        return { ...item, cancelRequestedAt: item.cancelRequestedAt ?? input.at };
+      }
+      if (item.cancelRequestedAt === undefined) return item;
+      touched += 1;
+      return {
+        ...item,
+        cancelConfirmedAt: item.cancelConfirmedAt ?? input.at,
+        cancelOutcome: input.confirmed === true ? 'confirmed' as const : 'unconfirmed' as const
+      };
+    });
+    if (touched > 0) this.patch(taskId, { nativeActions });
+    return touched;
+  }
+
   getNativeAction(taskId: string, actionId: string): NativeActionRecord | null {
     return (this.get(taskId).nativeActions ?? []).find(item => item.actionId === actionId) ?? null;
   }

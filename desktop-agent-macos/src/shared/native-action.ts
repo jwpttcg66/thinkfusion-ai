@@ -72,6 +72,12 @@ export interface NativeActionRecord {
   state: NativeActionState;
   preparedAt: number;
   dispatchStartedAt?: number;
+  /** 用户发起取消的时间；此后不再派发新的动作。 */
+  cancelRequestedAt?: number;
+  /** 运行器回执（或明确未能确认）在途执行已停止的时间。 */
+  cancelConfirmedAt?: number;
+  /** 取消是否得到运行器确认；unconfirmed 时任务停在“取消未确认”。 */
+  cancelOutcome?: 'confirmed' | 'unconfirmed';
   /**
    * 派发意图经副作用核对确认“确实没执行”后，自动重新武装的次数。
    *
