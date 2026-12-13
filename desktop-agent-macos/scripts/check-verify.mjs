@@ -10,7 +10,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { verifyExecution, hasGenuineDelivery, blockingReasons } from '../out-test/agent/verification.js';
 import { verificationIsComplete } from '../out-test/shared/task-view.js';
-import { maskedExitCode, planEvidenceKinds, requestedEvidenceKinds } from '../out-test/shared/verification-evidence.js';
+import {
+  maskedExitCode,
+  planEvidenceKinds,
+  requestedEvidenceKinds,
+  shellEvidenceKinds
+} from '../out-test/shared/verification-evidence.js';
 import { changedPathsBetween, removedPathsBetween, snapshotWorkspace } from '../out-test/agent/tools/workspace-snapshot.js';
 
 const report = (verification) => ({ verification });
@@ -42,6 +47,22 @@ test('改了文件 + 成功的测试：算已验证', () => {
   assert.equal(outcome.checks.tests.status, 'passed');
   assert.equal(outcome.checks.tests.exitCode, 0);
   assert.equal(outcome.checks.compile.status, 'skipped');
+});
+
+test('检查点脚本不是运行或测试证据', () => {
+  assert.deepEqual(shellEvidenceKinds('node scripts/record-checkpoint.mjs 01'), []);
+  assert.deepEqual(shellEvidenceKinds('cd workspace && node scripts/record-checkpoint.mjs 01'), []);
+  const outcome = verifyExecution([
+    step('fs.writeFile', 'completed', { path: 'src/f001.js' }, { path: 'src/f001.js' }),
+    step(
+      'shell.run',
+      'completed',
+      { exitCode: 0, stdout: 'CHECKPOINT_GROUP=1\nCHECKPOINT_FAILED=316' },
+      { command: 'node scripts/record-checkpoint.mjs 01' }
+    )
+  ]);
+  assert.equal(outcome.checks.run.status, 'skipped');
+  assert.equal(outcome.checks.tests.status, 'skipped');
 });
 
 test('命令末尾 echo 回显真实退出码时，不能用外壳的 0 判通过', () => {
@@ -134,19 +155,20 @@ test('用户原话决定必需检查类别：只要求测试时不再追要编�
   assert.deepEqual(outcome.reasons.filter(reason => reason.includes('未齐全')), []);
 });
 
-test('未计划的辅助脚本执行在后继写源码后过期，不阻断用户只要求的测试', () => {
+test('检查点脚本不产生运行证据，也不会把用户只要求的测试拖成过期', () => {
   const outcome = verifyExecution([
     step('fs.writeFile', 'completed', { path: 'src/a.js', created: true }, { path: 'src/a.js' }),
     step('shell.run', 'completed', { exitCode: 0 }, { command: 'node scripts/record-checkpoint.mjs 01' }),
     step('fs.writeFile', 'completed', { path: 'src/b.js', created: true }, { path: 'src/b.js' }),
     step('test.run', 'completed', { exitCode: 0, stdout: 'ok' }, { command: 'npm test' })
   ], { plannedKinds: requestedEvidenceKinds('完成实现后运行 npm test 验证') });
-  assert.equal(outcome.checks.run.stale, true, '辅助脚本本身确实跑在最后一次源码修改之前');
+  assert.equal(outcome.checks.run.status, 'skipped', '检查点脚本不是普通运行证据');
+  assert.equal(outcome.checks.run.stale, undefined, '检查点没有运行证据，也就没有过期运行');
   assert.deepEqual(outcome.plannedKinds, ['tests'], '用户只要求测试，辅助脚本不能扩成运行要求');
   assert.equal(outcome.checks.tests.status, 'passed');
-  assert.equal(outcome.fullyVerified, true, '未计划的辅助 run 不能冒充要求的测试，也不应把测试结果拖成过期');
+  assert.equal(outcome.fullyVerified, true, '检查点不能冒充要求的测试，也不应把测试结果拖成过期');
   assert.doesNotMatch(outcome.reasons.join('；'), /运行证据已过期/);
-  assert.equal(verificationIsComplete(outcome), true, '界面完成判定也必须忽略未计划辅助 run 的过期');
+  assert.equal(verificationIsComplete(outcome), true, '界面完成判定也不能把检查点当成运行要求');
 });
 
 test('编译与测试分开记：typecheck 归 compile，npm test 归 tests', () => {

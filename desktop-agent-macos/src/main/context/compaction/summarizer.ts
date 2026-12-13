@@ -11,6 +11,7 @@ import type {
   ContextSummary
 } from '../../../shared/context';
 import {
+  canonicalizeContextSummary,
   hashContextSummary,
   validateContextSummary,
   type SummaryValidationContext
@@ -22,7 +23,7 @@ export interface SummarizeInput {
   history: readonly ContextHistoryItem[];
   evidenceRefs: readonly string[];
   modelId: string;
-  /** 默认 60 秒；到点中止并抛错。 */
+  /** 默认 120 秒；到点中止并抛错。 */
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -73,7 +74,8 @@ export function buildSummaryPrompt(input: SummarizeInput): string {
     '请把下面的历史压缩成 JSON 摘要。只输出一个 JSON 对象，不要 Markdown 之外的文字。',
     '要求：',
     '1. goal/constraints 保留用户原始目标与明确依据；assumptions 只放尚未被事件证实的推断；',
-    '2. completed/decisions 必须引用 eventIds；certainty=verified 只能用于执行事件证明的事实；',
+    '2. completed/decisions 必须引用 eventIds；必须逐字复制历史里的完整 eventId（例如 native:12:ab34…），',
+    '   不要缩写成 native:12 或 12，缩写无法核对；certainty=verified 只能用于执行事件证明的事实；',
     '3. evidence 必须引用已有 evidenceRefs；',
     '4. 未解决问题放 openIssues，下一步放 nextActions；',
     '5. 不要声称测试通过，除非对应事件存在；不要把推断写进 constraints 或 completed。',
@@ -144,7 +146,10 @@ export async function summarizeHistory(
   input: SummarizeInput,
   deps: SummarizeDeps
 ): Promise<SummarizeResult> {
-  const timeoutMs = input.timeoutMs ?? 60_000;
+  // DeepSeek Flash 在 2 万 token 上下文上生成结构化摘要可能需要 60 秒以上；
+  // 真机 2026-12-13 的第一次压缩就卡在 60 秒门槛。放宽到 120 秒，仍然
+  // 远小于一轮任务的超时，失败后保留原上下文并可重试。
+  const timeoutMs = input.timeoutMs ?? 120_000;
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (input.signal) input.signal.addEventListener('abort', abort, { once: true });
@@ -161,8 +166,10 @@ export async function summarizeHistory(
       throw new Error('摘要模型返回空文本');
     }
     const summary = parseContextSummary(answer);
+    const historyEventIds = new Set(input.history.map(item => item.eventId));
+    canonicalizeContextSummary(summary, historyEventIds);
     const validationContext: SummaryValidationContext = {
-      eventIds: new Set(input.history.map(item => item.eventId)),
+      eventIds: historyEventIds,
       evidenceRefs: new Set(input.evidenceRefs)
     };
     const validation = validateContextSummary(summary, validationContext);

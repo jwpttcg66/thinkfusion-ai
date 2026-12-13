@@ -15,7 +15,7 @@ import type { ExecutionReport } from './contracts';
 import type { DeliveryState, GoalContractFit } from './goal-contract';
 import type { GoalEvidenceGap } from './completion-decision';
 import { verificationIsComplete } from './task-view';
-import { maskedExitCode } from './verification-evidence';
+import { isCheckpointCommand, maskedExitCode } from './verification-evidence';
 
 export interface RepairLoopState {
   /** 报告里能核对的事实指纹（见 `evidenceFacts`）。 */
@@ -271,6 +271,9 @@ export function reportGaps(report: ExecutionReport): string[] {
     for (const [id, raw] of rows) {
       const check = asRecord(raw);
       if (!check) continue;
+      // 验收检查点内部会跑测试，但它不是用户要求的运行/测试证据；它的
+      // 过期也不能变成修复轮的缺口，否则会命令模型重跑已存在的组。
+      if ((id === 'run' || id === 'tests') && isCheckpointCommand(textOf(check.command))) continue;
       if (check.stale === true) gaps.add(`check:${id}:stale`);
       else if (check.status === 'failed') gaps.add(`check:${id}:failed`);
     }
@@ -335,6 +338,9 @@ function rerunChecksOf(report: ExecutionReport): Array<{ label: string; command?
   for (const [kind, label] of kinds) {
     const check = checks[kind];
     if (!check) continue;
+    // 检查点命令只负责写快照；重跑已存在的组会被脚本拒绝，不能作为
+    // “必须用同一条命令重新执行”的修复项。
+    if (isCheckpointCommand(typeof check.command === 'string' ? check.command : undefined)) continue;
     if (check.status === 'failed' || check.stale === true) {
       rerun.push({ label, ...(typeof check.command === 'string' ? { command: check.command } : {}) });
     }

@@ -950,6 +950,35 @@ test('修复轮点明必须重跑的命令，不用别的检查替代', () => {
   assert.match(question, /测试：npm test/);
 });
 
+test('检查点命令不算运行证据，修复轮不能要求重跑已存在的组', () => {
+  const broken = report();
+  broken.verification = {
+    verified: false,
+    fullyVerified: false,
+    plannedKinds: ['run', 'tests'],
+    reasons: ['运行证据已过期，需要重新验证', '测试失败（npm test，退出码 1）'],
+    changedFiles: 1,
+    changedPaths: ['src/f005.js'],
+    checks: {
+      compile: { status: 'skipped' },
+      run: {
+        status: 'skipped',
+        stale: true,
+        exitCode: 0,
+        command: 'node scripts/record-checkpoint.mjs 01'
+      },
+      tests: { status: 'failed', exitCode: 1, command: 'npm test' },
+      diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+      changedFiles: ['src/f005.js']
+    }
+  };
+  assert.deepEqual(reportGaps(broken), ['check:tests:failed'], '检查点不能变成运行缺口');
+  const question = buildRepairQuestion('原话', broken);
+  assert.match(question, /测试：npm test/);
+  assert.doesNotMatch(question, /record-checkpoint/, '不能让模型重跑已存在的检查点');
+  assert.doesNotMatch(question, /运行：/, '辅助检查点不能占运行重跑项');
+});
+
 test('必需截图：没有截图调用时挡住，文本交付不能顶替', () => {
   const results = [
     execStep('fs.writeFile', 'completed', { path: 'note.txt', content: 'hello' }, { result: { path: 'note.txt' } })
