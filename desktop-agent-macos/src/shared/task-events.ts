@@ -102,6 +102,60 @@ export function mergeTaskEvent<T extends AgentEvent>(list: readonly T[], event: 
   return [...list, event].sort(compareEvents);
 }
 
+/**
+ * Renderer event state split into durable history and the current stream.
+ *
+ * A token batch only replaces its own entry in `live`; it must not clone or sort
+ * the whole settled event list. Boundary events fold the latest snapshots into
+ * history exactly once, then clear the live side.
+ */
+export interface TaskEventState {
+  settled: AgentEvent[];
+  live: AgentEvent[];
+}
+
+export const EMPTY_TASK_EVENT_STATE: TaskEventState = { settled: [], live: [] };
+
+export function settledTaskEventState(events: readonly AgentEvent[]): TaskEventState {
+  return { settled: [...events], live: [] };
+}
+
+export function isTaskStreamBoundary(event: AgentEvent): boolean {
+  return event.type === 'round.started'
+    || event.type === 'round.answer'
+    || event.type === 'task.model.call.finished'
+    || event.type === 'task.completed'
+    || event.type === 'task.failed'
+    || event.type === 'task.cancelled';
+}
+
+export function reduceTaskEventState(state: TaskEventState, event: AgentEvent): TaskEventState {
+  if (event.type === 'round.delta') {
+    return { ...state, live: mergeTaskEvent(state.live, event) };
+  }
+  if (isTaskStreamBoundary(event) && state.live.length > 0) {
+    const settled = state.live.reduce((list, item) => mergeTaskEvent(list, item), state.settled);
+    return { settled: mergeTaskEvent(settled, event), live: [] };
+  }
+  return { ...state, settled: mergeTaskEvent(state.settled, event) };
+}
+
+export function reduceTaskEventBatch(
+  state: TaskEventState,
+  events: readonly AgentEvent[]
+): TaskEventState {
+  return events.reduce(reduceTaskEventState, state);
+}
+
+/** Materialize current stream snapshots only for a visible consumer. */
+export function withLiveTaskEvents(
+  settled: readonly AgentEvent[],
+  live: readonly AgentEvent[]
+): AgentEvent[] {
+  if (live.length === 0) return settled as AgentEvent[];
+  return live.reduce((list, event) => mergeTaskEvent(list, event), settled as AgentEvent[]);
+}
+
 
 /** General/Knowledge 的会话事件 → 统一 TaskEvent 适配器；不创建假 AgentTask。 */
 export function conversationEventToTaskEvent(

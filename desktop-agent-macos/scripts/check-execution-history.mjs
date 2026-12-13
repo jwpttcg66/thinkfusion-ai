@@ -66,6 +66,77 @@ test('两轮 → 两条执行，结果与证据各自独立不覆盖', () => {
   assert.notEqual(records[0].executionId, records[1].executionId);
 });
 
+test('检查范围按报告 plannedKinds 投影，不把未要求的类别算进完成', () => {
+  const records = buildExecutionHistory({
+    task: { taskId: 't1' },
+    rounds: [round()],
+    reports: [report({
+      verification: {
+        verified: true,
+        fullyVerified: true,
+        reasons: [],
+        changedFiles: 1,
+        changedPaths: ['src/a.ts'],
+        plannedKinds: ['tests'],
+        checks: {
+          compile: { status: 'skipped' },
+          run: { status: 'skipped' },
+          tests: { status: 'passed' },
+          diagnostics: { status: 'skipped' },
+          changedFiles: ['src/a.ts']
+        }
+      }
+    })],
+    events: []
+  });
+  assert.deepEqual(records[0].plannedKinds, ['tests']);
+  assert.deepEqual(records[0].checkStatuses, {
+    compile: 'skipped',
+    run: 'skipped',
+    tests: 'passed',
+    diagnostics: 'skipped'
+  });
+});
+
+test('调用统计来自完整轮次账本，模型/工具/失败/拒绝分别计数', () => {
+  const records = buildExecutionHistory({
+    task: { taskId: 't1' },
+    rounds: [round()],
+    reports: [report()],
+    events: [
+      { type: 'task.model.call.started', at: 1_100, taskId: 't1', roundId: 'r1', callId: 'm1', requestId: 'q1', purpose: 'execution', sourceType: 'cloud' },
+      { type: 'task.model.call.finished', at: 1_200, taskId: 't1', roundId: 'r1', callId: 'm1', requestId: 'q1', purpose: 'execution', sourceType: 'cloud', status: 'completed' },
+      { type: 'step.started', at: 1_300, taskId: 't1', roundId: 'r1', stepId: 's1', tool: 'fs.readFile' },
+      { type: 'step.completed', at: 1_400, taskId: 't1', roundId: 'r1', stepId: 's1', tool: 'fs.readFile' },
+      { type: 'step.started', at: 1_500, taskId: 't1', roundId: 'r1', stepId: 's2', tool: 'shell.run' },
+      { type: 'step.failed', at: 1_600, taskId: 't1', roundId: 'r1', stepId: 's2', tool: 'shell.run', error: '审批被拒绝' }
+    ]
+  });
+  assert.deepEqual(records[0].calls, {
+    modelCalls: 1,
+    toolCalls: 2,
+    failed: 1,
+    rejected: 1
+  });
+});
+
+test('交付清单过滤裸聚合目录与尾斜杠目录，保留真实文件', () => {
+  const records = buildExecutionHistory({
+    task: { taskId: 't1' },
+    rounds: [round()],
+    reports: [report({
+      verification: {
+        verified: true,
+        reasons: [],
+        changedFiles: 4,
+        changedPaths: ['src', 'src/a.ts', 'artifacts/', 'docs/result.md']
+      }
+    })],
+    events: []
+  });
+  assert.deepEqual(records[0].deliverables, ['src/a.ts', 'docs/result.md']);
+});
+
 test('同一轮两份报告（口径重判）→ 仍是一条执行，结论取最新、证据取并集', () => {
   const records = buildExecutionHistory({
     task: { taskId: 't1' },

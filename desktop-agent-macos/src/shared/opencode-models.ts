@@ -38,12 +38,3 @@ export const OPENCODE_GO_MODELS: readonly string[] = [
   'qwen3.8-flash',
   'qwen3.7-plus'
 ];
-
-/**
- * 这些模型经 OpenCode Go 转换后不接受回放的 function_call_output：
- * 上游会把 tool result 的 output 丢成 undefined，并报 400 validation_error。
- * 工具定义仍原生下发，只把历史中的调用/结果折成文本回放。
- */
-export const OPENCODE_GO_TEXT_TOOL_REPLAY_MODELS: readonly string[] = [
-  'subq-savant-1.4-free'
-];

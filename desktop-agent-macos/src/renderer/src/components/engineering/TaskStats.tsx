@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentEvent, AgentTask } from '../../../../shared/contracts';
+import type { ExecutionRecord } from '../../../../shared/execution-history';
 import type { ObservabilityEvent } from '../../../../shared/observability';
 import { BUDGET_DIMENSION_TEXT } from '../../../../shared/task-budget';
 import type { TaskBudgetView } from '../../../../shared/task-budget-api';
@@ -67,7 +68,48 @@ export function TaskStats(props: {
   onOpenTrajectory?: (roundId?: string) => void;
 }) {
   const { task, activity } = props;
-  const rounds = activity.filter(item => item.payload.type === 'round.started').length;
+  const activityRounds = activity.filter(item => item.payload.type === 'round.started').length;
+  const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
+  const [executionsLoading, setExecutionsLoading] = useState(true);
+  const [executionsError, setExecutionsError] = useState('');
+  const executionTaskId = useRef(task.taskId);
+  const executionRevision = (props.events ?? [])
+    .filter(event => [
+      'round.started',
+      'report.ready',
+      'review.ready',
+      'cycle.decision.created',
+      'task.completed',
+      'task.failed',
+      'task.cancelled'
+    ].includes(event.type))
+    .map(event => event.eventId ?? `${event.type}:${String(event.sequence ?? event.at)}`)
+    .join('|');
+  useEffect(() => {
+    let active = true;
+    if (executionTaskId.current !== task.taskId) {
+      executionTaskId.current = task.taskId;
+      setExecutions([]);
+    }
+    setExecutionsLoading(true);
+    setExecutionsError('');
+    void window.agentAPI.getTaskExecutions(task.taskId)
+      .then(records => {
+        if (!active) return;
+        setExecutions(records);
+      })
+      .catch(cause => {
+        if (!active) return;
+        setExecutionsError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (active) setExecutionsLoading(false);
+      });
+    return () => { active = false; };
+  }, [task.taskId, executionRevision]);
+  // 统计页必须读完整持久化账本；activity 是当前窗口（会被事件配额裁剪），
+  // 不能拿它单独推导总轮次。账本未到时才暂时显示活动窗口里的轮次。
+  const rounds = Math.max(activityRounds, executions.length);
   const endedAt = activity
     .filter(item => ['task.completed', 'task.failed', 'task.cancelled'].includes(String(item.payload.type)))
     .map(item => item.occurredAt)
@@ -78,10 +120,9 @@ export function TaskStats(props: {
   const modelRows = useMemo(() => groupModelCalls(activity), [activity]);
   const tools = useMemo(() => summarizeToolCalls(toolRows), [toolRows]);
   const models = useMemo(() => summarizeModelCalls(modelRows), [modelRows]);
-  const toolCalls = toolRows.length;
-  const failedCalls = toolRows.filter(row => row.status === 'failed').length;
-  const rejectedCalls = toolRows.filter(row => row.rejected).length;
-  const modelCallCount = modelRows.length;
+  // 概览和按轮次的总量必须来自完整持久化账本；activity 只用于当前窗口的
+  // 明细、Token 与耗时补充，不能拿它冒充全任务总量。
+  const activityModelCalls = modelRows.length;
   const callDuration =
     modelRows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0) +
     toolRows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
@@ -123,38 +164,117 @@ export function TaskStats(props: {
   }, [toolRows, checkFailures]);
 
   const roundRows = useMemo(() => {
-    const map = new Map<string, { roundId: string; number: number | null; modelCalls: number; toolCalls: number; failed: number; rejected: number; startedAt: number; endedAt: number }>();
+    const map = new Map<string, {
+      roundId: string;
+      number: number | null;
+      modelCalls: number | null;
+      toolCalls: number | null;
+      failed: number | null;
+      rejected: number | null;
+      activityModelCalls: number;
+      activityToolCalls: number;
+      activityFailed: number;
+      activityRejected: number;
+      startedAt: number;
+      endedAt: number;
+    }>();
+    for (const record of executions) {
+      const roundId = record.roundId ?? record.executionId;
+      const startedAt = record.startedAt ?? 0;
+      map.set(roundId, {
+        roundId,
+        number: record.roundNumber ?? roundNumber.get(roundId) ?? null,
+        modelCalls: record.calls.modelCalls,
+        toolCalls: record.calls.toolCalls,
+        failed: record.calls.failed,
+        rejected: record.calls.rejected,
+        activityModelCalls: 0,
+        activityToolCalls: 0,
+        activityFailed: 0,
+        activityRejected: 0,
+        startedAt,
+        endedAt: record.endedAt ?? startedAt
+      });
+    }
     for (const item of activity) {
       if (item.payload.type !== 'round.started' || !item.roundId) continue;
-      map.set(item.roundId, {
-        roundId: item.roundId,
-        number: roundNumber.get(item.roundId) ?? null,
-        modelCalls: 0,
-        toolCalls: 0,
-        failed: 0,
-        rejected: 0,
-        startedAt: item.occurredAt,
-        endedAt: item.occurredAt
-      });
+      const hit = map.get(item.roundId);
+      if (hit) {
+        if (hit.startedAt === 0) hit.startedAt = item.occurredAt;
+        if (hit.number === null) hit.number = roundNumber.get(item.roundId) ?? null;
+        hit.endedAt = Math.max(hit.endedAt, item.occurredAt);
+      } else {
+        map.set(item.roundId, {
+          roundId: item.roundId,
+          number: roundNumber.get(item.roundId) ?? null,
+          modelCalls: 0,
+          toolCalls: 0,
+          failed: 0,
+          rejected: 0,
+          activityModelCalls: 0,
+          activityToolCalls: 0,
+          activityFailed: 0,
+          activityRejected: 0,
+          startedAt: item.occurredAt,
+          endedAt: item.occurredAt
+        });
+      }
     }
     for (const row of modelRows) {
       if (!row.roundId) continue;
       const hit = map.get(row.roundId);
       if (!hit) continue;
-      hit.modelCalls += 1;
+      // 账本缺这条历史事件时才用活动窗口补；账本已知时不能重复累计。
+      hit.activityModelCalls += 1;
       hit.endedAt = Math.max(hit.endedAt, row.endedAt ?? row.startedAt);
     }
     for (const row of toolRows) {
       if (!row.roundId) continue;
       const hit = map.get(row.roundId);
       if (!hit) continue;
-      hit.toolCalls += 1;
-      if (row.status === 'failed') hit.failed += 1;
-      if (row.rejected) hit.rejected += 1;
+      hit.activityToolCalls += 1;
+      if (row.status === 'failed') hit.activityFailed += 1;
+      if (row.rejected) hit.activityRejected += 1;
       hit.endedAt = Math.max(hit.endedAt, row.endedAt ?? row.startedAt);
     }
-    return [...map.values()].sort((left, right) => left.startedAt - right.startedAt);
-  }, [activity, modelRows, toolRows, roundNumber]);
+    return [...map.values()].map(row => {
+      const activityTools = row.activityToolCalls > 0;
+      return {
+        roundId: row.roundId,
+        number: row.number,
+        modelCalls: row.modelCalls ?? (row.activityModelCalls > 0 ? row.activityModelCalls : null),
+        toolCalls: row.toolCalls ?? (activityTools ? row.activityToolCalls : null),
+        failed: row.failed ?? (activityTools ? row.activityFailed : null),
+        rejected: row.rejected ?? (activityTools ? row.activityRejected : null),
+        startedAt: row.startedAt,
+        endedAt: row.endedAt
+      };
+    }).sort((left, right) => {
+      const leftNumber = left.number ?? Number.MAX_SAFE_INTEGER;
+      const rightNumber = right.number ?? Number.MAX_SAFE_INTEGER;
+      if (leftNumber !== rightNumber) return leftNumber - rightNumber;
+      return left.startedAt - right.startedAt;
+    });
+  }, [activity, executions, modelRows, toolRows, roundNumber]);
+
+  const sumKnown = (values: Array<number | null>): number =>
+    values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const modelCallsKnown = roundRows.every(row => row.modelCalls !== null);
+  const toolCallsKnown = roundRows.every(row => row.toolCalls !== null);
+  const failedCallsKnown = roundRows.every(row => row.failed !== null);
+  const rejectedCallsKnown = roundRows.every(row => row.rejected !== null);
+  const modelCallTotal = sumKnown(roundRows.map(row => row.modelCalls));
+  const toolCallTotal = sumKnown(roundRows.map(row => row.toolCalls));
+  const failedCallTotal = sumKnown(roundRows.map(row => row.failed));
+  const rejectedCallTotal = sumKnown(roundRows.map(row => row.rejected));
+  const aggregateCountText = (value: number, known: boolean): string =>
+    known ? String(value) : `${String(value)} + 未记录`;
+  const rowCountText = (value: number | null): string =>
+    value === null ? '未记录' : String(value);
+  const modelCallText = aggregateCountText(modelCallTotal, modelCallsKnown);
+  const toolCallText = aggregateCountText(toolCallTotal, toolCallsKnown);
+  const failedCallText = aggregateCountText(failedCallTotal, failedCallsKnown);
+  const rejectedCallText = aggregateCountText(rejectedCallTotal, rejectedCallsKnown);
 
   /**
    * 预算（P1）：主进程 TaskManager.budgetView 是唯一核算入口。
@@ -260,16 +380,21 @@ export function TaskStats(props: {
           <div><span className="task-progress-key">任务</span><b>{task.title}</b></div>
           <div><span className="task-progress-key">任务总耗时</span><b>{formatDuration(elapsed)}</b></div>
           <div><span className="task-progress-key">轮次</span><b>{rounds}</b></div>
-          <div><span className="task-progress-key">模型调用</span><b>{modelCallCount}</b></div>
-          <div><span className="task-progress-key">工具调用</span><b>{toolCalls}</b></div>
-          <div><span className="task-progress-key">工具失败 / 拒绝</span><b>{failedCalls} / {rejectedCalls}</b></div>
+          <div><span className="task-progress-key">模型调用</span><b>{modelCallText}</b></div>
+          <div><span className="task-progress-key">工具调用</span><b>{toolCallText}</b></div>
+          <div><span className="task-progress-key">工具失败 / 拒绝</span><b>{failedCallText} / {rejectedCallText}</b></div>
           <div><span className="task-progress-key">验证失败</span><b>{checkFailures.reduce((sum, row) => sum + row.failed, 0)}</b></div>
           <div><span className="task-progress-key">调用耗时之和</span><b>{timedCalls === 0 ? '未提供' : formatDuration(callDuration)}</b></div>
-          <div><span className="task-progress-key">Token</span><b>{tokenKnownCalls === 0 ? '未提供' : `${String(tokenSum)}（${String(tokenKnownCalls)}/${String(modelCallCount)} 次有数据）`}</b></div>
+          <div><span className="task-progress-key">Token</span><b>{tokenKnownCalls === 0 ? '未提供' : `${String(tokenSum)}（当前窗口 ${String(tokenKnownCalls)}/${String(activityModelCalls)} 次有数据）`}</b></div>
         </div>
         <p className="muted">
           任务总耗时按任务创建到收尾计算；调用耗时之和只累加有记录的调用，可能小于或大于总耗时（并行执行时）。
         </p>
+        {executionsError && (
+          <p role="alert" className="settings-error">
+            完整轮次账本读取失败：{executionsError}。当前只显示活动窗口里的轮次，可能少于真实执行次数。
+          </p>
+        )}
         <div className="row">
           <label>
             <input type="checkbox" checked={autoOn} disabled={autoBusy} onChange={event => void toggleAutoContinue(event.target.checked)} />
@@ -317,7 +442,7 @@ export function TaskStats(props: {
       <section className="card">
         <div className="card-head">
           <h2>按模型</h2>
-          <span className="muted">{modelCallCount} 次调用 · Token {tokenKnownCalls === 0 ? '未提供' : `${String(tokenKnownCalls)} 次有数据`}</span>
+          <span className="muted">当前窗口 {activityModelCalls} 次调用 · Token {tokenKnownCalls === 0 ? '未提供' : `${String(tokenKnownCalls)} 次有数据`}</span>
         </div>
         {models.length === 0 ? <p className="muted">还没有模型调用记录。</p> : (
           <table className="stats-table">
@@ -341,7 +466,7 @@ export function TaskStats(props: {
       <section className="card">
         <div className="card-head">
           <h2>按工具</h2>
-          <span className="muted">{toolCalls} 次调用 · 失败 {failedCalls} · 拒绝 {rejectedCalls}</span>
+          <span className="muted">完整账本 {toolCallText} 次 · 失败 {failedCallText} · 拒绝 {rejectedCallText}；下表为当前窗口</span>
         </div>
         {tools.length === 0 ? <p className="muted">还没有工具调用。</p> : (
           <table className="stats-table">
@@ -362,13 +487,13 @@ export function TaskStats(props: {
             </tbody>
           </table>
         )}
-        <p className="muted">准备/开始/结果只算一次；执行失败与派发前拒绝分开计数。</p>
+        <p className="muted">准备/开始/结果只算一次；下表按当前活动窗口展示工具明细，历史轮次总量以概览与按轮次为准。</p>
       </section>
 
       <section className="card">
         <div className="card-head">
           <h2>失败分布</h2>
-          <span className="muted">{failureRows.length} 组</span>
+          <span className="muted">{failureRows.length} 组（当前窗口）</span>
         </div>
         {failureRows.length === 0 ? <p className="muted">没有执行失败或派发前拒绝。</p> : (
           <table className="stats-table">
@@ -393,7 +518,9 @@ export function TaskStats(props: {
       <section className="card">
         <div className="card-head">
           <h2>按轮次</h2>
-          <span className="muted">{roundRows.length} 轮 · 逐轮报告与验证在输出页</span>
+          <span className="muted">
+            {roundRows.length} 轮 · {executionsLoading ? '读取完整账本…' : '完整持久化账本'} · 逐轮报告与验证在输出页
+          </span>
         </div>
         {roundRows.length === 0 ? <p className="muted">还没有轮次记录。</p> : (
           <table className="stats-table">
@@ -402,9 +529,9 @@ export function TaskStats(props: {
               {roundRows.map(row => (
                 <tr key={row.roundId}>
                   <td>{row.number !== null ? `第 ${String(row.number)} 轮` : row.roundId.slice(0, 8)}</td>
-                  <td>{row.modelCalls}</td>
-                  <td>{row.toolCalls}</td>
-                  <td>{row.failed} / {row.rejected}</td>
+                  <td>{rowCountText(row.modelCalls)}</td>
+                  <td>{rowCountText(row.toolCalls)}</td>
+                  <td>{rowCountText(row.failed)} / {rowCountText(row.rejected)}</td>
                   <td>{formatDuration(row.endedAt - row.startedAt)}</td>
                   <td className="row">
                     {props.onOpenTrajectory && (

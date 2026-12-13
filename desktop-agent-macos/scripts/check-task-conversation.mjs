@@ -17,9 +17,11 @@ import {
   memberBodyView,
   protocolDerivation,
   protocolKind,
-  protocolSummary
+  protocolSummary,
+  verificationOutcomeText
 } from '../out-test/shared/task-conversation.js';
 import { buildTaskStopDecision } from '../out-test/shared/task-stop.js';
+import { taskAcceptsLiveStream } from '../out-test/shared/task-stream.js';
 
 const task = 't1';
 
@@ -83,6 +85,56 @@ test('目标 answer 不压制同轮计划调的 live 快照', () => {
   assert.equal(plan?.text, '计划新快照');
   assert.equal(plan?.reasoning, '规划推理');
   assert.equal(plan?.status, 'streaming');
+});
+
+test('审核 delta 缺少 purpose/callId 时回填最近调用，finished 后不能永远显示输出中', () => {
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'user_prompt'),
+    {
+      type: 'task.model.call.started', at: 1100, taskId: task, roundId: 'r1',
+      callId: 'review-call', requestId: 'review-call', purpose: 'execution_review',
+      sourceType: 'cloud', participantId: 'lead'
+    },
+    {
+      type: 'round.delta', at: 1200, taskId: task, roundId: 'r1',
+      participantId: 'lead', text: '独立审核结论：重新核对执行证据。'
+    },
+    {
+      type: 'task.model.call.finished', at: 1300, taskId: task, roundId: 'r1',
+      callId: 'review-call', requestId: 'review-call', purpose: 'execution_review',
+      sourceType: 'cloud', participantId: 'lead', status: 'completed'
+    }
+  ]);
+  const review = entries.find(entry => entry.kind === 'member' && entry.purpose === 'execution_review');
+  assert.ok(review, '审核输出必须进入成员卡');
+  assert.equal(review.status, 'completed');
+  assert.equal(review.callId, 'review-call');
+  assert.match(review.text, /重新核对执行证据/);
+  assert.equal(entries.filter(entry => entry.kind === 'member').length, 1, '不能同时留下一张无 purpose 的流式卡');
+});
+
+test('终态与等待态任务不再接受实时输出 overlay', () => {
+  const settled = [
+    'blocked', 'completed', 'failed', 'cancelled', 'paused', 'interrupted',
+    'budget_exhausted', 'awaiting_next_round', 'awaiting_approval',
+    'awaiting_clarification', 'plan_ready'
+  ];
+  for (const status of settled) {
+    assert.equal(taskAcceptsLiveStream(status), false, `${status} 不能继续叠加「输出中」`);
+  }
+  for (const status of ['created', 'planning', 'executing', 'verifying', 'report_pending']) {
+    assert.equal(taskAcceptsLiveStream(status), true, `${status} 仍应显示实时输出`);
+  }
+});
+
+test('TaskConversation 只在运行态把 live 叠加进对话流', () => {
+  const source = readFileSync(
+    new URL('../src/renderer/src/components/engineering/TaskConversation.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(source, /taskAcceptsLiveStream\(taskStatus\)/);
+  assert.match(source, /acceptsLive \? props\.liveMembers : \[\]/);
+  assert.match(source, /acceptsLive \? props\.live : null/);
 });
 
 test('多成员 live 按 streamId 归属，不把旁听文本写进主导卡', () => {
@@ -714,6 +766,32 @@ test('每次验证各占一条并编号：后一次不覆盖前一次', () => {
   const reportNotes = entries.filter(entry => entry.kind === 'note' && entry.text.startsWith('执行报告：'));
   assert.equal(reportNotes.length, 2);
   assert.ok(reportNotes.every(entry => typeof entry.detail === 'string' && entry.detail.includes('[shell.run]')));
+});
+
+test('长任务中间轮 partial 显示阶段待续，不冒充终态验证失败', () => {
+  const partial = reportEvent(2000, verificationOf(false, ['后续模块尚未实现，全量测试仍有失败']));
+  partial.report.status = 'partial';
+  partial.report.nextAction = 'retry';
+  partial.report.verification.checks.tests = {
+    status: 'failed',
+    exitCode: 1,
+    command: 'npm test'
+  };
+  const entries = buildTaskConversation([
+    roundStart(1000, 'r1', 1, 'user_prompt'),
+    partial
+  ], { status: 'executing' });
+
+  const verification = entries.find(entry => entry.kind === 'verification');
+  assert.ok(verification);
+  assert.equal(verification.reportStatus, 'partial');
+  assert.equal(verification.verified, false);
+  assert.equal(verificationOutcomeText(verification), '阶段待续');
+
+  const reportNote = entries.find(entry => entry.kind === 'note' && entry.text.startsWith('执行报告：'));
+  assert.ok(reportNote);
+  assert.match(reportNote.text, /执行报告：阶段完成 · 1 步完成 · 待续轮/);
+  assert.doesNotMatch(reportNote.text, /partial|未验证/);
 });
 
 test('独立评审按时间落进时间线，位置在两次验证之间', () => {
@@ -1649,7 +1727,7 @@ test('C1-C4 接线守住：渲染层真的消费了 subtype / 聚合 / 三元素
 
   // C2：聚类只改呈现，渲染层消费 clusterSteps 结果。
   assert.doesNotMatch(ui, /clusterSteps\(entries\)/);
-  assert.match(ui, /<StepMessage entry=\{entry\} now=\{now\}/);
+  assert.match(ui, /<StepMessage entry=\{entry\} now=\{props\.now\}/);
   assert.match(ui, /data-step-id=\{card\.stepId\}/);
 
   // C3：三元素各自独立，变更块不是胶囊的展开态。
@@ -1825,7 +1903,7 @@ test('D1：渲染层真的画出 AgentCard 与样式槽位', async () => {
   const css = readFileSync(join(root, 'src/renderer/src/style.css'), 'utf8');
   assert.match(ui, /function AgentCard\(/);
   assert.match(ui, /entry\.kind === 'agent'/);
-  assert.match(ui, /<AgentCard key=\{entry\.key\} entry=\{entry\} \/>/);
+  assert.match(ui, /<AgentCard entry=\{entry\} \/>/);
   // 真实输出走 MarkdownBody，和 C4 一致；失败时默认展开。
   assert.match(ui, /<MarkdownBody text=\{entry\.text\} \/>/);
   assert.match(ui, /open=\{failed\}/);
@@ -1984,6 +2062,45 @@ test('折叠的流式正文必须能在框内滚动，不能只靠「展开全�
   const ui = readFileSync(join(root, 'src/renderer/src/components/engineering/TaskConversation.tsx'), 'utf8');
   assert.match(ui, /stickRef/);
   assert.match(ui, /onScroll=\{followScroll\}/);
+});
+
+test('界面检查口径只列计划要求的检查，不虚报四项全过', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const app = readFileSync(join(root, 'src/renderer/src/App.tsx'), 'utf8');
+  const history = readFileSync(
+    join(root, 'src/renderer/src/components/engineering/ExecutionHistory.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(app, /四项检查齐全并通过/);
+  assert.match(app, /计划要求的检查均已通过/);
+  assert.doesNotMatch(history, /编译\/运行\/测试\/诊断全过/);
+  assert.match(history, /plannedKinds/);
+  assert.match(history, /checkStatuses/);
+});
+
+test('统计页读完整轮次账本，思考过程展开后仍自动跟随', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const stats = readFileSync(
+    join(root, 'src/renderer/src/components/engineering/TaskStats.tsx'),
+    'utf8'
+  );
+  const follow = readFileSync(join(root, 'src/renderer/src/components/AutoFollowPre.tsx'), 'utf8');
+  assert.match(stats, /getTaskExecutions\(task\.taskId\)/);
+  assert.match(stats, /executions\.length/);
+  assert.match(stats, /hit\.activityModelCalls \+= 1/);
+  assert.match(stats, /hit\.activityToolCalls \+= 1/);
+  assert.doesNotMatch(stats, /hit\.modelCalls \+= 1/);
+  assert.doesNotMatch(stats, /hit\.toolCalls \+= 1/);
+  assert.match(stats, /未记录/);
+  assert.match(follow, /ResizeObserver/);
+  assert.match(follow, /autoScrollingUntil/);
+  assert.match(follow, /scrollTop = node\.scrollHeight/);
 });
 
 /**

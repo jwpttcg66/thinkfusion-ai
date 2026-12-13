@@ -61,6 +61,11 @@ function inferredRuns(text: string): number {
   return values.length > 0 ? Math.max(...values) : 1;
 }
 
+// 本机 RTK 是透明输出过滤器，退出码仍属于被包装的命令。忽略这层前缀，
+// 让 `rtk npm run verify:delivery` 与 `npm run verify:delivery` 具有同一
+// 命令身份；原始命令是否经过包装仍由 rawExact 保留，检查点不会因此放宽。
+const TRANSPARENT_COMMAND_WRAPPER = /^rtk\s+(?:bypass\s+)?/i;
+
 /**
  * 去掉不影响退出码的外壳，只保留能直接对应标准的一条命令。
  *
@@ -69,6 +74,8 @@ function inferredRuns(text: string): number {
  */
 export function normalizeExplicitCommand(command: string): string | null {
   let value = command.trim().replace(/^\$\s*/, '');
+  if (!value) return null;
+  value = value.replace(TRANSPARENT_COMMAND_WRAPPER, '').trim();
   if (!value) return null;
   // `cd workspace && npm test` 的后半段决定外壳退出码，可以安全保留。
   for (let index = 0; index < 4; index += 1) {
@@ -221,6 +228,7 @@ export function matchExplicitCommand(
     }
   }
   let leading = command.trim().replace(/^\$\s*/, '');
+  leading = leading.replace(TRANSPARENT_COMMAND_WRAPPER, '').trim();
   for (let index = 0; index < 4; index += 1) {
     const prefix = /^cd\s+(?:"[^"]*"|'[^']*'|[^;&|]+)\s*&&\s*/i.exec(leading);
     if (!prefix) break;

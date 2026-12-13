@@ -1,0 +1,55 @@
+{
+  "stage": "10m",
+  "minDurationMs": 600000,
+  "fixtureCommit": "4f6027bea0b98fc965b3b924ace65f09ad05fd3e",
+  "app": {
+    "capturedAt": 1797144547776,
+    "head": "e95996e0039446ddc7f328aa32e24374f3147c57",
+    "commitTimeMs": 1797144399000,
+    "builtMtimeMs": 1797144529084.1885,
+    "staleBuild": false,
+    "endpoint": "http://127.0.0.1:9333/json",
+    "targetUrl": "file:///Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/out/renderer/index.html",
+    "runtime": {
+      "appVersion": "0.3.0",
+      "packaged": true,
+      "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+      "appData": "/Users/yalla/Library/Application Support",
+      "resourcesPath": "/Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/ThinkFusion.app/Contents/Resources",
+      "electron": "45.1.0",
+      "chrome": "156.0.8078.49",
+      "node": "24.22.1",
+      "platform": "darwin",
+      "arch": "arm64"
+    }
+  },
+  "finalApp": {
+    "capturedAt": 1797145123500,
+    "head": "e95996e0039446ddc7f328aa32e24374f3147c57",
+    "commitTimeMs": 1797144399000,
+    "builtMtimeMs": 1797144529084.1885,
+    "staleBuild": false,
+    "endpoint": "http://127.0.0.1:9333/json",
+    "targetUrl": "file:///Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/out/renderer/index.html",
+    "runtime": {
+      "appVersion": "0.3.0",
+      "packaged": true,
+      "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+      "appData": "/Users/yalla/Library/Application Support",
+      "resourcesPath": "/Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/ThinkFusion.app/Contents/Resources",
+      "electron": "45.1.0",
+      "chrome": "156.0.8078.49",
+      "node": "24.22.1",
+      "platform": "darwin",
+      "arch": "arm64"
+    }
+  },
+  "taskId": "2c7b7bdb-18d0-4ece-9fb6-9bcf342b628a",
+  "selectedSourceId": "opencode-go:hy4-flash",
+  "features": 20,
+  "modulesPerRound": 2,
+  "checks": {
+    "hashesStableDuringFinalValidation": true
+  },
+  "finishedAt": 1797145124229
+}

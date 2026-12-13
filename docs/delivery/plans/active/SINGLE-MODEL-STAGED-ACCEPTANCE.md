@@ -1,6 +1,6 @@
 # ThinkFusion 单模型分阶段验收计划书
 
-2026-12-13 · IN PROGRESS / NOT VERIFIED · 基线 `main@7acc42c` · 专项分支 `task/single-model-two-hour`
+2026-12-13 · IN PROGRESS / NOT VERIFIED · 基线 `main@fc18b23` · 专项分支 `task/hy4-flash-acceptance`
 
 本计划把[两小时无人值守专项](SINGLE-MODEL-TWO-HOUR-ACCEPTANCE.md)拆成 10 分钟、30 分钟、1 小时、2 小时四个真机阶段。每个阶段都走完整的 `prepare → start → watch → finalize`，都用同一套硬门禁，只是时长与模块规模不同。每阶段通过后合入 `main` 一次，再进入下一阶段；任何阶段不通过，都先修复 bug、重跑当前阶段，不能带病进入下一阶段。
 
@@ -17,7 +17,7 @@
 
 ## 每阶段不变硬门禁
 
-- 单一来源为用户选定的单一模型，当前为 `opencode-go:subq-savant-1.4-free`；逐调用配对，全程不得换源。
+- 单一来源为用户选定的单一模型，当前为 `opencode-go:hy4-flash`；逐调用配对，全程不得换源。
 - 无人工介入、无审批等待、无人工续轮；监测只读，不发送任何指令。
 - 每回合最多首次完成 2 个相邻模块；修复重写不计新模块预算。
 - 每个模块在该回合最后一次写入之后，必须有同回合、包含该模块且退出 0 的定向测试。
@@ -46,9 +46,9 @@
 
 | 阶段 | 状态 | 证据目录 | 任务 | 结论 |
 | --- | --- | --- | --- | --- |
-| `10m` | 修复后待重跑 | [`two-hour-20261213-stage-10m-subq`](../verification/evidence/single-model/two-hour-20261213-stage-10m-subq/) | `21b19cdd-…` | 首轮真机暴露 OpenCode Go 对 SubQ 的工具结果回放 400；已改为文本回放并修复终态快照收口，样本 `accepted=false` |
-| `30m` | 未开始 | — | — | 依赖 `10m` 通过 |
-| `1h` | 未开始 | — | — | 依赖 `30m` 通过 |
-| `2h` | 未开始 | — | — | 依赖 `1h` 通过 |
+| `10m` | **未通过 / r9 暂停** | [`subq`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-subq/) · [`subq-r2`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/) · [`hy4-flash`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/) · [`hy4-flash-r2`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r2/) · [`hy4-flash-r3`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r3/) · [`hy4-flash-r4`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r4/) · [`hy4-flash-r5`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r5/) · [`hy4-flash-r6`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r6/) · [`hy4-flash-r7`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r7/) · [`hy4-flash-r8`](../../verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r8/) | `21b19cdd-…` · `750c12bb-…` · `d934c532-…` · `2c7b7bdb-…` · `6be36c03-…` · 未提交 · `c81fd182-…` · `df4b6867-…` · `3ff0bd29-…` · `276ad62d-…` | SubQ 两样本失败于工具历史协议；Hy4 Flash 前五个样本分别暴露全量基线覆盖、空计划写入误报、测试/检查点被误判为程序运行、旧 `needs_fix` 污染、普通 `PARTIAL` 误判、Provider 冷启动与首次验证路径不计进展。r6 因 RTK 透明包装无法证明真实命令失败；r7 自动 `finalize` 通过，但产品审计发现“四项检查齐全”误报和目标在最终命令结果回写前关闭，故阻断；r8 在第 2 轮被取消，`accepted=false`，是无效样本。上述阻断已修复并有回归，合并 `main` 最新代码后完整 `npm run verify` 为主套件 847/847、记忆专项 213/213；用户已指示暂不启动 r9，因此 `10m` 仍未通过。 |
+| `30m` | 未开始（暂停） | — | — | 依赖 `10m` 通过 |
+| `1h` | 未开始（暂停） | — | — | 依赖 `30m` 通过 |
+| `2h` | 未开始（暂停） | — | — | 依赖 `1h` 通过 |
 
 已作废：`two-hour-20261213-invalid-full-run-before-stage-gate`（分阶段门禁启用前的整段运行）。

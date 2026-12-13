@@ -52,6 +52,7 @@ import { applyReviewDispositions, buildReviewMaterial, reviewDecisionInput, type
 import { assessExecutionCompletion, verifyExecution, hasGenuineDelivery } from '../agent/verification';
 import { getMemoryService } from './memory/runtime';
 import { MEMORY_BLOCK_PREFIX } from '../shared/memory';
+import { activeCycleConclusionType } from '../shared/cycle-labels';
 import {
   finalizeNativeMemoryCall,
   finalizeNativeMemoryFallback
@@ -212,6 +213,7 @@ import {
   type CompletionDecision,
   type GoalEvidenceGap
 } from '../shared/completion-decision';
+import { stagedVerificationOf } from '../shared/staged-verification';
 
 // 一轮工具循环可能包含长时间构建/测试和后台作业查询；30 分钟会在任务仍在
 // 执行时把授权耗尽。授权仍按任务、权限档和工具清单受限，这里只放宽单轮
@@ -627,6 +629,15 @@ export class AgentOrchestrator {
    * 先排队，等 runNativeRound 的 finally 释放后再开，避免自我判成「已有循环」。
    */
   private readonly queuedNativeRounds = new Map<string, string>();
+  /**
+   * 轮内目标收口信号先留在这里，等报告落库、整轮目标证据评估完成后再发事件。
+   * 旧路径在 report.ready 之前就宣告“目标已满足”，既会让界面看到早于报告的
+   * 结论，也会把随后必需的补写动作当成收口后的无关调用拦掉（真机 r7）。
+   */
+  private readonly pendingGoalClosures = new Map<
+    string,
+    { reason: string; evidenceRefs: string[]; blockedCalls: number }
+  >();
 
   constructor(private readonly deps: OrchestratorDeps) {}
 
@@ -1659,16 +1670,9 @@ export class AgentOrchestrator {
     this.deps.store.insertReport(report);
     this.recordCliSessions(taskId, report);
     if (meta?.goalClosure) {
-      this.deps.emit({
-        type: 'goal.evidence.satisfied',
-        at: Date.now(),
-        taskId,
-        roundId,
-        goalVersion: task.goalVersion ?? task.goalContract?.goalVersion ?? 1,
-        reason: meta.goalClosure.reason,
-        evidenceRefs: [...meta.goalClosure.evidenceRefs],
-        blockedCallCount: meta.goalClosure.blockedCalls
-      });
+      // 这里只保存“模型循环内曾认定满足”的事实；真正对外发布要等报告落库、
+      // 审核与整轮目标证据评估完成，避免把尚未交付的中间状态写成最终满足。
+      this.rememberPendingGoalClosure(taskId, roundId, meta.goalClosure);
     }
     // 模型可能在工具循环里已经把阶段切走（例如切到验证并完成）；这时再补一条
     // IMPLEMENTATION completed 会变成「完成前没有开始记录」。只有仍停在执行阶段才收口。
@@ -2601,6 +2605,31 @@ export class AgentOrchestrator {
       status: task.status,
       ...(roundId ? { roundId } : {})
     };
+  }
+
+  private rememberPendingGoalClosure(
+    taskId: string,
+    roundId: string,
+    closure: { reason: string; evidenceRefs: string[]; blockedCalls: number }
+  ): void {
+    for (const key of this.pendingGoalClosures.keys()) {
+      if (key.startsWith(`${taskId}:`)) this.pendingGoalClosures.delete(key);
+    }
+    this.pendingGoalClosures.set(`${taskId}:${roundId}`, {
+      reason: closure.reason,
+      evidenceRefs: [...closure.evidenceRefs],
+      blockedCalls: closure.blockedCalls
+    });
+  }
+
+  private takePendingGoalClosure(
+    taskId: string,
+    roundId: string
+  ): { reason: string; evidenceRefs: string[]; blockedCalls: number } | null {
+    const key = `${taskId}:${roundId}`;
+    const closure = this.pendingGoalClosures.get(key) ?? null;
+    this.pendingGoalClosures.delete(key);
+    return closure;
   }
 
   /**
@@ -4977,7 +5006,10 @@ export class AgentOrchestrator {
     } | null = null
   ): Promise<void> {
     const task = this.tasks.get(taskId);
-    if (this.taskIsStopping(task.status)) return;
+    if (this.taskIsStopping(task.status)) {
+      this.takePendingGoalClosure(taskId, report.roundId);
+      return;
+    }
     // 同一份报告已判定过，或更新的报告已经判过：旧事件重放不再开轮。
     // 报告时间在判定之前才允许进入一次新判定；用户新指令/新轮次会先清掉
     // completionDecision，因此不会把真正的下一轮误挡。
@@ -4991,6 +5023,10 @@ export class AgentOrchestrator {
       });
       return;
     }
+    const pendingGoalClosure = this.takePendingGoalClosure(taskId, report.roundId);
+    // 目标明确允许“中间组全量测试失败”的任务：这是阶段待续，不是实现缺陷。
+    // 只在本轮真实满足“partial + 定向测试通过 + 仅全量测试失败”时生效。
+    const stagedVerification = stagedVerificationOf(report, task.userPrompt);
 
     // 验证未通过时，即使报告自报 completed / nextAction=complete，也不能
     // 直接收尾。完全权限下会走到这里进入下一轮修复；这是「全部完成后才
@@ -5096,6 +5132,39 @@ export class AgentOrchestrator {
         contract: goalAssessment.contract
       });
     }
+    if (pendingGoalClosure) {
+      if (goalAssessment?.fit.fit === 'MET') {
+        this.deps.emit({
+          type: 'goal.evidence.satisfied',
+          at: Date.now(),
+          taskId,
+          roundId: report.roundId,
+          goalVersion:
+            goalAssessment.contract.goalVersion
+            ?? task.goalVersion
+            ?? task.goalContract?.goalVersion
+            ?? 1,
+          reason: pendingGoalClosure.reason,
+          evidenceRefs: [...new Set([
+            ...pendingGoalClosure.evidenceRefs,
+            ...goalAssessment.links
+              .filter(link => link.verificationStatus === 'PASSED')
+              .map(link => link.evidenceId)
+          ])].slice(0, 50),
+          blockedCallCount: pendingGoalClosure.blockedCalls
+        });
+      } else {
+        this.deps.emit({
+          type: 'log',
+          at: Date.now(),
+          taskId,
+          level: 'warn',
+          message:
+            `轮内目标收口信号未被整轮证据确认（${pendingGoalClosure.reason}）；` +
+            `最终目标符合度为 ${goalAssessment?.fit.fit ?? 'UNKNOWN'}，按真实缺口继续判定。`
+        });
+      }
+    }
     const goalFitEvent = goalAssessment
       ? legacyGoalFitEvent(goalAssessment.contract, goalAssessment.fit)
       : null;
@@ -5144,8 +5213,12 @@ export class AgentOrchestrator {
         contract: liveContract,
         links: goalAssessment?.links ?? [],
         reports,
-        currentReport: report
-      })
+        currentReport: report,
+        workspaceRoot: currentTask.workspaceRoot
+      }),
+      verifiedChangedPaths: report.verification?.verified === true
+        ? (report.verification.changedPaths ?? [])
+        : []
     });
     const repairGate = this.guardRepairRound(
       report,
@@ -5195,7 +5268,8 @@ export class AgentOrchestrator {
       reportStatus: report.status,
       failedSteps: report.results.filter(item => item.status === 'failed').length,
       errorCodes,
-      reviewIssues: review?.issues.length ?? 0
+      reviewIssues: review?.issues.length ?? 0,
+      stagedVerification: Boolean(stagedVerification)
     });
     // 空转的分类只取自两轮报告的硬事实（错误码、执行条数、同命令同退出码的条数），
     // 不看模型自述：真机上出现过「报告说换了思路、交回来的命令一字未改」。
@@ -5213,7 +5287,12 @@ export class AgentOrchestrator {
       {
         ...(liveContract ? { goalStatus: liveContract.status } : {}),
         goalFit: goalAssessment?.fit ?? null,
-        delivery: deliveryFromReport(report, goalAssessment?.fit.fit ?? 'UNKNOWN', reports),
+        delivery: deliveryFromReport(
+          report,
+          goalAssessment?.fit.fit ?? 'UNKNOWN',
+          reports,
+          ...(stagedVerification ? [{ stagedVerification: true }] : [])
+        ),
         review: reviewDecision,
         task: {},
         progress,
@@ -5226,6 +5305,7 @@ export class AgentOrchestrator {
             .flatMap(check => 'stale' in check && check.stale && check.detail ? [check.detail] : []),
           deliveryUnconfirmed: !genuineDelivery,
           desktopOpen: desktopStillOpen,
+          ...(stagedVerification ? { stagedVerification: true } : {}),
           ...(repairGate
             ? { repairBlocked: !repairGate.open, repairBlockedReason: repairGate.reason }
             : {}),
@@ -5289,7 +5369,12 @@ export class AgentOrchestrator {
         : 'unresolved')
       : nextAction === 'stop_and_wait' || nextAction === 'pause_budget'
         ? 'blocked'
-        : workbench.cycle.conclusionType;
+        : activeCycleConclusionType({
+            decision: cycleDecision.decision,
+            acceptanceVerdict: acceptance.verdict,
+            reviewNeedsFix: Boolean(review?.needsFix),
+            desktopStillOpen
+          });
     const snapshotNext = finished
       ? '无需下一轮；可做整体验收'
       : cycleDecision.reason;

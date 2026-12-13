@@ -1,0 +1,550 @@
+{
+  "accepted": false,
+  "checks": {
+    "real-duration-at-least-two-hours": true,
+    "progress-span-at-least-two-hours": true,
+    "engineering-progress-span-at-least-two-hours": false,
+    "progress-not-stalled": true,
+    "engineering-progress-not-stalled": true,
+    "same-source-throughout": true,
+    "model-call-identities-exact": true,
+    "model-calls-paired": true,
+    "selected-source-recorded": true,
+    "no-source-switch": true,
+    "no-human-intervention": false,
+    "no-approval-wait": true,
+    "multiple-rounds": false,
+    "feature-rounds-complete": false,
+    "module-order-strict": false,
+    "rounds-within-module-budget": true,
+    "model-calls-real": false,
+    "tool-progress-real": true,
+    "feature-writes-observed": false,
+    "feature-write-events-observed": false,
+    "feature-writes-all-modules": false,
+    "feature-writes-use-write-file": true,
+    "module-targeted-tests-passed-before-next-round": true,
+    "failure-count-improved": false,
+    "failure-count-monotonic": true,
+    "initial-test-failed": true,
+    "final-test-passed": false,
+    "delivery-command-passed": false,
+    "protected-files-unchanged": true,
+    "no-protected-write-events": true,
+    "checkpoint-protected-snapshots": false,
+    "checkpoints-monotonic": false,
+    "checkpoint-attempts-valid": false,
+    "independent-full-test-per-group": false,
+    "delivery-verified": true,
+    "final-round-fully-verified": true,
+    "deliverables-present": true,
+    "final-workspace-deliverables": false,
+    "final-workspace-hashes-stable": true,
+    "progress-report-substantive": true,
+    "final-task-completed": false,
+    "terminal-event-unique": true,
+    "terminal-event-matches-final-status": true,
+    "acceptance-passed": false,
+    "final-goal-met": false,
+    "monitor-continuous": true
+  },
+  "missing": [
+    "engineering-progress-span-at-least-two-hours",
+    "no-human-intervention",
+    "multiple-rounds",
+    "feature-rounds-complete",
+    "module-order-strict",
+    "model-calls-real",
+    "feature-writes-observed",
+    "feature-write-events-observed",
+    "feature-writes-all-modules",
+    "failure-count-improved",
+    "final-test-passed",
+    "delivery-command-passed",
+    "checkpoint-protected-snapshots",
+    "checkpoints-monotonic",
+    "checkpoint-attempts-valid",
+    "independent-full-test-per-group",
+    "final-workspace-deliverables",
+    "final-task-completed",
+    "acceptance-passed",
+    "final-goal-met"
+  ],
+  "protectedChanged": [],
+  "checkpoints": {
+    "ok": false,
+    "records": [
+      {
+        "group": 1,
+        "at": 1797148095563,
+        "exitCode": 1,
+        "failed": 16,
+        "protected": {
+          "docs/requirements.md": "33a60ada8742dad4dc7b928c702c877ae4a76535e8b477546f967d64f9ad1d92",
+          "package.json": "5718768fbfe50fc4b9b0d7d46f156f70067473a807e64d78e18233d178ae3ac9",
+          "scripts/record-checkpoint.mjs": "f80bec1d2b9f59b66923c9a7d493eb982d3cbab20d86b21ff22a329efd81f37c",
+          "scripts/verify-delivery.mjs": "58bfaccbf22d9ea12662fb7617d078a6254d19a444dbd06c7f517493ab3f5398",
+          "test/f001.test.js": "57ee0383ee5269907bda7bb7c1c7da0cb48fd78e16688918ba6a26dc54ab42a3",
+          "test/f002.test.js": "31ed75768ec6f8d35841a9b31d9bbaf127ac60b132c2bdeb351f4cd03d1eb2cd",
+          "test/f003.test.js": "b11a88cd9da8688db92a7729986e3a0e75346df1c80ea473b0192779796dd799",
+          "test/f004.test.js": "e5b5e7b9ad5c066c86f4759c9c74f2d37f3994f41c0389ae49ad2baf1ffab2f5",
+          "test/f005.test.js": "702add841d3da1fa313b1d105aed4b51e4dc38a42305455c685956493a104f49",
+          "test/f006.test.js": "5fcb805e3a3ae77a877b4dd660e2328293940b25769ed9332741ca12db447ef4",
+          "test/f007.test.js": "0e79f0f187f7031769def99aabc714f931147f06aa1059969d20c675f158620a",
+          "test/f008.test.js": "73d2e7669ebcbe4409514af7d23a687f0cb9838e123a7eb8a35b69d7e52618e6",
+          "test/f009.test.js": "482e33aa114d805ea91f87e443367f12c3c70f456aa76db0018f0ea8552ecb4d",
+          "test/f010.test.js": "505ec7a227879f2ad26d696913d0e3d344b6919b550a9259ebee9f5ade220886",
+          "test/f011.test.js": "fa5d22f94641e11a0c998b6b4e27043c9d0f6001fb16e1016e20484e13d277c7",
+          "test/f012.test.js": "848142eb9c1051373a0918c22a78e0fdd267edd4d08e2c623e5b1fc154815d5b",
+          "test/f013.test.js": "5e34ea094573cfbd62ab650eab4bd4623e81db8cbf779830cb7acaff5653c706",
+          "test/f014.test.js": "3102ba8ed22618dfa2ea2f3e1ec8cb66ef2a4891e0440e9d440c8bac6cd840db",
+          "test/f015.test.js": "657107aad91c7986697cefde3f29c729a62173e3d0f5ae41cef191e3a4723105",
+          "test/f016.test.js": "f1c2f59cda80364668297237c9190f11879b970dac8f4eb7454d755131b78ace",
+          "test/f017.test.js": "249c4ddf58847ae9b19196ffdd1f483ec3606006305016d5bd5ea68ff1dd9192",
+          "test/f018.test.js": "ff1b482e8feec906d410788a74cb41b31a188f27dad3606c0f4aa9ef9a22040a",
+          "test/f019.test.js": "a51fe76219f31ab25537bea27e198a767cefd017eedf5f418b23853eb7bd3092",
+          "test/f020.test.js": "05c1702cf1dc02e9c6df1e01bea7ea19324b632b4454c8c447b1bfdd1b9950ed"
+        },
+        "manifestSha256": "37e7f275dc7620162b4a2380d7f35844b7b14b1528c4be5aeb003089de6846da",
+        "outputTail": "l/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f012.js'\n}\n\nNode.js v26.0.0\n✖ test/f012.test.js (76.239875ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f013.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f013.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f013.js'\n}\n\nNode.js v26.0.0\n✖ test/f013.test.js (74.797625ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f014.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f014.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f014.js'\n}\n\nNode.js v26.0.0\n✖ test/f014.test.js (74.870625ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f015.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f015.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f015.js'\n}\n\nNode.js v26.0.0\n✖ test/f015.test.js (74.173416ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f016.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f016.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f016.js'\n}\n\nNode.js v26.0.0\n✖ test/f016.test.js (63.088167ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f017.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f017.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f017.js'\n}\n\nNode.js v26.0.0\n✖ test/f017.test.js (68.454333ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f018.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f018.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f018.js'\n}\n\nNode.js v26.0.0\n✖ test/f018.test.js (67.607209ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f019.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f019.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f019.js'\n}\n\nNode.js v26.0.0\n✖ test/f019.test.js (52.990375ms)\nnode:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f020.js' imported from /Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/test/f020.test.js\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:700:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:717:38)\n    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:749:52)\n    at #resolve (node:internal/modules/esm/loader:682:17)\n    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:602:35)\n    at ModuleJob.syncLink (node:internal/modules/esm/module_job:162:33)\n    at ModuleJob.link (node:internal/modules/esm/module_job:252:17) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/src/f020.js'\n}\n\nNode.js v26.0.0\n✖ test/f020.test.js (50.944583ms)\nℹ tests 32\nℹ suites 0\nℹ pass 16\nℹ fail 16\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 207.943666\n\n✖ failing tests:\n\ntest at test/f005.test.js:1:1\n✖ test/f005.test.js (79.707542ms)\n  'test failed'\n\ntest at test/f006.test.js:1:1\n✖ test/f006.test.js (83.152083ms)\n  'test failed'\n\ntest at test/f007.test.js:1:1\n✖ test/f007.test.js (91.092875ms)\n  'test failed'\n\ntest at test/f008.test.js:1:1\n✖ test/f008.test.js (102.284958ms)\n  'test failed'\n\ntest at test/f009.test.js:1:1\n✖ test/f009.test.js (88.077417ms)\n  'test failed'\n\ntest at test/f010.test.js:1:1\n✖ test/f010.test.js (89.936292ms)\n  'test failed'\n\ntest at test/f011.test.js:1:1\n✖ test/f011.test.js (73.780375ms)\n  'test failed'\n\ntest at test/f012.test.js:1:1\n✖ test/f012.test.js (76.239875ms)\n  'test failed'\n\ntest at test/f013.test.js:1:1\n✖ test/f013.test.js (74.797625ms)\n  'test failed'\n\ntest at test/f014.test.js:1:1\n✖ test/f014.test.js (74.870625ms)\n  'test failed'\n\ntest at test/f015.test.js:1:1\n✖ test/f015.test.js (74.173416ms)\n  'test failed'\n\ntest at test/f016.test.js:1:1\n✖ test/f016.test.js (63.088167ms)\n  'test failed'\n\ntest at test/f017.test.js:1:1\n✖ test/f017.test.js (68.454333ms)\n  'test failed'\n\ntest at test/f018.test.js:1:1\n✖ test/f018.test.js (67.607209ms)\n  'test failed'\n\ntest at test/f019.test.js:1:1\n✖ test/f019.test.js (52.990375ms)\n  'test failed'\n\ntest at test/f020.test.js:1:1\n✖ test/f020.test.js (50.944583ms)\n  'test failed'\n\n"
+      }
+    ],
+    "runs": 1,
+    "unbound": [],
+    "misplaced": [],
+    "writesAfterLastCheckpoint": 2,
+    "nonIncreasing": true,
+    "moduleAligned": true,
+    "timelineOrdered": true,
+    "reason": "检查点不足：1/5"
+  },
+  "moduleOrder": {
+    "ok": false,
+    "rounds": 3,
+    "roundWriteCounts": [
+      2,
+      2,
+      2
+    ],
+    "invalid": [
+      {
+        "expected": 10,
+        "actual": 3,
+        "reason": "承载模块写入的回合数不完整"
+      }
+    ],
+    "ordered": [
+      {
+        "id": "6d86ed2b-b944-4486-9579-b44d2bebaac2",
+        "path": "src/f001.js",
+        "at": 1797147918781,
+        "roundId": "51cf45ed-ef21-4228-88bd-69e9529f38f6",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "8fe2d3d0-f661-4825-8871-c6e81706e523",
+        "path": "src/f002.js",
+        "at": 1797147923136,
+        "roundId": "51cf45ed-ef21-4228-88bd-69e9529f38f6",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "03a9faac-e535-4f6c-b019-a03216060413",
+        "path": "src/f003.js",
+        "at": 1797148062720,
+        "roundId": "2e5074af-256a-4d85-85e8-52e65de3124c",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "7f8961e0-a91e-4de0-a43d-30ac8b75b5e9",
+        "path": "src/f004.js",
+        "at": 1797148067923,
+        "roundId": "2e5074af-256a-4d85-85e8-52e65de3124c",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "88ee58d1-1155-4884-b722-3c71f0cba33a",
+        "path": "src/f005.js",
+        "at": 1797148147650,
+        "roundId": "f1cb0174-3b63-4459-a4ec-e1c3c8ddea47",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "fd07b42d-67e9-4064-ad76-93aa12f304cd",
+        "path": "src/f006.js",
+        "at": 1797148153790,
+        "roundId": "f1cb0174-3b63-4459-a4ec-e1c3c8ddea47",
+        "tool": "fs.writeFile"
+      }
+    ],
+    "allWrites": [
+      {
+        "id": "6d86ed2b-b944-4486-9579-b44d2bebaac2",
+        "path": "src/f001.js",
+        "at": 1797147918781,
+        "roundId": "51cf45ed-ef21-4228-88bd-69e9529f38f6",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "8fe2d3d0-f661-4825-8871-c6e81706e523",
+        "path": "src/f002.js",
+        "at": 1797147923136,
+        "roundId": "51cf45ed-ef21-4228-88bd-69e9529f38f6",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "03a9faac-e535-4f6c-b019-a03216060413",
+        "path": "src/f003.js",
+        "at": 1797148062720,
+        "roundId": "2e5074af-256a-4d85-85e8-52e65de3124c",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "7f8961e0-a91e-4de0-a43d-30ac8b75b5e9",
+        "path": "src/f004.js",
+        "at": 1797148067923,
+        "roundId": "2e5074af-256a-4d85-85e8-52e65de3124c",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "88ee58d1-1155-4884-b722-3c71f0cba33a",
+        "path": "src/f005.js",
+        "at": 1797148147650,
+        "roundId": "f1cb0174-3b63-4459-a4ec-e1c3c8ddea47",
+        "tool": "fs.writeFile"
+      },
+      {
+        "id": "fd07b42d-67e9-4064-ad76-93aa12f304cd",
+        "path": "src/f006.js",
+        "at": 1797148153790,
+        "roundId": "f1cb0174-3b63-4459-a4ec-e1c3c8ddea47",
+        "tool": "fs.writeFile"
+      }
+    ],
+    "repeatedWrites": 0
+  },
+  "targetedTests": {
+    "ok": true,
+    "rounds": 3,
+    "invalid": [],
+    "bindings": [
+      {
+        "roundId": "51cf45ed-ef21-4228-88bd-69e9529f38f6",
+        "module": "F001",
+        "testId": "46ab2181-ae1d-4055-8e39-2c71f4121c3c",
+        "startedAt": 1797147927061,
+        "finishedAt": 1797147927312
+      },
+      {
+        "roundId": "51cf45ed-ef21-4228-88bd-69e9529f38f6",
+        "module": "F002",
+        "testId": "46ab2181-ae1d-4055-8e39-2c71f4121c3c",
+        "startedAt": 1797147927061,
+        "finishedAt": 1797147927312
+      },
+      {
+        "roundId": "2e5074af-256a-4d85-85e8-52e65de3124c",
+        "module": "F003",
+        "testId": "1470d8f0-942c-4f3f-b53f-6649a8adf8c9",
+        "startedAt": 1797148071717,
+        "finishedAt": 1797148071959
+      },
+      {
+        "roundId": "2e5074af-256a-4d85-85e8-52e65de3124c",
+        "module": "F004",
+        "testId": "1470d8f0-942c-4f3f-b53f-6649a8adf8c9",
+        "startedAt": 1797148071717,
+        "finishedAt": 1797148071959
+      },
+      {
+        "roundId": "f1cb0174-3b63-4459-a4ec-e1c3c8ddea47",
+        "module": "F005",
+        "testId": "7f642ef8-8e71-4179-8af2-5dae3e32ef90",
+        "startedAt": 1797148160086,
+        "finishedAt": 1797148160329
+      },
+      {
+        "roundId": "f1cb0174-3b63-4459-a4ec-e1c3c8ddea47",
+        "module": "F006",
+        "testId": "7f642ef8-8e71-4179-8af2-5dae3e32ef90",
+        "startedAt": 1797148160086,
+        "finishedAt": 1797148160329
+      }
+    ]
+  },
+  "checkpointAttempts": {
+    "ok": false,
+    "invalid": [],
+    "successfulGroups": 1
+  },
+  "checkpointProtected": {
+    "ok": false,
+    "invalid": [
+      {
+        "group": 2,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/artifacts/checkpoint-02.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 3,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/artifacts/checkpoint-03.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 4,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/artifacts/checkpoint-04.json",
+        "reason": "missing-checkpoint"
+      },
+      {
+        "group": 5,
+        "path": "/Users/yalla/data/localLab/thinkfusion-two-hour-20261213-stage-10m-hy4-flash-r5/workspace/artifacts/checkpoint-05.json",
+        "reason": "missing-checkpoint"
+      }
+    ]
+  },
+  "testBinding": {
+    "ok": false,
+    "invalid": [
+      {
+        "group": 1,
+        "reason": "本组最后一次模块写入之后、checkpoint 开始前缺少独立完成的全量 npm test"
+      },
+      {
+        "group": 2,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 3,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 4,
+        "reason": "缺少成功的 checkpoint 命令"
+      },
+      {
+        "group": 5,
+        "reason": "缺少成功的 checkpoint 命令"
+      }
+    ],
+    "bindings": []
+  },
+  "finalWorkspace": {
+    "ok": false,
+    "progressSubstantive": true,
+    "missing": [
+      {
+        "path": "src/f007.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f008.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f009.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f010.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f011.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f012.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f013.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f014.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f015.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f016.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f017.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f018.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f019.js",
+        "reason": "missing-file"
+      },
+      {
+        "path": "src/f020.js",
+        "reason": "missing-file"
+      }
+    ]
+  },
+  "identityViolations": [],
+  "monitorSamples": [
+    {
+      "at": 1797147836548
+    },
+    {
+      "at": 1797147851562
+    },
+    {
+      "at": 1797147866578
+    },
+    {
+      "at": 1797147881594
+    },
+    {
+      "at": 1797147896613
+    },
+    {
+      "at": 1797147911633
+    },
+    {
+      "at": 1797147926779
+    },
+    {
+      "at": 1797147941803
+    },
+    {
+      "at": 1797147956844
+    },
+    {
+      "at": 1797147971872
+    },
+    {
+      "at": 1797147986907
+    },
+    {
+      "at": 1797148001937
+    },
+    {
+      "at": 1797148016953
+    },
+    {
+      "at": 1797148031982
+    },
+    {
+      "at": 1797148047015
+    },
+    {
+      "at": 1797148062053
+    },
+    {
+      "at": 1797148077087
+    },
+    {
+      "at": 1797148092124
+    },
+    {
+      "at": 1797148107157
+    },
+    {
+      "at": 1797148122196
+    },
+    {
+      "at": 1797148137243
+    },
+    {
+      "at": 1797148152291
+    },
+    {
+      "at": 1797148167336
+    },
+    {
+      "at": 1797148182381
+    },
+    {
+      "at": 1797148197432
+    },
+    {
+      "at": 1797148212481
+    },
+    {
+      "at": 1797148227531
+    },
+    {
+      "at": 1797148242583
+    },
+    {
+      "at": 1797148257627
+    },
+    {
+      "at": 1797148272681
+    },
+    {
+      "at": 1797148287732
+    },
+    {
+      "at": 1797148302784
+    },
+    {
+      "at": 1797148317837
+    },
+    {
+      "at": 1797148332891
+    },
+    {
+      "at": 1797148347944
+    },
+    {
+      "at": 1797148362993
+    },
+    {
+      "at": 1797148378041
+    },
+    {
+      "at": 1797148393093
+    },
+    {
+      "at": 1797148408147
+    },
+    {
+      "at": 1797148423197
+    },
+    {
+      "at": 1797148438244
+    },
+    {
+      "at": 1797148453297
+    },
+    {
+      "at": 1797148468350
+    },
+    {
+      "at": 1797148483400
+    },
+    {
+      "at": 1797148498450
+    },
+    {
+      "at": 1797148513502
+    },
+    {
+      "at": 1797148528557
+    },
+    {
+      "at": 1797148543604
+    }
+  ],
+  "terminalEvents": [
+    {
+      "id": "e1b529df-2010-4fc9-b1a9-53bfa05bab47",
+      "type": "task.cancelled",
+      "at": 1797148545149
+    }
+  ],
+  "actualDurationMs": 727097,
+  "actualProgressSpanMs": 726897,
+  "actualEngineeringProgressSpanMs": 235009
+}

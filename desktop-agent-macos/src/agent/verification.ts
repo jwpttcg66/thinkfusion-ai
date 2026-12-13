@@ -119,7 +119,10 @@ export interface CompletionVerificationInput {
   unresolvedChecks?: readonly UnresolvedCheckFailure[];
 }
 
-function anyCheckPassed(verification: CompletionVerificationInput | null | undefined): boolean {
+function anyCheckPassed(
+  verification: CompletionVerificationInput | null | undefined,
+  results: readonly StepResult[] = []
+): boolean {
   const checks = verification?.checks;
   return Boolean(
     checks && (
@@ -128,7 +131,15 @@ function anyCheckPassed(verification: CompletionVerificationInput | null | undef
       checks.tests?.status === 'passed' ||
       checks.diagnostics?.status === 'passed'
     )
-  );
+  ) || results.some(step => {
+    // checks.* 只保留每一类的最后一次结论。长任务里常见的顺序是
+    // 「定向测试通过 → 全量测试失败」；不能因为最后一条失败就说本轮
+    // 没有任何成功检查。verified/fullyVerified 仍由失败检查统一拦住。
+    if (step.status !== 'completed') return false;
+    if (stepEvidenceKinds({ tool: step.tool, args: step.args }).length === 0) return false;
+    const result = step.result as { exitCode?: unknown } | null;
+    return result?.exitCode === 0;
+  });
 }
 
 /**
@@ -146,7 +157,7 @@ function hasAcceptedDelivery(
   if (!verification?.verified) return false;
   const wrote = (verification.changedFiles ?? 0) > 0 ||
     results.some(step => WRITE_TOOLS.has(step.tool) && step.status === 'completed');
-  return wrote || anyCheckPassed(verification);
+  return wrote || anyCheckPassed(verification, results);
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'skipped';
@@ -529,7 +540,15 @@ export function verifyExecution(
         .flatMap(item => {
           const result = item.result as { changedPaths?: unknown } | null;
           return Array.isArray(result?.changedPaths)
-            ? result.changedPaths.filter((value): value is string => typeof value === 'string')
+            ? result.changedPaths.filter((value): value is string =>
+                typeof value === 'string'
+                && value.trim().length > 0
+                // git status 的未跟踪目录带尾斜杠（例如 `artifacts/`）。
+                // 目录不是文件改动，不能拿它冒充“外部 Agent 改了一个文件”。
+                && !/[\\/]$/.test(value.trim())
+                && value.trim() !== '.'
+                && value.trim() !== '..'
+              )
             : [];
         })
     )
@@ -868,7 +887,9 @@ export function verifyExecution(
       diagnostics: '诊断'
     };
     const missing = requiredKinds
-      .filter(([, status]) => status !== 'passed')
+      // 已经按 categories 写成「测试失败/运行失败/…」的类别不再重复算一条
+      // 「完成检查未齐全」。这里只补“从未执行/被跳过”的类别。
+      .filter(([, status]) => status !== 'passed' && status !== 'failed')
       .map(([kind]) => labels[kind]);
     if (missing.length > 0) reasons.push(`完成检查未齐全：${missing.join('、')}未通过/未执行`);
   }
@@ -887,8 +908,21 @@ export function verifyExecution(
         `本轮未复验，仍有未通过的检查：${carried.map(checkFailureBusinessReason).join('；')}`
       );
     }
-    if (failedHere.length > 0) {
-      reasons.push(`仍未通过：${failedHere.map(checkFailureBusinessReason).join('；')}`);
+    // 本轮同一条失败已经在「测试失败（npm test，退出码 1）」里写过一次；
+    // 不再把同一命令换四个说法重复成多条评审问题。
+    const reportedCommands = new Set(
+      [
+        checks.compile.command,
+        checks.run.command,
+        checks.tests.command,
+        checks.diagnostics.command
+      ].filter((value): value is string => typeof value === 'string' && value.length > 0)
+    );
+    const fresh = failedHere.filter(item =>
+      !item.command || !reportedCommands.has(item.command)
+    );
+    if (fresh.length > 0) {
+      reasons.push(`仍未通过：${fresh.map(checkFailureBusinessReason).join('；')}`);
     }
   }
 

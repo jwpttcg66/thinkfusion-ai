@@ -15,7 +15,11 @@ import {
   type StageFlowTransition
 } from './reentrant-stage';
 import { COMPLETION_EXIT_TEXT, completionExitText } from './completion-decision';
-import { cycleDecisionTypeText, cycleNextActionText } from './cycle-labels';
+import {
+  completionNextActionText,
+  cycleDecisionTypeText,
+  cycleNextActionText
+} from './cycle-labels';
 
 export type CallStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'rejected' | 'unknown';
 
@@ -478,7 +482,9 @@ export function buildTrajectory(
         eventId: item.eventId,
         label: `完成判定 · ${completionExitText(decision?.exit)}`,
         detail: [
-          decision?.nextAction ? `下一动作：${cycleNextActionText(decision.nextAction)}` : '',
+          decision?.nextAction
+            ? `下一动作：${completionNextActionText(decision.exit, decision.nextAction)}`
+            : '',
           decision?.reason ? `理由：${decision.reason}` : '',
           ...missing.slice(0, 3).map(gap =>
             `缺证据：${gap.description ?? ''}｜需要 ${gap.missingObservation ?? '未记录'}`

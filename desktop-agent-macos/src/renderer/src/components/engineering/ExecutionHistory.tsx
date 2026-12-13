@@ -71,8 +71,21 @@ function verificationLabel(record: ExecutionRecord): string {
   if (!record.sources.report) return '本轮没有执行报告';
   if (record.verified === null) return '未记录验证';
   if (record.verified === true) {
-    return record.fullyVerified === true ? '已验证（编译/运行/测试/诊断全过）' : '已验证';
+    if (record.fullyVerified !== true) return '已验证';
+    // 只列报告真正要求并实际通过的检查。旧报告没有 plannedKinds 时保持
+    // “已验证”，不再用四个默认类别冒充本次范围。
+    const labels: Record<'compile' | 'run' | 'tests' | 'diagnostics', string> = {
+      compile: '编译',
+      run: '运行',
+      tests: '测试',
+      diagnostics: '诊断'
+    };
+    const passed = (record.plannedKinds ?? [])
+      .filter(kind => record.checkStatuses?.[kind] === 'passed')
+      .map(kind => labels[kind]);
+    return passed.length > 0 ? `已验证（计划检查：${passed.join('、')}）` : '已验证';
   }
+  if (record.outcome === 'partial') return '阶段检查待续';
   return '未通过验证';
 }
 

@@ -24,7 +24,15 @@ import {
   projectGoalDrivenWorkbench,
   projectPendingGoalRevision
 } from '../../shared/goal-driven-cycle';
-import { mergeTaskEvent } from '../../shared/task-events';
+import {
+  EMPTY_TASK_EVENT_STATE,
+  mergeTaskEvent,
+  reduceTaskEventBatch,
+  reduceTaskEventState,
+  settledTaskEventState,
+  withLiveTaskEvents,
+  type TaskEventState
+} from '../../shared/task-events';
 import { mergeTaskLists } from '../../shared/task-list';
 import { activityDescription, fromAgentEvent, maskSecrets, projectActivity, type ObservabilityEvent } from '../../shared/observability';
 import { auditActivity } from '../../shared/diagnostics';
@@ -114,6 +122,9 @@ const ACTIVE_STATUSES: AgentTask['status'][] = [
   'planning', 'executing', 'verifying', 'report_pending',
   'pause_requested', 'pausing', 'cancel_requested', 'cancelling'
 ];
+const NO_OBSERVABILITY_EVENTS: ObservabilityEvent[] = [];
+const NO_TASK_EVENTS: AgentEvent[] = [];
+const NO_USER_TICKS = [] as const;
 type Derived = TaskView;
 const EMPTY_DERIVED = EMPTY_TASK_VIEW;
 
@@ -229,7 +240,9 @@ export default function App() {
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [activityQuery, setActivityQuery] = useState('');
   const [activityCategory, setActivityCategory] = useState('all');
-  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [taskEventState, setTaskEventState] = useState<TaskEventState>(EMPTY_TASK_EVENT_STATE);
+  const events = taskEventState.settled;
+  const liveEvents = taskEventState.live;
   /**
    * 正在等用户点头的那一步。
    *
@@ -798,21 +811,31 @@ export default function App() {
     scrollEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   };
 
+  const showingConversation = activeConversation !== null;
+  const linkedTask = Boolean(activeTask && activeTask.taskId === activeConversation?.taskId);
+  const workbenchTab = linkedTask
+    ? (conversationTab === 'chat' ? 'conversation' : conversationTab)
+    : taskTab;
+  const activityVisible = Boolean(activeTask)
+    && (workbenchTab === 'output' || workbenchTab === 'trajectory' || workbenchTab === 'stats');
+  const visibleTaskEvents = useMemo(
+    () => activityVisible || flowObservationOpen
+      ? withLiveTaskEvents(events, liveEvents)
+      : events,
+    [activityVisible, events, flowObservationOpen, liveEvents]
+  );
   const activity = useMemo<ObservabilityEvent[]>(
-    () => projectActivity(events.map(fromAgentEvent).filter((item): item is ObservabilityEvent => item !== null)),
-    [events]
+    () => activityVisible
+      ? projectActivity(visibleTaskEvents.map(fromAgentEvent).filter((item): item is ObservabilityEvent => item !== null))
+      : NO_OBSERVABILITY_EVENTS,
+    [activityVisible, visibleTaskEvents]
   );
   const selectedActivity = useMemo(() => {
     if (!selectedActivityId) return null;
-    return events.map(fromAgentEvent).find(item => item?.eventId === selectedActivityId)
+    return visibleTaskEvents.map(fromAgentEvent).find(item => item?.eventId === selectedActivityId)
       ?? activity.find(item => item.eventId === selectedActivityId)
       ?? null;
-  }, [events, activity, selectedActivityId]);
-  const stepActivity = useMemo(() => {
-    const map = new Map<string, ObservabilityEvent>();
-    for (const event of activity) if (event.stepId) map.set(event.stepId, event);
-    return map;
-  }, [activity]);
+  }, [visibleTaskEvents, activity, selectedActivityId]);
   const audit = useMemo(() => auditActivity(activity), [activity]);
   const filteredActivity = useMemo(() => {
     const query = activityQuery.trim().toLowerCase();
@@ -837,11 +860,6 @@ export default function App() {
   const handoffPending = Boolean(activeConversation?.taskId && (
     activeConversation.taskId !== activeTask?.taskId
   ));
-  const showingConversation = activeConversation !== null;
-  const linkedTask = Boolean(activeTask && activeTask.taskId === activeConversation?.taskId);
-  const workbenchTab = linkedTask
-    ? (conversationTab === 'chat' ? 'conversation' : conversationTab)
-    : taskTab;
   const tabScrollPositions = useRef<Record<string, number>>({});
   function rememberTabScroll(owner: string, tab: string) {
     if (scrollEl) tabScrollPositions.current[`${owner}:${tab}`] = scrollEl.scrollTop;
@@ -990,7 +1008,7 @@ export default function App() {
       const batch = pendingDeltas.splice(0, pendingDeltas.length)
         .filter(item => !('taskId' in item) || item.taskId === activeRef.current);
       if (batch.length === 0) return;
-      setEvents(prev => batch.reduce<AgentEvent[]>((acc, item) => mergeTaskEvent(acc, item), prev));
+      setTaskEventState(prev => reduceTaskEventBatch(prev, batch));
       setDerived(prev => batch.reduce((acc, item) => applyTaskViewEvent(acc, item), prev));
     };
     const queueDelta = (event: AgentEvent) => {
@@ -1030,7 +1048,7 @@ export default function App() {
         return;
       }
       flushDeltas();
-      setEvents(prev => mergeTaskEvent(prev, event));
+      setTaskEventState(prev => reduceTaskEventState(prev, event));
       setDerived(prev => applyTaskViewEvent(prev, event));
       if (event.type === 'task.failed') setError(event.error);
 
@@ -1387,7 +1405,7 @@ export default function App() {
     activeRef.current = taskId;
     setActiveId(taskId);
     setLoadedTaskId(null);
-    setEvents([]);
+    setTaskEventState(EMPTY_TASK_EVENT_STATE);
     setDerived(EMPTY_TASK_VIEW);
     setError('');
     setClarifyText('');
@@ -1423,7 +1441,7 @@ export default function App() {
       }
       const merged = [...history, ...openingTask.current.events]
         .reduce((list, event) => mergeTaskEvent(list, event), [] as AgentEvent[]);
-      setEvents(merged);
+      setTaskEventState(settledTaskEventState(merged));
       setDerived(projectTaskView(merged));
       setLoadedTaskId(taskId);
     } catch (e) {
@@ -1698,7 +1716,7 @@ export default function App() {
      * 事」，它必须是可用的：旧任务继续在后台跑，可以从侧栏返回。
      */
     setActiveId(null);
-    setEvents([]);
+    setTaskEventState(EMPTY_TASK_EVENT_STATE);
     setDerived(EMPTY_TASK_VIEW);
     setClarifyText('');
     setContinueText('');
@@ -2494,7 +2512,7 @@ export default function App() {
       }));
       if (activeId === taskId) {
         setActiveId(null);
-        setEvents([]);
+        setTaskEventState(EMPTY_TASK_EVENT_STATE);
         setDerived(EMPTY_DERIVED);
       }
     } catch (e) {
@@ -3027,7 +3045,7 @@ export default function App() {
           setPhases({});
     setAnswerDeltas({});
     setDebateLive(null);
-          setEvents([]);
+          setTaskEventState(EMPTY_TASK_EVENT_STATE);
           setDerived(EMPTY_DERIVED);
           setError('');
           setNotice('');
@@ -3373,6 +3391,7 @@ export default function App() {
                     statusText={closeoutStatusLabel(activeTask.status)}
                     events={events}
                     live={derived.live}
+                    liveMembers={derived.members}
                     showPrompt={!linkedTask}
                   />
                 </FilePreviewScope>
@@ -3400,7 +3419,9 @@ export default function App() {
                   {finalConclusion?.text ?? activeTask.summary ?? '任务尚未给出最终结论。'}
                 </p>
                 <p><b>验证：</b>{derived.verification
-                  ? (verificationIsComplete(derived.verification) ? '通过（检查齐全）' : '未通过或未完成')
+                  ? (verificationIsComplete(derived.verification)
+                      ? '通过（计划要求的检查已通过）'
+                      : '未通过或未完成')
                   : '未记录'}</p>
                 <p><b>审核：</b>{derived.review
                   ? `${derived.review.backend === 'rules' ? '本机规则' : '独立模型'} · ${derived.review.needsFix ? '需修复' : '未要求修复'}`
@@ -3523,7 +3544,19 @@ export default function App() {
                     }
                   ];
                   const complete = verificationIsComplete(derived.verification);
-                  const missing = rows.filter(row => row.status !== 'passed').map(row => row.key);
+                  const plannedKinds = derived.verification.plannedKinds
+                    ? new Set(derived.verification.plannedKinds)
+                    : null;
+                  const kindOf: Record<string, 'compile' | 'run' | 'tests' | 'diagnostics'> = {
+                    编译: 'compile',
+                    运行: 'run',
+                    测试: 'tests',
+                    诊断: 'diagnostics'
+                  };
+                  const missing = rows
+                    .filter(row => row.status !== 'passed')
+                    .filter(row => !plannedKinds || plannedKinds.has(kindOf[row.key]))
+                    .map(row => row.key);
                   return (
                     <>
                       <div className="verify-checks delivery-checks">
@@ -3544,7 +3577,7 @@ export default function App() {
                       <p>
                         <b>完成判定：</b>
                         {complete
-                          ? '四项检查齐全并通过，满足完成条件'
+                          ? '计划要求的检查均已通过，满足完成条件'
                           : `未完成${missing.length > 0 ? `：${missing.join('、')}未通过或未执行` : ''}；全部检查完成才算交付`}
                       </p>
                     </>

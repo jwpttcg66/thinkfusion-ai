@@ -1,0 +1,106 @@
+{
+  "generatedAt": 1797152939674,
+  "directory": "/Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/../docs/delivery/verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r8",
+  "files": [
+    {
+      "path": "app-info.json",
+      "bytes": 756,
+      "sha256": "a9d8e8246d99d78f4fd148ac0e39983c45bd630a75ed97487288eb076b5a618e"
+    },
+    {
+      "path": "budget.json",
+      "bytes": 369,
+      "sha256": "885d95335dc65c5887dbde633d3f396bcdad15150cb574af19d63270adebfa45"
+    },
+    {
+      "path": "context.json",
+      "bytes": 1344,
+      "sha256": "8169315809acd9422edc04a4cb81e7e5969e71d0e4a1e6cbe8b3c327323cddec"
+    },
+    {
+      "path": "delivery.json",
+      "bytes": 834,
+      "sha256": "f914a8eef10b1bf936993742c2e9e1b3c4889255fbed7a84febaff5168ba8b59"
+    },
+    {
+      "path": "events.json",
+      "bytes": 205225,
+      "sha256": "84e21f65e0eda59b7489a25ed7f34653bbd969ce74567dbbbdda20fdd44230d0"
+    },
+    {
+      "path": "executions.json",
+      "bytes": 5777,
+      "sha256": "d411de799393a25fe5d511d22fde03f0f94005b3ad10bd0d866547594eddb1af"
+    },
+    {
+      "path": "final-app-info.json",
+      "bytes": 756,
+      "sha256": "dd3033bf4ba8069d247c4e5691d929f8c3e37aad0e18669cd6a2cf30226bd97a"
+    },
+    {
+      "path": "final-hashes.json",
+      "bytes": 4354,
+      "sha256": "52cf37d53df523e080795009895d89bd51cca5f1a726ae189358b37c1d698a0a"
+    },
+    {
+      "path": "final-runtime-info.json",
+      "bytes": 454,
+      "sha256": "79554a8e869c774e85b7d7dd8bb0a32a27453d7371543fca66ac72b762b70ab7"
+    },
+    {
+      "path": "final-test.json",
+      "bytes": 23262,
+      "sha256": "1f56d4bb354c76674a5c62b3a0d10784d44abd153a2e5edf8af5a95611db51b7"
+    },
+    {
+      "path": "fixture.json",
+      "bytes": 2742,
+      "sha256": "5c1e4066bad3910565ffd9d15c5b0dc4a880e8a0f3a8ad81836a42bfa3fbe9bb"
+    },
+    {
+      "path": "initial-hashes.json",
+      "bytes": 3814,
+      "sha256": "4b3915d1294859972111b17cc4bd5dd0a917f65a3cd0bbdb41a380ca9940ac75"
+    },
+    {
+      "path": "initial-test.json",
+      "bytes": 27993,
+      "sha256": "369bc9a6a88f7907d3d61429969e1f1457151c9503ece2b04ba854f4458473da"
+    },
+    {
+      "path": "preflight.json",
+      "bytes": 607,
+      "sha256": "83b0cec455e0b67ad241a098fd96c5c6b1e9601ea34d14ae29d49c31ff62ef2f"
+    },
+    {
+      "path": "run-info.json",
+      "bytes": 1965,
+      "sha256": "a4d9bd9d0fd17e99a27c5f942c2d2b248407e4fb5b8f822c1a910fe9f76d1bfb"
+    },
+    {
+      "path": "runtime-info.json",
+      "bytes": 454,
+      "sha256": "79554a8e869c774e85b7d7dd8bb0a32a27453d7371543fca66ac72b762b70ab7"
+    },
+    {
+      "path": "state.json",
+      "bytes": 566772,
+      "sha256": "871187cd79ead1a4aee9fb67b46f48689277434ea1fd77a7bd556ddbb1bbf743"
+    },
+    {
+      "path": "submitted-task.json",
+      "bytes": 13263,
+      "sha256": "d84619d91d89c1d2f2c6865e6979aa5d3596b39fa4097eae3db45eaa28eb914c"
+    },
+    {
+      "path": "task.json",
+      "bytes": 13599,
+      "sha256": "b479b4ccd073c33ae5c9c7f34b84a5b016d9568ae5f8951f90f6004804bf8082"
+    },
+    {
+      "path": "verdict.json",
+      "bytes": 9714,
+      "sha256": "948757ef2b2d69fb754f9e6b34c927f659d48513439d0385c14a8da27dee091f"
+    }
+  ]
+}

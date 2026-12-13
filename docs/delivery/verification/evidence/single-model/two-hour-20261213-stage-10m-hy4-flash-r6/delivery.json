@@ -1,0 +1,7 @@
+{
+  "command": "npm run verify:delivery",
+  "exitCode": 0,
+  "stdout": "\n> verify:delivery\n> node scripts/verify-delivery.mjs\n\ntwo-hour delivery verified\n",
+  "stderr": "",
+  "timedOut": false
+}

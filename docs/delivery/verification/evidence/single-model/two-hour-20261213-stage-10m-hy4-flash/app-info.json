@@ -1,0 +1,21 @@
+{
+  "capturedAt": 1797143174565,
+  "head": "1fc4817e76839975ae9f6049733a2ab7f4737a69",
+  "commitTimeMs": 1797142873000,
+  "builtMtimeMs": 1797143073257.641,
+  "staleBuild": false,
+  "endpoint": "http://127.0.0.1:9333/json",
+  "targetUrl": "file:///Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/out/renderer/index.html",
+  "runtime": {
+    "appVersion": "0.3.0",
+    "packaged": true,
+    "userData": "/Users/yalla/Library/Application Support/thinkfusion-ai",
+    "appData": "/Users/yalla/Library/Application Support",
+    "resourcesPath": "/Users/yalla/.codex/worktrees/hy4-flash/thinkfusion-ai/desktop-agent-macos/node_modules/electron/dist/ThinkFusion.app/Contents/Resources",
+    "electron": "45.1.0",
+    "chrome": "156.0.8078.49",
+    "node": "24.22.1",
+    "platform": "darwin",
+    "arch": "arm64"
+  }
+}

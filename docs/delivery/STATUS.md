@@ -28,16 +28,65 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 验收报告：[single-model-long-task-20261212](verification/reports/single-model-long-task-20261212.md)；
   重启证据：[real-job-restart-20261213](verification/evidence/single-model/real-job-restart-20261213/live.json)。
 
-2026-12-13 单模型分阶段验收 10m 首轮：
-- `FAILED / FIXED / RERUN PENDING`。默认数据目录、SubQ 单模型的 `10m` 首轮在第二次
-  模型调用时被 OpenCode Go 拒绝：`role=tool` 回放触发 `input/N/output` 400
-  validation_error；任务按真实失败收口，`verdict.accepted=false`。
-- 已修复两处根因：OpenCode Go 的 SubQ 历史改为文本回放工具调用/结果，工具定义
-  仍原生下发；终态任务从 store 消失时，`finalize` 退回已验证的终态快照并继续用
-  事件账本判定，不再把失败样本吞成脚本异常。
-- `test:cloud` 21/21、`check-unattended-acceptance` 28/28；完整 `npm run verify`
-  825/825，记忆 213/213，文档路径 2/2。失败证据：
-  [two-hour-20261213-stage-10m-subq](verification/evidence/single-model/two-hour-20261213-stage-10m-subq/)。
+2026-12-13 单模型分阶段验收 10m：
+- `FAILED / FIXED / RERUN WITH HY4 FLASH`。默认数据目录的两次 SubQ 样本均未通过：
+  首轮第二次模型调用被 OpenCode Go 以 `input/N/output` 400 拒绝；次轮加入历史文本
+  回放后，模型把回放文本当成最终答案，连续两轮没有写模块并自行停下，人工取消后
+  `verdict.accepted=false`。
+- Hy4 Flash 第一份 `10m` 真机样本（任务 `d934c532-578f-4b2a-aaf6-1325e8d7dc08`）
+  在 4 轮后以 `accepted=false` 停下。实际全量测试失败数已从 16 降到 12，但第 3 轮
+  只有定向测试，失败数 0 被错误写成新的全量基线，第 4 轮因此读不出 16→12 的项内
+  进展，误判“连续无进展”。现在只有完整 `npm test` 能建立跨轮失败数基线，定向轮
+  保留上一份全量基线，任务绝对工作区路径归一成同一相对条件；完成判定和轨迹页的
+  `failed + open_next_round` 统一显示“先修复再进下一轮”，`needs_fix` 结论显示
+  “需要修复，修完再进下一轮”。
+- 修复后的第一份 `10m` 重跑（任务 `2c7b7bdb-18d0-4ece-9fb6-9bcf342b628a`）被人工
+  中止，`accepted=false`，暴露两项会造成重复进轮的缺陷：原生工具循环没有结构化
+  写入计划时，规则审核把用户明确要求写入的 `src/f001.js`、`src/f002.js` 误报为
+  “计划外改动”；用户原话中的“运行 checkpoint / 运行完整 npm test”被错误当成
+  “运行程序”，让写前探索性 `code.run` 成为过期的必检 `run`。现在只有计划明确
+  声明写入目标时才比较计划外写入；测试、检查点和 `npm run verify:*` 命令不再推导
+  为程序运行证据；循环 snapshot 的正常续轮结论不再沿用上一轮 `needs_fix`。
+- 修复后的第二份 `10m` 重跑（任务 `6be36c03-3a25-43cb-a19c-d9d6859796b3`）先通过
+  第 1 轮审核，F001/F002 的定向测试也已通过；但应用把“后续 18 个模块与最终证据
+  尚未完成”的普通 `PARTIAL` 兜底诊断为 `implementation`，错误决策成
+  `REPAIR / needs_fix`，界面继续显示“当前验收未通过，待修复”。该样本已人工取消，
+  `verdict.accepted=false`。现在剩余的 `PARTIAL` 默认 `CONTINUE / open_next_round`，
+  只有评审问题、真实验证失败、过期检查或诊断明确指向设计、分析、计划时才进入
+  对应修复阶段；`test:cycle-decision` 49/49、`test:gdc-cycle` 12/12。
+- 阶段验收器同步加固五项会污染真机结论的边界：阶段证据目录必须全新；
+  `prepare/start/finalize` 都拒绝过期构建、非默认数据目录和篡改过的最短时长；
+  `checks.tests` 与完整测试步骤统一成同一失败数条件，并覆盖 Go/Pytest/Cargo/Maven
+  等仓库级测试；检查点允许失败数持平但拒绝反弹；合法修复重写不计新模块，且其后
+  必须重新跑完整测试。新增回归后完整 `npm run verify` 主套件 830/830、
+  记忆专项 213/213，`test:docs-paths` 2/2，typecheck 与 build 通过。
+- 后续 Hy4 Flash 样本继续暴露并修复了阶段语义问题：r4 在提交前因 Provider
+  冷启动瞬时探活失败；r5 的首次验证新模块路径没有计入进展；r6 的 RTK 透明包装
+  不能证明真实命令结果。r7 自动 `finalize` 虽为 `accepted=true`，但产品审计发现
+  “四项检查齐全”误报，以及 `goal.evidence.satisfied` 早于最终报告落库、最终命令后
+  没有重新回写 `docs/progress.md` 的阻断问题，因此不能作为阶段通过。r8 在第 2 轮
+  被取消，`accepted=false`，是无效样本。
+- r7/r8 暴露的问题已修复：计划只要求 `tests` 时不再宣称编译/运行/诊断全过；
+  目标满足事件延后到报告落库和整轮目标证据评估之后；绑定“最终命令真实结果”的
+  输出文件必须在最后一条显式命令之后重新写入并通过内容核对；中间轮 `GAP` 不再
+  被旧快照钉成 `REPAIR / needs_fix`，阶段待续显示为“本轮阶段完成，继续下一轮”；
+  一次 `npm test` 失败不再重复展开成多条待修问题；统计页读取完整持久化账本，
+  目标物过滤裸目录与 `artifacts/` 聚合目录；主会话思考流增加程序化滚动保护。
+  修复后并与 `main` 最新代码合并，完整 `npm run verify` 为主套件 847/847、
+  记忆专项 213/213，0 失败；typecheck、构建、聚焦回归 255/255 与真机复验均通过。
+- 用户已指示暂停 `10m`、30m、1h、2h 真机重跑，尚未启动 r9。`10m` 至今没有有效
+  阶段通过样本，30m/1h/2h 均未开始；本次只合并缺陷修复，不代表任何阶段验收通过。
+- 用户裁决：删除 SubQ 专属文本回放与所有按模型名特判，默认验收来源改为
+  `opencode-go:hy4-flash`；以后只允许通过通用 Provider 协议接入新模型。
+  终态任务从 store 消失时退回已验证快照收口属于通用修复，继续保留。
+- 通用清理已通过 `typecheck`、`build`、完整 `npm run verify`（主套件 825/825、
+  记忆 213/213）和文档路径 2/2。
+- 失败证据：
+  [two-hour-20261213-stage-10m-subq](verification/evidence/single-model/two-hour-20261213-stage-10m-subq/)
+  [two-hour-20261213-stage-10m-subq-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/)
+  [two-hour-20261213-stage-10m-hy4-flash](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/)
+  [two-hour-20261213-stage-10m-hy4-flash-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r2/)
+  与 [two-hour-20261213-stage-10m-hy4-flash-r3](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r3/)。
 
 2026-12-13 Python 通用 LSP 接口：
 - `IMPLEMENTED / TESTED / VERIFIED（Provider 选择与缺失服务行为）`。新增

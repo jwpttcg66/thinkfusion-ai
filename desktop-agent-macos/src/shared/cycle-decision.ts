@@ -142,6 +142,10 @@ export interface CycleProgress {
   improvedCriteria?: string[];
   /** 本轮项内进展是否足以否定空转；只来自上面的可核验增量。 */
   progressAdvanced?: boolean;
+  /** 同一目标版本下，历史上已由“验证通过”的报告确认过的改动路径。 */
+  verifiedChangedPaths?: string[];
+  /** 本轮首次出现且验证通过的改动路径；重复改同一文件不再算新进展。 */
+  novelVerifiedPaths?: string[];
   /** 给人看的一句进展摘要；没有可识别增量时为空。 */
   progressSummary?: string;
   /**
@@ -294,6 +298,11 @@ export interface CycleDecisionInput {
     risksAccepted?: boolean;
     /** 目标缺少证据，但当前来源/权限没有工具能观测；再开一轮只会重复同一缺口。 */
     evidenceUnavailableReason?: string;
+    /**
+     * 本轮全量测试失败属于目标允许的阶段待续（定向测试已通过）。
+     * 它仍是报告事实，但不构成本轮实现缺陷。
+     */
+    stagedVerification?: boolean;
   };
 }
 
@@ -567,8 +576,34 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
     return result('WAIT_USER', `执行尚未收口，需要用户确认${gateNote}`);
   }
 
+  // 这一轮本身是否干净：执行完成、验证通过（或目标允许的阶段待续）、
+  // 评审无待修、桌面收口、没有过期证据。满足时就事论事：GAP 只代表
+  // 目标还有后续工作，不代表本轮实现有缺陷。
+  const roundClean = (
+    input.delivery.execution === 'COMPLETED'
+    // partial 报告 + 目标允许的阶段待续：本轮阶段工作已经完成，只是全量基线
+    // 还要等后续组降下来。不能因为报告状态是 partial 就判成 REPAIR。
+    || (gates.stagedVerification === true && input.delivery.execution === 'PENDING')
+  )
+    && (input.delivery.verification === 'PASSED' || gates.stagedVerification === true)
+    && !gates.deliveryUnconfirmed
+    && !gates.desktopOpen
+    && !input.review.needsFix
+    && input.review.blockingIssues === 0
+    && input.review.unresolved === 0
+    && (gates.stagedVerification === true || (input.unresolvedChecks?.length ?? 0) === 0)
+    && staleReasons.length === 0;
+
   if (goalFit.fit === 'GAP') {
     if (input.diagnosis === 'goal') return result('CLARIFY_GOAL', '目标本身存在歧义或不可行');
+    // 当前轮已完成且没有失败证据时，GAP 是“还没轮到的活”，开下一轮继续，
+    // 不是 REPAIR。真正失败、评审待修、桌面未收口与过期检查都在前面拦过。
+    if (roundClean && (input.diagnosis === 'none' || input.diagnosis === 'implementation')) {
+      return advance(
+        'CONTINUE',
+        `本轮已完成并通过目标允许的检查；目标仍有 ${String(goalFit.unmet)} 项未满足，开下一轮继续推进`
+      );
+    }
     const gapReason =
       input.diagnosis === 'analysis'
         ? '目标缺口来自事实/分析不足'
@@ -611,7 +646,10 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
     // 全部如此），把 PARTIAL 一律停成等人，无人值守每个写任务都要人点一次才进得了改动轮。
     // 刹车是空转判定（未满足标准集合连续 N 轮不变）与轮数预算，两条都在上面拦。
     return advance(
-      diagnosisSplit(input.diagnosis, 'REPAIR'),
+      // 走到这里，评审、真实验证失败和过期证据都已在前面处理；剩余的 PARTIAL
+      // 是“计划里的后续工作尚未完成/证据尚未产生”，不是修复结论。默认继续执行，
+      // 只有诊断明确指向设计、分析或计划时才转对应阶段。
+      diagnosisSplit(input.diagnosis, 'CONTINUE'),
       `目标还差证据：${String(goalFit.unverified)} 项未验证、${String(goalFit.partial)} 项部分满足，开下一轮补齐`
     );
   }
@@ -680,6 +718,8 @@ export function detectNoProgress(input: {
   goalVersion?: number;
   /** 当前各验收项的进展观测；老调用方不传时保持原判定。 */
   criteria?: readonly CriterionProgressValue[];
+  /** 当前报告验证通过时由应用回读到的改动路径；未验证的路径不能算进展。 */
+  verifiedChangedPaths?: readonly string[];
   /** 同一证据指纹连续重复几轮算空转；调大即等效关闭这条判定。 */
   repeatLimit?: number;
   /** 未满足标准集合连续几轮不变算停滞；调大即等效关闭这条判定。 */
@@ -704,6 +744,16 @@ export function detectNoProgress(input: {
     }
   }
   const criteria = [...(input.criteria ?? [])].map(item => ({ ...item }));
+  const normalizedChangedPaths = [...new Set(
+    (input.verifiedChangedPaths ?? [])
+      .map(normalizeChangedPath)
+      .filter((path): path is string => path !== null)
+  )].sort();
+  const seenChangedPaths = new Set(
+    versionChanged ? [] : (previous.verifiedChangedPaths ?? [])
+  );
+  const novelVerifiedPaths = normalizedChangedPaths.filter(path => !seenChangedPaths.has(path));
+  for (const path of normalizedChangedPaths) seenChangedPaths.add(path);
   const bestCriteria: CriterionProgressValue[] = [];
   const criterionDeltas: CriterionProgressDelta[] = [];
   for (const current of criteria) {
@@ -714,7 +764,10 @@ export function detectNoProgress(input: {
           artifactTotal: Math.max(before.artifactTotal, current.artifactTotal),
           verifiedArtifacts: Math.max(before.verifiedArtifacts, current.verifiedArtifacts),
           failedChecks: Math.min(before.failedChecks, current.failedChecks),
-          failedTests: minimumNullable(before.failedTests, current.failedTests)
+          failedTests: current.failedTestsKey
+            ? minimumNullable(before.failedTests, current.failedTests)
+            : before.failedTests,
+          failedTestsKey: current.failedTestsKey ?? before.failedTestsKey
         }
       : { ...current };
     bestCriteria.push(best);
@@ -731,7 +784,7 @@ export function detectNoProgress(input: {
       && current.failedTests !== null
       ? current.failedTests - comparableBefore.failedTests
       : null;
-    if (!testConditionSame) {
+    if (current.failedTestsKey && !testConditionSame) {
       best.failedTests = current.failedTests;
       best.failedTestsKey = current.failedTestsKey;
     }
@@ -751,7 +804,10 @@ export function detectNoProgress(input: {
   const improvedCriteria = criterionDeltas
     .filter(item => item.improved)
     .map(item => item.criterionId);
-  const progressAdvanced = improvedCriteria.length > 0;
+  // 完成一个从未交付过的新文件，本身就是可核对的工程进展；只比较“整个目标是否
+  // 已满足”会让 F001→F006 这种逐模块任务在第一组检查点前被误停。重复改写同一
+  // 路径不计，未验证的改动由调用方过滤，不允许拿无关新文件洗掉空转。
+  const progressAdvanced = improvedCriteria.length > 0 || novelVerifiedPaths.length > 0;
   const sameCriteria = !progressAdvanced
     && Boolean(input.criterionKey)
     && previous.criterionKey === input.criterionKey;
@@ -771,6 +827,8 @@ export function detectNoProgress(input: {
     criteriaLimit,
     criterionStalled: criteriaStreak >= criteriaLimit,
     noProgressStreak: noProgress ? (previous.noProgressStreak ?? 0) + 1 : 0,
+    verifiedChangedPaths: [...seenChangedPaths].sort(),
+    ...(novelVerifiedPaths.length > 0 ? { novelVerifiedPaths } : {}),
     ...(criteria.length > 0
       ? {
           progressKey: cycleFingerprint(criteria),
@@ -780,11 +838,27 @@ export function detectNoProgress(input: {
           improvedCriteria,
           progressAdvanced,
           ...(progressAdvanced
-            ? { progressSummary: criterionProgressSummary(criterionDeltas) }
+            ? {
+                progressSummary:
+                  criterionProgressSummary(criterionDeltas)
+                  || `新增已验证改动路径 ${String(novelVerifiedPaths.length)} 个：${
+                    novelVerifiedPaths.slice(0, 5).join('、')
+                  }${novelVerifiedPaths.length > 5 ? '…' : ''}`
+              }
             : {})
         }
       : {})
   };
+}
+
+function normalizeChangedPath(value: string): string | null {
+  const path = value
+    .trim()
+    .replaceAll('\\', '/')
+    .replace(/\/+/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/\/+$/, '');
+  return path && path !== '.' ? path : null;
 }
 
 /** 判定「这一轮是不是空转」的口径：重复轮数阈值 + 标准集合停滞都来自同一份进展状态。 */
@@ -1018,7 +1092,10 @@ function redirectedLogPaths(command: string): string[] {
  * 只有同一条测试命令下比较才有意义；从「八个失败的大套件」换到「一个失败的小套件」
  * 不是进展。没有可核对命令时返回 null，失败数只记录不参与改善判定。
  */
-export function structuredTestFailureCondition(report: ExecutionReport): string | null {
+export function structuredTestFailureCondition(
+  report: ExecutionReport,
+  workspaceRoot?: string | null
+): string | null {
   const checksCommand = report.verification?.checks?.tests?.command?.trim();
   // 失败数优先取自同轮真实全量测试步骤；条件键必须跟着同一来源走。验收器的
   // checks.tests 在有的回合记录完整 npm test，有的回合只记录两模块定向测试；
@@ -1033,7 +1110,7 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
     const command = typeof args.command === 'string' ? args.command.trim() : '';
     if (!isFullTestCommand(command)) continue;
     const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
-    const condition = `full-test:${normalizeTestCwd(cwd)}:${normalizeTestCommand(command)}`;
+    const condition = fullTestCondition(normalizeTestCwd(cwd, workspaceRoot), command);
     if (fullTestFallback === null) fullTestFallback = condition;
     if (fullTestFailureCountFromStep(step, report.results, index) !== null) {
       return condition;
@@ -1041,9 +1118,13 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
   }
   if (fullTestFallback !== null) return fullTestFallback;
   if (checksCommand && isFullTestCommand(checksCommand)) {
-    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+    // checks.tests 没有独立 cwd 字段；工作区根目录统一记作 `.`。这样同一个
+    // 全量 npm/go/pytest 结果无论来自步骤还是验收器回退，都会落到同一条件键。
+    return fullTestCondition('.', checksCommand);
   }
-  if (checksCommand) return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+  // 定向测试的命令每轮都在换。把它的失败数当成跨轮基线，会让完成模块的
+  // `fail 0` 冲掉上一次全量测试的真实失败数，随后全量 16→12 也读不出来。
+  if (checksCommand) return null;
   for (const step of [...report.results].reverse()) {
     if (!isTestLikeStep(step)) continue;
     const args = step.args ?? {};
@@ -1055,13 +1136,52 @@ export function structuredTestFailureCondition(report: ExecutionReport): string 
   return null;
 }
 
-function normalizeTestCwd(cwd: string): string {
+function fullTestCondition(cwd: string, command: string): string {
+  return `full-test:${cwd}:${normalizeTestCommand(command)}`;
+}
+
+function normalizeTestCwd(cwd: string, workspaceRoot?: string | null): string {
   const normalized = cwd.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '');
+  const root = typeof workspaceRoot === 'string' && workspaceRoot.trim()
+    ? workspaceRoot.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '')
+    : '';
+  if (root && (normalized === root || normalized.startsWith(`${root}/`))) {
+    return normalized.slice(root.length).replace(/^\/+/, '') || '.';
+  }
   return normalized || (cwd.trim().startsWith('/') ? '/' : '.');
 }
 
 function isFullTestCommand(command: string): boolean {
-  return /^npm\s+(?:run\s+)?test$/i.test(normalizeTestCommand(command));
+  const value = normalizeTestCommand(command);
+  if (!value) return false;
+  if (/^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test$/i.test(value)) return true;
+  if (/^(?:npx\s+)?(?:jest|mocha)$/i.test(value)) return true;
+  if (/^(?:npx\s+)?vitest\s+run$/i.test(value)) return true;
+  if (/^node\s+--test(?:\s+--test-[^\s]+)*$/i.test(value)) return true;
+  if (/^go\s+test(?:\s|$)/i.test(value)) {
+    const parts = value.split(/\s+/).slice(2);
+    // 只有 `go test ./...` 才是仓库级全量；指定包或 -run/-skip 都是子集。
+    if (!parts.includes('./...')) return false;
+    if (parts.some(part => /^-(?:run|skip|bench|fuzz|list)(?:=|$)/i.test(part))) return false;
+    return true;
+  }
+  const pytest = /^(?:(?:python|python3)\s+-m\s+)?pytest(?:\s+(.*))?$/i.exec(value);
+  if (pytest) {
+    const args = pytest[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
+    // pytest 的空参数或纯全局开关代表整个测试集；文件/目录、-k/-m、
+    // --ignore/--deselect 和 --maxfail 都会缩小或截断全量结果。
+    return args.every(arg => arg.startsWith('-'))
+      && !args.some(arg =>
+        /^-[kmx]/i.test(arg)
+        || /^--(?:ignore|ignore-glob|deselect|maxfail|lf|last-failed)(?:=|$)/i.test(arg)
+      );
+  }
+  if (/^cargo\s+test(?:\s+(?:--workspace|--all|--quiet|--release|--all-features|--no-default-features))*$/i.test(value)) {
+    return true;
+  }
+  if (/^(?:mvn|(?:\.\/)?mvnw)\s+test(?:\s+-q)?$/i.test(value)) return true;
+  if (/^(?:gradle|(?:\.\/)?gradlew)\s+test(?:\s+--quiet)?$/i.test(value)) return true;
+  return false;
 }
 
 function normalizeTestCommand(command: string): string {
@@ -1159,11 +1279,12 @@ export function criterionProgressFromEvidence(input: {
   links: readonly GoalEvidenceLink[];
   reports: readonly ExecutionReport[];
   currentReport: ExecutionReport;
+  workspaceRoot?: string | null;
 }): CriterionProgressValue[] {
   const contract = input.contract;
   if (!contract) return [];
+  const testFailureKey = structuredTestFailureCondition(input.currentReport, input.workspaceRoot);
   const testFailures = structuredTestFailureCount(input.currentReport);
-  const testFailureKey = structuredTestFailureCondition(input.currentReport);
   const currentRoundFailures = input.links.filter(link =>
     link.roundId === input.currentReport.roundId
     && link.verificationStatus === 'FAILED'
@@ -1310,6 +1431,8 @@ export interface CycleDiagnosisFacts {
   /** 步骤错误里冒号前的 code（`COMMAND_FAILED: 命令退出码 3` → `COMMAND_FAILED`）。 */
   errorCodes: string[];
   reviewIssues: number;
+  /** 目标明确允许的阶段待续全量测试失败；不影响报告事实，只影响归因。 */
+  stagedVerification?: boolean;
 }
 
 /**
@@ -1330,14 +1453,21 @@ export function deriveCycleDiagnosis(facts: CycleDiagnosisFacts): CycleDiagnosis
   if (facts.uncoveredCriteria > 0) return 'task_plan';
 
   const checks = facts.verification;
-  if (checks && (checks.compile === 'failed' || checks.tests === 'failed' || checks.run === 'failed')) {
+  if (
+    !facts.stagedVerification
+    && checks
+    && (checks.compile === 'failed' || checks.tests === 'failed' || checks.run === 'failed')
+  ) {
     return 'implementation';
   }
 
   const fit = facts.goalFit;
   if (fit) {
     if (fit.blockingRisks.length > 0) return 'goal';
-    if (fit.unmet > 0 || facts.failedSteps > 0) return 'implementation';
+    // `unmet` 只说明目标还有未完成的标准，不说明当前轮实现有缺陷。
+    // 当前轮是否失败由真实检查、失败步骤与评审决定；把“还没做完”一律
+    // 归成 implementation 会让每个中间轮都显示 REPAIR / needs_fix。
+    if (facts.failedSteps > 0) return 'implementation';
     // 标准没有被判失败、但一条都没被证据支撑：缺的是事实，不是实现。
     if (fit.unverified > 0 || fit.evidenceCompleteness < 1) return 'analysis';
   }

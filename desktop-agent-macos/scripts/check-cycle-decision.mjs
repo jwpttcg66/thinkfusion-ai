@@ -117,11 +117,36 @@ test('目标已满足时完成优先于历史空转', () => {
 
 test('GAP 按诊断回到实现/设计/分析/规划/目标', () => {
   const gap = fit('GAP', { unmet: 1 });
-  assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'implementation' })).decision, 'REPAIR');
+  // 本轮执行完成、验证通过、评审无问题，只是目标还有后续工作：这是
+  // CONTINUE，不是“实现存在明确缺陷”的修复轮。
+  const cleanGap = decideCycleAction(input({ goalFit: gap, diagnosis: 'implementation' }));
+  assert.equal(cleanGap.decision, 'CONTINUE');
+  assert.equal(cleanGap.nextAction, 'open_next_round');
+  assert.match(cleanGap.reason, /本轮已完成/);
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'design' })).decision, 'REDESIGN');
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'analysis' })).decision, 'REANALYZE');
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'task_plan' })).decision, 'REPLAN');
   assert.equal(decideCycleAction(input({ goalFit: gap, diagnosis: 'goal' })).decision, 'CLARIFY_GOAL');
+});
+
+test('阶段待续：partial 报告 + 全量测试按目标继续失败，不判修复轮', () => {
+  const staged = decideCycleAction(input({
+    goalFit: fit('GAP', { unmet: 2, unverified: 2 }),
+    delivery: { execution: 'PENDING', verification: 'PARTIAL', goal: 'GAP' },
+    diagnosis: 'implementation',
+    gates: { stagedVerification: true }
+  }));
+  assert.equal(staged.decision, 'CONTINUE');
+  assert.equal(staged.nextAction, 'open_next_round');
+  assert.equal(staged.requiresUser, false);
+
+  // 阶段待续只放过“目标允许的全量测试失败”；真正失败的定向测试仍然 REPAIR。
+  const failed = decideCycleAction(input({
+    goalFit: fit('GAP', { unmet: 2 }),
+    delivery: { execution: 'PENDING', verification: 'FAILED', goal: 'GAP' },
+    diagnosis: 'implementation'
+  }));
+  assert.equal(failed.decision, 'REPAIR');
 });
 
 test('评审问题与验证失败不能被 complete 覆盖', () => {
@@ -218,8 +243,17 @@ test('PARTIAL 不是等人的理由：差的是下一轮的活，刹车交给空
   assert.equal(round2.requiresUser, false);
 
   const impl = decideCycleAction(input({ goalFit: fit('PARTIAL', { partial: 1 }), diagnosis: 'implementation' }));
-  assert.equal(impl.decision, 'REPAIR');
+  assert.equal(impl.decision, 'CONTINUE');
   assert.equal(impl.nextAction, 'open_next_round');
+
+  // 真机 10m r3：只是后续模块和证据没完成，没有被评审或验证失败拦住时，
+  // 不能因为诊断兜底成 implementation 就显示 REPAIR / needs_fix。
+  const pendingModules = decideCycleAction(input({
+    goalFit: fit('PARTIAL', { unverified: 2 }),
+    diagnosis: 'implementation'
+  }));
+  assert.equal(pendingModules.decision, 'CONTINUE');
+  assert.equal(pendingModules.nextAction, 'open_next_round');
 
   // 刹车一：轮数用到上限，同样的 PARTIAL 不再白开一轮，改落 pause_budget。
   const spent = decideCycleAction(input({ goalFit: partial, diagnosis: 'analysis', budget: { atMaxRounds: true } }));
@@ -335,6 +369,63 @@ test('指纹与进展：同证据连续重复才算空转', () => {
   assert.equal(swung.noProgressStreak, 2, '重规划后仍空转要能数出来，否则每轮都只会重复给一次机会');
   // 阈值配置化：调大即等效关闭。
   assert.equal(isNoProgress({ ...third, repeatLimit: 9, criterionStalled: false }), false);
+});
+
+test('进展：首次交付且验证通过的新路径能抵住高层标准尚未完成', () => {
+  const first = detectNoProgress({
+    previous: null,
+    fingerprint: 'round-1',
+    criterionKey: 'same-open-criteria',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+    verifiedChangedPaths: ['src/f001.js', 'src/f002.js']
+  });
+  const second = detectNoProgress({
+    previous: first,
+    fingerprint: 'round-2',
+    criterionKey: 'same-open-criteria',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+    verifiedChangedPaths: ['src/f003.js', 'src/f004.js']
+  });
+  assert.equal(second.progressAdvanced, true);
+  assert.equal(second.criterionStalled, false);
+  assert.equal(second.criteriaStreak, 0);
+  assert.equal(isNoProgress(second), false);
+  assert.deepEqual(second.novelVerifiedPaths, ['src/f003.js', 'src/f004.js']);
+  assert.match(second.progressSummary, /新增已验证改动路径 2 个/);
+
+  const repeated = detectNoProgress({
+    previous: second,
+    fingerprint: 'round-3',
+    criterionKey: 'same-open-criteria',
+    goalVersion: 1,
+    criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+    verifiedChangedPaths: ['src/f003.js', 'docs/progress.md']
+  });
+  assert.equal(repeated.progressAdvanced, true, 'docs/progress.md 首次出现仍是可核对的新路径');
+  assert.deepEqual(repeated.novelVerifiedPaths, ['docs/progress.md']);
+  assert.deepEqual(
+    repeated.verifiedChangedPaths,
+    ['docs/progress.md', 'src/f001.js', 'src/f002.js', 'src/f003.js', 'src/f004.js']
+  );
+});
+
+test('进展：重复改同一路径不算新进展，仍会累计空转', () => {
+  let progress = null;
+  for (let round = 0; round < 3; round += 1) {
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `same-file-${String(round)}`,
+      criterionKey: 'same-open-criteria',
+      goalVersion: 1,
+      criteria: [criterionValue({ failedTests: 18, failedTestsKey: 'full-test:.:npm test' })],
+      verifiedChangedPaths: ['./src/f001.js']
+    });
+  }
+  assert.equal(progress.progressAdvanced, false);
+  assert.equal(progress.novelVerifiedPaths, undefined);
+  assert.equal(isNoProgress(progress), true);
 });
 
 test('进展：标准集合变化后停滞计数归零', () => {
@@ -856,7 +947,7 @@ test('结构化测试失败数：只认明确数字，解析不到就是 null', 
         changedFiles: []
       }
     }
-  })), 'checks.tests:npm test');
+  })), 'full-test:.:npm test');
 });
 
 test('项内进展：后台 npm test 从作业日志读取失败数，重复检查点失败不冲掉测试进展', () => {
@@ -1180,6 +1271,319 @@ test('项内进展：checks.tests 全量/定向交替时，同一条 npm test �
     structuredTestFailureCondition(reportFor('same-workspace', 310, false)),
     '不同工作目录的同名命令仍必须视为不同测试套件'
   );
+});
+
+test('项内进展：非 npm 仓库级测试也有稳定失败基线', () => {
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '完成实现并让 go test ./... 全部通过',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c-go',
+      goalId: 'g',
+      goalVersion: 1,
+      description: '每轮运行 go test ./... 并保持失败数下降',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '真实测试证据',
+      acceptanceThreshold: '失败数逐步下降',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  const reportFor = (roundId, failed) => testReport({
+    roundId,
+    verification: {
+      verified: false,
+      fullyVerified: false,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: ['src/main.go'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: { status: 'failed', command: 'go test ./...', exitCode: 1 },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: ['src/main.go']
+      }
+    },
+    results: [{
+      stepId: `go-test-${roundId}`,
+      tool: 'shell.run',
+      status: 'failed',
+      args: { command: 'go test ./...' },
+      result: {
+        exitCode: 1,
+        stdout: Array.from({ length: failed }, (_, index) => `--- FAIL: TestFeature${String(index)}`).join('\n')
+      }
+    }]
+  });
+  let progress = null;
+  for (const [index, failed] of [3, 2, 1].entries()) {
+    const report = reportFor(`go-${String(index)}`, failed);
+    assert.equal(structuredTestFailureCondition(report), 'full-test:.:go test ./...');
+    assert.equal(structuredTestFailureCount(report), failed);
+    const criteria = criterionProgressFromEvidence({
+      contract,
+      links: [],
+      reports: [report],
+      currentReport: report
+    });
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `go-${String(index)}`,
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria
+    });
+    if (index > 0) {
+      assert.equal(progress.progressAdvanced, true);
+      assert.equal(progress.criterionDeltas[0].failedTestsDelta, -1);
+    }
+  }
+  const checksOnly = testReport({
+    roundId: 'go-checks-only',
+    verification: {
+      checks: {
+        tests: {
+          status: 'failed',
+          command: 'go test ./...',
+          exitCode: 1,
+          output: '--- FAIL: TestFeatureA\n--- FAIL: TestFeatureB'
+        }
+      }
+    },
+    results: []
+  });
+  assert.equal(
+    structuredTestFailureCondition(checksOnly),
+    'full-test:.:go test ./...',
+    '验收器回退也必须使用同一个仓库级条件键'
+  );
+  assert.equal(structuredTestFailureCount(checksOnly), 2);
+  const targeted = testReport({
+    roundId: 'go-targeted',
+    verification: {
+      checks: {
+        tests: { status: 'passed', command: 'go test ./internal/feature', exitCode: 0 }
+      }
+    },
+    results: [{
+      stepId: 'go-targeted-step',
+      tool: 'shell.run',
+      status: 'completed',
+      args: { command: 'go test ./internal/feature' },
+      result: { exitCode: 0, stdout: 'ok' }
+    }]
+  });
+  assert.equal(
+    structuredTestFailureCondition(targeted),
+    null,
+    '指定包或目录的 go test 不能建立仓库级失败基线'
+  );
+});
+
+test('项内进展：同一全量测试从 checks.tests 切到步骤结果仍连续可比', () => {
+  const contract = {
+    goalId: 'g',
+    workId: 't',
+    originalRequest: '完成实现并让 npm test 全部通过',
+    goalVersion: 1,
+    status: 'ACTIVE',
+    dimensions: [],
+    assumptions: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c-source',
+      goalId: 'g',
+      goalVersion: 1,
+      description: '每轮运行 npm test 并保持失败数下降',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '真实测试证据',
+      acceptanceThreshold: '失败数逐步下降',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  const checksOnly = testReport({
+    roundId: 'checks-only',
+    verification: {
+      checks: {
+        tests: {
+          status: 'failed',
+          command: 'npm test',
+          exitCode: 1,
+          output: 'ℹ tests 1280\nℹ pass 1264\nℹ fail 16'
+        }
+      }
+    },
+    results: []
+  });
+  const stepOnly = testReport({
+    roundId: 'step-only',
+    verification: {
+      checks: {
+        tests: {
+          status: 'passed',
+          command: 'node --test test/f001.test.js test/f002.test.js',
+          exitCode: 0
+        }
+      }
+    },
+    results: [{
+      stepId: 'full-step',
+      tool: 'shell.run',
+      status: 'failed',
+      args: { command: 'npm test' },
+      result: { exitCode: 1, stdout: 'ℹ tests 1280\nℹ pass 1268\nℹ fail 12' }
+    }]
+  });
+  assert.equal(structuredTestFailureCount(checksOnly), 16);
+  assert.equal(structuredTestFailureCount(stepOnly), 12);
+  assert.equal(
+    structuredTestFailureCondition(checksOnly),
+    structuredTestFailureCondition(stepOnly),
+    '来源变化不能把同一条 npm test 变成另一种条件'
+  );
+  const first = criterionProgressFromEvidence({
+    contract,
+    links: [],
+    reports: [checksOnly],
+    currentReport: checksOnly
+  });
+  const second = criterionProgressFromEvidence({
+    contract,
+    links: [],
+    reports: [stepOnly],
+    currentReport: stepOnly
+  });
+  const progress = detectNoProgress({
+    previous: detectNoProgress({
+      previous: null,
+      fingerprint: 'checks-only',
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria: first
+    }),
+    fingerprint: 'step-only',
+    criterionKey: 'same-criteria',
+    goalVersion: 1,
+    criteria: second
+  });
+  assert.equal(progress.progressAdvanced, true);
+  assert.equal(progress.criterionDeltas[0].failedTestsDelta, -4);
+});
+
+test('项内进展：定向轮不冲掉全量基线，绝对/相对工作区都归一到同一条 npm test', () => {
+  const workspace = '/Users/yalla/data/localLab/thinkfusion-two-hour-regression/workspace';
+  const contract = {
+    goalId: 'g',
+    goalVersion: 1,
+    status: 'READY',
+    goal: '逐模块实现并保持全量失败数下降',
+    constraints: [],
+    acceptanceCriteria: [],
+    openQuestions: [],
+    blockingRisks: [],
+    createdAt: 1,
+    updatedAt: 1,
+    criteria: [{
+      criterionId: 'c1',
+      goalId: 'g',
+      goalVersion: 1,
+      description: '全量测试失败数必须逐步下降',
+      source: 'USER_EXPLICIT',
+      priority: 'MUST',
+      verificationMethod: '真实测试证据',
+      acceptanceThreshold: '逐步下降并最终为 0',
+      status: 'UNMET',
+      evidenceRefs: [],
+      acceptedEvidenceTypes: ['TEST_RESULT'],
+      updatedAt: 1
+    }]
+  };
+  const report = (roundId, command, cwd, failed, targeted = false) => testReport({
+    roundId,
+    results: [{
+      stepId: `${roundId}-test`,
+      tool: 'shell.run',
+      status: failed > 0 ? 'failed' : 'completed',
+      args: { command, ...(cwd ? { cwd } : {}) },
+      result: {
+        exitCode: failed > 0 ? 1 : 0,
+        stdout: `ℹ tests 20\nℹ pass ${String(20 - failed)}\nℹ fail ${String(failed)}`
+      }
+    }],
+    verification: {
+      verified: failed === 0,
+      fullyVerified: failed === 0,
+      reasons: [],
+      changedFiles: 1,
+      changedPaths: [targeted ? 'src/f003.js' : 'src/f001.js'],
+      checks: {
+        compile: { status: 'skipped' },
+        run: { status: 'skipped' },
+        tests: {
+          status: failed > 0 ? 'failed' : 'passed',
+          exitCode: failed > 0 ? 1 : 0,
+          command
+        },
+        diagnostics: { status: 'skipped', errors: 0, warnings: 0 },
+        changedFiles: []
+      }
+    }
+  });
+
+  let progress = null;
+  for (const [index, current] of [
+    report('r1', 'npm test', '.', 16),
+    report('r2', 'node --test test/f003.test.js', '.', 0, true),
+    report('r3', 'npm test', workspace, 12)
+  ].entries()) {
+    const criteria = criterionProgressFromEvidence({
+      contract,
+      links: [],
+      reports: [current],
+      currentReport: current,
+      workspaceRoot: workspace
+    });
+    progress = detectNoProgress({
+      previous: progress,
+      fingerprint: `round-${String(index)}`,
+      criterionKey: 'same-criteria',
+      goalVersion: 1,
+      criteria
+    });
+    if (index === 0) {
+      assert.equal(criteria[0].failedTestsKey, 'full-test:.:npm test');
+      assert.equal(criteria[0].failedTests, 16);
+    }
+    if (index === 1) {
+      assert.equal(criteria[0].failedTestsKey, null, '定向轮不能产生新的全量基线');
+      assert.equal(criteria[0].failedTests, 0, '定向轮自己的 fail 0 只作为本轮展示');
+      assert.equal(progress.bestCriteria[0].failedTests, 16, '定向轮必须保留上一全量基线');
+    }
+  }
+  assert.equal(progress.progressAdvanced, true, '全量 16→12 必须识别为真实进展');
+  assert.equal(progress.criterionDeltas[0].failedTestsDelta, -4);
+  assert.equal(progress.criteriaStreak, 0);
+  assert.equal(progress.criterionStalled, false);
 });
 
 test('逐验收项进展：只数真实核验产物和本轮失败证据', () => {
@@ -1711,6 +2115,11 @@ test('守卫：反空转真的接进了执行层（阈值、分类、指令三�
   assert.ok(
     /detectNoProgress\(\{[\s\S]{0,400}repeatLimit: limits\.repeatLimit/.test(orch),
     '阈值没有传进 detectNoProgress——配置化就只剩一个没人读的常量'
+  );
+  assert.match(
+    orch,
+    /verifiedChangedPaths:\s*report\.verification\?\.verified === true[\s\S]{0,120}changedPaths/,
+    '验证通过的新增改动路径没有接进进展判定，逐模块长任务仍会被误停'
   );
   assert.ok(orch.includes('deriveNoProgressCause({'), '空转分类没有从两轮报告的硬事实推导');
   // 截取冒号前的 code 只准有一处：诊断与分类共用同一份 errorCodes，各截一次迟早不一致。

@@ -27,6 +27,7 @@ import { openApp } from './lib/live-harness.mjs';
 import {
   DEFAULT_SOURCE_ID,
   TWO_HOURS_MS,
+  acceptanceAppInfoProblems,
   createTwoHourFixture,
   evaluateUnattendedAcceptance,
   hashFile,
@@ -129,9 +130,18 @@ async function captureAppInfo(app) {
   };
 }
 
+function assertAcceptableAppInfo(appInfo) {
+  const problems = acceptanceAppInfoProblems(appInfo);
+  if (problems.length > 0) {
+    throw new Error(`应用现场不满足验收条件：${problems.join('；')}`);
+  }
+}
+
 function assertSameApp(state, appInfo) {
+  assertAcceptableAppInfo(appInfo);
   const recorded = state.appInfo;
   if (!recorded) throw new Error('状态缺少应用运行信息；不能把未记录的实例当成同一验收现场');
+  assertAcceptableAppInfo(recorded);
   if (recorded.head !== appInfo.head) {
     throw new Error(`运行实例 HEAD 已变化：${recorded.head} -> ${appInfo.head}`);
   }
@@ -200,6 +210,23 @@ function assertSafePrepareRoot(root, force) {
     throw new Error(
       `验收根非空（${String(entries.length)} 项）：${resolved}。` +
       '确认这是专用验收目录后，显式加 --force 才会重建。'
+    );
+  }
+  return resolved;
+}
+
+function assertFreshEvidenceDir(dir) {
+  const resolved = path.resolve(dir);
+  if (!fs.existsSync(resolved)) return resolved;
+  const stat = fs.lstatSync(resolved);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error(`证据目录已存在但不是普通目录：${resolved}`);
+  }
+  const entries = fs.readdirSync(resolved);
+  if (entries.length > 0) {
+    throw new Error(
+      `证据目录非空（${String(entries.length)} 项）：${resolved}。` +
+      '每个阶段必须使用全新的证据目录，禁止混入旧样本。'
     );
   }
   return resolved;
@@ -282,6 +309,7 @@ if (phase === 'prepare') {
   if (process.env.THINKFUSION_USER_DATA) {
     throw new Error('禁止设置 THINKFUSION_USER_DATA；两小时专项必须使用默认数据目录');
   }
+  assertFreshEvidenceDir(evidenceDir);
   const requestedRoot = valueOf('root')
     ?? process.env.TWO_HOUR_ROOT
     ?? '/Users/yalla/data/localLab/thinkfusion-two-hour-20261212';
@@ -367,9 +395,16 @@ if (phase === 'start') {
       `modulesPerRound=${String(state.modulesPerRound ?? '(none)')}`
     );
   }
+  if (state.minDurationMs !== stateStage.minDurationMs) {
+    throw new Error(
+      `阶段 ${stateStage.name} 的最短时长必须是 ${String(stateStage.minDurationMs)}ms，` +
+      `当前为 ${String(state.minDurationMs ?? '(none)')}；禁止改写状态绕过门槛`
+    );
+  }
   const app = await openApp({ evalTimeoutMs: 180_000 });
   try {
     const appInfo = await captureAppInfo(app);
+    assertAcceptableAppInfo(appInfo);
     const defaults = await apiCall(app.call, 'getExecutionDefaults');
     const preflight = {
       defaults,
@@ -510,6 +545,12 @@ if (phase === 'finalize') {
       '每轮 2 模块 / 单一来源'
     );
   }
+  if (state.minDurationMs !== stateStage.minDurationMs) {
+    throw new Error(
+      `阶段 ${stateStage.name} 的最短时长必须是 ${String(stateStage.minDurationMs)}ms，` +
+      `当前为 ${String(state.minDurationMs ?? '(none)')}；禁止改写状态绕过门槛`
+    );
+  }
   if (!state.initialTest || !Number.isInteger(state.initialTest.exitCode)) {
     throw new Error('缺少初始测试退出码，不能 finalize');
   }
@@ -559,7 +600,7 @@ if (phase === 'finalize') {
     requiredFeatureWrites: state.features,
     requiredCheckpoints: state.features / 4,
     modulesPerRound: state.modulesPerRound,
-    minDurationMs: state.minDurationMs ?? stateStage.minDurationMs,
+    minDurationMs: stateStage.minDurationMs,
     workspaceHashes: finalHashes,
     workspaceHashesStable:
       JSON.stringify(hashesBeforeFinalValidation) === JSON.stringify(finalHashes),
@@ -585,7 +626,7 @@ if (phase === 'finalize') {
   writeJson(path.join(evidenceDir, 'verdict.json'), verdict);
   writeJson(path.join(evidenceDir, 'run-info.json'), {
     stage: state.stage ?? '2h',
-    minDurationMs: state.minDurationMs ?? stateStage.minDurationMs,
+    minDurationMs: stateStage.minDurationMs,
     fixtureCommit: state.fixtureCommit,
     app: state.appInfo,
     finalApp: state.finalAppInfo,

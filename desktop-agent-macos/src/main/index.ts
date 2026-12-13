@@ -154,7 +154,6 @@ import {
   type CloudPreset
 } from './providers/cloud-presets';
 import { pruneCloudParticipantsForProvider } from '../shared/cloud-selection';
-import { OPENCODE_GO_TEXT_TOOL_REPLAY_MODELS } from '../shared/opencode-models';
 import {
   buildRoutingQuestion,
   parseRoutingVerdict,
@@ -292,6 +291,7 @@ import { WorkspaceFolderStore } from './workspace-folder-store';
 import { runSearchTest, saveSearchSettings, viewSearchSettings } from './search-settings';
 import { SEARCH_PROVIDERS, type SearchProvider } from '../shared/search';
 import { reviewExecution, collectReviewStream, REVIEW_MAX_MS } from './engineering/review';
+import { stagedVerificationOf } from '../shared/staged-verification';
 import {
   selectPlanReviewCandidates,
   buildPlanReviewLeadAsk,
@@ -303,7 +303,11 @@ import {
   planReviewRounds,
   summarizePlanDebate
 } from './engineering/plan-review';
-import { planningHealthShortlist, uniqueByProvider } from './engineering/planning-health';
+import {
+  planningHealthShortlist,
+  probePlanningHealthWithRetry,
+  uniqueByProvider
+} from './engineering/planning-health';
 import { assignPlanningLead } from './engineering/lead-assignment';
 import { compactPlanDebateResult } from './engineering/plan-debate-result';
 import {
@@ -1128,8 +1132,7 @@ function rebuildProviders() {
               extraHeaders: {
                 'user-agent': `ThinkFusion/${app.getVersion() || '0.1.0'}`,
                 'x-opencode-session': openCodeSession
-              },
-              replayToolCallsAsTextModels: OPENCODE_GO_TEXT_TOOL_REPLAY_MODELS
+              }
             }
           : {})
       });
@@ -7406,10 +7409,10 @@ app.whenReady().then(async () => {
     // 以前这里 3s 先判负，冷启动时云端明明有 Key 也会报「Planner 不可用」并让人
     // 误以为要去登 ChatGPT。
     await Promise.all(probes.map(async item => {
-      const available = await Promise.race([
-        item.agent.health().then(status => status.available).catch(() => false),
-        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 5500))
-      ]);
+      const available = await probePlanningHealthWithRetry(
+        () => item.agent.health(),
+        { timeoutMs: 5_500 }
+      ).then(status => status.available).catch(() => false);
       healthByProvider.set(item.providerId ?? item.id, available);
     }));
     const available = shortlist
@@ -7642,10 +7645,12 @@ app.whenReady().then(async () => {
     // 独立评审优先用本地/云端模型，不用刚才做规划的那个网页通道。
     // 一个可用模型都没有时 reviewExecution 会退回规则版并明写 backend。
     review: async (report, plan, task, taskSignal) => {
+      const stagedVerification = stagedVerificationOf(report, task.userPrompt);
       if (singleModelTask(task)) {
         return reviewExecution(report, plan, {
           workspaceRoot: task.workspaceRoot ?? '',
-          modelReviewDisabledReason: '本轮按单模型执行策略关闭了执行后模型审核'
+          modelReviewDisabledReason: '本轮按单模型执行策略关闭了执行后模型审核',
+          ...(stagedVerification ? { stagedVerification } : {})
         });
       }
       // 独立评审只从任务实际勾选的源里选；CLI 与 API 模型同属模型源，
@@ -7664,6 +7669,7 @@ app.whenReady().then(async () => {
             reviewer: reviewer.label,
             // 越界写入这条安全事实要有工作区才判得出；拿不到就不判，不拿猜测当真。
             workspaceRoot: task.workspaceRoot ?? '',
+            ...(stagedVerification ? { stagedVerification } : {}),
             ask: material => {
               const reviewAgent = reviewer;
               const reviewTask = {
