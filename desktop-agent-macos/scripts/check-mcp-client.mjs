@@ -11,6 +11,7 @@ import test from 'node:test';
 import { McpClientManager } from '../out-test/main/mcp/client-manager.js';
 import { McpMemoryEnhancerConnectionRegistry } from '../out-test/main/memory/enhancer.js';
 import { localCapabilities } from '../out-test/agent/local-plugins.js';
+import { OPENIDEA_MCP_PRESET } from '../out-test/shared/mcp-presets.js';
 
 const FIXTURE = String.raw`#!/usr/bin/env node
 import readline from 'node:readline';
@@ -108,15 +109,24 @@ test('对内 MCP Client：发现、调用、失败与停用', async () => {
     args: ['/tmp/thinkfusion.sock']
   }), /递归调用/);
 
-  // OpenIDEA 官方 stdio 桥接就是 `openidea --mcp-stdio`：不能被当成 ThinkFusion 自调用误拦。
-  const openidea = manager.saveServer({
-    id: 'openidea',
-    name: 'OpenIDEA',
-    command: '/Applications/OpenIDEA.app/Contents/MacOS/openidea',
-    args: ['--mcp-stdio', '--project', '/tmp/project']
-  });
+  // OpenIDEA 是内置 MCP 插件：启动时自动登记，不能把官方 stdio 桥接误拦成自调用。
+  const openidea = manager.ensureServer(OPENIDEA_MCP_PRESET);
   assert.equal(openidea.id, 'openidea');
   assert.equal(openidea.transport, 'stdio');
+  assert.equal(openidea.enabled, false);
+  assert.equal(openidea.command, OPENIDEA_MCP_PRESET.command);
+  assert.deepEqual(openidea.args, OPENIDEA_MCP_PRESET.args);
+  assert.equal(manager.listServers().filter(item => item.id === 'openidea').length, 1);
+  assert.equal(manager.ensureServer(OPENIDEA_MCP_PRESET).id, 'openidea');
+
+  manager.saveServer({
+    ...OPENIDEA_MCP_PRESET,
+    args: ['--mcp-stdio', '--project', '/tmp/project'],
+    enabled: true
+  });
+  const preservedOpenIdea = manager.ensureServer(OPENIDEA_MCP_PRESET);
+  assert.equal(preservedOpenIdea.enabled, true);
+  assert.deepEqual(preservedOpenIdea.args, ['--mcp-stdio', '--project', '/tmp/project']);
 
   const saved = manager.saveServer({
     id: 'fixture',
@@ -346,14 +356,15 @@ test('MCP 工具级失败按失败步骤返回，不冒充成功', async () => {
   assert.equal(okOutcome.failure, null);
 });
 
-test('设置页提供本机 OpenIDEA MCP 的一键预置', () => {
+test('设置页把 OpenIDEA 作为内置 MCP 插件，与其它服务器统一走开关', () => {
   const source = fs.readFileSync(
     new URL('../src/renderer/src/components/McpSettingsSection.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(source, /OpenIDEA 本地 MCP/);
-  assert.match(source, /OPENIDEA_MCP_COMMAND/);
-  assert.match(source, /--mcp-stdio/);
-  assert.match(source, /saveMcpServer\(/);
-  assert.match(source, /--project/);
+  assert.match(source, /OPENIDEA_MCP_ID/);
+  assert.match(source, /setMcpServerEnabled/);
+  assert.match(source, /connectMcpServer/);
+  assert.doesNotMatch(source, /添加 OpenIDEA/);
+  assert.doesNotMatch(source, /openIdeaProject/);
+  assert.doesNotMatch(source, /saveMcpServer\(/);
 });
