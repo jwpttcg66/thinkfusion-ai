@@ -1,0 +1,17 @@
+{
+  "reason": "两小时规则升级为每轮模块定向测试通过后才能进入下一轮；本样本起跑于旧提示，不能作为新规则验收。",
+  "taskId": "f4b25176-9f48-42e0-bf51-77a1745a844c",
+  "appHead": "4b6d461b9c5179a3412ffc4aa01eb623e33d9ebe",
+  "last": {
+    "at": 1797135908260,
+    "status": "executing",
+    "events": 800,
+    "executions": 23,
+    "rounds": 23,
+    "modelCalls": 198,
+    "completedSteps": 228,
+    "features": 44,
+    "latestFailedCount": 276
+  },
+  "cancelledAt": 1797136511411
+}

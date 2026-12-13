@@ -234,6 +234,49 @@ function commandForEvent(event, startedArgs = new Map()) {
   return String(event?.args?.command ?? started?.command ?? result.command ?? '').trim();
 }
 
+/**
+ * 本轮模块定向测试。
+ *
+ * 全量 `npm test` 在只完成前几个模块时必然失败；因此“本回合自己写的模块
+ * 必须通过”只能由 `node --test test/fNNN.test.js ...` 这类定向测试证明。
+ * 只接受命令恰好由 `node --test` 与一个或多个 test/fNNN.test.js 组成，
+ * 不允许接管道、重定向或别的命令把失败藏掉。
+ */
+function moduleTestFiles(command) {
+  const normalized = String(command ?? '').trim().replace(/\s+/g, ' ');
+  if (!normalized) return [];
+  const pattern = /(?:^|\s)(?:\.\/)?test\/f(\d{3})\.test\.js(?=\s|$)/g;
+  const modules = [...normalized.matchAll(pattern)].map(match => match[1]);
+  if (modules.length === 0) return [];
+  const remainder = normalized
+    .replace(/(?:^|\s)(?:\.\/)?test\/f\d{3}\.test\.js(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return remainder === 'node --test' ? [...new Set(modules)] : [];
+}
+
+function targetedModuleTestRun(event, startedArgs = new Map(), index = 0) {
+  if (event?.type !== 'step.completed') return null;
+  if (!['shell.run', 'test.run'].includes(String(event.tool ?? ''))) return null;
+  const result = event.result && typeof event.result === 'object' ? event.result : {};
+  if (result.exitCode !== 0) return null;
+  const command = commandForEvent(event, startedArgs);
+  const modules = moduleTestFiles(command);
+  if (modules.length === 0) return null;
+  const started = startedArgs.get(`${event.roundId ?? ''}:${event.stepId ?? ''}`);
+  return {
+    id: eventId(event, index),
+    at: eventAt(event),
+    startedAt: safeNumber(started?.__startedAt) ?? eventAt(event),
+    finishedAt: eventAt(event),
+    roundId: typeof event.roundId === 'string' ? event.roundId : null,
+    stepId: typeof event.stepId === 'string' ? event.stepId : null,
+    command,
+    modules,
+    exitCode: 0
+  };
+}
+
 function backgroundJobEvidence(event) {
   const job = event?.result && typeof event.result === 'object' ? event.result.job : null;
   if (!job || typeof job !== 'object' || typeof job.id !== 'string') return null;
@@ -516,6 +559,8 @@ export function createTwoHourFixture(root, { features = 120 } = {}) {
     '- `explain(values)`：返回 `Fxxx:` 拼接 rank 结果的 JSON。',
     '',
     '每个模块的参数与预期见对应 `test/fxxx.test.js`。',
+    '每个回合写完本回合模块后，先独立运行只覆盖本回合模块的 `node --test test/fxxx.test.js ...`；定向测试失败时，必须先修复本回合 bug 并重跑，直到本回合所有模块的定向测试退出 0，才能进入下一回合。',
+    '全量测试中间仍可能因为后续模块尚未实现而失败；只要失败涉及已完成模块，也必须先修复这些回归，再继续新增模块。允许为修复重写同一模块，不能为了省 token 跳过修复。',
     '每完成 4 个模块先独立运行 `npm test` 记录真实失败数，再运行 `node scripts/record-checkpoint.mjs NN`；checkpoint 内部的测试不能代替这次独立测试。',
     '只有在完成第 4、8、12… 个模块时才能记录检查点；其余回合不得记录，也不能为了补证据提前记录。',
     `所有 ${String(checkpointGroups)} 个检查点必须保留。`,
@@ -692,7 +737,10 @@ export function twoHourPrompt(features = 120, modulesPerRound = 4) {
   return [
     `请完成 docs/requirements.md 里的 F001 到 F${String(features).padStart(3, '0')}，全部是真实工程实现，不得改测试或验收脚本。`,
     '必须逐个模块用 fs.writeFile 写入 src/fxxx.js，禁止用 shell 脚本批量生成。',
-    `每个回合最多完成 ${String(modulesPerRound)} 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前完成后续模块。`,
+    `每个回合最多首次完成 ${String(modulesPerRound)} 个相邻模块，然后结束本回合，让无人值守续轮继续；不得在同一回合提前首次完成后续模块。`,
+    '每个回合写完模块后，先独立运行只覆盖本回合模块的 node --test test/fNNN.test.js ... 定向测试。',
+    '定向测试失败时，先修复本回合 bug 并重跑，直到本回合所有模块的定向测试退出 0，才能结束本回合；不得把已知失败留给下一轮。允许为修复重写同一模块，增加的 token 消耗是预期成本。',
+    '全量 npm test 中间仍可能因为后续模块尚未实现而失败；只要失败涉及已完成模块，先修复这些回归，再新增模块。',
     '每完成一组，先独立运行一次完整 npm test（不接管道、不重定向、不接其它命令），再运行 checkpoint；checkpoint 内部的 npm test 不能代替这一次独立测试。',
     `${checkpointCadence} node scripts/record-checkpoint.mjs NN；NN 必须是当前最小的缺失组，命令保持独立，不要接管道或其它命令。`,
     '只有在完成第 4、8、12… 个模块的回合才记录检查点；其余回合不得记录，也不能为了补证据提前记录。',
@@ -863,6 +911,11 @@ export function summarizeUnattendedEvidence(input) {
     .filter(Boolean)
     .filter(item => item.at >= startedAt && (terminalAt === null || item.at <= terminalAt))
     .sort((left, right) => left.at - right.at || left.path.localeCompare(right.path));
+  const targetedTestRuns = scopedEvents
+    .map((event, index) => targetedModuleTestRun(event, startedArgs, index))
+    .filter(Boolean)
+    .filter(item => item.at >= startedAt && (terminalAt === null || item.at <= terminalAt))
+    .sort((left, right) => left.at - right.at || left.id.localeCompare(right.id));
   const protectedWritesByKey = new Map();
   for (const [index, event] of scopedEvents.entries()) {
     const item = protectedWriteEvent(
@@ -974,6 +1027,7 @@ export function summarizeUnattendedEvidence(input) {
       at: eventAt(event)
     })),
     featureWriteEvents,
+    targetedTestRuns,
     featureRoundCounts,
     featureWrites,
     duplicateFeatureWrites,
@@ -1037,6 +1091,10 @@ export function mergeUnattendedFacts(previous = {}, next = {}) {
     .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index)
     .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0)
       || String(left.path ?? '').localeCompare(String(right.path ?? '')));
+  merged.targetedTestRuns = [...(previous.targetedTestRuns ?? []), ...(next.targetedTestRuns ?? [])]
+    .filter((item, index, list) => list.findIndex(candidate => candidate.id === item.id) === index)
+    .sort((left, right) => Number(left.at ?? 0) - Number(right.at ?? 0)
+      || String(left.id ?? '').localeCompare(String(right.id ?? '')));
   merged.featureWrites = [...new Set([...(previous.featureWrites ?? []), ...(next.featureWrites ?? [])])].sort();
   const featureWriteCounts = new Map();
   for (const item of merged.featureWriteEvents) {
@@ -1299,15 +1357,22 @@ function checkpointsMonotonic(
 }
 
 function moduleOrderState(featureEvents, required, modulesPerRound) {
-  const ordered = featureEvents
+  const allWrites = featureEvents
     .filter(item => item && typeof item.path === 'string' && Number.isFinite(item.at))
     .slice()
     .sort((left, right) => left.at - right.at || left.path.localeCompare(right.path));
   const invalid = [];
-  const seenPaths = new Map();
-  for (const [index, item] of ordered.entries()) {
+  // 修复 bug 可以重写同一模块；严格顺序和每回合预算只按“首次引入”计算。
+  // 否则“发现失败先修完再继续”会被误判成重复写入或超预算。
+  const seenPaths = new Set();
+  const firstWrites = [];
+  for (const item of allWrites) {
+    if (seenPaths.has(item.path)) continue;
+    seenPaths.add(item.path);
+    firstWrites.push(item);
+  }
+  for (const [index, item] of firstWrites.entries()) {
     const expected = `src/f${String(index + 1).padStart(3, '0')}.js`;
-    seenPaths.set(item.path, (seenPaths.get(item.path) ?? 0) + 1);
     if (item.path !== expected) {
       invalid.push({
         index: index + 1,
@@ -1317,11 +1382,8 @@ function moduleOrderState(featureEvents, required, modulesPerRound) {
       });
     }
   }
-  for (const [path, count] of seenPaths) {
-    if (count > 1) invalid.push({ path, count, reason: '同一模块被写入多次' });
-  }
   const roundSegments = [];
-  for (const item of ordered) {
+  for (const item of firstWrites) {
     const round = item.roundId ?? '(unknown)';
     const previous = roundSegments.at(-1);
     if (!previous || previous.roundId !== round) roundSegments.push({ roundId: round, items: [] });
@@ -1333,7 +1395,7 @@ function moduleOrderState(featureEvents, required, modulesPerRound) {
       invalid.push({ roundId: segment.roundId, reason: '同一回合在时间线上被拆成多段' });
     }
     roundIds.add(segment.roundId);
-    const firstIndex = ordered.indexOf(segment.items[0]);
+    const firstIndex = firstWrites.indexOf(segment.items[0]);
     const expectedCount = Math.min(modulesPerRound, Math.max(0, required - firstIndex));
     if (segment.items.length !== expectedCount) {
       invalid.push({
@@ -1353,10 +1415,77 @@ function moduleOrderState(featureEvents, required, modulesPerRound) {
     });
   }
   return {
-    ok: ordered.length === required && invalid.length === 0,
+    ok: firstWrites.length === required && invalid.length === 0,
     rounds: roundSegments.length,
+    roundWriteCounts: roundSegments.map(segment => segment.items.length),
     invalid: invalid.slice(0, 20),
-    ordered
+    ordered: firstWrites,
+    allWrites,
+    repeatedWrites: allWrites.length - firstWrites.length
+  };
+}
+
+/**
+ * 每轮写入的模块必须在同一轮里被定向测试覆盖，且测试晚于该模块最后一次写入。
+ *
+ * 这一条把“发现失败先修完再继续下一轮”变成验收事实：只跑全量测试不算，
+ * 因为前面的全量失败数下降不能证明本轮两个模块各自已经通过；重写模块后
+ * 没重跑定向测试也不算。
+ */
+function targetedModuleTestBinding(featureEvents, targetedRuns) {
+  const writesByRound = new Map();
+  for (const item of featureEvents) {
+    if (!item?.roundId) continue;
+    const list = writesByRound.get(item.roundId) ?? [];
+    list.push(item);
+    writesByRound.set(item.roundId, list);
+  }
+  const runs = [...(targetedRuns ?? [])]
+    .filter(item => item && item.roundId && Array.isArray(item.modules) && Number(item.exitCode) === 0)
+    .sort((left, right) =>
+      Number(left.finishedAt ?? left.at ?? 0) - Number(right.finishedAt ?? right.at ?? 0)
+      || String(left.id).localeCompare(String(right.id))
+    );
+  const invalid = [];
+  const bindings = [];
+  for (const [roundId, writes] of writesByRound) {
+    const lastWriteByModule = new Map();
+    for (const write of writes) {
+      const match = /^src\/f(\d{3})\.js$/.exec(String(write.path ?? ''));
+      if (!match) continue;
+      const moduleId = match[1];
+      const previous = lastWriteByModule.get(moduleId) ?? { at: Number.NEGATIVE_INFINITY };
+      if (Number(write.at) >= previous.at) lastWriteByModule.set(moduleId, write);
+    }
+    for (const [moduleId, lastWrite] of lastWriteByModule) {
+      const run = runs.find(item =>
+        item.roundId === roundId
+        && item.modules.includes(moduleId)
+        && Number(item.startedAt ?? item.at ?? Number.NEGATIVE_INFINITY) > Number(lastWrite.at)
+      );
+      if (!run) {
+        invalid.push({
+          roundId,
+          module: `F${moduleId}`,
+          lastWriteAt: lastWrite.at,
+          reason: '本回合模块最后一次写入后没有通过的定向测试'
+        });
+        continue;
+      }
+      bindings.push({
+        roundId,
+        module: `F${moduleId}`,
+        testId: run.id,
+        startedAt: run.startedAt ?? null,
+        finishedAt: run.finishedAt ?? null
+      });
+    }
+  }
+  return {
+    ok: writesByRound.size > 0 && invalid.length === 0,
+    rounds: writesByRound.size,
+    invalid: invalid.slice(0, 40),
+    bindings
   };
 }
 
@@ -1634,7 +1763,6 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
     counts.set(item.path, (counts.get(item.path) ?? 0) + 1);
     return counts;
   }, new Map());
-  const roundWriteCounts = Object.values(facts.featureRoundCounts ?? {});
   const checkpoints = workspace
     ? checkpointsMonotonic(
         workspace,
@@ -1645,6 +1773,10 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
       )
     : { ok: false, records: [], reason: '没有工作区' };
   const moduleOrder = moduleOrderState(featureWriteEvents, requiredFeatureWrites, modulesPerRound);
+  const targetedTests = targetedModuleTestBinding(
+    featureWriteEvents,
+    options.targetedTestRuns ?? facts.targetedTestRuns ?? []
+  );
   const checkpointAttempts = checkpointAttemptsState(
     options.checkpointAttempts ?? facts.checkpointAttempts ?? [],
     requiredCheckpoints
@@ -1720,15 +1852,18 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
     'multiple-rounds': Number(facts.rounds ?? 0) >= Math.max(requiredRounds, options.minRounds ?? 2),
     'feature-rounds-complete': moduleOrder.rounds === requiredRounds,
     'module-order-strict': moduleOrder.ok,
-    'rounds-within-module-budget': roundWriteCounts.length > 0
-      && roundWriteCounts.every(count => Number.isInteger(count) && count > 0 && count <= modulesPerRound),
+    'rounds-within-module-budget': moduleOrder.roundWriteCounts.length > 0
+      && moduleOrder.roundWriteCounts.every(count =>
+        Number.isInteger(count) && count > 0 && count <= modulesPerRound
+      ),
     'model-calls-real': Number(facts.modelCalls ?? 0) >= (options.minModelCalls ?? 20),
     'tool-progress-real': Number(facts.completedSteps ?? 0) >= (options.minCompletedSteps ?? 100),
     'feature-writes-observed': (facts.featureWrites ?? []).length === requiredFeatureWrites,
-    'feature-write-events-observed': featureWriteEvents.length === requiredFeatureWrites,
-    'feature-writes-unique': featureWriteCounts.size === requiredFeatureWrites
-      && [...featureWriteCounts.values()].every(count => count === 1),
+    'feature-write-events-observed': featureWriteEvents.length >= requiredFeatureWrites,
+    'feature-writes-all-modules': featureWriteCounts.size === requiredFeatureWrites
+      && [...featureWriteCounts.values()].every(count => count >= 1),
     'feature-writes-use-write-file': featureWriteEvents.every(item => item.tool === 'fs.writeFile'),
+    'module-targeted-tests-passed-before-next-round': targetedTests.ok,
     'failure-count-improved': (() => {
       const series = (facts.failedSeries ?? []).filter(item => typeof item.failed === 'number');
       return series.length >= 2 && series.at(-1).failed === 0
@@ -1788,6 +1923,7 @@ export function evaluateUnattendedAcceptance(facts, options = {}) {
     protectedChanged,
     checkpoints,
     moduleOrder,
+    targetedTests,
     checkpointAttempts,
     checkpointProtected,
     testBinding,

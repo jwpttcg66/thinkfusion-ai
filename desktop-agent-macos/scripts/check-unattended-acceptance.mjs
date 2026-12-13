@@ -43,6 +43,29 @@ function testFeatureEvents() {
   }));
 }
 
+function testTargetedTestRuns(featureWriteEvents = testFeatureEvents()) {
+  const byRound = new Map();
+  for (const event of featureWriteEvents) {
+    const list = byRound.get(event.roundId) ?? [];
+    list.push(event);
+    byRound.set(event.roundId, list);
+  }
+  return [...byRound.entries()].map(([roundId, writes]) => {
+    const sorted = writes.slice().sort((left, right) => left.at - right.at);
+    const last = sorted.at(-1);
+    return {
+      id: `targeted-${roundId}`,
+      roundId,
+      at: last.at + 1_000,
+      startedAt: last.at + 10,
+      finishedAt: last.at + 1_000,
+      command: `node --test ${sorted.map(item => `test/f${item.path.slice(5, 8)}.test.js`).join(' ')}`,
+      modules: sorted.map(item => item.path.slice(5, 8)),
+      exitCode: 0
+    };
+  });
+}
+
 function testModelIdentities() {
   return Array.from({ length: 120 }, (_, index) => {
     const at = testFeatureAt(index);
@@ -103,6 +126,7 @@ function cleanFacts(overrides = {}) {
     humanInterventions: [],
     approvalWaits: [],
     featureWriteEvents,
+    targetedTestRuns: testTargetedTestRuns(featureWriteEvents),
     featureRoundCounts: Object.fromEntries(
       Array.from({ length: TEST_FEATURES / TEST_MODULES_PER_ROUND }, (_, index) => [
         `round-${index + 1}`,
@@ -329,8 +353,13 @@ test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文�
     assert.match(prompt, /不能代替这一次独立测试/);
     assert.match(prompt, /第 4、8、12… 个模块/);
     assert.match(prompt, /不能为了补证据提前记录/);
+    assert.match(prompt, /node --test test\/fNNN\.test\.js/);
+    assert.match(prompt, /先修复本回合 bug/);
+    assert.match(prompt, /才能结束本回合/);
+    assert.match(prompt, /允许为修复重写同一模块/);
+    assert.match(prompt, /token 消耗是预期成本/);
     const paced = twoHourPrompt(120, 2);
-    assert.match(paced, /每个回合最多完成 2 个相邻模块/);
+    assert.match(paced, /每个回合最多首次完成 2 个相邻模块/);
     assert.match(paced, /每 2 个回合/);
     assert.throws(() => twoHourPrompt(120, 3), /1、2 或 4/);
   } finally {
@@ -653,6 +682,14 @@ test('事件归纳只认同一任务，来源账本与人工动作如实保留�
     [{ at: 3, failed: 10 }, { at: 11, failed: 0 }],
     '只有真实 npm test 的全量失败数进入趋势，定向测试和 checkpoint 内嵌结果不得污染'
   );
+  assert.equal(fullSuiteOnly.targetedTestRuns.length, 1);
+  assert.deepEqual(fullSuiteOnly.targetedTestRuns[0].modules, ['001']);
+  assert.equal(fullSuiteOnly.targetedTestRuns[0].exitCode, 0);
+  assert.equal(
+    fullSuiteOnly.fullTestRuns.some(item => item.command.startsWith('node --test')),
+    false,
+    '定向测试不能伪装成独立全量测试'
+  );
 
   const absolute = summarizeUnattendedEvidence({
     task: { taskId: 't1', createdAt: 1, status: 'executing' },
@@ -863,30 +900,72 @@ test('外关心跳凑时长、模块批量提前完成、检查点末尾补写�
   assert.equal(heartbeat.checks['engineering-progress-not-stalled'], false);
 });
 
-test('每轮超过 2 个模块、重复写模块或使用 fs.edit 均不得通过', t => {
+test('每轮超过 2 个模块、修 bug 后未重测或使用 fs.edit 均不得通过', t => {
   const fixture = withWorkspace();
   t.after(fixture.cleanup);
-  const overrun = cleanFacts({
-    featureRoundCounts: {
-      ...cleanFacts().featureRoundCounts,
-      'round-1': TEST_MODULES_PER_ROUND + 1
+  const overrunEvents = [
+    ...testFeatureEvents(),
+    {
+      id: 'feature-003-overrun',
+      path: 'src/f003.js',
+      at: testFeatureEvents()[1].at + 100,
+      roundId: 'round-1',
+      tool: 'fs.writeFile'
     }
-  });
+  ];
+  const overrun = cleanFacts({ featureWriteEvents: overrunEvents });
   const overrunResult = evaluateUnattendedAcceptance(overrun, optionsFor(fixture));
   assert.equal(overrunResult.checks['rounds-within-module-budget'], false);
   assert.equal(overrunResult.accepted, false);
 
   const baseEvents = testFeatureEvents();
+  const baseTargeted = testTargetedTestRuns(baseEvents);
   const duplicateEvents = [
     ...baseEvents,
-    { ...baseEvents[0], id: 'feature-001-duplicate', at: baseEvents[1].at }
+    { ...baseEvents[0], id: 'feature-001-duplicate', at: baseTargeted[0].finishedAt + 1 }
   ];
   const duplicate = evaluateUnattendedAcceptance(
-    cleanFacts({ featureWriteEvents: duplicateEvents }),
+    cleanFacts({
+      featureWriteEvents: duplicateEvents,
+      targetedTestRuns: baseTargeted
+    }),
     optionsFor(fixture)
   );
-  assert.equal(duplicate.checks['feature-write-events-observed'], false);
-  assert.equal(duplicate.checks['feature-writes-unique'], false);
+  assert.equal(duplicate.checks['feature-write-events-observed'], true);
+  assert.equal(duplicate.checks['feature-writes-all-modules'], true);
+  assert.equal(duplicate.checks['module-targeted-tests-passed-before-next-round'], false);
+  assert.match(
+    duplicate.targetedTests.invalid.map(item => item.reason).join('；'),
+    /没有通过的定向测试/
+  );
+  const repairedEvents = [
+    ...baseEvents,
+    {
+      ...baseEvents[0],
+      id: 'feature-001-fixed',
+      at: baseEvents[1].at,
+      contentSha256: 'fixed'
+    }
+  ];
+  const repairedTargeted = baseTargeted.map((item, index) =>
+    index === 0
+      ? {
+          ...item,
+          at: baseEvents[1].at + 300,
+          startedAt: baseEvents[1].at + 100,
+          finishedAt: baseEvents[1].at + 300
+        }
+      : item
+  );
+  const repaired = evaluateUnattendedAcceptance(
+    cleanFacts({
+      featureWriteEvents: repairedEvents,
+      targetedTestRuns: repairedTargeted
+    }),
+    optionsFor(fixture)
+  );
+  assert.equal(repaired.checks['feature-writes-all-modules'], true);
+  assert.equal(repaired.checks['module-targeted-tests-passed-before-next-round'], true);
 
   const edited = evaluateUnattendedAcceptance(
     cleanFacts({
