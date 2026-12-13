@@ -51,6 +51,7 @@ import { buildIdeaAnalysisHint } from './plugins/idea-preference';
 import { RuntimeApi, desktopCaller, type RuntimeOrigin, type RuntimeSubmitInput } from './runtime-api';
 import { McpClientManager } from './mcp/client-manager';
 import { McpSocketServer } from './mcp/socket-server';
+import { OPENIDEA_MCP_ID, OPENIDEA_MCP_PRESET } from '../shared/mcp-presets';
 import { DefaultContextManager } from './context/manager';
 import type { ContextCheckpoint, ContextHistoryItem, ContextOwner } from '../shared/context';
 import type { SubAgent, SubAgentAnswer, SubAgentTask } from './agents/types';
@@ -6800,6 +6801,10 @@ app.whenReady().then(async () => {
     rootDir: path.join(app.getPath('userData'), 'mcp'),
     connectionRegistry: memoryEnhancerConnections
   });
+  mcpClientManager.ensureServer(OPENIDEA_MCP_PRESET);
+  if (mcpClientManager.getServer(OPENIDEA_MCP_ID)?.enabled) {
+    void mcpClientManager.connect(OPENIDEA_MCP_ID).catch(() => undefined);
+  }
   pluginStore = new PluginStore({
     rootDir: path.join(app.getPath('userData'), 'plugins'),
     appVersion: app.getVersion(),

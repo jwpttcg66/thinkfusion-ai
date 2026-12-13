@@ -1,0 +1,12 @@
+{
+  "autoRegisteredAtStartup": true,
+  "server": {
+    "id": "openidea",
+    "name": "OpenIDEA",
+    "transport": "stdio",
+    "command": "/Applications/OpenIDEA.app/Contents/MacOS/openidea",
+    "args": ["--mcp-stdio"],
+    "enabledBeforeFirstToggle": false
+  },
+  "existingConfigPreserved": true
+}

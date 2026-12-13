@@ -202,6 +202,17 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `openidea --mcp-stdio` 配置、列表读回命令与参数、再清理，4/4 通过。
   未连接真实 OpenIDEA：其 IDE MCP Server 默认关闭，未擅自修改对方设置。
 
+2026-12-13 OpenIDEA MCP 改为内置插件开关：
+- 修正原先把 OpenIDEA 藏在「添加」展开区、需要手动添加的问题。应用启动时由
+  `McpClientManager.ensureServer()` 自动登记 `openidea --mcp-stdio`，已有配置与
+  启停状态原样保留；已启用的内置插件启动后自动重连。
+- MCP 设置页去掉手动添加、项目路径与移除入口，打开开关即启用并连接，关闭即停用
+  并断开。内置服务器与插件连接合并为同一个服务器列表，不再分
+  「内置 MCP 插件 / 来自插件」；只有内置 OpenIDEA 不提供移除。
+- `test:mcp-client` 5/5；typecheck、build 通过。默认数据目录真机：启动自动登记，
+  开关打开后 `ready`，发现并启用 66 个 OpenIDEA 工具；重启后自动重连。
+- 验收报告：[openidea-mcp-plugin-switch-20261213](verification/reports/openidea-mcp-plugin-switch-20261213/README.md)。
+
 2026-12-12 纯回答任务不再被强制要求 shell/code：
 - 新增 `ANSWER_RESULT` 证据类型，表示“本轮最终回答已生成”；它不能替代测试、
   构建、运行或文件回读，只用于回答/生成类标准。

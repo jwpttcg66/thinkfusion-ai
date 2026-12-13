@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { McpServerView } from '../../../shared/mcp';
-
-/** OpenIDEA 官方 stdio 桥接入口（文档推荐的免 token 接法）。 */
-const OPENIDEA_MCP_COMMAND = '/Applications/OpenIDEA.app/Contents/MacOS/openidea';
+import { OPENIDEA_MCP_ID } from '../../../shared/mcp-presets';
 
 const STATUS_LABEL: Record<McpServerView['status'], string> = {
   disabled: '已停用',
@@ -25,9 +23,7 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [configText, setConfigText] = useState('');
-  const [openIdeaProject, setOpenIdeaProject] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [pluginServerIds, setPluginServerIds] = useState<Set<string>>(new Set());
 
   const reload = async () => {
     try {
@@ -43,9 +39,6 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
 
   useEffect(() => {
     void reload();
-    void window.agentAPI.listPlugins()
-      .then(list => setPluginServerIds(new Set(list.flatMap(plugin => plugin.connections.map(item => item.id)))))
-      .catch(() => setPluginServerIds(new Set()));
   }, []);
 
   const importConfig = async () => {
@@ -84,19 +77,35 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
     }
   };
 
-  const addOpenIdea = async () => {
-    const project = openIdeaProject.trim();
-    await run(
-      'preset-openidea',
-      () => window.agentAPI.saveMcpServer({
-        id: 'openidea',
-        name: 'OpenIDEA',
-        transport: 'stdio',
-        command: OPENIDEA_MCP_COMMAND,
-        args: ['--mcp-stdio', ...(project ? ['--project', project] : [])]
-      }),
-      '已添加 OpenIDEA；点「连接」后才会发现工具。'
-    );
+  const toggleServer = async (server: McpServerView) => {
+    setBusy(server.id);
+    setError('');
+    setNote('');
+    try {
+      if (server.enabled) {
+        await window.agentAPI.setMcpServerEnabled(server.id, false);
+        await reload();
+        setNote(`${server.name} 已停用并断开。`);
+        return;
+      }
+      await window.agentAPI.setMcpServerEnabled(server.id, true);
+      let connectionError = '';
+      try {
+        await window.agentAPI.connectMcpServer(server.id);
+      } catch (err) {
+        connectionError = err instanceof Error ? err.message : String(err);
+      }
+      await reload();
+      if (connectionError) {
+        setError(`${server.name} 已启用，但连接失败：${connectionError}`);
+      } else {
+        setNote(`${server.name} 已启用并连接。`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
+    }
   };
 
   const setTools = async (server: McpServerView, tools: string[] | null, message: string) => {
@@ -125,8 +134,6 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
   const visible = text
     ? servers.filter(server => [server.id, server.name].some(value => value.toLowerCase().includes(text)))
     : servers;
-  const fromPlugins = visible.filter(server => pluginServerIds.has(server.id));
-  const standalone = visible.filter(server => !pluginServerIds.has(server.id));
   /** 一行真实状态：不编造耗时，只转述视图里的字段。 */
   const statusLine = (server: McpServerView): string => {
     const tools = server.tools.length === 0 ? '工具不可用' : `${server.tools.length} 个工具`;
@@ -149,29 +156,6 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
 
       {props.showAdd !== false && (
       <div className="settings-field">
-        <span className="settings-field-label">OpenIDEA 本地 MCP</span>
-        <p className="settings-hint">
-          先在 OpenIDEA 打开 Settings → Agents → MCP → IDE Server 并启用，再用这里连接本机
-          OpenIDEA 的搜索、符号、运行、Git 等 IDE 工具。使用官方 stdio 桥接（--mcp-stdio），
-          不需要 token；项目路径不填时使用启动目录。
-        </p>
-        <div className="settings-account">
-          <input
-            className="settings-name-input"
-            value={openIdeaProject}
-            onChange={event => setOpenIdeaProject(event.target.value)}
-            placeholder="/path/to/project（可选）"
-            aria-label="OpenIDEA 项目路径"
-          />
-          <button className="btn" type="button" disabled={busy === 'preset-openidea'} onClick={() => void addOpenIdea()}>
-            {busy === 'preset-openidea' ? '添加中…' : '添加 OpenIDEA'}
-          </button>
-        </div>
-      </div>
-      )}
-
-      {props.showAdd !== false && (
-      <div className="settings-field">
         <span className="settings-field-label">复制 stdio 配置</span>
         <textarea
           className="settings-name-input"
@@ -187,21 +171,20 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
             {busy === 'import' ? '复制中…' : '复制配置'}
           </button>
         </div>
-        {note && <p className="settings-hint">{note}</p>}
-        {error && <p className="settings-error">{error}</p>}
       </div>
       )}
+
+      {note && <p className="settings-hint">{note}</p>}
+      {error && <p className="settings-error">{error}</p>}
 
       <div className="settings-field">
         <span className="settings-field-label">已配置服务器</span>
         <p className="settings-muted">
           {loading ? '读取中…' : `${visible.length} 个服务器 · ${totalTools} 个已发现工具`}
         </p>
-        {[['服务器', standalone], ['来自插件', fromPlugins]].map(([label, group]) => group.length === 0 ? null : (
-          <React.Fragment key={String(label)}>
-            <h5 className="capability-group-title">{String(label)}</h5>
-            <div className="settings-list">
-          {(group as McpServerView[]).map(server => {
+        <div className="settings-list">
+          {visible.map(server => {
+            const isBuiltin = server.id === OPENIDEA_MCP_ID;
             const isOpen = expanded.has(server.id);
             const all = server.tools.map(item => item.name);
             const enabled = server.enabledTools ?? all;
@@ -219,11 +202,7 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
                       aria-checked={server.enabled}
                       aria-label={`${server.name}：${server.enabled ? '已启用' : '已停用'}`}
                       disabled={busy === server.id}
-                      onClick={() => void run(
-                        server.id,
-                        () => window.agentAPI.setMcpServerEnabled(server.id, !server.enabled),
-                        server.enabled ? '已停用并断开；配置与凭据保留。' : '已启用；点「连接」后才会发现工具。'
-                      )}
+                      onClick={() => void toggleServer(server)}
                     />
                   </div>
                   <p className="settings-muted">{statusLine(server)}</p>
@@ -281,14 +260,16 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
                     >
                       {isOpen ? '收起工具' : '选择工具'}
                     </button>
-                    <button
-                      className="btn ghost"
-                      type="button"
-                      disabled={busy === server.id}
-                      onClick={() => void run(server.id, () => window.agentAPI.removeMcpServer(server.id), '已移除服务器配置。')}
-                    >
-                      移除
-                    </button>
+                    {!isBuiltin && (
+                      <button
+                        className="btn ghost"
+                        type="button"
+                        disabled={busy === server.id}
+                        onClick={() => void run(server.id, () => window.agentAPI.removeMcpServer(server.id), '已移除服务器配置。')}
+                      >
+                        移除
+                      </button>
+                    )}
                   </div>
 
                   {isOpen && (
@@ -349,9 +330,7 @@ export function McpSettingsSection(props: { search?: string; showAdd?: boolean }
               </div>
             );
           })}
-            </div>
-          </React.Fragment>
-        ))}
+        </div>
         {visible.length === 0 && !loading && (
           <p className="settings-muted">{servers.length === 0 ? '还没有配置 MCP 服务器。' : '没有匹配的服务器。'}</p>
         )}

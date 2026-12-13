@@ -12,6 +12,7 @@ import type {
   SourcesState
 } from '../../shared/contracts';
 import { EMPTY_TASK_VIEW, applyTaskViewEvent, projectTaskView, verificationIsComplete, type TaskView } from '../../shared/task-view';
+import { projectContextState } from '../../shared/context-state';
 import type { SkillRecord } from '../../shared/skills';
 import { buildConclusion } from '../../shared/task-conversation';
 import { continueExitText, isDeliveryCloseAllowed, routeTaskComposer } from '../../shared/task-continue';
@@ -627,6 +628,16 @@ export default function App() {
   const activeTask = useMemo(
     () => loadedTaskId === activeId ? tasks.find(task => task.taskId === activeId) ?? null : null,
     [tasks, activeId, loadedTaskId]
+  );
+  /**
+   * 上下文容量只投影一次：任务栏、输入框和诊断页读同一份事件事实。
+   * 任务已经结束但最后一条是 started 时，不能把转圈永久留在界面上。
+   */
+  const contextState = useMemo(
+    () => projectContextState(events, {
+      taskTerminal: Boolean(activeTask && !ACTIVE_STATUSES.includes(activeTask.status))
+    }),
+    [events, activeTask?.status]
   );
   /** 交付卡的最终结论与时间线最后一条同源；进行中的任务没有结论。 */
   const finalConclusion = useMemo(
@@ -4033,7 +4044,11 @@ export default function App() {
                 />
                 <details className="card trace-context">
                   <summary>恢复与上下文诊断</summary>
-                  <TaskContextCard taskId={activeTask.taskId} refreshKey={events.length} />
+                  <TaskContextCard
+                    taskId={activeTask.taskId}
+                    refreshKey={events.length}
+                    taskTerminal={!ACTIVE_STATUSES.includes(activeTask.status)}
+                  />
                 </details>
               </>
             )}
@@ -4082,6 +4097,7 @@ export default function App() {
                 startedAt={activeConversation.createdAt}
                 updatedAt={activeTask?.updatedAt ?? activeConversation.updatedAt}
                 messages={messages}
+                contextState={linkedTask ? contextState : null}
                 userTicks={planUserTicks}
               />
             )}
@@ -4102,11 +4118,13 @@ export default function App() {
                 events={events}
                 startedAt={activeTask.createdAt}
                 updatedAt={activeTask.updatedAt}
+                contextState={contextState}
                 userTicks={[]}
               />
             )}
             <TaskInput
               value={prompt}
+              contextState={contextState}
               permission={permission}
               routing={routingPreview ? {
                 label: routingLabel(routingPreview),

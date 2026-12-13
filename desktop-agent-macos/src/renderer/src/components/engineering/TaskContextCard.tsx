@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { contextStateSummary, type ContextStateView } from '../../../../shared/context-state';
+import { formatContextTokens } from '../ContextMeter';
 
 /**
  * 上下文状态（V4 P1 M2-3）。
@@ -109,7 +110,15 @@ function RebuildLine({ row }: { row: ContextStateView['rebuilds'][number] }) {
   );
 }
 
-export function TaskContextCard({ taskId, refreshKey = 0 }: { taskId: string; refreshKey?: number }) {
+export function TaskContextCard({
+  taskId,
+  refreshKey = 0,
+  taskTerminal = false
+}: {
+  taskId: string;
+  refreshKey?: number;
+  taskTerminal?: boolean;
+}) {
   const [view, setView] = useState<ContextStateView | null>(null);
   const [error, setError] = useState('');
 
@@ -134,6 +143,33 @@ export function TaskContextCard({ taskId, refreshKey = 0 }: { taskId: string; re
   const latest = view?.checkpoints.at(-1) ?? null;
   const rec = view?.lastReconciliation ?? null;
   const resume = [...(view?.rebuilds ?? [])].reverse().find(row => row.kind === 'resume-continue' || row.kind === 'resume-replan') ?? null;
+  const usage = view?.usage ?? null;
+  const compaction = view?.compaction ?? null;
+  const usageText = usage
+    ? `${usage.usedTokens === null ? 'token 未记录' : `${usage.estimated ? '~' : ''}${formatContextTokens(usage.usedTokens)} tokens`} / ${
+        usage.inputLimit !== null
+          ? `${formatContextTokens(usage.inputLimit)} 可用`
+          : usage.contextWindow !== null
+            ? `${formatContextTokens(usage.contextWindow)} 窗口`
+            : '容量未知'
+      }${usage.usageRatio !== null ? ` · ${String(Math.round(usage.usageRatio * 100))}%` : ''}`
+    : null;
+  const compactionText = compaction === null || compaction.phase === 'idle'
+    ? '没有压缩'
+    : compaction.phase === 'running' && taskTerminal
+      ? '上次压缩未完成'
+      : compaction.phase === 'running'
+        ? compaction.stage === 'validating' ? '正在校验并提交' : '正在压缩'
+        : compaction.phase === 'committed'
+          ? '已压缩'
+          : compaction.phase === 'failed'
+            ? '压缩失败'
+            : '摘要过期';
+  const lastCompactionText = compaction && (compaction.beforeTokens !== null || compaction.afterTokens !== null)
+    ? `${compaction.beforeTokens === null ? '未记录' : `~${formatContextTokens(compaction.beforeTokens)}`} → ${
+        compaction.afterTokens === null ? '未记录' : `~${formatContextTokens(compaction.afterTokens)}`
+      }${compaction.checkpointId ? ` · ${compaction.checkpointId}` : ''}`
+    : '未记录';
 
   return (
     <details className="card task-context-card">
@@ -193,14 +229,35 @@ export function TaskContextCard({ taskId, refreshKey = 0 }: { taskId: string; re
               <b>{resume ? `${resume.text} @ ${formatTime(resume.at)}` : '没有点过「继续」'}</b>
             </div>
             <div>
+              <span className="task-progress-key">当前容量</span>
+              <b>{usageText ?? '未记录'}</b>
+            </div>
+            <div>
+              <span className="task-progress-key">压缩状态</span>
+              <b>{compactionText}</b>
+            </div>
+            <div>
+              <span className="task-progress-key">上次压缩</span>
+              <b>{lastCompactionText}</b>
+            </div>
+            <div>
               <span className="task-progress-key">预算水位</span>
               <b>
-                {view.budget
-                  ? `${view.budget.level} · ${num(view.budget.estimatedTokens)} tokens / ${num(view.budget.contextWindow)}`
-                  : '未记录'}
+                {usageText
+                  ?? (view.budget
+                    ? `${view.budget.level} · ${num(view.budget.estimatedTokens)} tokens / ${num(view.budget.contextWindow)}`
+                    : '未记录')}
               </b>
             </div>
           </div>
+
+          {compaction && (compaction.phase === 'failed' || compaction.phase === 'stale'
+            || (compaction.phase === 'running' && taskTerminal)) && (
+            <p className="ctx-line muted">
+              <span className="task-progress-key">压缩原因</span>
+              {compaction.reason ?? '未记录'}
+            </p>
+          )}
 
           {rec && (rec.applied === null || rec.missing === null) && (
             <p className="ctx-line muted">

@@ -346,6 +346,8 @@ export interface ContextEventPayload {
   level?: 'normal' | 'warning' | 'compaction' | 'overflow' | 'unknown';
   estimatedTokens?: number;
   contextWindow?: number | null;
+  /** 窗口扣除输出预留与安全边际后的可用输入上限。 */
+  inputLimit?: number | null;
   usageRatio?: number | null;
   inputTokensBefore?: number | null;
   inputTokensAfter?: number | null;

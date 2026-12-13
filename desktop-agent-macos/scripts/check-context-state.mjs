@@ -213,6 +213,117 @@ test('预算水位取最后一条真带 usage 的事件，缺的字段留 null',
   assert.equal(view.budget.usageRatio, null);
 });
 
+test('界面容量独立投影：started 只更新已用 token，不清空窗口/可用上限', () => {
+  const view = projectContextState([
+    ctx('context.prepared', {
+      contextId: 'ctx_1',
+      level: 'normal',
+      estimatedTokens: 12_000,
+      contextWindow: 128_000,
+      inputLimit: 114_000,
+      usageRatio: 0.105
+    }, { at: 100 }),
+    ctx('context.compaction.started', {
+      contextId: 'ctx_1',
+      estimatedTokens: 108_000
+    }, { at: 200 })
+  ]);
+  assert.equal(view.usage.at, 200);
+  assert.equal(view.usage.usedTokens, 108_000);
+  assert.equal(view.usage.contextWindow, 128_000);
+  assert.equal(view.usage.inputLimit, 114_000);
+  assert.equal(view.usage.usageRatio, 108_000 / 114_000);
+  assert.equal(view.usage.level, 'normal');
+  assert.equal(view.compaction.phase, 'running');
+  assert.equal(view.compaction.stage, 'summarizing');
+  assert.equal(view.compaction.startedAt, 200);
+  assert.equal(view.compaction.beforeTokens, 108_000);
+});
+
+test('压缩生命周期：summary.ready → validating，committed 记录 before/after', () => {
+  const started = ctx('context.compaction.started', {
+    contextId: 'ctx_1',
+    estimatedTokens: 108_000,
+    contextWindow: 128_000,
+    inputLimit: 114_000,
+    usageRatio: 108_000 / 114_000,
+    level: 'compaction'
+  }, { at: 200 });
+  const validating = projectContextState([
+    started,
+    ctx('context.compaction.summary.ready', {
+      contextId: 'ctx_1',
+      modelId: 'm1',
+      reason: 'summary-hash'
+    }, { at: 300 })
+  ]);
+  assert.equal(validating.compaction.phase, 'running');
+  assert.equal(validating.compaction.stage, 'validating');
+  assert.equal(validating.compaction.startedAt, 200);
+
+  const committed = projectContextState([
+    started,
+    ctx('context.compaction.committed', {
+      contextId: 'ctx_1',
+      checkpointId: 'cp_c1',
+      inputTokensBefore: 108_000,
+      inputTokensAfter: 42_000,
+      contextWindow: 128_000,
+      inputLimit: 114_000,
+      usageRatio: 42_000 / 114_000,
+      level: 'normal'
+    }, { at: 400 })
+  ]);
+  assert.equal(committed.compaction.phase, 'committed');
+  assert.equal(committed.compaction.finishedAt, 400);
+  assert.equal(committed.compaction.beforeTokens, 108_000);
+  assert.equal(committed.compaction.afterTokens, 42_000);
+  assert.equal(committed.compaction.checkpointId, 'cp_c1');
+  assert.equal(committed.usage.usedTokens, 42_000);
+  assert.equal(committed.usage.contextWindow, 128_000);
+});
+
+test('压缩失败/过期保留原因；任务终态不会永久 running', () => {
+  const failed = projectContextState([
+    ctx('context.compaction.started', { contextId: 'ctx_1', estimatedTokens: 90_000 }, { at: 100 }),
+    ctx('context.compaction.failed', { contextId: 'ctx_1', reason: '摘要未实际缩减上下文' }, { at: 200 })
+  ]);
+  assert.equal(failed.compaction.phase, 'failed');
+  assert.equal(failed.compaction.finishedAt, 200);
+  assert.equal(failed.compaction.reason, '摘要未实际缩减上下文');
+
+  const stale = projectContextState([
+    ctx('context.compaction.started', { contextId: 'ctx_1', estimatedTokens: 90_000 }, { at: 100 }),
+    ctx('context.compaction.stale', { contextId: 'ctx_1', reason: '摘要已过期' }, { at: 200 })
+  ]);
+  assert.equal(stale.compaction.phase, 'stale');
+  assert.equal(stale.compaction.reason, '摘要已过期');
+
+  const terminal = projectContextState([
+    ctx('context.compaction.started', { contextId: 'ctx_1', estimatedTokens: 90_000 }, { at: 100 })
+  ], { taskTerminal: true });
+  assert.equal(terminal.compaction.phase, 'stale');
+  assert.equal(terminal.compaction.reason, '任务已结束，上次压缩未完成');
+});
+
+test('未知窗口只保留 token，不伪造 usageRatio', () => {
+  const view = projectContextState([
+    ctx('context.prepared', {
+      contextId: 'ctx_1',
+      level: 'unknown',
+      estimatedTokens: 12_000,
+      contextWindow: null,
+      inputLimit: null,
+      usageRatio: null
+    }, { at: 100 })
+  ]);
+  assert.equal(view.usage.usedTokens, 12_000);
+  assert.equal(view.usage.contextWindow, null);
+  assert.equal(view.usage.inputLimit, null);
+  assert.equal(view.usage.usageRatio, null);
+  assert.equal(view.usage.level, 'unknown');
+});
+
 test('详情检查入口：每条事件都留着原文 payload，界面能展开核对而不是只给一句话', () => {
   const view = projectContextState([
     paused({ activeRunId: 'run-a' }),
@@ -253,7 +364,10 @@ test('守卫：投影是纯函数，不发事件、不落盘、不读检查点�
   // 只转述既有事件，不发明新的 context.* 名字
   const declared = [...shared.matchAll(/'context\.[a-z.]+'/g)].map(m => m[0]);
   const known = new Set([
-    "'context.event'", "'context.checkpoint.paused'", "'context.compaction.committed'",
+    "'context.event'", "'context.checkpoint.paused'",
+    "'context.prepared'", "'context.budget.warning'",
+    "'context.compaction.started'", "'context.compaction.summary.ready'",
+    "'context.compaction.committed'", "'context.compaction.failed'",
     "'context.recovered'", "'context.refresh.required'", "'context.resume.continued'",
     "'context.resume.replanned'", "'context.compaction.stale'"
   ]);
@@ -287,10 +401,12 @@ test('守卫：能力仍是枚举的——契约、preload、mock、文档四处
 test('守卫：上下文折叠段挂在任务详情页，目标状态要求的四件事都有出口', () => {
   const app = source('src/renderer/src/App.tsx');
   assert.ok(app.includes("import { TaskContextCard } from './components/engineering/TaskContextCard'"));
-  assert.ok(app.includes('<TaskContextCard taskId={activeTask.taskId} refreshKey={events.length} />'));
+  assert.ok(app.includes('<TaskContextCard'));
+  assert.ok(app.includes('taskId={activeTask.taskId}'));
+  assert.ok(app.includes('refreshKey={events.length}'));
   const card = source('src/renderer/src/components/engineering/TaskContextCard.tsx');
   assert.ok(card.includes('<details className="card task-context-card">'), '必须是折叠段，不抢详情页首屏');
-  for (const field of ['当前上下文', '最近检查点', '副作用核对', '上次重建', '重建原因', '存档时间', '续跑判定', '核对来源', '来源事件', '预算水位']) {
+  for (const field of ['当前上下文', '最近检查点', '副作用核对', '上次重建', '重建原因', '存档时间', '续跑判定', '核对来源', '来源事件', '当前容量', '压缩状态', '上次压缩', '预算水位']) {
     assert.ok(card.includes(`>${field}<`), `缺少「${field}」这一栏`);
   }
   // 详情检查入口（AGENTS.md §8）：每条事件都要能展开看到原文
@@ -312,6 +428,25 @@ test('守卫：界面取不到就写「未记录」，不许用 0 冒充核对�
   // 重规划那一行复用/本轮清单都是空的：写「复用 0 步 · 本轮执行 0 步」会被读成「这一轮没干活」，
   // 它真正的意思是整轮作废。真机第一轮就是在探针 C 的行头上照出这句话的。
   assert.ok(card.includes("'不复用上一轮步骤'"), '重规划行必须改说「不复用上一轮步骤」');
+});
+
+test('守卫：任务栏和输入框共用同一份 contextState，不各自算一套', () => {
+  const app = source('src/renderer/src/App.tsx');
+  assert.ok(app.includes('projectContextState(events, {'));
+  assert.ok(app.includes('contextState={contextState}'));
+  assert.ok(app.includes('taskTerminal={!ACTIVE_STATUSES.includes(activeTask.status)}'));
+
+  const input = source('src/renderer/src/components/TaskInput.tsx');
+  assert.ok(input.includes("import { ContextMeter } from './ContextMeter'"));
+  assert.ok(input.includes('<ContextMeter state={props.contextState ?? null}'));
+
+  const capsule = source('src/renderer/src/components/TaskPlanCapsule.tsx');
+  assert.ok(capsule.includes("import { ContextMeter } from './ContextMeter'"));
+  assert.ok(capsule.includes('variant="inline"'));
+
+  const meter = source('src/renderer/src/components/ContextMeter.tsx');
+  assert.ok(meter.includes('容量未知'));
+  assert.ok(meter.includes('未知容量不计算百分比'));
 });
 
 

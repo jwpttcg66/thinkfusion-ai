@@ -294,6 +294,13 @@ export class McpClientManager {
     return this.view(merged);
   }
 
+  /** 内置 MCP 插件：不存在时登记；已存在时完整保留用户现有配置与开关。 */
+  ensureServer(input: unknown): McpServerView {
+    const config = validateServer(input);
+    const existing = this.getServer(config.id);
+    return existing ? this.view(existing) : this.saveServer(config);
+  }
+
   removeServer(id: string): void {
     this.assertOrdinaryOperation(id, '删除服务器');
     const data = this.load();

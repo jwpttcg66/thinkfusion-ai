@@ -1982,6 +1982,150 @@ button:disabled {
   padding: 2px 2px 0;
 }
 
+.context-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.context-meter.is-inline {
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.context-meter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 320px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.context-meter-trigger:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.context-meter-ring {
+  display: block;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+}
+
+.context-meter-ring-bg {
+  stroke: var(--line-strong);
+}
+
+.context-meter-ring-fg {
+  stroke: var(--accent);
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.context-meter-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-meter-status {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.context-meter.is-warning .context-meter-ring-fg {
+  stroke: #c98a00;
+}
+
+.context-meter.is-warning .context-meter-label,
+.context-meter.is-warning .context-meter-status {
+  color: #9a6700;
+}
+
+.context-meter.is-compaction .context-meter-ring-fg,
+.context-meter.is-overflow .context-meter-ring-fg,
+.context-meter.is-failed .context-meter-ring-fg {
+  stroke: #c2412d;
+}
+
+.context-meter.is-compaction .context-meter-label,
+.context-meter.is-compaction .context-meter-status,
+.context-meter.is-overflow .context-meter-label,
+.context-meter.is-overflow .context-meter-status,
+.context-meter.is-failed .context-meter-label,
+.context-meter.is-failed .context-meter-status {
+  color: #b42318;
+}
+
+.context-meter.is-capacity-unknown .context-meter-ring-fg {
+  stroke: transparent;
+}
+
+.context-meter.is-running .context-meter-ring-fg {
+  animation: context-meter-pulse 1.2s ease-in-out infinite;
+}
+
+.context-meter.is-stale .context-meter-label,
+.context-meter.is-stale .context-meter-status {
+  color: var(--text-2);
+}
+
+.context-meter-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.context-meter-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 250px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: normal;
+}
+
+.context-meter-popover b {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.context-meter-popover-line {
+  display: block;
+}
+
+.context-meter-popover-line.muted {
+  color: var(--text-3);
+}
+
+@keyframes context-meter-pulse {
+  50% { opacity: 0.35; }
+}
+
 .chips {
   display: flex;
   align-items: center;

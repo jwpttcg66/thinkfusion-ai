@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import type { AgentEvent } from '../../../shared/contracts';
 import type { ConversationMessage } from '../../../shared/conversation';
+import type { ContextStateView } from '../../../shared/context-state';
 import { deriveProgress } from '../../../shared/progress';
 import { sessionElapsed, sessionStatus } from '../../../shared/session-progress';
 import { activeSessionMessage } from '../../../shared/session-scroll';
+import { ContextMeter } from './ContextMeter';
 
 export interface UserMsgTick {
   messageId: string;
@@ -26,6 +28,8 @@ export function TaskPlanCapsule(props: {
   startedAt: number | null;
   updatedAt?: number;
   messages?: readonly ConversationMessage[];
+  /** App 的单一上下文投影；这里只做非交互 compact 展示。 */
+  contextState?: ContextStateView | null;
   /** 仅用于屏蔽「用户原话」当工作计划；短杠定位在正文侧轨。 */
   userTicks: readonly UserMsgTick[];
 }) {
@@ -50,6 +54,7 @@ export function TaskPlanCapsule(props: {
         <span className={'session-state-dot' + (status.ticking ? ' is-live' : '')} aria-hidden />
         <strong>{status.label}</strong>
         <span className="session-status-title">{planText}</span>
+        <ContextMeter state={props.contextState ?? null} variant="inline" />
         {elapsed !== null && <time aria-label="任务历时">历时 {formatWaited(Math.round(elapsed / 1000))}</time>}
         <span className="session-status-expand">详情</span>
       </summary>
