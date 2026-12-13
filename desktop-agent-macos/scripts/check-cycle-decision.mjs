@@ -1269,6 +1269,26 @@ test('项内进展：非 npm 仓库级测试也有稳定失败基线', () => {
       assert.equal(progress.criterionDeltas[0].failedTestsDelta, -1);
     }
   }
+  const checksOnly = testReport({
+    roundId: 'go-checks-only',
+    verification: {
+      checks: {
+        tests: {
+          status: 'failed',
+          command: 'go test ./...',
+          exitCode: 1,
+          output: '--- FAIL: TestFeatureA\n--- FAIL: TestFeatureB'
+        }
+      }
+    },
+    results: []
+  });
+  assert.equal(
+    structuredTestFailureCondition(checksOnly),
+    'full-test:.:go test ./...',
+    '验收器回退也必须使用同一个仓库级条件键'
+  );
+  assert.equal(structuredTestFailureCount(checksOnly), 2);
   const targeted = testReport({
     roundId: 'go-targeted',
     verification: {
