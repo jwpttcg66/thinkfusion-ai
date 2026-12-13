@@ -611,7 +611,10 @@ export function decideCycleAction(input: CycleDecisionInput): CycleDecisionResul
     // 全部如此），把 PARTIAL 一律停成等人，无人值守每个写任务都要人点一次才进得了改动轮。
     // 刹车是空转判定（未满足标准集合连续 N 轮不变）与轮数预算，两条都在上面拦。
     return advance(
-      diagnosisSplit(input.diagnosis, 'REPAIR'),
+      // 走到这里，评审、真实验证失败和过期证据都已在前面处理；剩余的 PARTIAL
+      // 是“计划里的后续工作尚未完成/证据尚未产生”，不是修复结论。默认继续执行，
+      // 只有诊断明确指向设计、分析或计划时才转对应阶段。
+      diagnosisSplit(input.diagnosis, 'CONTINUE'),
       `目标还差证据：${String(goalFit.unverified)} 项未验证、${String(goalFit.partial)} 项部分满足，开下一轮补齐`
     );
   }
@@ -1039,7 +1042,7 @@ export function structuredTestFailureCondition(
     const command = typeof args.command === 'string' ? args.command.trim() : '';
     if (!isFullTestCommand(command)) continue;
     const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '.';
-    const condition = `full-test:${normalizeTestCwd(cwd, workspaceRoot)}:${normalizeTestCommand(command)}`;
+    const condition = fullTestCondition(normalizeTestCwd(cwd, workspaceRoot), command);
     if (fullTestFallback === null) fullTestFallback = condition;
     if (fullTestFailureCountFromStep(step, report.results, index) !== null) {
       return condition;
@@ -1047,7 +1050,9 @@ export function structuredTestFailureCondition(
   }
   if (fullTestFallback !== null) return fullTestFallback;
   if (checksCommand && isFullTestCommand(checksCommand)) {
-    return `checks.tests:${normalizeTestCommand(checksCommand)}`;
+    // checks.tests 没有独立 cwd 字段；工作区根目录统一记作 `.`。这样同一个
+    // 全量 npm/go/pytest 结果无论来自步骤还是验收器回退，都会落到同一条件键。
+    return fullTestCondition('.', checksCommand);
   }
   // 定向测试的命令每轮都在换。把它的失败数当成跨轮基线，会让完成模块的
   // `fail 0` 冲掉上一次全量测试的真实失败数，随后全量 16→12 也读不出来。
@@ -1063,6 +1068,10 @@ export function structuredTestFailureCondition(
   return null;
 }
 
+function fullTestCondition(cwd: string, command: string): string {
+  return `full-test:${cwd}:${normalizeTestCommand(command)}`;
+}
+
 function normalizeTestCwd(cwd: string, workspaceRoot?: string | null): string {
   const normalized = cwd.replaceAll('\\', '/').replace(/\/+/g, '/').replace(/\/+$/, '');
   const root = typeof workspaceRoot === 'string' && workspaceRoot.trim()
@@ -1075,7 +1084,36 @@ function normalizeTestCwd(cwd: string, workspaceRoot?: string | null): string {
 }
 
 function isFullTestCommand(command: string): boolean {
-  return /^npm\s+(?:run\s+)?test$/i.test(normalizeTestCommand(command));
+  const value = normalizeTestCommand(command);
+  if (!value) return false;
+  if (/^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test$/i.test(value)) return true;
+  if (/^(?:npx\s+)?(?:jest|mocha)$/i.test(value)) return true;
+  if (/^(?:npx\s+)?vitest\s+run$/i.test(value)) return true;
+  if (/^node\s+--test(?:\s+--test-[^\s]+)*$/i.test(value)) return true;
+  if (/^go\s+test(?:\s|$)/i.test(value)) {
+    const parts = value.split(/\s+/).slice(2);
+    // 只有 `go test ./...` 才是仓库级全量；指定包或 -run/-skip 都是子集。
+    if (!parts.includes('./...')) return false;
+    if (parts.some(part => /^-(?:run|skip|bench|fuzz|list)(?:=|$)/i.test(part))) return false;
+    return true;
+  }
+  const pytest = /^(?:(?:python|python3)\s+-m\s+)?pytest(?:\s+(.*))?$/i.exec(value);
+  if (pytest) {
+    const args = pytest[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
+    // pytest 的空参数或纯全局开关代表整个测试集；文件/目录、-k/-m、
+    // --ignore/--deselect 和 --maxfail 都会缩小或截断全量结果。
+    return args.every(arg => arg.startsWith('-'))
+      && !args.some(arg =>
+        /^-[kmx]/i.test(arg)
+        || /^--(?:ignore|ignore-glob|deselect|maxfail|lf|last-failed)(?:=|$)/i.test(arg)
+      );
+  }
+  if (/^cargo\s+test(?:\s+(?:--workspace|--all|--quiet|--release|--all-features|--no-default-features))*$/i.test(value)) {
+    return true;
+  }
+  if (/^(?:mvn|(?:\.\/)?mvnw)\s+test(?:\s+-q)?$/i.test(value)) return true;
+  if (/^(?:gradle|(?:\.\/)?gradlew)\s+test(?:\s+--quiet)?$/i.test(value)) return true;
+  return false;
 }
 
 function normalizeTestCommand(command: string): string {

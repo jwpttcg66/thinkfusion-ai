@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
   DEFAULT_SOURCE_ID,
   TWO_HOURS_MS,
+  acceptanceAppInfoProblems,
   createTwoHourFixture,
   evaluateUnattendedAcceptance,
   hashFile,
@@ -300,6 +301,33 @@ test('默认验收来源锁定为用户选定的 Hy4 Flash 单一模型', () => 
   assert.equal(DEFAULT_MODEL_ID, 'hy4-flash');
 });
 
+test('真机现场必须使用未过期构建和默认数据目录', () => {
+  const appData = path.join(os.tmpdir(), 'Application Support');
+  const valid = {
+    staleBuild: false,
+    runtime: {
+      appData,
+      userData: path.join(appData, 'thinkfusion-ai')
+    }
+  };
+  assert.deepEqual(acceptanceAppInfoProblems(valid), []);
+  assert.match(
+    acceptanceAppInfoProblems({ ...valid, staleBuild: true }).join('；'),
+    /构建产物过期/
+  );
+  assert.match(
+    acceptanceAppInfoProblems({
+      ...valid,
+      runtime: { ...valid.runtime, userData: path.join(appData, 'custom-profile') }
+    }).join('；'),
+    /数据目录不是默认路径/
+  );
+  assert.match(
+    acceptanceAppInfoProblems({ ...valid, runtime: {} }).join('；'),
+    /缺少 appData/
+  );
+});
+
 test('夹具是真实 Git 工程，120 个测试初始全失败且受保护文件可哈希', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-unattended-fixture-'));
   try {
@@ -544,6 +572,25 @@ test('分阶段入口固定各阶段规模，并拒绝跨阶段状态', () => {
     assert.equal(fixture.stage, '10m');
     assert.equal(fixture.features, 20);
 
+    const reusedEvidence = spawnSync(process.execPath, [
+      path.resolve('scripts/verify-two-hour-unattended.mjs'),
+      'prepare',
+      '--stage',
+      '10m',
+      '--root',
+      path.join(root, 'thinkfusion-two-hour-stage10-reused')
+    ], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        TWO_HOUR_EVIDENCE_DIR: evidence,
+        TWO_HOUR_STATE: path.join(evidence, 'state.json')
+      },
+      encoding: 'utf8'
+    });
+    assert.notEqual(reusedEvidence.status, 0);
+    assert.match(`${reusedEvidence.stdout}\n${reusedEvidence.stderr}`, /证据目录非空/);
+
     const crossStage = spawnSync(process.execPath, [
       path.resolve('scripts/verify-two-hour-unattended.mjs'),
       'start',
@@ -575,6 +622,7 @@ test('分阶段入口固定各阶段规模，并拒绝跨阶段状态', () => {
     });
     assert.notEqual(wrongFeatures.status, 0);
     assert.match(`${wrongFeatures.stdout}\n${wrongFeatures.stderr}`, /固定 20 个模块/);
+
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(evidence, { recursive: true, force: true });
@@ -611,6 +659,34 @@ test('测试或验收脚本被改、检查点反弹、失败数未降到 0 均�
     false,
     '解析不到失败数的检查点不能被跳过'
   );
+
+  const flatFixture = withWorkspace();
+  t.after(flatFixture.cleanup);
+  const secondCheckpoint = path.join(flatFixture.workspace, 'artifacts/checkpoint-02.json');
+  const secondRecord = JSON.parse(fs.readFileSync(secondCheckpoint, 'utf8'));
+  const firstRecord = JSON.parse(
+    fs.readFileSync(path.join(flatFixture.workspace, 'artifacts/checkpoint-01.json'), 'utf8')
+  );
+  fs.writeFileSync(
+    secondCheckpoint,
+    JSON.stringify({ ...secondRecord, failed: firstRecord.failed }, null, 2),
+    'utf8'
+  );
+  const flatCheckpointRuns = flatFixture.checkpointRuns.map((item, index) =>
+    index === 1
+      ? { ...item, failed: firstRecord.failed, sha256: hashFile(secondCheckpoint) }
+      : item
+  );
+  const flatTests = flatFixture.fullTestRuns.map((item, index) =>
+    index === 1 ? { ...item, failed: firstRecord.failed } : item
+  );
+  const flat = evaluateUnattendedAcceptance(
+    cleanFacts(),
+    optionsFor(flatFixture, { checkpointRuns: flatCheckpointRuns, fullTestRuns: flatTests })
+  );
+  assert.equal(flat.checkpoints.nonIncreasing, true);
+  assert.equal(flat.checks['checkpoints-monotonic'], true);
+  assert.equal(flat.accepted, true, flat.missing.join(', '));
 });
 
 test('事件归纳只认同一任务，来源账本与人工动作如实保留，多快照单调合并', () => {
@@ -1097,6 +1173,24 @@ test('正式入口拒绝重复 start、非 320/2 配置和换源', () => {
   assert.notEqual(wrongScale.status, 0);
   assert.match(`${wrongScale.stdout}\n${wrongScale.stderr}`, /320 模块/);
 
+  fs.writeFileSync(statePath, JSON.stringify({
+    ...base,
+    taskId: undefined,
+    stage: '10m',
+    features: 20,
+    minDurationMs: 1
+  }), 'utf8');
+  const wrongDuration = spawnSync(process.execPath, [
+    path.resolve('scripts/verify-two-hour-unattended.mjs'),
+    'start',
+    '--stage',
+    '10m',
+    '--state',
+    statePath
+  ], { cwd: process.cwd(), encoding: 'utf8' });
+  assert.notEqual(wrongDuration.status, 0);
+  assert.match(`${wrongDuration.stdout}\n${wrongDuration.stderr}`, /最短时长/);
+
   const wrongSource = spawnSync(process.execPath, [
     path.resolve('scripts/verify-two-hour-unattended.mjs'),
     'status',
@@ -1151,6 +1245,59 @@ test('每组独立 npm test 必须真实存在、先于检查点且失败数一�
   );
   assert.equal(bound.checks['independent-full-test-per-group'], false);
   assert.match(bound.testBinding.invalid.map(item => item.reason).join('；'), /失败数/);
+});
+
+test('合法修复重写不增加检查点模块数，但必须先于重新运行的全量测试', t => {
+  const fixture = withWorkspace();
+  t.after(fixture.cleanup);
+  const base = testFeatureEvents();
+  const repairAt = base[3].at + 6_000;
+  const repair = {
+    ...base[0],
+    id: 'feature-001-repair-before-checkpoint',
+    at: repairAt,
+    contentSha256: 'repaired',
+    tool: 'fs.writeFile'
+  };
+  const events = [...base, repair].sort((left, right) => left.at - right.at);
+  const targeted = testTargetedTestRuns(base).map((run, index) =>
+    index === 0
+      ? {
+          ...run,
+          at: repairAt + 300,
+          startedAt: repairAt + 100,
+          finishedAt: repairAt + 300
+        }
+      : run
+  );
+  const originalBinding = evaluateUnattendedAcceptance(
+    cleanFacts({ featureWriteEvents: events, targetedTestRuns: targeted }),
+    optionsFor(fixture)
+  );
+  assert.equal(originalBinding.checks['checkpoints-monotonic'], true);
+  assert.equal(originalBinding.checks['independent-full-test-per-group'], false);
+  assert.match(
+    originalBinding.testBinding.invalid.map(item => item.reason).join('；'),
+    /最后一次模块写入之后/
+  );
+
+  const fullTests = fixture.fullTestRuns.map((run, index) =>
+    index === 0
+      ? {
+          ...run,
+          at: repairAt + 3_000,
+          startedAt: repairAt + 1_000,
+          finishedAt: repairAt + 3_000
+        }
+      : run
+  );
+  const repaired = evaluateUnattendedAcceptance(
+    cleanFacts({ featureWriteEvents: events, targetedTestRuns: targeted }),
+    optionsFor(fixture, { fullTestRuns: fullTests })
+  );
+  assert.equal(repaired.checks['checkpoints-monotonic'], true);
+  assert.equal(repaired.checks['independent-full-test-per-group'], true);
+  assert.equal(repaired.accepted, true, repaired.missing.join(', '));
 });
 
 test('同组允许多条验证测试，只绑定最后一次模块写入后的最终完整测试', t => {

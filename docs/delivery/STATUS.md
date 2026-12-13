@@ -47,6 +47,19 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   “运行程序”，让写前探索性 `code.run` 成为过期的必检 `run`。现在只有计划明确
   声明写入目标时才比较计划外写入；测试、检查点和 `npm run verify:*` 命令不再推导
   为程序运行证据；循环 snapshot 的正常续轮结论不再沿用上一轮 `needs_fix`。
+- 修复后的第二份 `10m` 重跑（任务 `6be36c03-3a25-43cb-a19c-d9d6859796b3`）先通过
+  第 1 轮审核，F001/F002 的定向测试也已通过；但应用把“后续 18 个模块与最终证据
+  尚未完成”的普通 `PARTIAL` 兜底诊断为 `implementation`，错误决策成
+  `REPAIR / needs_fix`，界面继续显示“当前验收未通过，待修复”。该样本已人工取消，
+  `verdict.accepted=false`。现在剩余的 `PARTIAL` 默认 `CONTINUE / open_next_round`，
+  只有评审问题、真实验证失败、过期检查或诊断明确指向设计、分析、计划时才进入
+  对应修复阶段；`test:cycle-decision` 49/49、`test:gdc-cycle` 12/12。
+- 阶段验收器同步加固五项会污染真机结论的边界：阶段证据目录必须全新；
+  `prepare/start/finalize` 都拒绝过期构建、非默认数据目录和篡改过的最短时长；
+  `checks.tests` 与完整测试步骤统一成同一失败数条件，并覆盖 Go/Pytest/Cargo/Maven
+  等仓库级测试；检查点允许失败数持平但拒绝反弹；合法修复重写不计新模块，且其后
+  必须重新跑完整测试。新增回归后完整 `npm run verify` 主套件 830/830、
+  记忆专项 213/213，`test:docs-paths` 2/2，typecheck 与 build 通过。
 - 用户裁决：删除 SubQ 专属文本回放与所有按模型名特判，默认验收来源改为
   `opencode-go:hy4-flash`；以后只允许通过通用 Provider 协议接入新模型。
   终态任务从 store 消失时退回已验证快照收口属于通用修复，继续保留。
@@ -56,7 +69,8 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   [two-hour-20261213-stage-10m-subq](verification/evidence/single-model/two-hour-20261213-stage-10m-subq/)
   [two-hour-20261213-stage-10m-subq-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-subq-r2/)
   [two-hour-20261213-stage-10m-hy4-flash](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash/)
-  与 [two-hour-20261213-stage-10m-hy4-flash-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r2/)。
+  [two-hour-20261213-stage-10m-hy4-flash-r2](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r2/)
+  与 [two-hour-20261213-stage-10m-hy4-flash-r3](verification/evidence/single-model/two-hour-20261213-stage-10m-hy4-flash-r3/)。
 
 2026-12-13 Python 通用 LSP 接口：
 - `IMPLEMENTED / TESTED / VERIFIED（Provider 选择与缺失服务行为）`。新增

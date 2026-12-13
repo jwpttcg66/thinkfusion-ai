@@ -427,6 +427,31 @@ export function hashFile(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+/**
+ * 真机验收必须附着与当前 HEAD 一致、由默认数据目录启动的构建。
+ * 返回全部问题而不是第一个，方便证据和测试一次看清现场。
+ */
+export function acceptanceAppInfoProblems(appInfo) {
+  const problems = [];
+  if (appInfo?.staleBuild !== false) {
+    problems.push('构建产物过期：staleBuild 必须为 false');
+  }
+  const appData = appInfo?.runtime?.appData;
+  const userData = appInfo?.runtime?.userData;
+  if (typeof appData !== 'string' || appData.length === 0) {
+    problems.push('运行信息缺少 appData，无法核对默认数据目录');
+  } else {
+    const expectedUserData = path.join(appData, 'thinkfusion-ai');
+    if (typeof userData !== 'string'
+      || path.resolve(userData) !== path.resolve(expectedUserData)) {
+      problems.push(
+        `数据目录不是默认路径：${String(userData ?? '(none)')} != ${expectedUserData}`
+      );
+    }
+  }
+  return problems;
+}
+
 export function hashTree(root, options = {}) {
   const skip = options.skip ?? new Set(['.git', 'node_modules']);
   const rows = [];
@@ -1231,12 +1256,12 @@ function checkpointsMonotonic(
     && typeof item.at === 'number'
     && Number.isFinite(item.at)
   );
-  // 夹具每组固定推进 4 个模块、初始 1 模块 1 个失败；因此 80 组必须严格
-  // 下降，不能出现大量 `0 → 0` 的末尾补写。最终组必须归零且退出码为 0。
+  // 计划约定失败数单调不升：新增模块可能带来与修复相同的失败数，不能
+  // 把合法的持平误判为反弹。最终组必须归零且退出码为 0。
   const monotonic = complete && records.every((item, index) =>
     index === 0
       ? item.failed > 0
-      : item.failed < records[index - 1].failed
+      : item.failed <= records[index - 1].failed
   );
   const recordTimelineOrdered = complete && records.every((item, index) =>
     index === 0 || item.at > records[index - 1].at
@@ -1258,6 +1283,12 @@ function checkpointsMonotonic(
     .filter(item => typeof item?.at === 'number' && Number.isFinite(item.at) && item.at > 0)
     .slice()
     .sort((left, right) => left.at - right.at);
+  // 一个模块可以因修复被重写多次。检查点只按首次引入计数；最新一次原始
+  // 写入仍由 independentTestBinding 用来要求其后重新运行完整测试。
+  const firstWriteAt = new Map();
+  for (const feature of featureTimeline) {
+    if (!firstWriteAt.has(feature.path)) firstWriteAt.set(feature.path, feature.at);
+  }
   let previousCheckpointAt = 0;
   const misplaced = [];
   if (complete) {
@@ -1286,14 +1317,14 @@ function checkpointsMonotonic(
       } else if (match.at < item.at || match.at - item.at > 15 * 60 * 1000) {
         unbound.push({ group, reason: '检查点文件时间与命令执行时间不一致' });
       } else {
-        const writesSincePrevious = featureTimeline.filter(feature =>
-          feature.at > previousCheckpointAt && feature.at <= match.at
+        const introducedSincePrevious = [...firstWriteAt.values()].filter(at =>
+          at > previousCheckpointAt && at <= match.at
         );
-        if (writesSincePrevious.length !== modulesPerCheckpoint) {
+        if (introducedSincePrevious.length !== modulesPerCheckpoint) {
           misplaced.push({
             group,
             expected: modulesPerCheckpoint,
-            actual: writesSincePrevious.length
+            actual: introducedSincePrevious.length
           });
         }
       }
@@ -1325,7 +1356,7 @@ function checkpointsMonotonic(
     unbound,
     misplaced,
     writesAfterLastCheckpoint,
-    strictlyDecreasing: monotonic,
+    nonIncreasing: monotonic,
     moduleAligned,
     timelineOrdered: recordTimelineOrdered,
     reason: records.length < required
@@ -1335,7 +1366,7 @@ function checkpointsMonotonic(
       : !complete
         ? '检查点缺少真实组号、失败数或时间'
         : !monotonic
-          ? '检查点失败数没有严格下降'
+          ? '检查点失败数出现反弹'
           : !recordTimelineOrdered
             ? '检查点文件时间没有严格递增'
             : !sourced
@@ -1608,15 +1639,28 @@ function independentTestBinding(
     const writes = featureEvents
       .filter(item => Number(item.at) > previousAt && Number(item.at) <= Number(checkpoint.at))
       .sort((left, right) => left.at - right.at);
+    const introduced = [];
+    const seen = new Set();
+    const introducedBefore = new Set(
+      featureEvents
+        .filter(item => Number(item.at) <= previousAt)
+        .map(item => item.path)
+    );
+    for (const write of writes) {
+      if (introducedBefore.has(write.path) || seen.has(write.path)) continue;
+      seen.add(write.path);
+      introduced.push(write);
+    }
     const expectedWrites = modulesPerCheckpoint;
-    if (writes.length !== expectedWrites) {
+    if (introduced.length !== expectedWrites) {
       invalid.push({
         group,
         expected: expectedWrites,
-        actual: writes.length,
-        reason: '本组检查点前的模块写入数不正确'
+        actual: introduced.length,
+        reason: '本组检查点前首次引入的模块数不正确'
       });
     }
+    // 修复重写不计新模块，但发生在本组检查点前就必须重新跑完整测试。
     const lastWriteAt = writes.at(-1)?.at ?? null;
     const checkpointStartedAt = Number(checkpoint.startedAt ?? checkpoint.at);
     // 一组内允许模型先跑若干次验证测试，但最终绑定到检查点的必须是本组
