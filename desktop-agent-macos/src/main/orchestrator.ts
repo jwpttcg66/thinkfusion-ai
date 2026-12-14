@@ -102,6 +102,7 @@ import { isContinueRoundAllowed, isDeliveryCloseAllowed, isInstructionQueueAllow
 import {
   classifyFault,
   isChannelRetryableFault,
+  isContextLimitError,
   stopIntent,
   PlanUnusableError,
   describeIgnoredAnnotations
@@ -190,6 +191,7 @@ import { decideStepApproval, answerStepQuestion, cancelPlan, resetTaskCancellati
 import type { runTool as runToolDefault } from './agent-manager';
 import { ensureTaskWorktree } from './task-worktree';
 import {
+  pruneNativeHistoryForSend,
   runNativeTask,
   type NativeModelCallEvidence,
   type NativeTaskRunResult
@@ -220,6 +222,8 @@ import { stagedVerificationOf } from '../shared/staged-verification';
 // 执行时把授权耗尽。授权仍按任务、权限档和工具清单受限，这里只放宽单轮
 // 有效期，让已授权作业不会因为等待而失去可控入口。
 const GRANT_TTL_MS = 6 * 60 * 60 * 1000;
+/** 上下文超限后在同一会话内最多压缩重试几次。 */
+const CONTEXT_RETRY_LIMIT = 2;
 
 /** 现有调用点没有显式触发原因时，按前后阶段给一个能核对的说法。 */
 function defaultStageTrigger(
@@ -631,6 +635,11 @@ export class AgentOrchestrator {
    */
   private readonly queuedNativeRounds = new Map<string, string>();
   /**
+   * 运行中插入指令的中止信号：只中止当前模型回合，不取消任务。
+   * 每轮开始时重建；任务取消/暂停仍走 taskAbortControllers。
+   */
+  private readonly steerControllers = new Map<string, AbortController>();
+  /**
    * 轮内目标收口信号先留在这里，等报告落库、整轮目标证据评估完成后再发事件。
    * 旧路径在 report.ready 之前就宣告“目标已满足”，既会让界面看到早于报告的
    * 结论，也会把随后必需的补写动作当成收口后的无关调用拦掉（真机 r7）。
@@ -946,6 +955,8 @@ export class AgentOrchestrator {
       return;
     }
     this.busy.add(input.taskId);
+    const steer = new AbortController();
+    this.steerControllers.set(input.taskId, steer);
     const claimed = this.tasks.beginNativeActionDispatch(input.taskId, input.actionId);
     if (!claimed) {
       this.busy.delete(input.taskId);
@@ -1081,6 +1092,7 @@ export class AgentOrchestrator {
         ...memoryTail
       ];
       try {
+        let contextRetries = 0;
         for (let attempt = 1; ; attempt += 1) {
           const liveTask = this.tasks.get(input.taskId);
           try {
@@ -1104,6 +1116,8 @@ export class AgentOrchestrator {
               dbPath: this.deps.dbPath(),
               emit: event => this.deps.emit(event),
               signal,
+              steerSignal: steer.signal,
+              steerRequested: () => steer.signal.aborted,
               ...(nativeContextManager ? { contextManager: nativeContextManager } : {}),
               ...(this.deps.runTool ? { runTool: this.deps.runTool } : {}),
               ...(liveTask.nativeHistory?.length ? { history: liveTask.nativeHistory } : {}),
@@ -1180,6 +1194,53 @@ export class AgentOrchestrator {
               });
               return;
             }
+            // 上下文装不下：不把任务判死、也不新开对话；在同一会话里按真实体积
+            // 压缩历史后重试。两次仍超才交给故障分类（落点 interrupted，可继续）。
+            if (isContextLimitError(error) && contextRetries < CONTEXT_RETRY_LIMIT) {
+              contextRetries += 1;
+              const liveHistory = this.tasks.get(input.taskId).nativeHistory ?? [];
+              const pruned = pruneNativeHistoryForSend(liveHistory, contextRetries === 1
+                ? { maxToolChars: 2_000, maxTotalChars: 90_000, keepRecentToolResults: 5 }
+                : { maxToolChars: 600, maxTotalChars: 24_000, keepRecentToolResults: 2 });
+              this.deps.emit({
+                type: 'context.event',
+                at: Date.now(),
+                taskId: input.taskId,
+                event: 'context.compaction.started',
+                context: {
+                  contextId: `prune:${input.roundId}`,
+                  ownerType: 'agent-task',
+                  ownerId: input.taskId,
+                  reason: `模型报告上下文超限；在同一会话内压缩后重试（第 ${String(contextRetries)} 次）`
+                }
+              });
+              if (pruned.afterChars < pruned.beforeChars) {
+                this.tasks.patch(input.taskId, { nativeHistory: pruned.history });
+                this.deps.emit({
+                  type: 'log',
+                  at: Date.now(),
+                  taskId: input.taskId,
+                  level: 'info',
+                  message:
+                    `模型报告上下文超限：${nativeRunError.slice(0, 160)}；` +
+                    `已在同一会话内把历史从 ${String(pruned.beforeChars)} 压到 ${String(pruned.afterChars)} 字符，` +
+                    `重试（${String(contextRetries)}/${String(CONTEXT_RETRY_LIMIT)}），不新建对话。`
+                });
+                continue;
+              }
+              this.deps.emit({
+                type: 'context.event',
+                at: Date.now(),
+                taskId: input.taskId,
+                event: 'context.compaction.failed',
+                context: {
+                  contextId: `prune:${input.roundId}`,
+                  ownerType: 'agent-task',
+                  ownerId: input.taskId,
+                  reason: '历史已经是压缩后的最短形式，无法再缩减'
+                }
+              });
+            }
             if (!isChannelRetryableFault(error) || attempt >= CHANNEL_RETRY_LIMIT) throw error;
             this.deps.emit({
               type: 'log',
@@ -1244,6 +1305,7 @@ export class AgentOrchestrator {
       });
     } finally {
       this.busy.delete(input.taskId);
+      if (this.steerControllers.get(input.taskId) === steer) this.steerControllers.delete(input.taskId);
       this.releaseTaskSignal(input.taskId, signal);
       const queued = this.queuedNativeRounds.get(input.taskId);
       if (queued) {
@@ -2598,6 +2660,14 @@ export class AgentOrchestrator {
     const rounds = this.deps.store.listRounds(taskId);
     const roundId = rounds[rounds.length - 1]?.roundId;
     this.tasks.patch(taskId, { pendingInstruction: { id: instructionId, text, at } });
+    // 正在跑的工具循环：立刻中止当前模型回合，按新指令重新执行；
+    // 已派发的工具照常结算，任务本身不取消。CLI 源端独立执行没有可观测的
+    // 交接点（见 stage.switch.capability），只能等轮次边界再消费。
+    const sourceId = task.executionPolicy?.selectedSourceId ?? task.debateAgentIds?.[0] ?? '';
+    const cliNative = sourceId.startsWith('cli:') && task.nativeExecutionMode !== 'bridge';
+    const steer = cliNative ? undefined : this.steerControllers.get(taskId);
+    const interrupting = Boolean(steer && !steer.signal.aborted);
+    if (interrupting) steer!.abort();
     this.deps.emit({
       type: 'task.instruction.queued',
       at,
@@ -2605,6 +2675,7 @@ export class AgentOrchestrator {
       instructionId,
       instruction: text,
       status: task.status,
+      ...(interrupting ? { interrupting: true } : {}),
       ...(roundId ? { roundId } : {}),
       ...(replaced ? { replaced: true } : {})
     });
@@ -2613,11 +2684,14 @@ export class AgentOrchestrator {
       at,
       taskId,
       level: 'info',
-      message: `${replaced ? '已替换' : '已排队'}用户指令：本轮收口后作为下一轮要求执行（不打断当前步骤）。`
+      message: interrupting
+        ? `${replaced ? '已替换' : '已记下'}用户指令：中止当前模型回合，按新指令继续（已完成工具结果保留，任务不取消）。`
+        : `${replaced ? '已替换' : '已排队'}用户指令：本轮收口后作为下一轮要求执行。`
     });
     return {
       queued: true as const,
       replaced,
+      interrupting,
       at,
       instructionId,
       status: task.status,

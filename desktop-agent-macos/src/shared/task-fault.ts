@@ -50,7 +50,24 @@ const TIMEOUT = /请求超时|响应超时|等待超时|provider[_ ]?timeout/i;
  * 生产方是英文异常时也在同一句里带上 `fetch failed`/`ECONNREFUSED`，所以两侧都收。
  */
 const NETWORK = /fetch failed|socket hang up|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|network error|premature close|other side closed|\bterminated\b|连不上|无法连接|连接被拒绝|连接失败/i;
-const CONTEXT_FULL = /上下文已满/;
+/**
+ * 上下文装不下（本地判定或远端原文）。
+ *
+ * 真机 2026-12-11：云端 400 原文是
+ * `Your request resulted in more tokens than this model's maximum context length allows...
+ *  Please reduce the length of the messages or run compaction.`
+ * 原来只认中文「上下文已满」，于是同一种事实被落成终态 failed，用户只能新开对话。
+ */
+export const CONTEXT_LIMIT_PATTERN =
+  /上下文已满|maximum context length|context_length_exceeded|more tokens than|run compaction|prompt is too long|reduce the length of the messages|too many tokens|上下文.{0,8}(超|过长|已满)/i;
+
+/** 同一判定给错误恢复用：是上下文装不下，而不是代码/权限写错。 */
+export function isContextLimitError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return CONTEXT_LIMIT_PATTERN.test(message);
+}
+
+const CONTEXT_FULL = CONTEXT_LIMIT_PATTERN;
 /**
  * 网页源被关掉时主进程抛的原文（`index.ts` 的 `activateSource`/`reloadPage` 与追问恢复路径）。
  *
@@ -162,8 +179,8 @@ export function classifyFault(error: unknown): FaultVerdict {
     return {
       kind: 'channel_context_full',
       status: 'interrupted',
-      headline: '这条会话的上下文已满，自动开新会话也没接上',
-      howBack: '点「继续任务」：恢复流程会重开一条会话，并按检查点核对已经改过的文件。'
+      headline: '这条会话的上下文已满',
+      howBack: '点「继续任务」：会在同一条任务里压缩上下文后继续，不新建对话；已改过的文件按检查点核对。'
     };
   }
   if (TIMEOUT.test(message) || NETWORK.test(message)) {

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { runNativeTask } from '../out-test/main/execution/native-task-runner.js';
+import { pruneNativeHistoryForSend, runNativeTask } from '../out-test/main/execution/native-task-runner.js';
 import { cliBridgeTools } from '../out-test/main/execution/cli-tool-bridge.js';
 import { DefaultContextManager } from '../out-test/main/context/manager.js';
 
@@ -435,4 +435,40 @@ test('原生循环历史未成对：拒绝压缩并保留原历史，不发送�
   assert.ok(events.some(event =>
     event.type === 'log' && /不压缩/.test(event.message ?? '')
   ));
+});
+
+
+test('发送前裁剪：只压文本不删消息，调用/结果仍成对，最近的工具结果保留更多', () => {
+  const history = [
+    { role: 'user', content: '开始' },
+    { role: 'assistant', content: '调用写文件', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'fs_writeFile', arguments: JSON.stringify({ path: 'a.txt', content: 'x'.repeat(500) }) } }] },
+    { role: 'tool', tool_call_id: 'c1', name: 'fs_writeFile', content: 'first-result-' + 'a'.repeat(20_000) },
+    { role: 'assistant', content: '调用读文件', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'fs_readImage', arguments: '{"path":"shot.png"}' } }] },
+    { role: 'tool', tool_call_id: 'c2', name: 'fs_readImage', content: 'data:image/png;base64,' + 'B'.repeat(50_000) },
+    { role: 'assistant', content: 'x'.repeat(20_000) },
+    { role: 'user', content: '继续' }
+  ];
+  const pruned = pruneNativeHistoryForSend(history, { maxToolChars: 4_000, maxAssistantChars: 4_000, maxTotalChars: 12_000 });
+  assert.equal(pruned.history.length, history.length, '消息数不能变，调用/结果仍成对');
+  assert.deepEqual(pruned.history.map(m => m.role), history.map(m => m.role));
+  assert.ok(pruned.afterChars < pruned.beforeChars);
+  const first = pruned.history[2].content;
+  const last = pruned.history[4].content;
+  assert.ok(first.length < 20_000, '较早的工具结果被压缩');
+  assert.match(first, /完整内容在任务调用记录里/);
+  assert.match(last, /图片\/二进制工具结果已省略/, '图片类结果换成说明');
+  assert.equal(pruned.history[0].content, '开始', '用户消息原样保留');
+  assert.equal(pruned.history[6].content, '继续');
+  assert.equal(pruned.history[1].tool_calls[0].id, 'c1', '调用 id 不丢');
+});
+
+test('发送前裁剪：总量上限从最早的工具体继续压，但仍保留每一条', () => {
+  const tools = Array.from({ length: 6 }, (_, index) => ({
+    role: 'tool', tool_call_id: `c${String(index)}`, name: 'shell_run', content: 'r'.repeat(10_000) + String(index)
+  }));
+  const history = [{ role: 'user', content: '开始' }, ...tools, { role: 'user', content: '结束' }];
+  const pruned = pruneNativeHistoryForSend(history, { maxToolChars: 6_000, maxTotalChars: 8_000 });
+  assert.equal(pruned.history.length, history.length);
+  assert.ok(pruned.afterChars <= 8_000 + 1, `实际 ${String(pruned.afterChars)}`);
+  assert.ok(pruned.history.slice(1, -1).every(message => message.content.length > 0));
 });

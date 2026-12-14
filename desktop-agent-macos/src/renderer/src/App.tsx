@@ -1772,7 +1772,9 @@ export default function App() {
       if (route.kind === 'queue-instruction') {
         const result = await window.agentAPI.queueTaskInstruction({ taskId, instruction });
         setNotice(
-          `${result.replaced ? '已替换' : '已排队'}：这一句会在本轮结束后作为下一轮要求执行，不打断当前步骤，也没有新建任务。`
+          result.interrupting
+            ? `${result.replaced ? '已替换' : '已收到'}：正在中止当前模型回合，按这句重新执行（已完成工具结果保留，没有新建任务）。`
+            : `${result.replaced ? '已替换' : '已排队'}：这一句会在本轮结束后作为下一轮要求执行，没有新建任务。`
         );
       } else if (route.kind === 'continue-round') {
         const result = await window.agentAPI.continueWithUserInstruction({ taskId, instruction });

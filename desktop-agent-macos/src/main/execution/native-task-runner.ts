@@ -96,6 +96,14 @@ export interface NativeTaskRunnerInput {
   } | null;
   /** 每个真实模型回合结束后的送达事实；记忆等旁路用它逐调用收口。 */
   onModelCallFinished?: (call: NativeModelCallEvidence) => void;
+  /**
+   * 用户在运行中插入了新指令：中止当前模型回合，但**不**取消任务。
+   * 已派发的工具照常结算，后续工具不再执行；本轮按已有结果收口，
+   * 下一轮用用户的新指令继续，仍在同一条会话里。
+   */
+  steerSignal?: AbortSignal;
+  /** 有没有新指令在等（用于判断中止是不是「插入」而不是「取消」）。 */
+  steerRequested?: () => boolean;
 }
 
 export interface NativeModelCallEvidence {
@@ -132,7 +140,117 @@ export interface NativeTaskRunResult {
   sessionId?: string;
 }
 
-const NATIVE_CONTEXT_TOOL_CHARS = 4_000;
+const NATIVE_CONTEXT_TOOL_CHARS = 6_000;
+/**
+ * 发送前的确定性裁剪：只压文本长度，不删消息。
+ *
+ * 原来原生历史把整份工具结果（含几十万字符的截图 / 读图结果）原样重发，
+ * 而上下文估算看的是裁剪后的摘要副本，于是估算 3 万、实际几十万 token，
+ * 远程直接 400「超过最大上下文」。这里按「工具结果的真实体积」压缩，
+ * 保留最近的完整结果与所有消息顺序（调用/结果仍成对），完整原文仍在任务记录里。
+ */
+export interface NativeHistoryPruneOptions {
+  /** 单条工具结果最多保留多少字符。 */
+  maxToolChars?: number;
+  /** 单条 assistant 正文最多保留多少字符。 */
+  maxAssistantChars?: number;
+  /** 整个历史最多保留多少字符（超过时从最早的工具体开始压成一句话）。 */
+  maxTotalChars?: number;
+  /** 最近多少条工具结果按 maxToolChars 保留；更早的压得更短。 */
+  keepRecentToolResults?: number;
+}
+
+export interface NativeHistoryPruneResult {
+  history: NativeMessage[];
+  beforeChars: number;
+  afterChars: number;
+  clippedMessages: number;
+}
+
+function historyMessageChars(message: NativeMessage): number {
+  return (message.content?.length ?? 0)
+    + (message.reasoning_content?.length ?? 0)
+    + (message.tool_calls ?? []).reduce(
+      (sum, call) => sum + call.function.arguments.length + call.function.name.length + call.id.length,
+      0
+    );
+}
+
+function clipMiddleText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.max(60, Math.floor(max * 0.6));
+  const tail = Math.max(60, max - head);
+  return `${text.slice(0, head)}\n…（应用压缩：原 ${String(text.length)} 字符，省略 ${String(text.length - head - tail)} 字符；完整内容在任务调用记录里）…\n${text.slice(-tail)}`;
+}
+
+/** 图片 / 二进制类工具结果再裁剪也没有可读内容，直接换成说明。 */
+function looksBinaryPayload(text: string): boolean {
+  if (/^data:[a-z]+\/[^;]+;base64,/i.test(text)) return true;
+  if (text.length < 20_000) return false;
+  const sample = text.slice(0, 4_000);
+  return /^[A-Za-z0-9+/=\s]+$/.test(sample);
+}
+
+export function pruneNativeHistoryForSend(
+  history: readonly NativeMessage[],
+  options: NativeHistoryPruneOptions = {}
+): NativeHistoryPruneResult {
+  const maxToolChars = options.maxToolChars ?? NATIVE_CONTEXT_TOOL_CHARS;
+  const maxAssistantChars = options.maxAssistantChars ?? NATIVE_CONTEXT_TOOL_CHARS;
+  const maxTotalChars = options.maxTotalChars ?? 240_000;
+  const keepRecent = Math.max(1, options.keepRecentToolResults ?? 8);
+  const beforeChars = history.reduce((sum, message) => sum + historyMessageChars(message), 0);
+  const out: NativeMessage[] = history.map(message => ({ ...message }));
+  const toolTotal = out.filter(message => message.role === 'tool').length;
+  let toolIndex = 0;
+  for (const message of out) {
+    if (message.role === 'tool') {
+      toolIndex += 1;
+      const fromEnd = toolTotal - toolIndex + 1;
+      const label = message.name ?? message.tool_call_id ?? 'tool';
+      const original = message.content ?? '';
+      if (looksBinaryPayload(original)) {
+        message.content = `[较早的图片/二进制工具结果已省略：${label}，原 ${String(original.length)} 字符；完整内容在任务调用记录里，需要时可重新读取]`;
+      } else if (fromEnd > keepRecent) {
+        message.content = `[较早的工具结果已压缩：${label}，原 ${String(original.length)} 字符；完整内容在任务调用记录里]\n` +
+          clipMiddleText(original, Math.max(400, Math.floor(maxToolChars / 4)));
+      } else {
+        message.content = clipMiddleText(original, maxToolChars);
+      }
+      if (message.reasoning_content) message.reasoning_content = clipMiddleText(message.reasoning_content, 1_000);
+    } else if (message.role === 'assistant') {
+      message.content = clipMiddleText(message.content ?? '', maxAssistantChars);
+      if (message.tool_calls) {
+        message.tool_calls = message.tool_calls.map(call => ({
+          ...call,
+          function: { ...call.function, arguments: clipMiddleText(call.function.arguments, 2_000) }
+        }));
+      }
+      if (message.reasoning_content) message.reasoning_content = clipMiddleText(message.reasoning_content, 1_000);
+    } else if (message.role === 'user') {
+      message.content = clipMiddleText(message.content ?? '', 40_000);
+    }
+  }
+  // 总量仍超：从最早的工具体继续压到一句话；顺序与配对都不变。
+  let total = out.reduce((sum, message) => sum + historyMessageChars(message), 0);
+  for (const message of out) {
+    if (total <= maxTotalChars) break;
+    if (message.role !== 'tool') continue;
+    const note = `[较早的工具结果已省略：${message.name ?? message.tool_call_id ?? 'tool'}；完整内容在任务调用记录里]`;
+    if (message.content.length > note.length) {
+      total -= message.content.length - note.length;
+      message.content = note;
+    }
+  }
+  const afterChars = out.reduce((sum, message) => sum + historyMessageChars(message), 0);
+  return {
+    history: out,
+    beforeChars,
+    afterChars,
+    clippedMessages: out.filter((message, index) => message.content !== (history[index]?.content ?? '')).length
+  };
+}
+
 const NATIVE_CONTEXT_SUMMARY_LABEL = '[上下文压缩摘要]';
 
 interface NativeHistoryGroup {
@@ -472,6 +590,18 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
         : '应用执行：工具派发与结果落库边界可同轮切换阶段'
   });
   const history: NativeMessage[] = input.history ? [...input.history] : [];
+  // 先按真实体积裁剪，再做上下文估算与派发：估算看的就是实际会发出去的内容。
+  const sendPrune = pruneNativeHistoryForSend(history);
+  if (sendPrune.afterChars < sendPrune.beforeChars) {
+    history.splice(0, history.length, ...sendPrune.history);
+    safeEmit(input.emit, {
+      type: 'log',
+      at: Date.now(),
+      taskId: input.taskId,
+      level: 'info',
+      message: `发送前裁剪原生历史：${String(sendPrune.beforeChars)} → ${String(sendPrune.afterChars)} 字符（${String(sendPrune.clippedMessages)} 条消息被压缩；完整内容仍在任务记录里）。`
+    });
+  }
   let goalSatisfied: { reason: string; evidenceRefs: string[] } | null = null;
   let blockedAfterClosure = 0;
   let currentCall = '';
@@ -493,13 +623,19 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
       checkpoint();
     }
     const sessionSystem = compacted.system;
-    const text = await input.planner.runToolSession?.({
+    // 插入新指令时只中止当前模型回合：任务本身没有取消，已派发的工具照常结算。
+    const steerable = input.steerSignal && typeof (AbortSignal as { any?: unknown }).any === 'function'
+      ? AbortSignal.any([input.signal, input.steerSignal])
+      : input.signal;
+    let text: string;
+    try {
+      text = await input.planner.runToolSession?.({
       taskId: input.taskId,
       question: input.question,
       ...(sessionSystem && sessionSystem.length > 0 ? { system: sessionSystem } : {}),
       rootDir: input.rootDir,
       tools: stageSwitchTools(sourceType, nativeTools(input.grant.allowedTools)),
-      signal: input.signal,
+      signal: steerable,
       history,
       ...(input.history?.length ? { history } : {}),
       ...(sessionId ? { sessionId } : {}),
@@ -654,20 +790,33 @@ export async function runNativeTask(input: NativeTaskRunnerInput): Promise<Nativ
         sessionId = id;
         checkpoint();
       }
-    }) ?? (() => {
-      throw new Error(`${input.planner.siteLabel} 不支持原生工具调用，拒绝回退旧执行协议`);
-    })();
-    input.emit({
-      type: 'round.answer',
-      at: Date.now(),
-      taskId: input.taskId,
-      roundId: input.roundId,
-      text,
-      purpose: 'tool_loop',
-      ...(input.goalVersion !== undefined ? { goalVersion: input.goalVersion } : {}),
-      ...(currentCall ? { modelCallId: currentCall } : {}),
-      ...(input.participantId ? { participantId: input.participantId } : {})
-    });
+      }) ?? (() => {
+        throw new Error(`${input.planner.siteLabel} 不支持原生工具调用，拒绝回退旧执行协议`);
+      })();
+    } catch (error) {
+      if (input.signal.aborted || !input.steerRequested?.()) throw error;
+      safeEmit(input.emit, {
+        type: 'log',
+        at: Date.now(),
+        taskId: input.taskId,
+        level: 'info',
+        message: '已按你的新指令停下当前模型回合；已完成的工具结果保留，下一轮按新指令执行。'
+      });
+      text = '';
+    }
+    if (text || !input.steerRequested?.()) {
+      input.emit({
+        type: 'round.answer',
+        at: Date.now(),
+        taskId: input.taskId,
+        roundId: input.roundId,
+        text,
+        purpose: 'tool_loop',
+        ...(input.goalVersion !== undefined ? { goalVersion: input.goalVersion } : {}),
+        ...(currentCall ? { modelCallId: currentCall } : {}),
+        ...(input.participantId ? { participantId: input.participantId } : {})
+      });
+    }
     // 该变量只在 execute 回调里赋值；显式标注一次，避免 TS 把闭包内赋值后的
     // 变量误收窄成 null。
     const closure = goalSatisfied as { reason: string; evidenceRefs: string[] } | null;

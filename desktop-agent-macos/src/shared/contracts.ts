@@ -2171,6 +2171,8 @@ export type AgentEvent = AgentEventBase &
         instructionId: string;
         instruction: string;
         status: AgentTask['status'];
+        /** 已中止当前模型回合、准备按这句重新执行；不是任务取消。 */
+        interrupting?: boolean;
         /** 排队时正在跑的轮次；用于活动流把它挂到这一轮后面。 */
         roundId?: string;
         replaced?: boolean;
@@ -4265,6 +4267,8 @@ export interface AgentApi {
   }): Promise<{
     queued: true;
     replaced: boolean;
+    /** 当前模型回合已被中止，将按这句重新执行。 */
+    interrupting: boolean;
     at: number;
     status: TaskStatus;
     roundId?: string;
