@@ -1,0 +1,33 @@
+{
+  "executionDefaults": {
+    "executionMode": "cloud",
+    "fallbackEnabled": false,
+    "privacyMode": "allow-cloud",
+    "leadAgentId": "opencode-go:deepseek-v4.1-flash",
+    "selectedCloudModels": [
+      "opencode-go:deepseek-v4.1-flash"
+    ]
+  },
+  "modeOptions": [
+    {
+      "label": "本地主导",
+      "on": false
+    },
+    {
+      "label": "云端主导",
+      "on": true
+    },
+    {
+      "label": "混合主导",
+      "on": false
+    }
+  ],
+  "webSourceCount": 5,
+  "webSourceIds": [
+    "deepseek",
+    "chatgpt",
+    "kimi",
+    "gemini",
+    "workbuddy"
+  ]
+}

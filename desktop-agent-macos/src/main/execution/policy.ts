@@ -10,10 +10,12 @@ import type { ProviderBackedSubAgent } from './provider-sub-agent';
  *
  * 执行模式同时决定「谁第一手回答」与「谁做汇总/交锋/最终意见」：
  *
- * - `web` / `hybrid`：第一手是网页通道 + **CLI 软件源**；本地 + 云端只进执行阶段。
- * - `local`：第一手与执行都是本地模型，不问网页、不问 CLI。
- * - `cloud`：第一手是勾选的云端模型**和 CLI**（CLI 属云端一类，2026-11-15 裁决），
- *   不问网页。
+ * - `cloud`：第一手是勾选的云端模型**和 CLI**（CLI 属云端一类，2026-11-15 裁决）。
+ * - `local`：第一手与执行都是本地模型，不问 CLI。
+ * - `hybrid`：网页（仅在显式勾选时）、CLI 与模型都可作为来源。
+ *
+ * 网页主导已退役（2026-12-14 用户裁决）：网页只能是来源之一，不能主导一轮；
+ * 旧的 `web` 配置由 `normalizeExecutionConfig` 归成 `cloud`。
  *
  * CLI 跟网页同一层级但不是网页：它按「用户开着的软件源」进场，不受
  * `selectedWebChannels` 约束——那个字段选的是站点，不是软件。这一问还可以在
@@ -120,13 +122,20 @@ export function selectParticipants(
       }
       pushUnique(answers, agent.id);
     }
+    // 网页是来源之一：用户显式勾选时参与回答，但不主导、不汇总。
+    let webCount = 0;
     for (const agent of webAgents) {
-      blocked.push({ id: agent.id, why: '云端主导不问网页通道' });
+      if (!matchesSelection(agent, effective.selectedWebChannels) || !(effective.selectedWebChannels?.length)) {
+        blocked.push({ id: agent.id, why: '云端主导且没有在这一轮显式选中的网页来源' });
+        continue;
+      }
+      pushUnique(answers, agent.id);
+      webCount += 1;
     }
     return {
       answerIds: new Set(answers),
       executorIds: new Set(executors),
-      reason: `云端主导：回答 = 云端 ${cloudCount} 个 + CLI ${answers.length - cloudCount} 个；执行阶段候选 = ${executors.length} 个；不问网页`,
+      reason: `云端主导：回答 = 云端 ${cloudCount} 个 + CLI ${answers.length - cloudCount - webCount} 个${webCount > 0 ? ` + 网页来源 ${webCount} 个` : ''}；执行阶段候选 = ${executors.length} 个；网页不主导`,
       blocked
     };
   }
@@ -140,8 +149,14 @@ export function selectParticipants(
       }
       pushUnique(answers, agent.id);
     }
+    let webCount = 0;
     for (const agent of webAgents) {
-      blocked.push({ id: agent.id, why: '本地主导不问网页通道' });
+      if (!matchesSelection(agent, effective.selectedWebChannels) || !(effective.selectedWebChannels?.length)) {
+        blocked.push({ id: agent.id, why: '本地主导且没有在这一轮显式选中的网页来源' });
+        continue;
+      }
+      pushUnique(answers, agent.id);
+      webCount += 1;
     }
     for (const agent of cliAgents) {
       blocked.push({ id: agent.id, why: '本地主导只用本地模型，不问 CLI（云端一类）' });
@@ -149,15 +164,15 @@ export function selectParticipants(
     return {
       answerIds: new Set(answers),
       executorIds: new Set(executors),
-      reason: `本地主导：回答 = 本地 ${answers.length} 个；执行阶段候选 = ${executors.length} 个；不问网页与 CLI`,
+      reason: `本地主导：回答 = 本地 ${answers.length - webCount} 个${webCount > 0 ? ` + 网页来源 ${webCount} 个` : ''}；执行阶段候选 = ${executors.length} 个；不问 CLI，网页不主导`,
       blocked
     };
   }
 
-  // web / hybrid：第一手是网页 + CLI 软件源。
+  // hybrid：网页只在显式勾选时作为来源之一；CLI 与模型同样参与。
   for (const agent of webAgents) {
-    if (!matchesSelection(agent, effective.selectedWebChannels)) {
-      blocked.push({ id: agent.id, why: '没有在这一轮被选中' });
+    if (!effective.selectedWebChannels?.length || !matchesSelection(agent, effective.selectedWebChannels)) {
+      blocked.push({ id: agent.id, why: '混合档没有在这一轮显式选中这个网页来源' });
       continue;
     }
     answers.push(agent.id);
@@ -173,9 +188,6 @@ export function selectParticipants(
   const webCount = answers.length;
   for (const agent of activeCli) pushUnique(answers, agent.id);
 
-  const reason =
-    mode === 'hybrid'
-      ? `混合：回答 = 网页 ${webCount} 个 + CLI ${activeCli.length} 个；执行阶段候选 = ${executors.length} 个`
-      : `网页主导：回答 = 网页 ${webCount} 个 + CLI ${activeCli.length} 个；执行阶段候选 = ${executors.length} 个`;
+  const reason = `混合：回答 = 网页 ${webCount} 个 + CLI ${activeCli.length} 个；执行阶段候选 = ${executors.length} 个；网页不主导`;
   return { answerIds: new Set(answers), executorIds: new Set(executors), reason, blocked };
 }

@@ -396,7 +396,7 @@ let executionDefaults: ExecutionDefaultsStore | null = null;
  */
 function defaultPlannerAgentIds(): string[] {
   const config = executionDefaults?.get();
-  if (!config || config.executionMode === 'web') return [];
+  if (!config) return [];
   const known = new Set([
     ...extraAgents.map(agent => agent.id),
     ...cliAnswerAgents.map(agent => agent.id)
@@ -3929,7 +3929,8 @@ function registerIpc() {
         '请切回“现有协作”后重新提交，或删去多视角要求；系统不会静默降成单视角。'
       );
     }
-    if (mode === 'web' || mode === 'hybrid') await ensureChannelSnapshot();
+    // 网页只是来源：混合档或用户显式勾选网页来源时才准备网页视图。
+    if (mode === 'hybrid' || (config?.selectedWebChannels?.length ?? 0) > 0) await ensureChannelSnapshot();
     const lead = planningLeadPicker
       ? await planningLeadPicker({
         executionMode: mode,
@@ -5056,7 +5057,9 @@ function isMissingTerminal(error: unknown): boolean {
         : undefined
     );
     const requestedTurnSource = trustedTurnSource(input.turnSource);
-    if (normalized.executionMode === 'web' || normalized.executionMode === 'hybrid' ||
+    // 网页只是来源：混合档、显式勾选网页来源或本轮点名网页来源时才探活。
+    if (normalized.executionMode === 'hybrid' ||
+      (normalized.selectedWebChannels?.length ?? 0) > 0 ||
       requestedTurnSource?.kind === 'web') {
       await ensureChannelSnapshot();
     }
@@ -7510,25 +7513,24 @@ app.whenReady().then(async () => {
     config: ConversationExecutionConfig;
     leadId: string;
   }): PlannerMember[] {
-    const mode = input.mode ?? 'web';
+    // 网页已不能主导：旧 `web` 与缺省都按模型主导读；网页来源只参与回答。
+    const mode = input.mode === 'local' || input.mode === 'hybrid' ? input.mode : 'cloud';
     const selection = selectParticipants(input.config, registry.list(), extraAgents, cliAnswerAgents);
     const allowed = (kind: 'local' | 'cloud' | 'cli'): boolean =>
       mode === 'local'
         ? kind === 'local'
-        : mode === 'cloud' || mode === 'web'
+        : mode === 'cloud'
           ? kind === 'cloud' || kind === 'cli'
           : true;
 
     const candidates: PlannerMember[] = [];
     for (const agent of extraAgents) {
       if (agent.id === input.leadId || !selection.executorIds.has(agent.id)) continue;
-      if (mode === 'web' && !input.config.selectedCloudModels?.includes(agent.id)) continue;
       if (!allowed(agent.sourceType === 'local' ? 'local' : 'cloud')) continue;
       candidates.push({ id: agent.id, label: agent.label, adapter: new ProviderPlanningAdapter(agent) });
     }
     for (const agent of cliAnswerAgents) {
       if (agent.id === input.leadId || !selection.executorIds.has(agent.id) || !allowed('cli')) continue;
-      if (mode === 'web' && !input.config.selectedCliAgents?.includes(agent.id)) continue;
       candidates.push({ id: agent.id, label: agent.label, adapter: new SubAgentPlanningAdapter(agent) });
     }
     return candidates;

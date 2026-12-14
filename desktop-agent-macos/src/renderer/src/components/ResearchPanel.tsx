@@ -39,11 +39,11 @@ interface Props {
 
 type Tab = 'mode' | 'collab' | 'debate' | 'report';
 
+// 网页主导已退役（2026-12-14）：网页只是来源之一，不能主导一轮。
 const MODES: Array<{ id: ConversationExecutionConfig['executionMode']; label: string; hint: string }> = [
-  { id: 'web', label: '网页主导', hint: '知识空间：只用网页。工程空间：本地+云端读文件，不问网页' },
-  { id: 'local', label: '本地主导', hint: '知识与工程：只用本机 Ollama，不问云端、不问网页' },
-  { id: 'cloud', label: '云端主导', hint: '知识与工程：只用勾选的远程 API，不问本地、不问网页' },
-  { id: 'hybrid', label: '混合主导', hint: '知识空间：先择一类。工程空间：本地+云端，并可编排网页' }
+  { id: 'local', label: '本地主导', hint: '知识与工程：由本机模型主导；如需网页来源请另行勾选' },
+  { id: 'cloud', label: '云端主导', hint: '知识与工程：由勾选的远程 API 或 CLI 主导；网页来源另行勾选' },
+  { id: 'hybrid', label: '混合主导', hint: '本地与云端同场，由模型决定谁来汇总；网页只是可选来源' }
 ];
 
 /** 融合报告里「谁算的这份综合」。三种后端要能分辨。 */
@@ -79,10 +79,9 @@ const DECISION_ACTION_LABEL: Record<NonNullable<JudgeVerdictView['finalDecision'
 };
 
 const LEAD_MODES: Array<{ id: DebateLeadMode; label: string; hint: string }> = [
-  { id: 'local', label: '本地主导', hint: '只用本地模型：汇总、交锋、最终意见都在本机完成，内容不往网页发' },
-  { id: 'web', label: '网页主导', hint: '只用网页通道：不引入本地/云端模型，交锋材料拼成一条消息递进页面' },
+  { id: 'local', label: '本地主导', hint: '只用本地模型：汇总、交锋、最终意见都在本机完成' },
   { id: 'cloud', label: '云端主导', hint: '只用远程 API 模型：需要配好 Key，不占本机算力' },
-  { id: 'hybrid', label: '混合', hint: '先综合决定采用本地 / 网页 / 云端中的哪一种，再严格只用那一类成员' }
+  { id: 'hybrid', label: '混合', hint: '先在本地 / 云端之间决定，再严格只用那一类成员；网页不是主导' }
 ];
 
 const STRATEGIES: Array<{ id: NonNullable<ConversationExecutionConfig['strategy']>; label: string }> = [
@@ -213,7 +212,7 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
     ? '混合先综合决定采用哪一种方式，主辩由系统按决定挑，不指定'
     : `不指定时，取第一个可用的${ownerType === 'web' ? '网页通道' : ownerType === 'local' ? '本地模型' : '云端模型'}为主辩`;
   // 会话执行模式 = 由哪一类成员执行。主导人可选范围按归属规则收窄：
-  // 网页主导挑网页通道，本地/云端主导挑同类模型，混合择一后由系统挑。
+  // 主导只从模型里挑；网页只是在勾选时作为来源参与。
   const leadKind = config.executionMode === 'local'
     ? 'local'
     : config.executionMode === 'cloud'
@@ -355,12 +354,12 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
               <h3>执行模式 = 由哪一类成员执行</h3>
               <p className="muted">
                 按<b>归属规则</b>，执行模式决定第一手回答与后面三件事由哪一类成员做：
-                本地主导只用本地模型、网页主导只用网页、云端主导只用远程 API（都不掺另一类），混合先综合决定采用哪一种；
+                本地主导只用本地模型、云端主导只用远程 API，混合先综合决定采用哪一种；网页不是主导，只在显式勾选时作为来源参与；
                 只有一个可用成员时由它一个主导（自辩）。三件事是：① 汇总全部回答（结论 / 一致 / 分歧 / 存疑）；
                 ② 从分歧里指定辩题；③ 读辩论记录，给出最终意见。没有实质分歧时不发起辩论。
               </p>
               <p className="muted">
-                <b>工程空间</b>：本地主导只问本地、云端主导只问云端；网页主导 / 混合才由本地 + 云端一起读文件
+                <b>工程空间</b>：本地主导只问本地、云端主导只问云端；混合才由本地 + 云端一起读文件
                 （网页读不到本机文件）。只有「混合」才允许网页加入编排。本地 / 云端主导下没有可用模型时如实失败，不退回网页。
               </p>
 
@@ -461,7 +460,7 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
                 </>
               )}
 
-              {/* 网页主导同理：通道名单贴着主导人，别让人滚到「参与成员」才找。 */}
+              {/* 网页来源名单贴在主导人下面，别让人滚到「参与成员」才找。 */}
               {config.executionMode === 'web' && (
                 <>
                   <h3>参与的网页通道</h3>
@@ -561,7 +560,7 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
                 {DEBATE_STRATEGIES.map(item => <option key={item.id} value={item.id}>{item.label} · {item.summary}</option>)}
               </select>
 
-              {/* 云端 / 网页主导的参与名单已经贴在主导人下面；这里只补另一类，
+              {/* 云端主导的参与名单已经贴在主导人下面；这里只补另一类，
                   以及本地 / 混合档要同时看见两份名单的情况。 */}
               {/* 参与名单按档位只列「这一档真会调用」的那一类：
                   本地档只列 Ollama 模型；混合档三类都列。以前本地档列的是
@@ -755,7 +754,7 @@ export function ResearchPanel({ config, onConfigChange, latestSynthesis, onClose
                     onDebateStarted?.({ debateId: started.debateId, conversationId: started.conversationId });
                   })}>开始</button>
               </div>
-              <p className="muted">{leadHint}。归属规则：本地主导只用本地模型、网页主导只用网页、云端主导只用远程 API、混合先择一；只有一个可用成员时由它一个主导（自辩）。网页通道只收到用户消息，交锋材料拼在消息里，不发 system / context 指令。</p>
+              <p className="muted">{leadHint}。归属规则：本地主导只用本地模型、云端主导只用远程 API、混合先择一；网页不是主导，只在显式勾选时作为来源参与。只有一个可用成员时由它一个主导（自辩）。网页通道只收到用户消息，交锋材料拼在消息里，不发 system / context 指令。</p>
 
               {related.length > 0 && (
                 <>

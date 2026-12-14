@@ -22,6 +22,8 @@ import {
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { needsProjectEvidence, routeTask } from '../out-test/shared/workspace.js';
+import { DEFAULT_EXECUTION_CONFIG, normalizeExecutionConfig } from '../out-test/shared/conversation.js';
+import { routeModels } from '../out-test/shared/model-route.js';
 
 // ---------------------------------------------------------------------------
 // 纯函数
@@ -285,7 +287,7 @@ test('云端分流只试用户点名或勾选的模型，不遍历全部 Provide
   assert.doesNotMatch(source, /for \(const provider of cloudProviders\)/, '选中源失败后不能补用未勾选模型');
   assert.match(source, /当前执行档没有选定判定模型/);
 });
-test('网页主导不问模型：网页读不到别人的回答，还会污染用户账号', async () => {
+test('旧网页主导不再绕过模型判定：网页只是来源', async () => {
   let called = 0;
   const runner = makeRunner({
     routeWithModel: async () => { called += 1; return { kind: 'execution', reason: 'x' }; }
@@ -296,10 +298,10 @@ test('网页主导不问模型：网页读不到别人的回答，还会污染�
     workspaceRoot: '/tmp/project',
     executionConfig: { executionMode: 'web' }
   });
-  assert.equal(called, 0);
-  // 没有动词的普通问题按只读问答自己驱动（2026-11-15 用户裁决），
-  // 网页主导时由网页第一轮回答，不再拦成待确认
-  assert.equal(conversation.routing.taskKind, 'answer');
+  // 2026-12-14：网页不能主导一轮，旧 web 档按模型主导读取，仍先由模型判定。
+  assert.ok(called > 0, '必须先由模型判定');
+  // 桩返回 execution，就按判定结果进实施；重点是「网页没有绕过模型判定」。
+  assert.equal(conversation.routing.taskKind, 'engineering_execution');
 });
 
 test('模型判不了（null / 抛错）就中断任务', async () => {
@@ -605,4 +607,35 @@ test('追问带上同一会话的前文：指代能读懂，但仍按这句话�
   assert.match(question, /是否需要读工程仍按这句话判断/);
   const plain = buildRoutingQuestion({ text: '+4', hasProject: true });
   assert.ok(!plain.includes('同一会话的前文'), '没有前文时不加空段落');
+});
+
+
+test('网页不再是执行档：默认模型主导，旧 web 归成 cloud，网页只回答不汇总', () => {
+  assert.equal(DEFAULT_EXECUTION_CONFIG.executionMode, 'cloud');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'web' }).executionMode, 'cloud');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'local' }).executionMode, 'local');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'hybrid' }).executionMode, 'hybrid');
+
+  const route = routeModels({
+    executionMode: 'web',
+    taskKind: 'answer',
+    available: { web: ['w1'], local: ['l1'], cloud: ['c1'], cli: ['cli:q'] },
+    selectedWebChannels: ['w1'],
+    selectedCloudModels: [],
+    selectedCliAgents: ['cli:q']
+  });
+  assert.equal(route.mode, 'cloud', '旧 web 档按云端主导读取');
+  assert.ok(route.answerers.includes('w1'), '显式选中的网页来源仍参与回答');
+  assert.ok(route.answerers.includes('cli:q'));
+  assert.ok(!route.synthesizers.includes('w1'), '网页不能担任汇总/主导');
+  assert.ok(route.synthesizers.every(id => !id.startsWith('w')), JSON.stringify(route.synthesizers));
+
+  // 没有显式勾选时，网页源不自动加入。
+  const notSelected = routeModels({
+    executionMode: 'cloud',
+    taskKind: 'answer',
+    available: { web: ['w1'], local: [], cloud: ['c1'], cli: [] },
+    selectedCloudModels: ['c1']
+  });
+  assert.ok(!notSelected.answerers.includes('w1'));
 });

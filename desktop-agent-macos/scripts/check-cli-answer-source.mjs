@@ -86,13 +86,14 @@ const cli = [cliAgent('qoder'), cliAgent('claude')];
 
 // ---------------------------------------------------------------------------
 
-test('网页主导：CLI 跟网页一起进第一轮，也进执行名单（可主导 / 可辩）', () => {
+test('旧网页主导按模型主导读取：CLI 进第一轮与执行名单，网页不自动进场', () => {
   const selection = selectParticipants({ executionMode: 'web' }, web, [], cli);
   const answers = [...selection.answerIds].sort();
-  assert.deepEqual(answers, ['chatgpt', 'cli:claude', 'cli:qoder', 'deepseek']);
+  assert.deepEqual(answers, ['cli:claude', 'cli:qoder']);
   // 2026-11-15 裁决：CLI 属云端一类，可以主导、辩论、执行——执行名单里要有它。
   assert.deepEqual([...selection.executorIds].sort(), ['cli:claude', 'cli:qoder']);
-  assert.match(selection.reason, /CLI 2 个/);
+  assert.match(selection.reason, /云端主导/);
+  assert.ok(selection.blocked.some(item => item.id === 'chatgpt'), '网页不再随旧档自动进场');
 });
 
 test('云端主导：CLI 也属这一类，照常被问；本地主导仍不问', () => {
@@ -102,7 +103,7 @@ test('云端主导：CLI 也属这一类，照常被问；本地主导仍不问'
   );
   assert.deepEqual([...cloudMode.answerIds].sort(), ['cli:claude', 'cli:qoder']);
   assert.match(cloudMode.reason, /云端 0 个 \+ CLI 2 个/);
-  assert.ok(cloudMode.blocked.some(item => item.id === 'chatgpt' && /不问网页/.test(item.why)));
+  assert.ok(cloudMode.blocked.some(item => item.id === 'chatgpt' && /网页来源/.test(item.why)));
 
   const cloudPicked = selectParticipants(
     { executionMode: 'cloud', selectedCloudModels: [], selectedCliAgents: ['cli:qoder'] },
@@ -181,11 +182,11 @@ test('第一轮只放可用的 CLI：关掉的那一个进 blocked 之外，由 
     cancel: () => {}
   };
   const onlyQoder = [cliAgent('qoder', true), cliAgent('claude', false)];
-  const selection = selectParticipants({ executionMode: 'web' }, web, [], onlyQoder);
+  const selection = selectParticipants({ executionMode: 'cloud' }, web, [], onlyQoder);
   const pool = new ExecutionPool(base, [], selection.answerIds, selection.executorIds, onlyQoder);
 
   const available = await pool.available();
-  assert.deepEqual(available.map(agent => agent.id), ['deepseek', 'chatgpt', 'cli:qoder']);
+  assert.deepEqual(available.map(agent => agent.id), ['cli:qoder'], '只有被问的成员才可用，网页不在名单里');
 
   // 所有成员（含不可用）都在 all() 里，MasterAgent 才能报出「为什么没问它」。
   const all = await pool.all();
@@ -225,7 +226,7 @@ test('送进 CLI 的是用户原话，逐字，不加角色行', async () => {
   assert.equal(answer.attribution.note, 'cli:qoder');
 });
 
-test('直接辩论：CLI 按云端一类进名单，可当主辩；网页主导只用网页', () => {
+test('直接辩论：CLI 按云端一类进名单，可当主辩；旧网页主导由模型接手', () => {
   const candidates = [
     { id: 'chatgpt', label: 'ChatGPT', type: 'web', available: true },
     { id: 'cli:qoder', label: 'Qoder CLI', type: 'cloud', available: true, cli: true }
@@ -246,8 +247,9 @@ test('直接辩论：CLI 按云端一类进名单，可当主辩；网页主导�
     candidates,
     selected: ['chatgpt', 'cli:qoder']
   });
-  assert.deepEqual(webPlan.participants, ['chatgpt'], '网页主导只用网页通道');
-  assert.ok(webPlan.excluded.some(item => item.id === 'cli:qoder' && /网页主导/.test(item.reason)));
+  assert.deepEqual(webPlan.participants, ['cli:qoder'], '旧网页主导收敛到模型，不再由网页主导');
+  assert.equal(webPlan.lead.agentId, 'cli:qoder');
+  assert.ok(webPlan.excluded.some(item => item.id === 'chatgpt'), '网页只能是来源，不进主导名单');
 });
 
 test('CliAnswerAgent：辩论材料随提示下发，第一轮仍是原话', async () => {
@@ -713,8 +715,8 @@ test('只有网页档/混合档才探页面；挑不出主导时明说，不悄�
   );
   assert.match(
     handler,
-    /if \(mode === 'web' \|\| mode === 'hybrid'\) await ensureChannelSnapshot\(\);/,
-    '云端/本地档不该为一条用不上的页面探活'
+    /if \(mode === 'hybrid' \|\| \(config\?\.selectedWebChannels\?\.length \?\? 0\) > 0\) await ensureChannelSnapshot\(\);/,
+    '只有混合档或显式勾选网页来源时才探活'
   );
   assert.match(handler, /Planner 不可用/);
   assert.match(handler, /不会改用网页/, '用户勾的是 CLI，就只能报 CLI 没探活成功');
@@ -728,7 +730,8 @@ test('会话提交也只有网页/混合档才探网页，云端/本地不碰页
   );
   assert.match(handler, /normalizeExecutionConfig/);
   // 条件现在允许跨行并额外包含 turnSource=web；只要云端/本地与普通会话不会无条件探活。
-  assert.match(handler, /normalized\.executionMode === 'web' \|\| normalized\.executionMode === 'hybrid'/);
+  assert.match(handler, /normalized\.executionMode === 'hybrid'/);
+  assert.match(handler, /normalized\.selectedWebChannels\?\.length \?\? 0\) > 0/);
   assert.match(handler, /await ensureChannelSnapshot\(\)/);
   // 探活必须在条件之内，不能是进入处理器后的第一步。
   assert.doesNotMatch(handler, /trustedUiSender\(event\);\s*await ensureChannelSnapshot\(\)/, '不能在全域探活后才让 runner 自己分流');
@@ -748,11 +751,11 @@ test('CLI-only 任务可兼任评审与辩手，候选层不得按 cli 标记排
   assert.match(debateSection, /方案评审没有可用成员/, '必要评审没有候选时必须失败关闭');
   assert.match(debateSection, /item\.detail/, '失败原因必须点名到源');
 });
-test('网页主导任务保留 web 规划源，并把显式勾选 CLI/模型留作审核候选', () => {
+test('旧网页档不再保留网页规划源：规划候选只来自模型，网页来源仍按记录重建', () => {
   const source = readSource('src/main/index.ts');
   const candidates = source.slice(source.indexOf('function planningCandidates('), source.indexOf('planningCandidatePicker = planningCandidates'));
-  assert.match(candidates, /mode === 'web' && !input.config.selectedCloudModels\?\.includes/);
-  assert.match(candidates, /mode === 'web' && !input.config.selectedCliAgents\?\.includes/);
+  assert.doesNotMatch(candidates, /mode === 'web'/);
+  assert.match(candidates, /input\.mode === 'local' \|\| input\.mode === 'hybrid' \? input\.mode : 'cloud'/);
   assert.match(source, /collaborationCandidates: singleModel \|\| mode === 'web' \|\| lead\.id\.startsWith\('web:'\) \? \[\] : candidates/);
   assert.match(source, /debateAgentIds: singleModel \? \[lead\.id\] : \[lead\.id, \.\.\.candidates\.map/);
   assert.match(source, /memberId\.startsWith\('web:'\)/, '重启后 web 规划源也要按记录重建');
@@ -837,4 +840,16 @@ test('方案评审辩论记账如实区分 CLI，并在硬等待后保留未结�
   assert.equal((waitSection.match(/debateAccountingScopes\.delete\(state\.debateId\)/g) ?? []).length, 1, '只允许终态且无在途调用时清理一次');
   assert.match(waitSection, /done && done\.status !== 'running'/, '只有实际终态才可标记结算');
   assert.match(waitSection, /if \(accountingScope\.activeCalls === 0\) debateAccountingScopes\.delete\(state\.debateId\)/, '终态后仍要等最后一个 finished 才清理');
+});
+
+test('网页只是来源：显式勾选时在云端档回答，但不进执行/主导名单', () => {
+  const selection = selectParticipants(
+    { executionMode: 'cloud', selectedCloudModels: [], selectedWebChannels: ['chatgpt'] },
+    web, [], cli
+  );
+  assert.ok(selection.answerIds.has('chatgpt'), '显式勾选的网页来源参与回答');
+  assert.ok(!selection.answerIds.has('deepseek'), '没勾选的网页来源不自动加入');
+  assert.ok(!selection.executorIds.has('chatgpt'), '网页不能当执行/主导成员');
+  assert.match(selection.reason, /网页来源 1 个/);
+  assert.match(selection.reason, /网页不主导/);
 });

@@ -809,6 +809,13 @@ export interface ChannelStatus {
  * - `cloud`  云端主导：第一手与主导都是勾选的远程 API（不上网页）。
  * - `hybrid` 混合主导：第一手仍问网页；汇总/交锋由系统先择一类再严格只用那一类。
  */
+/**
+ * 执行档：由谁主导这一轮。
+ *
+ * `web` 已退役（2026-12-14 用户裁决）：网页只能是众多来源中的一种，
+ * 不能再主导一轮。保留在类型里只为读取旧会话数据，`normalizeExecutionConfig`
+ * 一律把它归成 `cloud`（模型主导）。
+ */
 export type ExecutionMode = 'web' | 'local' | 'cloud' | 'hybrid';
 /**
  * 遗留字段：回答必发网页，「仅本地」已经没有成立的前提。类型保留是为了老
@@ -944,7 +951,7 @@ export const MAX_FOLLOW_UP_ROUNDS = 3;
  * 云端参与默认空数组：要自己勾，勾完会写进 `execution-defaults.json`，下次还在。
  */
 export const DEFAULT_EXECUTION_CONFIG: ConversationExecutionConfig = {
-  executionMode: 'web',
+  executionMode: 'cloud',
   selectedCloudModels: [],
   fallbackEnabled: false,
   privacyMode: 'allow-cloud'
@@ -965,13 +972,16 @@ export function normalizeExecutionConfig(
   // 在这里填空数组，否则「字段缺失 = 全部」的旧语义就被抹掉了。
   if (input == null) return { ...DEFAULT_EXECUTION_CONFIG };
 
+  // 网页主导已退役：旧值 direct/lead/web 都按模型主导（cloud）读取；
+  // 网页来源仍可由 selectedWebChannels 作为普通来源参与。
   const legacy: Record<string, ExecutionMode> = {
-    direct: 'web',
-    lead: 'web',
+    direct: 'cloud',
+    lead: 'cloud',
+    web: 'cloud',
     summary: 'local',
     auto: 'hybrid'
   };
-  const modes: ExecutionMode[] = ['web', 'local', 'cloud', 'hybrid'];
+  const modes: ExecutionMode[] = ['local', 'cloud', 'hybrid'];
   const requested = input?.executionMode;
   const executionMode =
     requested && modes.includes(requested)

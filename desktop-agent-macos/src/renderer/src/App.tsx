@@ -4138,7 +4138,7 @@ export default function App() {
               taskKindOverride={taskKindOverride}
               onTaskKindChange={setTaskKindOverride}
               // 研究设置的入口在输入框里（第三个胶囊），这里只把「下一条用什么」传下去。
-              researchLabel={({ web: '网页主导', local: '本地主导', cloud: '云端主导', hybrid: '混合主导' } as const)[executionConfig.executionMode]}
+              researchLabel={({ web: '模型主导（网页来源）', local: '本地主导', cloud: '云端主导', hybrid: '混合主导' } as const)[executionConfig.executionMode]}
               researchDetail={executionConfig.strategy ?? '默认并行'}
               // 这一问由哪些云端模型做推导：清单来自主进程，勾选写回会话配置，
               // 和研究设置里的「参与成员」是同一份值。

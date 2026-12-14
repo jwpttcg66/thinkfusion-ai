@@ -25,7 +25,8 @@ import { strategyProfile } from './strategies';
 
 export type DebateLeadMode = 'local' | 'web' | 'cloud' | 'hybrid';
 /** 归属方式：真正决定「用哪一类成员」的那三种，hybrid 会先收敛到这里。 */
-export type OwnershipMode = Exclude<DebateLeadMode, 'hybrid'>;
+/** 归属方式：真正决定「用哪一类成员」的两种；hybrid / 旧 web 先收敛到这里。 */
+export type OwnershipMode = 'local' | 'cloud';
 
 /** 一个可以参加辩论的成员，以及它此刻到底能不能用。 */
 export interface DebateCandidate {
@@ -111,12 +112,13 @@ const MODE_LABEL: Record<DebateLeadMode, string> = {
 /** 归属方式对应的成员类别，报错与理由都用它，别再拼中文。 */
 const OWNER_LABEL: Record<OwnershipMode, string> = {
   local: '本地模型',
-  web: '网页通道',
   cloud: '远程 API 模型'
 };
 
 export function normalizeLeadMode(value: unknown): DebateLeadMode {
-  return value === 'local' || value === 'web' || value === 'cloud' || value === 'hybrid'
+  // 旧 `web` 主导归成 hybrid，由模型接任；网页只能作为来源。
+  if (value === 'web') return 'hybrid';
+  return value === 'local' || value === 'cloud' || value === 'hybrid'
     ? value
     : 'hybrid';
 }
@@ -133,19 +135,18 @@ export function decideHybridMode(
   leadAgentId?: string
 ): { mode: OwnershipMode; reason: string } {
   const named = leadAgentId ? candidates.find(item => item.id === leadAgentId) : undefined;
-  if (named) {
+  if (named && named.type !== 'web') {
     return { mode: named.type, reason: `你指定了 ${named.label}（${OWNER_LABEL[named.type]}）` };
   }
   const cloud = candidates.filter(item => item.type === 'cloud');
   const local = candidates.filter(item => item.type === 'local');
-  const web = candidates.filter(item => item.type === 'web');
   if (cloud.length > 0) {
     return { mode: 'cloud', reason: `检测到 ${cloud.length} 个可用远程 API 成员，优先用云端，不占本机算力` };
   }
   if (local.length > 0) {
     return { mode: 'local', reason: `没有可用云端，但有 ${local.length} 个可用本地模型` };
   }
-  return { mode: 'web', reason: `没有可用的本地/云端模型（网页 ${web.length} 个），由网页通道全程执行` };
+  return { mode: 'cloud', reason: '没有可用的本地/云端模型；网页只能作为来源，不能主导' };
 }
 
 /**
@@ -178,8 +179,8 @@ export function planLead(input: LeadInput): LeadPlan {
 
   // 混合先综合决定采用哪一种方式，之后就当那种方式执行，不再混用成员。
   const decision = requested === 'hybrid' ? decideHybridMode(usable, input.leadAgentId) : null;
-  const effective: OwnershipMode = decision?.mode ?? (requested === 'hybrid' ? 'web' : requested);
-  const owned = effective === 'local' ? local : effective === 'cloud' ? cloud : web;
+  const effective: OwnershipMode = decision?.mode ?? (requested === 'local' ? 'local' : 'cloud');
+  const owned = effective === 'local' ? local : cloud;
   const ownedIds = new Set(owned.map(item => item.id));
 
   // 不属于这一类的成员一律不进场，原因写清楚，不静默丢掉。
@@ -208,9 +209,6 @@ export function planLead(input: LeadInput): LeadPlan {
 
   if (owned.length === 1) {
     warnings.push('只有一个可用成员：后续轮次由同一成员分饰质疑与修正角色，不是独立的多方意见');
-  }
-  if (effective === 'web') {
-    warnings.push('网页通道只收到用户消息：交锋材料拼在消息里，不发送 system / context 指令');
   }
   if (decision) warnings.push(`混合综合决定：${decision.reason}`);
 
@@ -250,7 +248,7 @@ export function planLead(input: LeadInput): LeadPlan {
     openingSpeakers: [...ids],
     debaters: [...ids],
     participants: [...ids],
-    webOnly: effective === 'web' ? [...ids] : [],
+    webOnly: [],
     reason,
     warnings,
     excluded,

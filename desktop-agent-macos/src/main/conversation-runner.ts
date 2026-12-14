@@ -117,7 +117,7 @@ function ownershipOf(
   answers: ReadonlyArray<{ channelId: string }>,
   executorIds: ReadonlySet<string>,
   sourceOf: (agentId: string) => 'web' | 'local' | 'cloud' | undefined
-): { mode: 'web' | 'local' | 'cloud'; reason: string } {
+): { mode: 'local' | 'cloud'; reason: string } {
   const explicit = config.leadAgentId;
   if (explicit) {
     // 先看来源再看「它答过没有」：CLI 也进 answers，先判 answers 会把点名的
@@ -125,37 +125,30 @@ function ownershipOf(
     const source = sourceOf(explicit);
     if (source === 'cloud') return { mode: 'cloud', reason: '你指定了云端模型（或 CLI）主导' };
     if (source === 'local') return { mode: 'local', reason: '你指定了本地模型主导' };
-    if (source === 'web' || answers.some(answer => answer.channelId === explicit)) {
-      return { mode: 'web', reason: '你指定了网页通道主导' };
+    // 网页只能是来源之一，不能主导（2026-12-14 用户裁决）：按执行档继续挑模型。
+  }
+  if (config.executionMode === 'hybrid') {
+    const ids = [...executorIds];
+    if (ids.some(id => sourceOf(id) === 'cloud')) {
+      return { mode: 'cloud', reason: '混合：检测到可用远程 API 成员，优先用云端，不占本机算力' };
     }
+    if (ids.some(id => sourceOf(id) === 'local')) {
+      return { mode: 'local', reason: '混合：没有可用云端，但有本地模型' };
+    }
+    return { mode: 'cloud', reason: '混合：没有可用的本地/云端模型；网页只能作为来源，不能主导' };
   }
-  if (config.executionMode !== 'hybrid') {
-    return { mode: config.executionMode, reason: `执行模式指定${config.executionMode}` };
-  }
-  const ids = [...executorIds];
-  if (ids.some(id => sourceOf(id) === 'cloud')) {
-    return { mode: 'cloud', reason: '混合：检测到可用远程 API 成员，优先用云端，不占本机算力' };
-  }
-  if (ids.some(id => sourceOf(id) === 'local')) {
-    return { mode: 'local', reason: '混合：没有可用云端，但有本地模型' };
-  }
-  return { mode: 'web', reason: '混合：没有可用的本地/云端模型，由网页通道全程执行' };
+  const mode = config.executionMode === 'local' ? 'local' : 'cloud';
+  return { mode, reason: `执行模式指定${mode === 'local' ? '本地模型主导' : '云端模型主导'}` };
 }
 
 /** 归属方式对应的辩手名单。网页方式只留网页，其余按成员来源过滤。 */
 function debatersFor(
-  mode: 'web' | 'local' | 'cloud',
-  answers: ReadonlyArray<{ channelId: string }>,
+  mode: 'local' | 'cloud',
+  _answers: ReadonlyArray<{ channelId: string }>,
   executorIds: ReadonlySet<string>,
   sourceOf: (agentId: string) => 'web' | 'local' | 'cloud' | undefined
 ): string[] {
-  // 网页归属只留网页通道：CLI 属云端一类（sourceOf 返回 cloud），不该在
-  // 「只用网页」的一场里当主导或辩手。
-  if (mode === 'web') {
-    return answers
-      .filter(answer => sourceOf(answer.channelId) !== 'cloud' && sourceOf(answer.channelId) !== 'local')
-      .map(answer => answer.channelId);
-  }
+  // 网页只能是来源，不进辩手/主导池。
   return [...executorIds].filter(id => sourceOf(id) === mode);
 }
 
@@ -2512,14 +2505,13 @@ export class ConversationRunner {
     const trace = this.traceFor(conversation.conversationId);
     const material = this.engineeringMaterialFor(conversation);
     const models = (await this.deps.modelMembers?.(config)) ?? [];
-    // 本地 / 云端主导 = 用户明确不要网页。缺模型时失败，不许偷偷改问页面。
-    const allowWebFallback =
-      config.executionMode === 'web' || config.executionMode === 'hybrid';
+    // 网页只能是来源，不能作为无模型时的兜底：缺模型就如实失败。
+    const allowWebFallback = false;
 
-    // 网页可用性只在混合档探测：非混合档根本不该碰页面（真机探活本身就会
-    // 给每个页面发一次请求），这也是「网页默认不进场」的实现保障。
+    // 网页可用性只在混合档或显式勾选网页来源时探测：网页默认不进场，
+    // 探活本身会给每个页面发一次请求。
     let webChannels: Array<{ agentId: string; label: string; available: boolean }> = [];
-    if (config.executionMode === 'hybrid') {
+    if (config.executionMode === 'hybrid' || (config.selectedWebChannels?.length ?? 0) > 0) {
       try {
         // 启动时没打开的视图，这里先建；否则 available 会把通道全判掉。
         await this.deps.prepareWebViews?.();
@@ -2809,63 +2801,6 @@ export class ConversationRunner {
       }
     }
 
-    // 网页档只允许网页或本轮显式勾选的 CLI；不能借用未勾选的 API / 本地模型。
-    if (config.executionMode === 'web') {
-      const wanted = new Set((config.selectedCliAgents ?? []).flatMap(id => [
-        id,
-        id.startsWith('cli:') ? id.slice(4) : `cli:${id}`
-      ]));
-      const cli = models.find(member =>
-        member.available && member.cli &&
-        (config.selectedCliAgents === undefined || wanted.has(member.agentId)));
-      if (cli) {
-        return {
-          agentId: cli.agentId,
-          label: cli.label,
-          kind: 'cloud',
-          reason: `网页档按本轮勾选使用 CLI ${cli.label}；未调用网页通道`
-        };
-      }
-    }
-
-    if (config.executionMode === 'web' || config.executionMode === 'hybrid') {
-      // undefined = 按现有可用通道；[] = 用户明确一个都不选，不能解释成全部。
-      const selected = config.selectedWebChannels === undefined
-        ? null
-        : new Set(config.selectedWebChannels);
-      if (selected?.size === 0) return null;
-
-      const prepareStep = trace?.beginStep({
-        stage: 'prepare',
-        group: 'prepare',
-        actorId: 'system',
-        actorLabel: '网页视图',
-        sourceType: 'system',
-        reason: 'prepare-web-views'
-      });
-      try {
-        await this.deps.prepareWebViews?.();
-        trace?.endStep(prepareStep, { status: 'ok' });
-      } catch (error) {
-        trace?.endStep(prepareStep, {
-          status: 'failed',
-          error: {
-            code: 'unknown',
-            detail: error instanceof Error ? error.message : String(error)
-          }
-        });
-      }
-      const web = (await this.deps.registry.available()).find(agent =>
-        (!selected || selected.has(agent.id)));
-      if (web) {
-        return {
-          agentId: web.id,
-          label: web.label,
-          kind: 'web',
-          reason: `${config.executionMode === 'web' ? '网页主导' : '混合档无可用模型'}：按本轮勾选单源回答 ${web.label}`
-        };
-      }
-    }
     return null;
   }
 
@@ -4121,7 +4056,7 @@ export class ConversationRunner {
     // 知识空间：归属规则限定主导人与辩手同类。工程编排：名单直接来自编排
     // 计划（本地 + 云端模型全进场），不按 executionMode 收敛成一类。
     const ownership = orchestration
-      ? { mode: lead.kind, reason: orchestration.reason }
+      ? { mode: lead.kind === 'local' ? 'local' as const : 'cloud' as const, reason: orchestration.reason }
       : ownershipOf(config, answers, executorIds, sourceOf);
     let debaters = orchestration
       ? orchestration.debaters
@@ -4632,16 +4567,6 @@ export class ConversationRunner {
     let agentId = fixed && pool.includes(fixed) ? fixed : pool[0];
     let reason: string | null = ownership.reason;
 
-    // 混合且最终采用网页方式：不调模型，用答案完整度挑一位网页主辩。
-    if ((!fixed || !pool.includes(fixed)) && config.executionMode === 'hybrid' && ownership.mode === 'web') {
-      const picked = heuristicPick(answers.map(answer => ({
-        agentId: answer.channelId, label: answer.label, text: answer.text
-      })));
-      if (picked && pool.includes(picked.agentId)) {
-        agentId = picked.agentId;
-        reason = `${ownership.reason}；${picked.reason}`;
-      }
-    }
 
     return {
       agentId,

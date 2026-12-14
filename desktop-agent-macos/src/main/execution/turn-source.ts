@@ -17,14 +17,10 @@ export function applyTurnSource(
 ): ConversationExecutionConfig {
   const base = normalizeExecutionConfig(config);
   if (source.kind === 'web') {
+    // 网页主导已退役：点一个网页来源只让它作为来源参与，不夺走模型的主导权。
     return {
       ...base,
-      executionMode: 'web',
-      leadAgentId: source.id,
-      selectedWebChannels: [source.id],
-      selectedCliAgents: [],
-      selectedCloudModels: [],
-      selectedLocalModels: []
+      selectedWebChannels: [source.id]
     };
   }
   if (source.kind === 'cli') {

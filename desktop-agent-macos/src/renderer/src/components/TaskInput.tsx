@@ -207,9 +207,7 @@ export function TaskInput(props: {
   const modeNow = props.plus.executionMode;
   const modeNote = modeNow === 'local'
     ? '当前是本地主导：这里勾选的云端模型和 CLI 都不会被调用（本地档只问本机模型）。要问它们，去「＋ · 模式」切到云端或混合。'
-    : modeNow === 'web'
-      ? '当前是网页主导：勾选的云端 API 模型不会被调用，CLI 会参与；要问云端模型请切到混合。'
-      : modeNow === 'cloud'
+    : modeNow === 'cloud'
         ? '当前是云端主导：本地模型不参与，CLI 会跟云端模型一起被问。'
         : '';
 

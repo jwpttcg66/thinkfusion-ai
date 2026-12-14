@@ -223,90 +223,92 @@ scripts	desktop-agent-macos/scripts/check-cli-agent.mjs	382	literal	/line-one/		
 scripts	desktop-agent-macos/scripts/check-cli-agent.mjs	385	literal	/没有这个终端会话/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-cli-agent.mjs	410	literal	/没有这个 CLI Agent 配置/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-cli-agent.mjs	449	literal	/越过外部 Agent 的独立工作树/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	95	literal	/CLI 2 个/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	104	literal	/云端 0 个 \+ CLI 2 个/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	105	literal	/不问网页/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	112	literal	/没有在这一轮被选中/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	116	literal	/本地主导只用本地模型/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	136	literal	/没有在这一轮被选中/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	137	literal	/CLI 0 个/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	144	literal	/CLI 1 个/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	170	literal	/本地主导只用本地模型/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	250	literal	/网页主导/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	344	literal	/取消/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	377	literal	/取消/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	410	literal	/超时/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	459	literal	/RATE_LIMITED（subtype=error）/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	599	literal	/^[0-9a-f-]{36}$/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	650	literal	/taskId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	679	literal	/await ensureChannelSnapshot\(\);\s*return orchestrator\.submit\(input\);/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	682	literal	/planningLeadPicker/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	683	literal	/executionMode: mode/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	684	literal	/planners: \[lead\]/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	687	literal	/debateAgentIds: singleModel \? \[lead\.id\] : \[lead\.id, \.\.\.candidates\.map/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	698	literal	/debateAgentIds: defaultPlanningMemberIds\(\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	704	literal	/config\.collaborationProfile !== 'single-model'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	705	literal	/config\.leadAgentId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	706	literal	/return id \? \[id\] : \[\]/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	716	literal	/if \(mode === 'web' \|\| mode === 'hybrid'\) await ensureChannelSnapshot\(\);/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	719	literal	/Planner 不可用/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	720	literal	/不会改用网页/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	729	literal	/normalizeExecutionConfig/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	731	literal	/normalized\.executionMode === 'web' \|\| normalized\.executionMode === 'hybrid'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	732	literal	/await ensureChannelSnapshot\(\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	734	literal	/trustedUiSender\(event\);\s*await ensureChannelSnapshot\(\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	740	literal	/!item\.cli/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	741	literal	/!item\.cli/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	742	literal	/selectPlanReviewCandidates\(candidates, allowedIds\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	743	literal	/const requestId = randomUUID\(\);/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	744	literal	/signal: controller\.signal/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	95	literal	/云端主导/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	105	literal	/云端 0 个 \+ CLI 2 个/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	106	literal	/网页来源/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	113	literal	/没有在这一轮被选中/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	117	literal	/本地主导只用本地模型/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	137	literal	/没有在这一轮被选中/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	138	literal	/CLI 0 个/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	145	literal	/CLI 1 个/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	171	literal	/本地主导只用本地模型/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	346	literal	/取消/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	379	literal	/取消/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	412	literal	/超时/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	461	literal	/RATE_LIMITED（subtype=error）/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	601	literal	/^[0-9a-f-]{36}$/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	652	literal	/taskId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	681	literal	/await ensureChannelSnapshot\(\);\s*return orchestrator\.submit\(input\);/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	684	literal	/planningLeadPicker/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	685	literal	/executionMode: mode/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	686	literal	/planners: \[lead\]/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	689	literal	/debateAgentIds: singleModel \? \[lead\.id\] : \[lead\.id, \.\.\.candidates\.map/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	700	literal	/debateAgentIds: defaultPlanningMemberIds\(\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	706	literal	/config\.collaborationProfile !== 'single-model'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	707	literal	/config\.leadAgentId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	708	literal	/return id \? \[id\] : \[\]/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	718	literal	/if \(mode === 'hybrid' \|\| \(config\?\.selectedWebChannels\?\.length \?\? 0\) > 0\) await ensureChannelSnapshot\(\);/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	721	literal	/Planner 不可用/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	722	literal	/不会改用网页/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	731	literal	/normalizeExecutionConfig/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	733	literal	/normalized\.executionMode === 'hybrid'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	734	literal	/normalized\.selectedWebChannels\?\.length \?\? 0\) > 0/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	735	literal	/await ensureChannelSnapshot\(\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	737	literal	/trustedUiSender\(event\);\s*await ensureChannelSnapshot\(\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	743	literal	/!item\.cli/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	744	literal	/!item\.cli/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	745	literal	/selectPlanReviewCandidates\(candidates, allowedIds\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	746	literal	/cliAnswerAgents\.find\(agent => agent\.id === leadId\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	747	literal	/ids: allowedIds/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	748	literal	/方案评审没有可用成员/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	749	literal	/item\.detail/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	754	literal	/mode === 'web' && !input.config.selectedCloudModels\?\.includes/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	755	literal	/mode === 'web' && !input.config.selectedCliAgents\?\.includes/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	756	literal	/collaborationCandidates: singleModel \|\| mode === 'web' \|\| lead\.id\.startsWith\('web:'\) \? \[\] : candidates/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	757	literal	/debateAgentIds: singleModel \? \[lead\.id\] : \[lead\.id, \.\.\.candidates\.map/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	758	literal	/memberId\.startsWith\('web:'\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	761	literal	/let planningLeadPicker/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	762	literal	/planningLeadPicker = pickPlanningAdapter;/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	765	literal	/npm run test:cli-answer|scripts\/check-cli-answer-source\.mjs/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	766	literal	/npm run test:planning-source-gate|scripts\/check-planning-source-gate\.mjs/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	771	literal	/selectWebPlanningSource/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	772	literal	/selectedWebChannels/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	773	literal	/web:/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	776	literal	/selectedWebChannels: config\.selectedWebChannels/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	779	literal	/selectedWebChannels: executionConfig\.selectedWebChannels/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	780	literal	/const webLeadAdapter = lead \? null : planningAdapter\(\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	781	literal	/planningChannelId\(\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	782	literal	/if \(!lead\)[\s\S]*?Planner 不可用/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	796	literal	/if \(!pendingReview \|\| state\.origin !== 'plan-review'\) return;/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	799	literal	/debateAccountingScopes\.set\(state\.debateId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	805	literal	/onModelCallFinished:/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	806	literal	/if \(!scope\) return;/g		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	807	literal	/taskId: scope\.taskId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	808	literal	/roundId: scope\.roundId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	809	literal	/reviewRoundIdOf/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	810	literal	/callId: call\.requestId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	811	literal	/requestId: call\.requestId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	812	literal	/modelCallStarted\(/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	813	literal	/modelCallFinished\(/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	814	literal	/usage: answer\?\.usage \?\? null/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	815	literal	/providerId: answer\.providerId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	816	literal	/modelId: answer\.modelId/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	817	literal	/finishReason: answer\.finishReason/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	818	literal	/truncated: answer\.truncated/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	819	literal	/outputChars: answer\.text\.length/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	820	literal	/reasoningChars: answer\.reasoning\.length/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	826	literal	/sourceTypes: new Map\(candidates\.map\(candidate => \[candidate\.id, candidate\.cli \? 'cli' : candidate\.type\]\)\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	829	literal	/const debateAccountingScopes = new Map<string, \{/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	830	literal	/activeCalls: 0/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	831	literal	/terminal: false/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	837	literal	/debateAccountingScopes\.delete\(state\.debateId\)/g		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	838	literal	/done && done\.status !== 'running'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	839	literal	/if \(accountingScope\.activeCalls === 0\) debateAccountingScopes\.delete\(state\.debateId\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	746	literal	/const requestId = randomUUID\(\);/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	747	literal	/signal: controller\.signal/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	748	literal	/selectPlanReviewCandidates\(candidates, allowedIds\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	749	literal	/cliAnswerAgents\.find\(agent => agent\.id === leadId\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	750	literal	/ids: allowedIds/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	751	literal	/方案评审没有可用成员/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	752	literal	/item\.detail/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	757	literal	/mode === 'web'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	758	literal	/input\.mode === 'local' \|\| input\.mode === 'hybrid' \? input\.mode : 'cloud'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	759	literal	/collaborationCandidates: singleModel \|\| mode === 'web' \|\| lead\.id\.startsWith\('web:'\) \? \[\] : candidates/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	760	literal	/debateAgentIds: singleModel \? \[lead\.id\] : \[lead\.id, \.\.\.candidates\.map/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	761	literal	/memberId\.startsWith\('web:'\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	764	literal	/let planningLeadPicker/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	765	literal	/planningLeadPicker = pickPlanningAdapter;/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	768	literal	/npm run test:cli-answer|scripts\/check-cli-answer-source\.mjs/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	769	literal	/npm run test:planning-source-gate|scripts\/check-planning-source-gate\.mjs/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	774	literal	/selectWebPlanningSource/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	775	literal	/selectedWebChannels/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	776	literal	/web:/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	779	literal	/selectedWebChannels: config\.selectedWebChannels/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	782	literal	/selectedWebChannels: executionConfig\.selectedWebChannels/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	783	literal	/const webLeadAdapter = lead \? null : planningAdapter\(\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	784	literal	/planningChannelId\(\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	785	literal	/if \(!lead\)[\s\S]*?Planner 不可用/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	799	literal	/if \(!pendingReview \|\| state\.origin !== 'plan-review'\) return;/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	802	literal	/debateAccountingScopes\.set\(state\.debateId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	808	literal	/onModelCallFinished:/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	809	literal	/if \(!scope\) return;/g		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	810	literal	/taskId: scope\.taskId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	811	literal	/roundId: scope\.roundId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	812	literal	/reviewRoundIdOf/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	813	literal	/callId: call\.requestId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	814	literal	/requestId: call\.requestId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	815	literal	/modelCallStarted\(/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	816	literal	/modelCallFinished\(/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	817	literal	/usage: answer\?\.usage \?\? null/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	818	literal	/providerId: answer\.providerId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	819	literal	/modelId: answer\.modelId/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	820	literal	/finishReason: answer\.finishReason/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	821	literal	/truncated: answer\.truncated/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	822	literal	/outputChars: answer\.text\.length/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	823	literal	/reasoningChars: answer\.reasoning\.length/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	829	literal	/sourceTypes: new Map\(candidates\.map\(candidate => \[candidate\.id, candidate\.cli \? 'cli' : candidate\.type\]\)\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	832	literal	/const debateAccountingScopes = new Map<string, \{/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	833	literal	/activeCalls: 0/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	834	literal	/terminal: false/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	840	literal	/debateAccountingScopes\.delete\(state\.debateId\)/g		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	841	literal	/done && done\.status !== 'running'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	842	literal	/if \(accountingScope\.activeCalls === 0\) debateAccountingScopes\.delete\(state\.debateId\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	853	literal	/网页来源 1 个/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-cli-answer-source.mjs	854	literal	/网页不主导/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-cli-native-execution.mjs	185	literal	/没有源端执行配置/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-cli-native-execution.mjs	199	literal	/源端执行未验证/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-cli-native-execution.mjs	219	literal	/没有源端执行实测参数/		no	keep	测试/工具脚本：登记即可	done
@@ -1614,39 +1616,39 @@ scripts	desktop-agent-macos/scripts/check-review-trigger.mjs	120	literal	/【工
 scripts	desktop-agent-macos/scripts/check-review-trigger.mjs	121	literal	/【步骤】/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-review-trigger.mjs	122	literal	/【完成条件】/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-review-trigger.mjs	123	literal	/请判断|你的职责|请指出/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	38	literal	/研究伙伴|你是|请以/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	59	literal	/研究伙伴|你是|请以/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	63	literal	/analysis/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	64	literal	/execution/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	65	literal	/clarify/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	66	literal	/JSON/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	90	literal	/read_project/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	104	literal	/模型判定：只读评审/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	165	literal	/默认 false/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	166	literal	/技术选型/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	167	literal	/或没附文件\s*→\s*true/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	170	literal	/只有这句话指向它时才需要读/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	285	literal	/for \(const provider of cloudProviders\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	286	literal	/当前执行档没有选定判定模型/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	315	literal	/工程判定/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	335	literal	/工程判定/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	384	literal	/已读取工程目录/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	385	literal	/没能读取工程目录/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	386	literal	/没有读取工程目录/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	400	literal	/没能读取工程目录/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	419	literal	/选择项目/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	506	literal	/用户的这句话：按第二版开始做/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	507	literal	/当前 v2（ready）：写入 beta\.txt/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	508	literal	/历史 v1（superseded）/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	509	literal	/changeTargets|verification/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	538	literal	/模型判定.*确认会话计划 v2/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	539	literal	/会话计划 v2 已转交工程任务/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	567	literal	/已被 v2 替换/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	581	literal	/没有找到计划 v3/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	602	literal	/同一会话的前文/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	603	literal	/2\+3 等于几/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	604	literal	/synthesis: 5/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-routing-model.mjs	605	literal	/是否需要读工程仍按这句话判断/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	40	literal	/研究伙伴|你是|请以/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	61	literal	/研究伙伴|你是|请以/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	65	literal	/analysis/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	66	literal	/execution/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	67	literal	/clarify/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	68	literal	/JSON/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	92	literal	/read_project/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	106	literal	/模型判定：只读评审/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	167	literal	/默认 false/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	168	literal	/技术选型/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	169	literal	/或没附文件\s*→\s*true/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	172	literal	/只有这句话指向它时才需要读/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	287	literal	/for \(const provider of cloudProviders\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	288	literal	/当前执行档没有选定判定模型/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	317	literal	/工程判定/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	337	literal	/工程判定/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	386	literal	/已读取工程目录/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	387	literal	/没能读取工程目录/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	388	literal	/没有读取工程目录/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	402	literal	/没能读取工程目录/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	421	literal	/选择项目/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	508	literal	/用户的这句话：按第二版开始做/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	509	literal	/当前 v2（ready）：写入 beta\.txt/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	510	literal	/历史 v1（superseded）/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	511	literal	/changeTargets|verification/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	540	literal	/模型判定.*确认会话计划 v2/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	541	literal	/会话计划 v2 已转交工程任务/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	569	literal	/已被 v2 替换/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	583	literal	/没有找到计划 v3/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	604	literal	/同一会话的前文/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	605	literal	/2\+3 等于几/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	606	literal	/synthesis: 5/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-routing-model.mjs	607	literal	/是否需要读工程仍按这句话判断/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-runner.mjs	414	literal	/跳过/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-runner.mjs	423	literal	/没有可用的通道/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-runner.mjs	426	literal	/去「设置 → 模型」打开/		no	keep	测试/工具脚本：登记即可	done
@@ -1768,7 +1770,7 @@ scripts	desktop-agent-macos/scripts/check-single-model.mjs	525	literal	/独立�
 scripts	desktop-agent-macos/scripts/check-single-model.mjs	526	literal	/独立模型审核|不能切回协作补审/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-single-model.mjs	527	literal	/独立模型审核|不能切回协作补审/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-single-model.mjs	580	literal	/模型审核未执行/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-single-model.mjs	682	literal	/requiresMultiView\(input\.prompt\)/g		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-single-model.mjs	684	literal	/requiresMultiView\(input\.prompt\)/g		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-skill-import.mjs	58	literal	/步骤 A/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-skill-import.mjs	79	literal	/步骤 A/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-skill-import.mjs	85	literal	/第二版/		no	keep	测试/工具脚本：登记即可	done
@@ -2867,7 +2869,7 @@ desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	195	li
 desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	195	literal	/^\.\//	desktop-agent-macos/src/main/context/checkpoint/pause.ts,desktop-agent-macos/src/main/context/recovery/continuation.ts,desktop-agent-macos/src/main/context/recovery/task-recovery.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
 desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	202	literal	/^[A-Za-z]:\//	desktop-agent-macos/src/main/context/checkpoint/pause.ts,desktop-agent-macos/src/main/context/recovery/continuation.ts,desktop-agent-macos/src/main/context/recovery/task-recovery.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
 desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	417	literal	/\\/g	desktop-agent-macos/src/main/context/checkpoint/pause.ts,desktop-agent-macos/src/main/context/recovery/continuation.ts,desktop-agent-macos/src/main/context/recovery/task-recovery.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
-desktop-src	desktop-agent-macos/src/main/conversation-runner.ts	1418	literal	/(第\s*[一二三四五六七八九十\d]+\s*版|按.{0,8}计划|就按这个|按这个做|开始实施|执行.{0,6}计划)/	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/conversation-runner.ts	1411	literal	/(第\s*[一二三四五六七八九十\d]+\s*版|按.{0,8}计划|就按这个|按这个做|开始实施|执行.{0,6}计划)/	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/debate/argument-graph.ts	391	literal	/\s+/g	desktop-agent-macos/src/main/debate/orchestrator.ts,desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/debate/claims.ts	170	literal	/(?:所谓\s*)?([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9_.+-]{0,14})\s*[，,]?\s*(?:是指|指的是|被定义为|定义为|指的就是)\s*([^。；;，,\n]{2,60})/g	desktop-agent-macos/src/main/debate/orchestrator.ts,desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/debate/claims.ts	171	literal	/[「“]([^」”]{2,16})[」”]\s*[，,]?\s*(?:在这里|此处|在这个问题里)?\s*[，,]?\s*(?:是指|指的是|指)\s*([^。；;，,\n]{2,60})/g	desktop-agent-macos/src/main/debate/orchestrator.ts,desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
@@ -3105,17 +3107,17 @@ desktop-src	desktop-agent-macos/src/main/index.ts	1174	literal	/\/+$/		maybe	kee
 desktop-src	desktop-agent-macos/src/main/index.ts	1692	literal	/取消|abort/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/index.ts	2408	literal	/^https?:\/\//i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/index.ts	2929	literal	/[<>&]/g		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	5667	literal	/^https?:\/\//		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	5781	literal	/\/+$/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	5782	literal	/^https?:\/\//		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	5850	literal	/\/+$/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	5851	literal	/^https?:\/\//		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	7701	literal	/取消|暂停|aborted|aborterror/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	7702	literal	/超时|没有输出|总时长|timeout|timed out/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	7964	literal	/取消|暂停|aborted|aborterror/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	7965	literal	/超时|没有输出|总时长|timeout|timed out/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	8248	literal	/embedding/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/main/index.ts	8982	literal	/\.(ts|tsx|js|jsx|mjs|cjs)$/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	5670	literal	/^https?:\/\//		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	5784	literal	/\/+$/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	5785	literal	/^https?:\/\//		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	5853	literal	/\/+$/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	5854	literal	/^https?:\/\//		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	7703	literal	/取消|暂停|aborted|aborterror/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	7704	literal	/超时|没有输出|总时长|timeout|timed out/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	7966	literal	/取消|暂停|aborted|aborterror/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	7967	literal	/超时|没有输出|总时长|timeout|timed out/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	8250	literal	/embedding/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/index.ts	8984	literal	/\.(ts|tsx|js|jsx|mjs|cjs)$/i		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/judge/engine.ts	96	literal	/^repo:\/\/[^/]+\/(.+?)#L(\d+)-L(\d+)$/	desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/judge/adjudicate.ts,desktop-agent-macos/src/main/judge/handler.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/judge/engine.ts	210	literal	/\b(?:TODO|FIXME|XXX)\b/i	desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/judge/adjudicate.ts,desktop-agent-macos/src/main/judge/handler.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/judge/engine.ts	236	literal	/(根据|文档|来源|出处|链接|引用|实验|数据|报告|官方|测试|统计|版本)/	desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/judge/adjudicate.ts,desktop-agent-macos/src/main/judge/handler.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
@@ -3378,7 +3380,7 @@ desktop-src	desktop-agent-macos/src/renderer/src/components/MarkdownBody.tsx	100
 desktop-src	desktop-agent-macos/src/renderer/src/components/MarkdownBody.tsx	101	literal	/\\\(([\s\S]*?)\\\)/g	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/ArtifactLink.tsx,desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx,desktop-agent-macos/src/renderer/src/components/ConversationView.tsx,desktop-agent-macos/src/renderer/src/components/FilePreview.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/MarkdownBody.tsx	102	literal	/\$\$([\s\S]*?)\$\$/g	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/ArtifactLink.tsx,desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx,desktop-agent-macos/src/renderer/src/components/ConversationView.tsx,desktop-agent-macos/src/renderer/src/components/FilePreview.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/MemoryEnhancerSettings.tsx	21	literal	/[\s,，]+/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/MemoryPanel.tsx,desktop-agent-macos/src/renderer/src/components/PluginsPage.tsx,desktop-agent-macos/src/renderer/src/components/SettingsPanel.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/renderer/src/components/ResearchPanel.tsx	1146	literal	/^https?:\/\//i	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/renderer/src/components/ResearchPanel.tsx	1145	literal	/^https?:\/\//i	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/TaskInput.tsx	128	literal	/(?:^|\s)@([^\s@]*)$/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/SettingsPanel.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/TaskPlanCapsule.tsx	86	literal	/\s+/g	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/UserMsgLocateRail.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/TaskPlanCapsule.tsx	108	literal	/^正在理解任务目标/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/UserMsgLocateRail.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
