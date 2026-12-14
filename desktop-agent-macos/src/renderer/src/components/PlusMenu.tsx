@@ -23,11 +23,11 @@ import type { ExpertiseId, ExpertiseView } from '../../../shared/expertise';
 
 export type PlusSection = 'files' | 'reference' | 'mode' | 'expert' | 'skill' | 'connector';
 
+// 网页主导已退役：网页只能是来源之一，主导这一轮的一定是本地或远程模型。
 const MODE_EXECUTION: Array<{ id: ExecutionMode; label: string; hint: string }> = [
-  { id: 'web', label: '网页主导', hint: '由网页通道汇总、交锋、给最终意见' },
   { id: 'local', label: '本地主导', hint: '只由本机模型读材料并给意见' },
   { id: 'cloud', label: '云端主导', hint: '由配了 Key 的云端模型主导' },
-  { id: 'hybrid', label: '混合主导', hint: '由本地模型按答案质量挑一位主导' }
+  { id: 'hybrid', label: '混合主导', hint: '本地与云端同场，由模型按答案质量挑一位主导' }
 ];
 
 export interface PlusMenuProps {

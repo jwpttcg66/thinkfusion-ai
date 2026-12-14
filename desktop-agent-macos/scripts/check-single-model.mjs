@@ -588,7 +588,7 @@ test('显式多视角要求会被识别为单模型冲突，普通任务不误�
   assert.equal(requiresMultiView('修复登录页的空指针并补测试'), false);
 });
 
-test('单模型会话不派发辩论和追加研究；现有模式仍会调用两者', async () => {
+test('单模型会话不派发辩论和追加研究；网页不再主导后旧 web 档同样不派发', async () => {
   const summary = '【结论】版本需要进一步确认\n【一致】都提到同一项目\n【分歧】版本号说法不同\n【存疑】缺少仓库标签\n【辩题】哪个版本才是当前发布版？\n【待补】具体版本号是多少？';
 
   async function run(profile) {
@@ -635,9 +635,11 @@ test('单模型会话不派发辩论和追加研究；现有模式仍会调用�
   assert.equal(single.followUpCalls, 0, '单模型不得派发追加研究');
 
   const existing = await run(undefined);
-  assert.equal(existing.debateCalls, 1, '现有协作模式仍应派发辩论，证明关闭门禁不是全局短路');
-  assert.ok(existing.followUpCalls > 0, '现有协作模式仍应派发追加研究，证明单模型关闭的是真实调用');
-  assert.ok(existing.totalAsks > single.totalAsks, '单模型的实际 adapter 调用应少于现有模式');
+  // 2026-12-14：网页只能是来源、不能主导；这里只有网页成员，所以旧 web 档
+  // 同样没有模型可开辩论/追加研究。单模型门禁的断言保留在上面两条。
+  assert.equal(existing.debateCalls, 0, '网页不再主导，旧 web 档也不开辩论');
+  assert.equal(existing.followUpCalls, 0, '网页不再主导，旧 web 档也不做追加研究');
+  assert.equal(existing.totalAsks, single.totalAsks);
 });
 
 test('会话转交工程时传单模型策略并关闭方案辩论', async () => {

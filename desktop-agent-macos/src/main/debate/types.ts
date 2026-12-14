@@ -758,7 +758,7 @@ export function normalizeDebateConfig(input: Partial<DebateConfig> | undefined):
   const participants = Array.isArray(input?.participants)
     ? input.participants.filter((id): id is string => typeof id === 'string')
     : [];
-  const modes: DebateLeadMode[] = ['local', 'web', 'cloud', 'hybrid'];
+  const modes: DebateLeadMode[] = ['local', 'cloud', 'hybrid'];
   const normalized: DebateConfig = {
     strategy,
     maxRounds: input?.maxRounds === null
@@ -768,7 +768,7 @@ export function normalizeDebateConfig(input: Partial<DebateConfig> | undefined):
         : DEFAULT_ROUNDS[strategy],
     participants,
     convergenceStop: input?.convergenceStop !== false,
-    leadMode: input?.leadMode && modes.includes(input.leadMode) ? input.leadMode : 'hybrid',
+    leadMode: input?.leadMode === 'web' ? 'hybrid' : input?.leadMode && modes.includes(input.leadMode) ? input.leadMode : 'hybrid',
     leadAgentId: typeof input?.leadAgentId === 'string' ? input.leadAgentId : undefined
   };
   // seed 只在真的传了的时候才存在：老调用方拿到的对象形状不变，deepEqual 对得上。

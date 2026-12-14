@@ -451,6 +451,15 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `rgb(31,32,35)` → `rgb(230,232,238)`。
 - 报告：[sidebar-dark-20261212](verification/reports/sidebar-dark-20261212/README.md)。
 
+2026-12-14 删除网页主导：
+- 执行档只剩本地/云端/混合；旧 web（及 direct/lead）一律读成 cloud，默认 cloud。
+- 网页只能作为来源：显式勾选时参与回答，但不进汇总/主导/执行/辩手名单；
+  网页视图只在混合档或显式勾选时准备。
+- 会话辩论主导同样去网页，旧值归成混合由模型接任；点网页来源不再改写执行档。
+- 全量 verify 通过；typecheck 通过。真机：模式只有本地/云端/混合，当前云端，
+  5 个网页来源仍在。
+- 报告：[model-led-20261214](verification/reports/model-led-20261214/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

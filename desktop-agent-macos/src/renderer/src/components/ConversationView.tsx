@@ -38,7 +38,7 @@ const INTENT_LABEL: Record<Conversation['intent'], string> = {
 
 /** Model Router 收敛后的模式名，和设置面板里的四档说法保持一致。 */
 function modeLabelOf(mode: 'web' | 'local' | 'cloud' | 'hybrid'): string {
-  if (mode === 'web') return '网页主导';
+  if (mode === 'web') return '模型主导（旧网页档）';
   if (mode === 'local') return '本地主导';
   if (mode === 'cloud') return '云端主导';
   return '混合主导';
@@ -77,7 +77,7 @@ function formatBytes(bytes: number): string {
  * 怎么有本地模型在回答」看起来像个 bug。模式属于会话，就该出现在会话头部。
  */
 const MODE_LABEL: Record<ConversationExecutionConfig['executionMode'], string> = {
-  web: '网页主导',
+  web: '模型主导（旧网页档）',
   local: '本地主导',
   cloud: '云端主导',
   hybrid: '混合主导'

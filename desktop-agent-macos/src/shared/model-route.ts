@@ -4,11 +4,13 @@ import type { ExecutionMode } from './conversation';
  * Model Router（产品定义第 8 节：Model Router 负责「选择合适模型」）。
  *
  * 这里只有纯规则，因为它要回答的是一个产品问题：**这一轮到底会用到哪些模型，
- * 为什么是它们**。它不推翻用户的选择——归属规则（2026-11-06 用户裁决）写得
- * 很清楚：用户选了网页主导，就只用网页；选了混合，才由这一层综合决定用哪一类。
+ * 为什么是它们**。它不推翻用户的选择。
+ *
+ * 2026-12-14 用户裁决：网页只能是来源之一，不能主导一轮；旧 `web` 档一律按
+ * 模型主导读取。网页在显式勾选时可以参与回答，但不进汇总/主导名单。
  *
  * 三条底线：
- * 1. 网页主导 / 混合：第一手仍来自网页；本地 / 云端主导：第一手就是对应模型，不问网页。
+ * 1. 主导与汇总只来自本地/远程模型或 CLI；网页只回答，不主导。
  * 2. 不为了「多模型」而多调模型。`estimatedCalls` 就是把这件事摊开给人看。
  * 3. 缺成员时降级要说出来（`degraded`），不能静默少问一家。
  */
@@ -92,9 +94,11 @@ function pickCloud(available: string[], selected?: string[], leadAgentId?: strin
 }
 
 export function routeModels(input: ModelRouteInput): ModelRoute {
-  const webAnswerers = input.selectedWebChannels?.length
-    ? input.available.web.filter(id => input.selectedWebChannels!.includes(id))
-    : input.available.web;
+  // 网页只是来源之一：只有用户明确勾选时才参与，不因执行档自动加入。
+  const explicitWebChannels = input.selectedWebChannels ?? [];
+  const webAnswerers = input.available.web.filter(id => explicitWebChannels.includes(id));
+  // 旧会话可能还传着 `web`：按模型主导读取（2026-12-14 用户裁决）。
+  const requestedMode: ExecutionMode = input.executionMode === 'web' ? 'cloud' : input.executionMode;
   // CLI 是第三类回答源，归属上算云端一类：没勾（undefined）= 开着的全部，
   // 明确清空（[]）= 这一问一个都不问。
   const cliAnswerers = (input.available.cli ?? []).filter(
@@ -104,39 +108,41 @@ export function routeModels(input: ModelRouteInput): ModelRoute {
   const cloudSelected = pickCloud(input.available.cloud, input.selectedCloudModels, input.leadAgentId);
 
   const notes: string[] = [];
-  let mode: ExecutionMode = input.executionMode;
+  let mode: ExecutionMode = requestedMode;
   let synthesizers: string[] = [];
   let answerers: string[] = [];
   /** 辩论/评审/规划池：必须跟本轮勾选一致，不能把未勾选的 OpenAI/本地悄悄塞进来。 */
   let executors: string[] = [];
 
-  if (input.executionMode === 'cloud') {
+  if (requestedMode === 'cloud') {
     const models = cloudSelected;
-    answerers = [...new Set([...models, ...cliAnswerers])];
-    synthesizers = input.leadAgentId && answerers.includes(input.leadAgentId)
+    // 汇总/主导只从模型里选：网页只是来源，回答完就交回模型。
+    const modelAnswerers = [...new Set([...models, ...cliAnswerers])];
+    answerers = [...new Set([...modelAnswerers, ...webAnswerers])];
+    synthesizers = input.leadAgentId && modelAnswerers.includes(input.leadAgentId)
       ? [input.leadAgentId]
-      : [...answerers];
-    executors = [...answerers];
+      : [...modelAnswerers];
+    executors = [...modelAnswerers];
     if (answerers.length === 0) {
       notes.push('云端主导但没有可用/勾选的云端模型或 CLI：这一轮无法回答，不退回网页');
     } else {
-      notes.push(`云端主导：第一手与汇总都走远程 API 与 CLI（${models.length} 个模型 + ${cliAnswerers.length} 个 CLI）`);
+      notes.push(`云端主导：第一手与汇总都走模型与 CLI（${models.length} 个模型 + ${cliAnswerers.length} 个 CLI${webAnswerers.length > 0 ? `，另有 ${webAnswerers.length} 个网页来源参与回答` : ''}）`);
     }
-  } else if (input.executionMode === 'local') {
-    answerers = [...input.available.local];
-    synthesizers = input.leadAgentId && answerers.includes(input.leadAgentId)
+  } else if (requestedMode === 'local') {
+    const locals = [...input.available.local];
+    answerers = [...new Set([...locals, ...webAnswerers])];
+    synthesizers = input.leadAgentId && locals.includes(input.leadAgentId)
       ? [input.leadAgentId]
-      : [...answerers];
-    executors = [...answerers];
+      : [...locals];
+    executors = [...locals];
     if (answerers.length === 0) {
       notes.push('本地主导但没有可用本地模型：这一轮无法回答，不退回网页');
     } else {
-      notes.push(`本地主导：第一手与汇总都走本机模型（${answerers.length} 个）`);
+      notes.push(`本地主导：第一手与汇总都走本机模型（${input.available.local.length} 个${webAnswerers.length > 0 ? `，另有 ${webAnswerers.length} 个网页来源参与回答` : ''}）`);
     }
   } else {
-    // web / hybrid：第一手是网页 + CLI 软件源。
-    answerers = [...new Set([...webAnswerers, ...cliAnswerers])];
-    // 网页主导时辩手池仍可含本机 + 勾选云端；未勾选的云端模型不进池。
+    // hybrid：网页（显式勾选时）、CLI 与模型都可作为来源，但综合/主导只从模型里选。
+    answerers = [...new Set([...webAnswerers, ...cliAnswerers, ...cloudSelected, ...input.available.local])];
     executors = [...new Set([...input.available.local, ...cloudSelected, ...cliAnswerers])];
     if (cliAnswerers.length > 0) {
       notes.push(`另有 CLI 来源 ${cliAnswerers.length} 个一起被问（属云端一类，可主导与辩论）`);
@@ -144,10 +150,6 @@ export function routeModels(input: ModelRouteInput): ModelRoute {
     if (input.leadAgentId) {
       synthesizers = [input.leadAgentId];
       notes.push(`主导人由用户指定：${input.leadAgentId}`);
-    } else if (mode === 'web') {
-      // 网页归属只用网页通道：CLI 属云端一类，不在这一场当主导。
-      synthesizers = webAnswerers;
-      notes.push('网页主导：由回答过的网页通道汇总');
     } else {
       // hybrid：这一层才是真正在「综合决定」。
       if (input.taskKind === 'engineering_execution' && cloudSelected.length > 0) {
@@ -170,18 +172,15 @@ export function routeModels(input: ModelRouteInput): ModelRoute {
         synthesizers = input.available.local;
         notes.push('混合：没有云端模型，改用本地模型');
       } else {
-        mode = 'web';
-        synthesizers = webAnswerers;
-        notes.push('混合：没有可用 API 模型，降级为网页主导');
+        // 网页不能主导：没有模型时保留混合档、不选汇总人，让调用方明确报错，
+        // 而不是把网页悄悄升成主导。
+        notes.push('混合：没有可用模型；网页来源只能参与回答，不能主导或汇总');
       }
     }
   }
 
-  if (
-    (input.executionMode === 'web' || input.executionMode === 'hybrid') &&
-    answerers.length === 0
-  ) {
-    notes.push('没有可用的网页通道：这一轮无法回答，需要先在通道设置里打开一条');
+  if (answerers.length === 0) {
+    notes.push('没有可用的回答来源：请检查本轮勾选的模型、CLI 或网页通道');
   }
   if (KNOWLEDGE_KINDS.includes(input.taskKind) && executors.length === 0) {
     notes.push('没有本地/云端模型：辩论与独立评审将不可用');
@@ -189,8 +188,8 @@ export function routeModels(input: ModelRouteInput): ModelRoute {
 
   const estimatedCalls = answerers.length + (synthesizers.length > 0 ? 1 : 0);
   const degraded =
-    mode !== input.executionMode
-      ? `请求的是${modeLabel(input.executionMode)}，实际按${modeLabel(mode)}执行`
+    mode !== requestedMode
+      ? `请求的是${modeLabel(requestedMode)}，实际按${modeLabel(mode)}执行`
       : undefined;
 
   return {
@@ -205,7 +204,7 @@ export function routeModels(input: ModelRouteInput): ModelRoute {
 }
 
 function modeLabel(mode: ExecutionMode): string {
-  if (mode === 'web') return '网页主导';
+  if (mode === 'web') return '网页来源（旧网页主导已退役）';
   if (mode === 'local') return '本地主导';
   if (mode === 'cloud') return '云端主导';
   return '混合主导';
