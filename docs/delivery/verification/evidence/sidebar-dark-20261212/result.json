@@ -1,0 +1,80 @@
+{
+  "original": {
+    "version": 1,
+    "colorScheme": "light",
+    "themeId": "default",
+    "uiFont": "",
+    "codeFont": "",
+    "terminalFont": "",
+    "zoom": 1,
+    "reducedMotion": "on"
+  },
+  "applied": {
+    "version": 1,
+    "colorScheme": "dark",
+    "themeId": "default",
+    "uiFont": "",
+    "codeFont": "",
+    "terminalFont": "",
+    "zoom": 1,
+    "reducedMotion": "on"
+  },
+  "scheme": "dark",
+  "reread": {
+    "version": 1,
+    "colorScheme": "dark",
+    "themeId": "default",
+    "uiFont": "",
+    "codeFont": "",
+    "terminalFont": "",
+    "zoom": 1,
+    "reducedMotion": "on"
+  },
+  "light": {
+    "scheme": "light",
+    "sidebar": {
+      "color": "rgb(26, 26, 26)",
+      "backgroundImage": "radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.96) 0px, rgba(255, 255, 255, 0) 38%), linear-gradient(rgb(247, 248, 250) 0%, rgb(242, 244, 247) 100%)",
+      "borderRightColor": "rgb(229, 232, 237)"
+    },
+    "task": {
+      "color": "rgb(31, 32, 35)",
+      "backgroundImage": "none",
+      "borderRightColor": "rgb(31, 32, 35)"
+    },
+    "ws": {
+      "color": "rgb(49, 71, 167)",
+      "backgroundImage": "none",
+      "borderRightColor": "rgb(49, 71, 167)"
+    },
+    "search": null
+  },
+  "dark": {
+    "scheme": "dark",
+    "sidebar": {
+      "color": "rgb(230, 232, 238)",
+      "backgroundImage": "radial-gradient(circle at 12% 0%, rgba(120, 140, 200, 0.14) 0px, rgba(120, 140, 200, 0) 38%), linear-gradient(rgb(23, 26, 33) 0%, rgb(18, 21, 28) 100%)",
+      "borderRightColor": "rgb(42, 47, 58)",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "task": {
+      "color": "rgb(230, 232, 238)",
+      "backgroundImage": "none",
+      "borderRightColor": "rgb(230, 232, 238)",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "ws": {
+      "color": "rgb(199, 210, 255)",
+      "backgroundImage": "none",
+      "borderRightColor": "rgb(199, 210, 255)",
+      "backgroundColor": "rgb(34, 43, 74)"
+    },
+    "search": null,
+    "sideSection": {
+      "color": "rgb(125, 132, 148)",
+      "backgroundImage": "none",
+      "borderRightColor": "rgb(125, 132, 148)",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    }
+  }
+}

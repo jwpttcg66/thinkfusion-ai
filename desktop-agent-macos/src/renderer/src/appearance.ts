@@ -53,18 +53,26 @@ function subscribeAppearance(listener: (preferences: AppearancePreferences) => v
 export function useAppearance(): AppearancePreferences {
   const [preferences, setPreferences] = useState<AppearancePreferences>({ ...DEFAULT_APPEARANCE });
   const latest = useRef(preferences);
-  latest.current = preferences;
 
   useEffect(() => {
     let live = true;
+    /**
+     * 同步更新 latest 再应用。
+     *
+     * 原来 latest 只在 React 重渲染时更新；外观事件到达后，系统深浅色的
+     * matchMedia 回调会在同一次渲染之前触发，拿旧的 latest 把刚应用的深色
+     * 又覆盖回浅色——设置已是深色，界面仍是浅色（真机 2026-12-12）。
+     */
+    const apply = (next: AppearancePreferences) => {
+      latest.current = next;
+      setPreferences(next);
+      applyAppearanceToDocument(next);
+    };
+    // 先订阅再读一次：读取是异步的，如果先读后订阅，中间到达的外观变更会丢。
+    const unsubscribe = subscribeAppearance(apply);
     void readAppearance().then(next => {
       if (!live) return;
-      setPreferences(next);
-      applyAppearanceToDocument(next);
-    });
-    const unsubscribe = subscribeAppearance(next => {
-      setPreferences(next);
-      applyAppearanceToDocument(next);
+      apply(next);
     });
     const dark = window.matchMedia?.(DARK_QUERY);
     const reduced = window.matchMedia?.(REDUCED_QUERY);

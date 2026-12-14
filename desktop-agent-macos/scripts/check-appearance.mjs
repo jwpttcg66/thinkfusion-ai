@@ -164,6 +164,18 @@ test('设置页/preload/主进程/CSS/终端共用同一份外观偏好', () => 
   assert.match(main, /nativeTheme\.themeSource/);
   assert.match(main, /setZoomFactor\(appearance\.zoom\)/);
   assert.match(css, /\[data-color-scheme='dark'\]/);
+  // 左侧目录区原来写死浅色，深色只改变量不生效；这里逐项守住深色覆盖。
+  for (const selector of [
+    "\\[data-color-scheme='dark'\\] \\.sidebar \\{",
+    "\\[data-color-scheme='dark'\\] \\.task-item \\{",
+    "\\[data-color-scheme='dark'\\] \\.task-item\\.active",
+    "\\[data-color-scheme='dark'\\] \\.workspace-search",
+    "\\[data-color-scheme='dark'\\] \\.ws-row",
+    "\\[data-color-scheme='dark'\\] \\.folder-row",
+    "\\[data-color-scheme='dark'\\] \\.side-icon"
+  ]) {
+    assert.match(css, new RegExp(selector), `缺少深色覆盖：${selector}`);
+  }
   assert.match(css, /\[data-theme='high-contrast'\]/);
   assert.match(css, /\[data-reduced-motion='on'\]/);
   assert.match(css, /--font-code/);
