@@ -185,14 +185,17 @@ async function runRole(
 
 export async function runCodingTeam(input: CodingTeamInput, deps: CodingTeamDeps): Promise<CodingTeamResult> {
   const now = deps.now ?? Date.now;
-  const members = (input.members ?? []).slice(0, Math.min(Math.max(input.maxParallel ?? 4, 1), 4));
+  // 成员数不设上限（2026-12-14 用户裁决）：前四位承担固定角色，其余作为
+  // 额外的评审并行参与；文件也不截断，由调用方与各工具的读取上限负责。
+  const members = [...(input.members ?? [])];
   if (members.length === 0) throw new Error('coding team 至少需要一个成员');
-  const files = (input.files ?? []).slice(0, 20);
+  const files = [...(input.files ?? [])];
 
   const exploreAgent = members[0];
   const codeAgent = members[1] ?? members[0];
   const verifyAgent = members[2] ?? members[0];
   const reviewAgent = members[3] ?? members[0];
+  const extraReviewers = members.slice(4);
   const sameAgentFirstStage = exploreAgent === codeAgent;
   const sameAgentSecondStage = verifyAgent === reviewAgent;
 
@@ -239,6 +242,7 @@ export async function runCodingTeam(input: CodingTeamInput, deps: CodingTeamDeps
 
   let verify: CodingProposal | null = null;
   let review: CodingProposal | null = null;
+  let extraReviews: CodingProposal[] = [];
   if (!code.failure) {
     if (sameAgentSecondStage) {
       verify = await runRole(verifyAgent, 'verify', input.task, files, upstream, deps, now);
@@ -249,9 +253,18 @@ export async function runCodingTeam(input: CodingTeamInput, deps: CodingTeamDeps
         runRole(reviewAgent, 'review', input.task, files, upstream, deps, now)
       ]);
     }
+    extraReviews = await Promise.all(
+      extraReviewers.map(agent => runRole(agent, 'review', input.task, files, upstream, deps, now))
+    );
   }
 
-  const proposals = [explore, code, ...(verify ? [verify] : []), ...(review ? [review] : [])];
+  const proposals = [
+    explore,
+    code,
+    ...(verify ? [verify] : []),
+    ...(review ? [review] : []),
+    ...extraReviews
+  ];
   const firstStageFailed = Boolean(explore.failure || code.failure);
   const secondStageFailed = Boolean(verify?.failure || review?.failure);
   const stages: CodingStage[] = [
@@ -265,8 +278,8 @@ export async function runCodingTeam(input: CodingTeamInput, deps: CodingTeamDeps
   if (verify && review) {
     stages.push({
       name: '验证 + 评审',
-      roles: ['verify', 'review'],
-      agents: [verifyAgent, reviewAgent],
+      roles: ['verify', 'review', ...extraReviews.map(() => 'review' as const)],
+      agents: [verifyAgent, reviewAgent, ...extraReviewers],
       status: secondStageFailed ? 'partial' : 'completed'
     });
   }

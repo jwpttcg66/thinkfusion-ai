@@ -84,7 +84,7 @@ export interface ArchiveListResult {
 async function archiveList(grant: TaskGrant, args: { path: string; maxEntries?: number }): Promise<ArchiveListResult> {
   const target = await resolveGrantedPath(grant, args.path, false);
   const all = await listEntries(target);
-  const limit = Math.min(Math.max(args.maxEntries ?? 200, 1), MAX_ENTRIES);
+  const limit = Math.max(args.maxEntries ?? 200, 1);
   return {
     path: target,
     kind: kindOf(target),

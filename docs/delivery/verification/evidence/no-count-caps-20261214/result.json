@@ -1,0 +1,11 @@
+{
+  "taskId": "1a6f7314-9432-4a2a-a268-02de6708d233",
+  "status": "completed",
+  "acceptance": "passed",
+  "lines": 3000,
+  "readCalls": 2,
+  "maxEndLine": 3000,
+  "maxTotalLines": 3000,
+  "anyTruncated": false,
+  "count": "3000"
+}

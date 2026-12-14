@@ -141,7 +141,6 @@ export class TaskManager {
       // 不再默认写 20 轮；用户之后明确追加轮数上限时才落 `maxRounds`。
       budget: normalizeTaskBudget(),
       modelCallAccountingVersion: 1,
-      maxSteps: 30,
       timeoutMs: 600_000
     };
     this.store.upsertTask(task);

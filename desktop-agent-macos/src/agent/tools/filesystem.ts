@@ -39,7 +39,7 @@ export const filesystemTools = {
     const stat = await fs.stat(target);
     if (!stat.isDirectory()) throw new Error('读取目标必须是目录');
     const entries = await fs.readdir(target, { withFileTypes: true });
-    return entries.slice(0, 1000).map(entry => ({ name: entry.name, type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'other' }));
+    return entries.map(entry => ({ name: entry.name, type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'other' }));
   },
   /**
    * 读文件：默认给前 2000 行，可按行分页。
@@ -73,7 +73,8 @@ export const filesystemTools = {
       if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
       const totalLines = lines.length;
       const offset = Math.min(Math.max(Math.floor(args.offset ?? 1), 1), Math.max(totalLines, 1));
-      const limit = Math.min(Math.max(Math.floor(args.limit ?? 2000), 1), 2000);
+      // 不设行数上限：不给 limit 就读到文件末尾，给了就按用户的数读。
+      const limit = args.limit === undefined ? totalLines : Math.max(Math.floor(args.limit), 1);
       const start = offset - 1;
       const picked = lines.slice(start, start + limit);
       const endLine = picked.length > 0 ? start + picked.length : offset;

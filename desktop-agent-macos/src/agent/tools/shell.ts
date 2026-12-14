@@ -193,7 +193,7 @@ export async function runShell(
 
   // 命令是否真的写盘不靠命令文本猜：前后各拍一次工作区快照，用差集回答。
   const beforeSnapshot = snapshotWorkspace(cwd);
-  const timeoutMs = Math.min(Math.max(args.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS);
+  const timeoutMs = Math.max(args.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1000);
   const started = Date.now();
   // spawn 之前包：沙箱不可用时原样返回命令，但 sandboxed 会如实为 false。
   const sandbox = wrapWithSandbox('/bin/sh', ['-c', args.command], { rootDir: grant.rootDir });

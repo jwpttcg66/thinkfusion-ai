@@ -54,7 +54,7 @@ async function envRead(
     ? all.filter(([name]) => args.names!.includes(name))
     : all;
 
-  const limit = Math.min(Math.max(args.maxEntries ?? 60, 1), MAX_ENV);
+  const limit = Math.max(args.maxEntries ?? 60, 1);
   const entries = requested.slice(0, limit).map(([name, value]) => {
     const raw = value ?? '';
     if (SENSITIVE.test(name)) {
@@ -94,7 +94,7 @@ async function portList(_grant: TaskGrant, args: { port?: number; maxEntries?: n
       pid: Number(cols[1]) || 0
     });
   }
-  const limit = Math.min(Math.max(args.maxEntries ?? 50, 1), 500);
+  const limit = Math.max(args.maxEntries ?? 50, 1);
   entries.sort((a, b) => a.port - b.port);
   return { entries: entries.slice(0, limit), available: true };
 }
@@ -114,7 +114,7 @@ async function appList(_grant: TaskGrant, args: { maxEntries?: number }): Promis
     }
   }
   const sorted = [...names].sort((a, b) => a.localeCompare(b));
-  const limit = Math.min(Math.max(args.maxEntries ?? 200, 1), 1000);
+  const limit = Math.max(args.maxEntries ?? 200, 1);
   return { apps: sorted.slice(0, limit), truncated: sorted.length > limit };
 }
 

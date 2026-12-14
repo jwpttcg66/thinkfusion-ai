@@ -763,7 +763,7 @@ export function normalizeDebateConfig(input: Partial<DebateConfig> | undefined):
     strategy,
     maxRounds: input?.maxRounds === null
       ? null
-      : typeof input?.maxRounds === 'number' && input.maxRounds >= 1 && input.maxRounds <= 10
+      : typeof input?.maxRounds === 'number' && input.maxRounds >= 1
         ? Math.floor(input.maxRounds)
         : DEFAULT_ROUNDS[strategy],
     participants,

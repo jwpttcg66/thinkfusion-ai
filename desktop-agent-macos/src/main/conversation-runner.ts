@@ -1029,7 +1029,7 @@ export class ConversationRunner {
               question: text,
               pool
             });
-            const tasks = plan.tasks.slice(0, 8).map((task, index) =>
+            const tasks = plan.tasks.map((task, index) =>
               `${String(index + 1)}. [${task.kind}] ${task.envelope.question}${task.envelope.acceptance.length ? `（验收：${task.envelope.acceptance.join('；')}）` : ''}`
             );
             if (tasks.length > 0) {

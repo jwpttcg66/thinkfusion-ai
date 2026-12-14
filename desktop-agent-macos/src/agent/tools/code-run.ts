@@ -87,7 +87,7 @@ export async function runCode(
   // 脚本自己的工作目录：默认就是它所在的那一份运行目录，避免误改项目文件；
   // 需要读写项目时在代码里用相对路径向上走，或显式传 cwd。
   const cwd = args.cwd ? await resolveGrantedPath(grant, args.cwd, true) : dir;
-  const timeoutMs = Math.min(Math.max(args.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS);
+  const timeoutMs = Math.max(args.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1000);
   const started = Date.now();
 
   // 这段代码是模型写的，比构建命令更该关进笼子：它能干的只有跑一次、看结果。
