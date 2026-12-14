@@ -13,8 +13,6 @@ export interface GoalUnderstanding {
   pending: string[];
 }
 
-const MAX_ITEMS = 12;
-const MAX_TEXT = 500;
 
 /**
  * 模型把「这次回答要遵守的格式」误当成任务要求时的自指条目。
@@ -40,9 +38,9 @@ function stringList(value: unknown): string[] {
   return [...new Set(
     value
       .filter((item): item is string => typeof item === 'string')
-      .map(item => item.trim().slice(0, MAX_TEXT))
+      .map(item => item.trim())
       .filter(Boolean)
-  )].slice(0, MAX_ITEMS);
+  )];
 }
 
 /**
@@ -64,7 +62,7 @@ export function parseGoalUnderstanding(raw: string): GoalUnderstanding | null {
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
-  const goal = typeof record.goal === 'string' ? record.goal.trim().slice(0, MAX_TEXT) : '';
+  const goal = typeof record.goal === 'string' ? record.goal.trim() : '';
   const deliverables = stringList(record.deliverables);
   const acceptance = stringList(record.acceptance);
   const pending = stringList(record.pending);

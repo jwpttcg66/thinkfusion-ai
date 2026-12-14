@@ -30,7 +30,6 @@ export interface AttachmentText extends ConversationAttachment {
 }
 
 /** 一次最多带几个。再多，网页输入框和模型上下文都装不下。 */
-export const MAX_ATTACHMENTS = 6;
 
 /** 单个文件最多带多少字。 */
 export const MAX_ATTACHMENT_CHARS = 12_000;
@@ -71,7 +70,7 @@ export function dedupeAttachments<T extends ConversationAttachment>(list: readon
     seen.add(item.path);
     out.push(item);
   }
-  return out.slice(0, MAX_ATTACHMENTS);
+  return out;
 }
 
 /**

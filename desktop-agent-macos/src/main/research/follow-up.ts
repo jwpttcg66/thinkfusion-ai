@@ -18,7 +18,6 @@
  *   还要在答案里剥。
  */
 import type { ConversationExecutionConfig } from '../../shared/conversation';
-import { MAX_FOLLOW_UP_ROUNDS } from '../../shared/conversation';
 
 /** 一轮追加研究最坏要多久：再问一遍所有网页 + 主导人更新一次汇总。 */
 export const FOLLOW_UP_ROUND_BUDGET_MS = 3 * 60_000;
@@ -30,7 +29,7 @@ export const MAX_FOLLOW_UP_ITEMS = 3;
 export function followUpBudget(config?: ConversationExecutionConfig | null): number {
   const raw = Number(config?.followUpRounds ?? 0);
   if (!Number.isFinite(raw) || raw <= 0) return 0;
-  return Math.min(Math.floor(raw), MAX_FOLLOW_UP_ROUNDS);
+  return Math.floor(raw);
 }
 
 /** 比较两条缺口是不是同一件事：忽略空白与标点，免得同一句问两遍。 */
@@ -50,7 +49,7 @@ export function followUpKey(text: string): string {
  * - 可能写「无」「没有」「无需补充」；
  * - 段末常粘着站点自己的一句追问（「需要我继续查吗？」），不当成缺口。
  */
-export function parseFollowUps(summary: string, limit = MAX_FOLLOW_UP_ITEMS): string[] {
+export function parseFollowUps(summary: string, limit?: number): string[] {
   if (!summary) return [];
   const match = summary.match(/【(?:待补|待核实|待查|继续研究|还缺什么|待补充)】([\s\S]*?)(?:\n【|$)/);
   if (!match) return [];
@@ -85,7 +84,7 @@ export function parseFollowUps(summary: string, limit = MAX_FOLLOW_UP_ITEMS): st
     if (!key || seen.has(key)) continue;
     seen.add(key);
     unique.push(item);
-    if (unique.length >= limit) break;
+    if (limit !== undefined && unique.length >= limit) break;
   }
   return unique;
 }

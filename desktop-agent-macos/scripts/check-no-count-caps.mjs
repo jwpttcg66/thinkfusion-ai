@@ -15,6 +15,11 @@ import test from 'node:test';
 import { PlanSchema, StepSchema, TaskGrantSchema } from '../out-test/shared/contracts.js';
 import { decideParticipation } from '../out-test/shared/dmoca.js';
 import { assertGrant } from '../out-test/agent/policy.js';
+import { normalizeExecutionConfig } from '../out-test/shared/conversation.js';
+import { dedupeAttachments } from '../out-test/shared/attachments.js';
+import { parseUnifiedDiff } from '../out-test/shared/unified-diff.js';
+import { validateWorkflow } from '../out-test/shared/workflow.js';
+import { planLead } from '../out-test/main/debate/lead.js';
 
 const step = index => ({
   id: `step-${String(index)}`,
@@ -88,4 +93,27 @@ test('模型协作不按风险等级裁剪参与人数', () => {
     assert.equal(decision.excluded.length, 0);
     assert.equal(decision.maxExtraModels, 9);
   }
+});
+
+
+test('遗留的固定上限也不再截断：追加轮数、附件数、diff hunk、工作流循环、辩手人数', () => {
+  assert.equal(normalizeExecutionConfig({ followUpRounds: 30 }).followUpRounds, 30);
+  const attachments = Array.from({ length: 20 }, (_, index) => ({ path: `/tmp/f${String(index)}.txt`, name: `f${String(index)}` }));
+  assert.equal(dedupeAttachments(attachments).length, 20);
+  const hunks = Array.from({ length: 120 }, (_, index) =>
+    `@@ -${String(index + 1)},1 +${String(index + 1)},1 @@\n-old ${String(index)}\n+new ${String(index)}`
+  );
+  const patch = `--- a/f.txt\n+++ b/f.txt\n${hunks.join('\n')}`;
+  assert.equal(parseUnifiedDiff(patch).length, 120);
+  const loop = validateWorkflow({
+    id: 'wf',
+    title: 'wf',
+    nodes: [{ id: 'loop', kind: 'loop', capabilityId: 'cap', loop: { count: 50 }, children: [] }]
+  }, ['cap']);
+  assert.ok(!loop.errors.some(item => /轮数/.test(item)), JSON.stringify(loop.errors));
+  const candidates = Array.from({ length: 12 }, (_, index) => ({
+    id: `c${String(index)}`, label: `c${String(index)}`, type: 'cloud', available: true
+  }));
+  const plan = planLead({ mode: 'cloud', strategy: 'truth', candidates });
+  assert.equal(plan.participants.length, 12);
 });

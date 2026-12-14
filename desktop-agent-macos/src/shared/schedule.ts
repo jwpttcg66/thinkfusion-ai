@@ -26,7 +26,6 @@ export interface Schedule {
 }
 
 export const MIN_REPEAT_MINUTES = 5;
-export const MAX_SCHEDULES = 50;
 
 /** 下一条运行时间；一次性任务跑过之后是 null。 */
 export function computeNextRun(

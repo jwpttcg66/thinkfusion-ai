@@ -10,10 +10,9 @@ export interface ReplanDecision {
   reason?: ReplanReason;
 }
 
-const MAX_REPLANS = 2;
 
 export function needsReplan(state: CollaborationState): ReplanDecision {
-  if (state.stop || state.replans.length >= MAX_REPLANS) return { needed: false };
+  if (state.stop) return { needed: false };
   const unresolved = state.disputes.some(item => item.status === 'open');
   if (unresolved) return { needed: true, reason: 'unresolved_dispute' };
   const gap = state.taskStates.some(item =>
@@ -32,7 +31,6 @@ export function applyReplan(
   addedTasks: readonly TaskSpec[],
   reason: ReplanReason
 ): CollaborationState {
-  if (state.replans.length >= MAX_REPLANS) throw new Error('重规划次数已达上限');
   const existing = new Set(state.taskStates.map(item => item.taskId));
   for (const task of addedTasks) {
     if (existing.has(task.taskId)) throw new Error(`重复任务：${task.taskId}`);

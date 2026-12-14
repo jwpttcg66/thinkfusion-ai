@@ -121,7 +121,7 @@ async function readResults(
     // 用 textContent 而不是 innerText：窗口是隐藏的（show:false），没有布局，
     // innerText 会一律回空串——实测整页 5 条结果的标题全变成 ''。
     const text = node => (node && node.textContent ? node.textContent : '');
-    const items = rows.slice(0, ${Math.max(1, Math.min(limit, 20))}).map(li => {
+    const items = rows.slice(0, ${Math.max(1, limit)}).map(li => {
       const anchor = li.querySelector('h2 a');
       const caption = li.querySelector('.b_caption p') || li.querySelector('.b_snippet') || li.querySelector('p');
       return {

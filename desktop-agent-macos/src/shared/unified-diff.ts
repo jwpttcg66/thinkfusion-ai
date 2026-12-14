@@ -29,7 +29,7 @@ const DEFAULT_MAX_HUNKS = 64;
 /** 解析单文件 unified diff。文件头（--- / +++）只作形状校验，路径不参与定位。 */
 export function parseUnifiedDiff(patch: string, options: ParseDiffOptions = {}): UnifiedHunk[] {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  const maxHunks = options.maxHunks ?? DEFAULT_MAX_HUNKS;
+  const maxHunks = options.maxHunks ?? Number.POSITIVE_INFINITY;
   if (new TextEncoder().encode(patch).length > maxBytes) throw new Error('补丁过大');
   // 末尾换行是补丁文本自身的结束符，不是一条没有前缀的空行。
   const lines = patch.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');

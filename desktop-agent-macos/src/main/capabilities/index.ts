@@ -98,7 +98,7 @@ const MAIN_PLUGINS = [
     const search = requireDeps(context?.browserSearch, '浏览器联网搜索');
     const query = typeof args?.query === 'string' ? args.query.trim() : '';
     if (!query) throw new Error('联网搜索词不能为空');
-    const limit = Math.min(Math.max(Number(args?.limit) || 8, 1), 20);
+    const limit = Math.max(Number(args?.limit) || 8, 1);
     return search(query, limit);
   }),
   plugin('document.export', (args: ExportConversationInput, context: MainCapabilityContext) => {

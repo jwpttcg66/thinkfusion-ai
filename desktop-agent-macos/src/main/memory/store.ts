@@ -392,7 +392,7 @@ export class MemoryStore {
   listAudit(limit = 50): Array<{ at: number; action: string; memoryId?: string; detail?: string }> {
     const rows = this.db
       .prepare('SELECT at, action, memory_id, detail FROM memory_audit ORDER BY id DESC LIMIT ?')
-      .all(Math.min(Math.max(limit, 1), 500)) as Array<{
+      .all(Math.max(limit, 1)) as Array<{
       at: number;
       action: string;
       memory_id: string | null;
@@ -821,7 +821,7 @@ export class MemoryStore {
       where.push('round_id = ?');
       values.push(normalized.roundId);
     }
-    const limit = Math.min(Math.max(normalized.limit ?? 100, 1), 500);
+    const limit = Math.max(normalized.limit ?? 100, 1);
     const sql = `SELECT * FROM memory_usage${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`;
     const rows = this.db.prepare(sql).all(...values, limit) as unknown as UsageRow[];
     return rows.map(toUsage);

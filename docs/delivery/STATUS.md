@@ -474,6 +474,14 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `count.txt=3000`，任务 completed/passed。
 - 报告：[no-count-caps-20261214](verification/reports/no-count-caps-20261214/README.md)。
 
+2026-12-14 遗留写死上限排查：
+- 删除追加研究轮数/条目、附件数、网页搜索、定时任务、协作重规划、工作流循环、
+  代码索引检索、工程读文件、能力目录、MCP 搜索、浏览器搜索、Runtime API、
+  Trace 读取、diff hunk、目标理解条目等能力上限，并清掉不再使用的常量。
+- 保留内存/资源保护、输入格式校验、磁盘清理、权限与预算（报告里逐类说明）。
+- `test:no-count-caps` 5/5；全量 `verify` 通过；typecheck 通过。
+- 报告：[leftover-caps-20261214](verification/reports/leftover-caps-20261214/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

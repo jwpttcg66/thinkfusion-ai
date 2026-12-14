@@ -250,7 +250,7 @@ async function readFileTool(args: Record<string, unknown>, scope: ReadToolScope)
   const text = buffer.toString('utf8');
   const total = countLines(text);
   const offset = Math.min(readNumber(args, 'offset') ?? 1, Math.max(total, 1));
-  const limit = Math.min(readNumber(args, 'limit') ?? 200, 2000);
+  const limit = Math.max(readNumber(args, 'limit') ?? 200, 1);
   const lines = text.split('\n');
   const start = offset - 1;
   const picked = lines.slice(start, start + limit);
@@ -281,10 +281,10 @@ async function searchTool(args: Record<string, unknown>, scope: ReadToolScope): 
   const hits: string[] = [];
   let scanned = 0;
   const walk = async (dir: string, depth: number): Promise<void> => {
-    if (hits.length >= MAX_HITS || depth > 6) return;
+    if (depth > 6) return;
     const listed = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of listed) {
-      if (hits.length >= MAX_HITS) return;
+      
       if (entry.name === 'node_modules' || entry.name.startsWith('.git') || isSensitiveFile(entry.name)) continue;
       const abs = path.join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -301,7 +301,7 @@ async function searchTool(args: Record<string, unknown>, scope: ReadToolScope): 
       for (let index = 0; index < lines.length; index += 1) {
         if (!regexp.test(lines[index])) continue;
         hits.push(`${path.relative(scope.root, abs) || abs}:${String(index + 1)}: ${lines[index].trim().slice(0, 200)}`);
-        if (hits.length >= MAX_HITS) return;
+        
       }
     }
   };

@@ -942,7 +942,6 @@ export type DebateStrategyChoice =
   | 'discovery';
 
 /** 追加研究轮数上限。三档之外再多就是拿用户的等待时间换边际收益。 */
-export const MAX_FOLLOW_UP_ROUNDS = 3;
 
 /**
  * 老会话 / 缺省配置的唯一入口。
@@ -1058,7 +1057,7 @@ export function normalizeExecutionConfig(
   // 与升级前行为完全一致；写成 "2" 这种字符串也收，省得界面多一处转换。
   const rounds = Number(input?.followUpRounds);
   if (Number.isFinite(rounds) && rounds > 0) {
-    result.followUpRounds = Math.min(Math.floor(rounds), MAX_FOLLOW_UP_ROUNDS);
+    result.followUpRounds = Math.floor(rounds);
   }
   // 网页第二意见：只收三档，非法值按缺省的 auto 处理（不写进结果，读的时候
   // 也按 auto 兜底）。`off` 要能被持久化，所以三个值都要显式记下来。

@@ -340,12 +340,12 @@ import {
 import { describeCapabilities, RUNTIME_CAPABILITY_IDS } from '../shared/capabilities';
 import { mainCapabilities, type MainCapabilityContext } from './capabilities';
 import { attachFiles, referenceFiles } from './attachments';
-import { MAX_ATTACHMENTS, type AttachmentText, type ConversationAttachment } from '../shared/attachments';
+import type { AttachmentText, ConversationAttachment } from '../shared/attachments';
 import { CapabilityStore } from './capability-store';
 import { disabledCapabilities, setDisabledCapabilities } from './capability-state';
 import { searchSessions } from '../shared/session-search';
 import { ScheduleStore, startScheduler } from './schedule-store';
-import { computeNextRun, MAX_SCHEDULES, normalizeScheduleInput } from '../shared/schedule';
+import { computeNextRun, normalizeScheduleInput } from '../shared/schedule';
 import {
   buildEngineeringExpertise,
   describeExpertise,
@@ -3731,7 +3731,7 @@ function trustedAttachmentPaths(raw: unknown, extra: readonly string[] = []): st
   const list = raw
     .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
     .map(item => item.trim())
-    .slice(0, MAX_ATTACHMENTS);
+    ;
   if (list.length === 0) return undefined;
   for (const item of list) {
     if (!pickedAttachments.has(item) && !extra.includes(item)) {
@@ -9194,7 +9194,6 @@ app.whenReady().then(async () => {
     if (id === 'schedule.create') {
       const now = Date.now();
       const normalized = normalizeScheduleInput(rawArgs, now);
-      if (scheduleStore.list().length >= MAX_SCHEDULES) throw new Error(`定时任务最多 ${MAX_SCHEDULES} 条`);
       return scheduleStore.add({ ...normalized, id: nextId('sch'), createdAt: now });
     }
 

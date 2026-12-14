@@ -44,7 +44,6 @@ export interface SearchSettings {
 }
 
 export const DEFAULT_SEARCH_RESULTS = 8;
-export const MAX_SEARCH_RESULTS = 20;
 export const MAX_SEARCH_QUERY = 300;
 
 /**
