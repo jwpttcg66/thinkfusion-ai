@@ -1000,6 +1000,16 @@ export function buildTaskConversation(
     }
 
     if (event.type === 'task.instruction.queued') {
+      // 用户在这轮运行中说的话要立刻出现在主对话里：先画成用户消息，
+      // 再说明它是「等本轮结束」还是「已中止当前回合」。
+      push({
+        kind: 'user',
+        key: `instruction-user-${event.instructionId}`,
+        at: event.at,
+        roundId: event.roundId ?? currentRoundId,
+        roundNumber: roundNumber(event.roundId ?? currentRoundId),
+        text: event.instruction
+      });
       push({
         kind: 'note',
         key: `instruction-queued-${event.instructionId}`,
@@ -1008,7 +1018,11 @@ export function buildTaskConversation(
         roundId: event.roundId ?? currentRoundId,
         roundNumber: roundNumber(event.roundId ?? currentRoundId),
         tone: event.replaced ? 'warn' : 'info',
-        text: event.replaced ? '排队指令被新的一条替换' : '已记下运行中的补充指令',
+        text: event.replaced
+          ? '排队指令被新的一条替换'
+          : event.interrupting
+            ? '已收到你的新指令：中止当前模型回合，按这句重新执行'
+            : '已记下运行中的补充指令：本轮结束后执行',
         detail: [
           `指令：${event.instruction}`,
           `指令 ID：${event.instructionId}`,

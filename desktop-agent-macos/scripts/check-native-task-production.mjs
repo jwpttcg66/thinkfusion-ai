@@ -695,3 +695,199 @@ test('排队指令只接受运行中的任务；停在待确认时明确拒绝',
   assert.throws(() => orchestrator.queueInstruction(task.taskId, '再做一点'), /只有正在执行的任务才能排队输入/);
   assert.equal(tasks.get(task.taskId).pendingInstruction, undefined);
 });
+
+test('运行中插入指令：中止当前模型回合，按新指令重新执行，不新建任务', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-native-steer-'));
+  const workspace = path.join(dir, 'ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => {
+    events.push(event);
+    if (event.taskId) store.appendEvent({ ...event, eventId: event.eventId ?? `ev_${String(events.length)}`, runId: event.runId ?? event.taskId });
+  };
+  const tasks = new TaskManager(store, emit);
+  let round = 0;
+  const questions = [];
+  const adapter = {
+    siteLabel: 'scripted-steer',
+    concurrent: true,
+    sourceType: 'cloud',
+    contextMeta: { providerId: 'scripted', modelId: 'm1' },
+    async getStatus() {
+      return { loggedIn: true, pageReady: true, generating: false };
+    },
+    async runToolSession(session) {
+      if (session.question.includes('执行前先核对理解')) {
+        return '{"goal":"写两个文件","deliverables":["first.txt","queued.txt"],"acceptance":["两个文件都在"],"pending":[]}';
+      }
+      round += 1;
+      questions.push(session.question);
+      session.modelStarted(`call-${String(round)}`, 'm1');
+      if (round === 1) {
+        session.saveHistory([
+          { role: 'user', content: session.question },
+          { role: 'assistant', content: '开始第一轮' }
+        ]);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        // 真 Provider 在插入指令时会收到中止；脚本适配器照同一事实抛错。
+        if (session.signal.aborted) throw new Error('已取消');
+        await session.execute('fs_writeFile', { path: 'first.txt', content: 'first' }, 'w1');
+      } else {
+        await session.execute('fs_writeFile', { path: 'queued.txt', content: 'second' }, 'w2');
+        await session.execute('fs_readFile', { path: 'queued.txt' }, 'r2');
+        session.saveHistory([
+          { role: 'user', content: session.question },
+          { role: 'assistant', content: '完成第二轮' }
+        ]);
+      }
+      session.modelFinished(`call-${String(round)}`, { inputTokens: 5, outputTokens: 2 });
+      return `round ${String(round)}`;
+    },
+    cancelWait() {}
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => adapter,
+    emit,
+    dbPath: () => path.join(dir, 'agent-journal.json'),
+    runTool: async input => {
+      const file = path.join(input.grant.rootDir, String(input.args.path));
+      if (input.tool === 'fs.writeFile') {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, String(input.args.content), 'utf8');
+        return { ok: true, status: 'completed', verified: true, result: { path: input.args.path, bytes: 1 } };
+      }
+      if (input.tool === 'fs.readFile') {
+        const content = fs.readFileSync(file, 'utf8');
+        return { ok: true, status: 'completed', verified: true, result: { path: input.args.path, content, lines: 1 } };
+      }
+      return { ok: false, status: 'rejected', error: 'unsupported' };
+    }
+  });
+  const task = await orchestrator.submit({
+    prompt: '写 first.txt。',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    planners: [{ id: 'scripted', label: 'scripted', adapter }]
+  });
+  const waitFor = async check => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (await check()) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    throw new Error('等待超时');
+  };
+  await waitFor(() => tasks.get(task.taskId).status === 'executing');
+  const queued = orchestrator.queueInstruction(task.taskId, '改成写 queued.txt 并回读。');
+  assert.equal(queued.interrupting, true, '运行中插入要中止当前回合');
+
+  const deadline = Date.now() + 10000;
+  let current = tasks.get(task.taskId);
+  while (!['completed', 'failed', 'cancelled', 'report_pending', 'blocked', 'interrupted'].includes(current.status)) {
+    if (Date.now() > deadline) throw new Error(`任务没有收敛：${current.status} / ${current.error ?? ''}`);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    current = tasks.get(task.taskId);
+  }
+  const queuedEvents = events.filter(event => event.type === 'task.instruction.queued');
+  assert.equal(queuedEvents.length, 1);
+  assert.equal(queuedEvents[0].interrupting, true);
+  assert.equal(events.filter(event => event.type === 'task.instruction.consumed').length, 1, '指令只消费一次');
+  const rounds = store.listRounds(task.taskId);
+  assert.equal(rounds.length, 2, JSON.stringify(rounds.map(item => item.requestText.slice(0, 30))));
+  assert.match(rounds[1].requestText, /^改成写 queued\.txt/);
+  assert.match(questions.at(-1) ?? '', /^改成写 queued\.txt/, '新一轮以用户新指令开头');
+  assert.equal(store.listTasks().filter(item => item.taskId === task.taskId).length, 1, '不能新建任务');
+  assert.ok(fs.existsSync(path.join(workspace, 'queued.txt')), '新指令真的执行了');
+  assert.ok(!fs.existsSync(path.join(workspace, 'first.txt')), '中止后不再执行旧回合的工具');
+});
+
+test('远端上下文超限：同一会话内压缩历史后重试，不把任务判死', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-native-context-'));
+  const workspace = path.join(dir, 'ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => {
+    events.push(event);
+    if (event.taskId) store.appendEvent({ ...event, eventId: event.eventId ?? `ev_${String(events.length)}`, runId: event.runId ?? event.taskId });
+  };
+  const tasks = new TaskManager(store, emit);
+  let attempts = 0;
+  let historyBefore = 0;
+  let historyAfter = 0;
+  const adapter = {
+    siteLabel: 'scripted-context',
+    concurrent: true,
+    sourceType: 'cloud',
+    contextMeta: { providerId: 'scripted', modelId: 'm1' },
+    async getStatus() {
+      return { loggedIn: true, pageReady: true, generating: false };
+    },
+    async runToolSession(session) {
+      if (session.question.includes('执行前先核对理解')) {
+        return '{"goal":"写 out.txt","deliverables":["out.txt"],"acceptance":["out.txt 内容为 ok"],"pending":[]}';
+      }
+      attempts += 1;
+      if (attempts === 1) {
+        const big = '历史工具结果'.repeat(20_000);
+        historyBefore = big.length;
+        session.saveHistory([
+          { role: 'user', content: session.question },
+          { role: 'assistant', content: '读到一大段结果', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'fs_readFile', arguments: '{"path":"big.txt"}' } }] },
+          { role: 'tool', tool_call_id: 'c1', name: 'fs_readFile', content: big }
+        ]);
+        throw new Error('云端说请求有问题（400）：{"error":{"message":"Your request resulted in more tokens than this model\'s maximum context length allows. Please reduce the length of the messages or run compaction."}}');
+      }
+      historyAfter = (tasks.get(session.taskId).nativeHistory ?? []).reduce((sum, message) => sum + message.content.length, 0);
+      await session.execute('fs_writeFile', { path: 'out.txt', content: 'ok' }, 'w1');
+      await session.execute('fs_readFile', { path: 'out.txt' }, 'r1');
+      session.saveHistory([
+        { role: 'user', content: session.question },
+        { role: 'assistant', content: '完成' }
+      ]);
+      return '完成';
+    },
+    cancelWait() {}
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => adapter,
+    emit,
+    dbPath: () => path.join(dir, 'agent-journal.json'),
+    runTool: async input => {
+      const file = path.join(input.grant.rootDir, String(input.args.path));
+      if (input.tool === 'fs.writeFile') {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, String(input.args.content), 'utf8');
+        return { ok: true, status: 'completed', verified: true, result: { path: input.args.path, bytes: 2 } };
+      }
+      if (input.tool === 'fs.readFile') {
+        const content = fs.readFileSync(file, 'utf8');
+        return { ok: true, status: 'completed', verified: true, result: { path: input.args.path, content, lines: 1 } };
+      }
+      return { ok: false, status: 'rejected', error: 'unsupported' };
+    }
+  });
+  const task = await orchestrator.submit({
+    prompt: '写 out.txt 并回读。',
+    permissionPreset: 'workspace-write',
+    workspaceRoot: workspace,
+    planners: [{ id: 'scripted', label: 'scripted', adapter }]
+  });
+  const deadline = Date.now() + 8000;
+  let current = tasks.get(task.taskId);
+  while (!['completed', 'failed', 'cancelled', 'report_pending', 'blocked', 'interrupted'].includes(current.status)) {
+    if (Date.now() > deadline) throw new Error(`任务没有收敛：${current.status} / ${current.error ?? ''}`);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    current = tasks.get(task.taskId);
+  }
+  assert.equal(attempts, 2, '上下文错误后要在同一轮重试一次');
+  assert.ok(historyAfter < historyBefore, `历史要被压缩：${String(historyBefore)} → ${String(historyAfter)}`);
+  assert.ok(events.some(event => event.type === 'context.event' && event.event === 'context.compaction.started'));
+  assert.equal(store.listRounds(task.taskId).length, 1, '重试不新建轮次');
+  assert.notEqual(current.status, 'failed', JSON.stringify({ status: current.status, error: current.error }));
+});

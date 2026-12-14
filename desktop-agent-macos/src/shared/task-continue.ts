@@ -68,7 +68,7 @@ export function routeTaskComposer(status: AgentTask['status']): TaskComposerRout
   if (RUNNING_STATUSES.includes(status)) {
     return {
       kind: 'queue-instruction',
-      message: '任务正在执行：这一句会排队，等本轮结束后作为下一轮的要求执行；不会打断当前步骤，也不会新建任务。'
+      message: '任务正在执行：这一句会立刻送达，中止当前模型回合后按它重新执行；已完成工具结果保留，不新建任务。'
     };
   }
   if (status === 'paused' || status === 'interrupted' || status === 'blocked') {

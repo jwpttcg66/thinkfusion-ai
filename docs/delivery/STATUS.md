@@ -426,6 +426,17 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   7 工具/验证失败 1/Token 100731（8/8），失败分布可定位。
 - 报告：[workbench-tabs-20261211](verification/reports/workbench-tabs-20261211/README.md)。
 
+2026-12-11 上下文超限与运行中插入指令：
+- 发送前按真实体积裁剪原生历史（不删消息、保持调用/结果成对，图片旧结果换成说明）；
+  估算与实际发送一致。
+- 远端上下文超限时在同一会话内压缩重试（两次），仍失败落 `interrupted`（可继续），
+  不再判 `failed`、不再要求新开对话。
+- 运行中插入指令立即中止当前模型回合（steer 信号），已派发工具照常结算、后续工具不再派发，
+  随后同任务按新指令开下一轮；CLI 源端独立执行仍按轮次边界。
+- 主对话立即绘制用户新指令及其执行方式（中止当前回合 / 轮末执行 / 被替换）。
+- 回归：native-task-runner 8、task-fault、native-task-production 11；全量 `verify` 通过。
+- 报告：[context-limit-and-steer-20261211](verification/reports/context-limit-and-steer-20261211/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

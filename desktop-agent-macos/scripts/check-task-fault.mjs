@@ -22,6 +22,7 @@ import {
   classifyFault,
   describeIgnoredAnnotations,
   isChannelRetryableFault,
+  isContextLimitError,
   stopIntent
 } from '../out-test/shared/task-fault.js';
 import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
@@ -401,4 +402,15 @@ test('收口出口：三个收尾动作共用一份允许状态', () => {
   const main = read('src/main/orchestrator.ts');
   assert.equal(main.match(/isDeliveryCloseAllowed\(task\.status\)/g)?.length, 3);
   assert.equal(main.match(/task\.status !== 'report_pending'/g)?.length ?? 0, 0);
+});
+
+
+test('远端上下文超限原文按可恢复的「上下文满」处理，不判成任务失败', () => {
+  const remote = new Error('云端说请求有问题（400）：{"error":{"message":"Your request resulted in more tokens than this model\'s maximum context length allows. Please reduce the length of the messages or run compaction."}}');
+  assert.equal(isContextLimitError(remote), true);
+  const verdict = classifyFault(remote);
+  assert.equal(verdict.kind, 'channel_context_full');
+  assert.equal(verdict.status, 'interrupted');
+  assert.match(verdict.howBack, /同一条任务|不新建对话/);
+  assert.equal(isContextLimitError(new Error('ENOENT: 文件不存在')), false);
 });

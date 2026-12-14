@@ -116,7 +116,7 @@ test('任务页主输入框按状态接到已有入口，不能静默新建任�
   for (const status of ['created', 'planning', 'executing', 'verifying']) {
     const route = routeTaskComposer(status);
     assert.equal(route.kind, 'queue-instruction', `${status} 要允许中途插入`);
-    assert.ok(route.message.includes('本轮结束后'), `${status} 要说明指令等本轮结束`);
+    assert.match(route.message, /中止当前模型回合|本轮结束后/, `${status} 要说明指令怎么被执行`);
     assert.equal(isInstructionQueueAllowed(status), true);
   }
   for (const status of ['report_pending', 'awaiting_next_round', 'paused', 'interrupted', 'completed', 'failed', 'cancelled']) {

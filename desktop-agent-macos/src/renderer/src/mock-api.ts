@@ -427,6 +427,7 @@ export function createMockApi(): AgentApi {
     queueTaskInstruction: async input => ({
       queued: true as const,
       replaced: false,
+      interrupting: true,
       at: Date.now(),
       status: 'executing' as const,
       ...(input.taskId ? {} : {})
