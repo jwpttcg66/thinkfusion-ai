@@ -83,7 +83,7 @@ async function gitStatus(grant: TaskGrant, args: { path?: string; maxEntries?: n
     }
   }
 
-  const limit = Math.min(Math.max(args.maxEntries ?? 200, 1), 2000);
+  const limit = Math.max(args.maxEntries ?? 200, 1);
   const all = parsePorcelain(status.stdout);
   return {
     branch,
@@ -116,7 +116,7 @@ async function gitDiff(
   if (file) argv.push('--', file);
 
   // 大 diff 用 git 自己的截断，避免把几十 MB 读进内存再裁。
-  const maxBytes = Math.min(Math.max(args.maxBytes ?? 64 * 1024, 1024), MAX_DIFF_BYTES);
+  const maxBytes = Math.max(args.maxBytes ?? 64 * 1024, 1024);
   const run = await runGit(root, argv);
   if (run.exitCode !== 0) throw gitFailure('diff', run);
   const text = run.stdout;
@@ -143,7 +143,7 @@ async function gitLog(
   args: { path?: string; limit?: number; maxEntries?: number }
 ): Promise<{ entries: GitLogEntry[]; truncated: boolean }> {
   const root = await resolveGrantedPath(grant, '.', false);
-  const limit = Math.min(Math.max(args.limit ?? args.maxEntries ?? 20, 1), 200);
+  const limit = Math.max(args.limit ?? args.maxEntries ?? 20, 1);
   const file = await pathspec(grant, root, args.path);
   const argv = ['log', '--no-color', '-n', String(limit + 1), '--pretty=format:%h%x1f%an%x1f%aI%x1f%s'];
   if (file) argv.push('--', file);
@@ -171,7 +171,7 @@ async function gitShow(
 ): Promise<GitDiffResult & { commit: string }> {
   const root = await resolveGrantedPath(grant, '.', false);
   const commit = assertSafeRef(args.commit, 'commit');
-  const maxBytes = Math.min(Math.max(args.maxBytes ?? 64 * 1024, 1024), MAX_DIFF_BYTES);
+  const maxBytes = Math.max(args.maxBytes ?? 64 * 1024, 1024);
   const argv = ['show', '--no-color', '--date=iso-strict', '--pretty=format:%h %an %aI%n%s%n'];
   if (args.stat) argv.push('--stat');
   argv.push(commit, '--');

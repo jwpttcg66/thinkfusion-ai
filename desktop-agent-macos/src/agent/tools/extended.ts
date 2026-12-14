@@ -208,7 +208,7 @@ async function projectDependencies(grant: TaskGrant, args: { path?: string; maxE
   const dev = (parsed.devDependencies ?? {}) as Record<string, string>;
   const peer = (parsed.peerDependencies ?? {}) as Record<string, string>;
   const optional = (parsed.optionalDependencies ?? {}) as Record<string, string>;
-  const limit = Math.min(Math.max(args.maxEntries ?? 40, 1), 200);
+  const limit = Math.max(args.maxEntries ?? 40, 1);
 
   let packageManager: DependencyOverview['packageManager'] = 'unknown';
   let lockfile: string | undefined;
@@ -261,8 +261,8 @@ async function projectOutline(
   args: { path?: string; maxFiles?: number; maxSymbols?: number }
 ): Promise<OutlineResult> {
   const root = await resolveGrantedPath(grant, args.path ?? '.', false);
-  const maxFiles = Math.min(Math.max(args.maxFiles ?? 120, 1), 500);
-  const maxSymbols = Math.min(Math.max(args.maxSymbols ?? 200, 1), 1000);
+  const maxFiles = Math.max(args.maxFiles ?? 120, 1);
+  const maxSymbols = Math.max(args.maxSymbols ?? 200, 1);
   const symbols: OutlineResult['symbols'] = [];
   const queue: Array<{ dir: string; relative: string }> = [{ dir: root, relative: '' }];
   let files = 0;

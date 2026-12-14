@@ -8925,7 +8925,7 @@ app.whenReady().then(async () => {
         : [];
       const members = requested.length > 0
         ? requested
-        : api.slice(0, Math.min(Math.max(Number(args.maxParallel) || 4, 1), 4)).map(item => item.id);
+        : api.map(item => item.id);
       const known = new Set(api.map(item => item.id));
       const unknown = members.filter(item => !known.has(item));
       if (members.length === 0) throw new Error('没有可用的 API 成员；多 Agent 编码需要本地/云端模型');
@@ -8938,7 +8938,7 @@ app.whenReady().then(async () => {
           task: args.task.trim(),
           files,
           members,
-          maxParallel: Number(args.maxParallel) || 4,
+          maxParallel: Number(args.maxParallel) || undefined,
           root
         },
         {
@@ -8983,7 +8983,7 @@ app.whenReady().then(async () => {
       const file = resolveInsideRoot(args.root, args.path);
       if (!/\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(file)) throw new Error('AST_UNAVAILABLE：这个文件不是 TypeScript/JavaScript');
       const text = await fs.promises.readFile(file, 'utf8');
-      const max = typeof args.max === 'number' ? Math.min(Math.max(Math.floor(args.max), 1), 500) : 200;
+      const max = typeof args.max === 'number' ? Math.max(Math.floor(args.max), 1) : 200;
       return summarizeAst(ts, file, text, max);
     }
 
@@ -8998,7 +8998,7 @@ app.whenReady().then(async () => {
       const position = Number.isInteger(line) && line > 0 && Number.isInteger(character) && character > 0
         ? { line, character }
         : undefined;
-      const max = typeof args.max === 'number' ? Math.min(Math.max(Math.floor(args.max), 1), 500) : 200;
+      const max = typeof args.max === 'number' ? Math.max(Math.floor(args.max), 1) : 200;
       return buildCodeContext(client, args.root, file, position, max);
     }
 
@@ -9013,7 +9013,7 @@ app.whenReady().then(async () => {
       const client = lspRegistry?.get(args.root, file);
       if (!client) throw new Error(lspRegistry?.unavailableReason(file, args.root) ?? 'LSP_UNAVAILABLE：没有可用的语言服务');
       if (id === 'code.symbols') {
-        const max = typeof args.max === 'number' ? Math.min(Math.max(Math.floor(args.max), 1), 500) : 200;
+        const max = typeof args.max === 'number' ? Math.max(Math.floor(args.max), 1) : 200;
         return client.symbols(file, max);
       }
       const line = Number(args.line);
@@ -9048,7 +9048,7 @@ app.whenReady().then(async () => {
       const relative = [
         ...(typeof args.path === 'string' ? [args.path] : []),
         ...(Array.isArray(args.paths) ? args.paths.filter((item): item is string => typeof item === 'string') : [])
-      ].slice(0, 50);
+      ];
       if (relative.length === 0) throw new Error('LSP_UNAVAILABLE：没有指定要检查的文件');
       const files = relative.map(item => resolveInsideRoot(args.root as string, item));
       // 同一次调用可能混着 .ts 与 .java：按客户端分组，各问各的语言服务，

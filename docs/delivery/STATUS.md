@@ -460,6 +460,20 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   5 个网页来源仍在。
 - 报告：[model-led-20261214](verification/reports/model-led-20261214/README.md)。
 
+2026-12-14 删除固定次数/数量上限：
+- 协议与执行：计划步数（原 30）、授权 maxSteps、分解与 id 列表上限全部去掉；
+  新任务不再写 maxSteps。
+- 子 Agent / 团队：team.spawn 8、code.team.run 成员/并行/文件数上限去掉，
+  多出来的成员作为额外评审并行参与。
+- 模型协作：DMOCA 不再按风险裁剪人数，辩论轮数与评审成员上限去掉。
+- 工具：读文件 2000 行、目录/搜索/查找、符号、诊断、Git、数据、主机、终端等
+  条目数上限去掉；显式超时不再被最大上限截断；保留 8MB 等内存保护、
+  权限与路径边界、预算/暂停/取消。
+- `test:no-count-caps` 4/4；全量 `verify` 通过；typecheck 通过。
+- 真机任务 `1a6f7314-…`：3000 行文件完整读到第 3000 行、`truncated=false`，
+  `count.txt=3000`，任务 completed/passed。
+- 报告：[no-count-caps-20261214](verification/reports/no-count-caps-20261214/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

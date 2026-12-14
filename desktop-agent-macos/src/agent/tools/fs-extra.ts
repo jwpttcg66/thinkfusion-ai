@@ -389,8 +389,8 @@ export const fsExtraTools = {
    */
   async diskUsage(grant: TaskGrant, args: { path?: string; maxEntries?: number; maxNodes?: number }) {
     const root = await resolveGrantedPath(grant, args.path ?? '.', false);
-    const maxEntries = Math.min(Math.max(args.maxEntries ?? 40, 1), 500);
-    const maxNodes = Math.min(Math.max(args.maxNodes ?? 20_000, 100), 200_000);
+    const maxEntries = Math.max(args.maxEntries ?? 40, 1);
+    const maxNodes = Math.max(args.maxNodes ?? 20_000, 1);
 
     let scanned = 0;
     let truncated = false;

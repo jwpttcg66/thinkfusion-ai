@@ -106,7 +106,7 @@ async function jsonQuery(
     }
   }
 
-  const maxChars = Math.min(Math.max(args.maxChars ?? MAX_JSON_CHARS, 200), MAX_JSON_CHARS);
+  const maxChars = Math.max(args.maxChars ?? MAX_JSON_CHARS, 200);
   const preview = JSON.stringify(current, null, 2) ?? String(current);
   return {
     path: target,
@@ -190,8 +190,8 @@ async function csvSummary(
   const raw = await readText(target);
   const delimiter = guessDelimiter(raw, args.delimiter);
   const rows = parseCsv(raw, delimiter);
-  const limit = Math.min(Math.max(args.maxRows ?? MAX_ROWS, 1), MAX_ROWS);
-  const sampleCount = Math.min(Math.max(args.samples ?? 3, 0), 10);
+  const limit = Math.max(args.maxRows ?? MAX_ROWS, 1);
+  const sampleCount = Math.max(args.samples ?? 3, 0);
 
   const header = rows.shift() ?? [];
   const body = rows.slice(0, limit);
@@ -279,7 +279,7 @@ async function sqliteQuery(
   if (!READ_ONLY_SQL.test(sql)) throw new Error('只允许 SELECT / WITH / PRAGMA / EXPLAIN 查询');
   if (WRITE_SQL.test(sql)) throw new Error('查询里出现了写操作关键字，拒绝执行');
 
-  const maxRows = Math.min(Math.max(args.maxRows ?? 200, 1), 2000);
+  const maxRows = Math.max(args.maxRows ?? 200, 1);
   const run = await runSqlite(target, `${sql} LIMIT ${maxRows + 1}`);
   if (run.code !== 0) {
     // `sqlite3` 不在 PATH 时给一句人话，而不是让模型以为是 SQL 写错了。

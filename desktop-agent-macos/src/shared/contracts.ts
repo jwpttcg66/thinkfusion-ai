@@ -265,8 +265,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
       maxBytes: z.number().int().min(1).max(8_388_608).optional(),
       /** 从第几行开始读（1-based）。 */
       offset: z.number().int().min(1).max(1_000_000_000).optional(),
-      /** 读多少行；默认 2000，上限 2000。 */
-      limit: z.number().int().min(1).max(2000).optional()
+      /** 读多少行；不给就读到文件末尾。 */
+      limit: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -288,8 +288,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('fs.tree'),
     args: z.object({
       path: RelativePath,
-      maxDepth: z.number().int().min(1).max(6).optional(),
-      maxEntries: z.number().int().min(1).max(500).optional()
+      maxDepth: z.number().int().min(1).optional(),
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -299,7 +299,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     args: z.object({
       query: z.string().min(1).max(200),
       path: RelativePath.optional(),
-      maxResults: z.number().int().min(1).max(100).optional()
+      maxResults: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -310,7 +310,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       /** 文件名通配：`*.ts`、`src/**\/*.test.ts`、`README*`。 */
       pattern: z.string().min(1).max(200),
       path: RelativePath.optional(),
-      maxResults: z.number().int().min(1).max(200).optional()
+      maxResults: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -377,7 +377,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       command: z.string().min(1).max(2000),
       /** 相对工作区的目录；不给就是工作区根目录。 */
       cwd: RelativePath.optional(),
-      timeoutMs: z.number().int().min(1000).max(1_800_000).optional(),
+      timeoutMs: z.number().int().min(1000).optional(),
       /** 放到后台跑，立刻返回作业 id；后续用 job.output / job.kill。 */
       background: z.boolean().optional()
     }).strict(),
@@ -394,7 +394,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       /** 相对授权工作区的目录；不给就是工作区根目录。必须是已创建 Worktree 或任务工作区。 */
       cwd: RelativePath.optional(),
       /** 单次执行上限；同时会被授权剩余时间截断。 */
-      timeoutMs: z.number().int().min(1000).max(1_800_000).optional()
+      timeoutMs: z.number().int().min(1000).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -459,7 +459,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
   z.object({
     id: Id,
     tool: z.literal('computer.windows'),
-    args: z.object({ maxEntries: z.number().int().min(1).max(200).optional() }).strict(),
+    args: z.object({ maxEntries: z.number().int().min(1).optional() }).strict(),
     ...stepNotes
   }).strict(),
   z.object({
@@ -481,7 +481,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     id: Id,
     tool: z.literal('computer.ax.tree'),
     args: z.object({
-      maxDepth: z.number().int().min(1).max(32).optional(),
+      maxDepth: z.number().int().min(1).optional(),
       bundleId: z.string().min(1).max(200).optional(),
       windowId: z.string().min(1).max(160).optional()
     }),
@@ -640,7 +640,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('process.list'),
     args: z.object({
       filter: z.string().max(120).optional(),
-      limit: z.number().int().min(1).max(200).optional()
+      limit: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -670,7 +670,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('web.search'),
     args: z.object({
       query: z.string().min(1).max(300),
-      maxResults: z.number().int().min(1).max(20).optional(),
+      maxResults: z.number().int().min(1).optional(),
       /** 限定站点，例如 `github.com`。 */
       site: z.string().min(1).max(120).optional()
     }).strict(),
@@ -714,7 +714,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('project.dependencies'),
     args: z.object({
       path: RelativePath.optional(),
-      maxEntries: z.number().int().min(1).max(200).optional()
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -723,8 +723,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('project.outline'),
     args: z.object({
       path: RelativePath.optional(),
-      maxFiles: z.number().int().min(1).max(500).optional(),
-      maxSymbols: z.number().int().min(1).max(1000).optional()
+      maxFiles: z.number().int().min(1).optional(),
+      maxSymbols: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -733,7 +733,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('git.status'),
     args: z.object({
       path: RelativePath.optional(),
-      maxEntries: z.number().int().min(1).max(10_000).optional()
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -755,8 +755,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('git.log'),
     args: z.object({
       path: RelativePath.optional(),
-      limit: z.number().int().min(1).max(200).optional(),
-      maxEntries: z.number().int().min(1).max(200).optional()
+      limit: z.number().int().min(1).optional(),
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -778,7 +778,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       action: z.enum(['list', 'push', 'pop', 'drop']),
       message: z.string().max(200).optional(),
       /** drop / pop 指定第几条；drop 必须给。 */
-      index: z.number().int().min(0).max(1000).optional()
+      index: z.number().int().min(0).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -798,7 +798,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       path: RelativePath,
       /** `a.b[0].c` 或 JSON Pointer `/a/0/b`；不给就是整个文档。 */
       pointer: z.string().max(400).optional(),
-      maxChars: z.number().int().min(200).max(20_000).optional()
+      maxChars: z.number().int().min(200).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -809,8 +809,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
       path: RelativePath,
       /** 不给就按首行猜（, / 制表符 / ; / |）。 */
       delimiter: z.string().length(1).optional(),
-      maxRows: z.number().int().min(1).max(100_000).optional(),
-      samples: z.number().int().min(0).max(10).optional()
+      maxRows: z.number().int().min(1).optional(),
+      samples: z.number().int().min(0).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -820,7 +820,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     args: z.object({
       path: RelativePath,
       sql: z.string().min(1).max(4000),
-      maxRows: z.number().int().min(1).max(2000).optional()
+      maxRows: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -829,7 +829,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('archive.list'),
     args: z.object({
       path: RelativePath,
-      maxEntries: z.number().int().min(1).max(5000).optional()
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -847,7 +847,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('archive.create'),
     args: z.object({
       output: RelativePath,
-      sources: z.array(RelativePath).min(1).max(100)
+      sources: z.array(RelativePath).min(1)
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -885,8 +885,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
     id: Id,
     tool: z.literal('env.read'),
     args: z.object({
-      names: z.array(z.string().min(1).max(200)).max(200).optional(),
-      maxEntries: z.number().int().min(1).max(200).optional()
+      names: z.array(z.string().min(1)).optional(),
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -895,14 +895,14 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('port.list'),
     args: z.object({
       port: z.number().int().min(1).max(65_535).optional(),
-      maxEntries: z.number().int().min(1).max(500).optional()
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
   z.object({
     id: Id,
     tool: z.literal('app.list'),
-    args: z.object({ maxEntries: z.number().int().min(1).max(1000).optional() }).strict(),
+    args: z.object({ maxEntries: z.number().int().min(1).optional() }).strict(),
     ...stepNotes
   }).strict(),
   z.object({
@@ -929,7 +929,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     args: z.object({
       pid: z.number().int().min(1).optional(),
       filter: z.string().max(200).optional(),
-      maxEntries: z.number().int().min(1).max(500).optional()
+      maxEntries: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -938,7 +938,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('fs.du'),
     args: z.object({
       path: RelativePath.optional(),
-      maxEntries: z.number().int().min(1).max(500).optional(),
+      maxEntries: z.number().int().min(1).optional(),
       maxNodes: z.number().int().min(100).max(200_000).optional()
     }).strict(),
     ...stepNotes
@@ -948,8 +948,8 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('code.run'),
     args: z.object({
       language: z.enum(CODE_LANGUAGES),
-      code: z.string().min(1).max(200_000),
-      timeoutMs: z.number().int().min(1000).max(1_800_000).optional(),
+      code: z.string().min(1),
+      timeoutMs: z.number().int().min(1000).optional(),
       /** 相对工作区的运行目录；不给就在本次运行自己的临时目录里跑。 */
       cwd: RelativePath.optional()
     }).strict(),
@@ -1016,7 +1016,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     id: Id,
     tool: z.literal('team.spawn'),
     args: z.object({
-      members: z.array(z.string().min(1).max(80)).min(1).max(8),
+      members: z.array(z.string().min(1).max(80)).min(1),
       /** 可选：这些成员的上级成员 id；只用于记录成员树，不创建新成员。 */
       parent: z.string().min(1).max(80).optional()
     }).strict(),
@@ -1030,7 +1030,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       detail: z.string().max(1000).optional(),
       assignee: z.string().min(1).max(80).optional(),
       /** 依赖的任务 id；创建时逐个校验存在。 */
-      dependsOn: z.array(z.string().min(1).max(80)).max(20).optional(),
+      dependsOn: z.array(z.string().min(1)).optional(),
       /** read 可与别人共享工作区；write 同一工作区同时只能有一个 doing。 */
       mode: z.enum(['read', 'write']).optional(),
       /** 允许动的目录；write 任务用它做隔离。 */
@@ -1064,7 +1064,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
         kind: z.enum(['execution_report', 'test', 'diagnostic', 'commit', 'note']),
         ref: z.string().max(200).optional(),
         detail: z.string().min(1).max(500)
-      }).strict()).max(20).optional(),
+      }).strict()).optional(),
       workspace: z.string().min(1).max(2000).optional()
     }).strict(),
     ...stepNotes
@@ -1072,7 +1072,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
   z.object({
     id: Id,
     tool: z.literal('team.wait'),
-    args: z.object({ timeoutMs: z.number().int().min(1000).max(120_000).optional() }).strict(),
+    args: z.object({ timeoutMs: z.number().int().min(1000).optional() }).strict(),
     ...stepNotes
   }).strict(),
   z.object({
@@ -1080,7 +1080,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('session.search'),
     args: z.object({
       query: z.string().min(1).max(200),
-      limit: z.number().int().min(1).max(20).optional(),
+      limit: z.number().int().min(1).optional(),
       conversationId: z.string().min(1).max(80).optional()
     }).strict(),
     ...stepNotes
@@ -1126,7 +1126,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('term.read'),
     args: z.object({
       sessionId: z.string().min(1).max(80),
-      maxChars: z.number().int().min(1).max(40_000).optional()
+      maxChars: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1167,9 +1167,9 @@ export const StepSchema = z.discriminatedUnion('tool', [
     args: z.object({
       path: RelativePath.optional(),
       /** 只检查这些文件（相对工作区）；不给就按 path/工程根扫。 */
-      paths: z.array(RelativePath).min(1).max(50).optional(),
-      maxItems: z.number().int().min(1).max(200).optional(),
-      timeoutMs: z.number().int().min(1000).max(1_800_000).optional()
+      paths: z.array(RelativePath).min(1).optional(),
+      maxItems: z.number().int().min(1).optional(),
+      timeoutMs: z.number().int().min(1000).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1201,7 +1201,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('code.symbols'),
     args: z.object({
       path: RelativePath,
-      max: z.number().int().min(1).max(500).optional()
+      max: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1211,7 +1211,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     args: z.object({
       query: z.string().min(1).max(4000),
       mode: z.enum(['CODE', 'MEMORY', 'HYBRID']).optional(),
-      limit: z.number().int().min(1).max(50).optional(),
+      limit: z.number().int().min(1).optional(),
       /** 需要一段可直接放进上下文的文本时置 true。 */
       context: z.boolean().optional()
     }).strict(),
@@ -1222,9 +1222,9 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('code.team.run'),
     args: z.object({
       task: z.string().min(1).max(4000),
-      files: z.array(RelativePath).max(20).optional(),
-      members: z.array(z.string().min(1).max(120)).min(1).max(4).optional(),
-      maxParallel: z.number().int().min(1).max(4).optional()
+      files: z.array(RelativePath).optional(),
+      members: z.array(z.string().min(1).max(120)).min(1).optional(),
+      maxParallel: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1243,7 +1243,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
     tool: z.literal('code.ast'),
     args: z.object({
       path: RelativePath,
-      max: z.number().int().min(1).max(500).optional()
+      max: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1254,7 +1254,7 @@ export const StepSchema = z.discriminatedUnion('tool', [
       path: RelativePath,
       line: z.number().int().min(1).max(1_000_000).optional(),
       character: z.number().int().min(1).max(100_000).optional(),
-      max: z.number().int().min(1).max(500).optional()
+      max: z.number().int().min(1).optional()
     }).strict(),
     ...stepNotes
   }).strict(),
@@ -1274,9 +1274,9 @@ export const StepSchema = z.discriminatedUnion('tool', [
     args: z.object({
       question: z.string().min(1).max(500),
       /** 给选项就让用户点，不给就是自由文本。 */
-      options: z.array(z.string().min(1).max(120)).min(1).max(6).optional(),
+      options: z.array(z.string().min(1).max(120)).min(1).optional(),
       allowFreeText: z.boolean().optional(),
-      timeoutMs: z.number().int().min(1000).max(600_000).optional()
+      timeoutMs: z.number().int().min(1000).optional()
     }).strict(),
     ...stepNotes
   }).strict()
@@ -1296,7 +1296,7 @@ export const ContextRequestSchema = z
       'TEST_DISCOVERY',
       'DIFF_READ'
     ]),
-    reason: z.string().min(1).max(500),
+    reason: z.string().min(1),
     paths: z.array(RelativePath).min(1).max(12).optional(),
     directory: RelativePath.optional(),
     symbol: z.string().min(1).max(200).optional(),
@@ -1318,12 +1318,12 @@ export const PlanSchema = z
     /** kind=design 时必填：设计文档正文与观点。 */
     design: z
       .object({
-        document: z.string().min(1).max(20000),
+        document: z.string().min(1),
         viewpoints: z.array(z.string().min(1).max(1000)).min(1).max(20)
       })
       .strict()
       .optional(),
-    steps: z.array(StepSchema).min(1).max(30),
+    steps: z.array(StepSchema).min(1),
     /**
      * 可选的任务分解（TDL L2）：把步骤按「可独立验收的子任务」分组。
      * 只有分组，不替代步骤本身；没给就保持 L1→L3 的平面结构，由界面标注未分解。
@@ -1335,12 +1335,12 @@ export const PlanSchema = z
             id: Id,
             title: z.string().min(1).max(120),
             description: z.string().max(2000).optional(),
-            acceptanceCriteria: z.array(z.string().min(1).max(300)).min(1).max(8).optional(),
-            stepIds: z.array(Id).min(1).max(30)
+            acceptanceCriteria: z.array(z.string().min(1)).min(1).optional(),
+            stepIds: z.array(Id).min(1)
           })
           .strict()
       )
-      .max(12)
+      
       .optional(),
     completion: z.object({ condition: z.string().min(1).max(1000) }).strict(),
     /**
@@ -1350,7 +1350,7 @@ export const PlanSchema = z
      * 目录结构、这次改动的 diff。系统会按类型去真实读取并回填到上下文包，
      * 读不到就如实标注。没有本字段就沿用「按计划路径补」的旧行为。
      */
-    contextRequests: z.array(ContextRequestSchema).max(6).optional(),
+    contextRequests: z.array(ContextRequestSchema).optional(),
     /**
      * 主导模型自己提出的评审议题（可选）。
      * 系统不得按步数/工具名套模板编造辩论；没有本字段就不开方案辩论。
@@ -1367,7 +1367,7 @@ export const PlanSchema = z
           })
           .strict()
       )
-      .max(5)
+      
       .optional()
   })
   .strict()
@@ -1449,7 +1449,7 @@ export const ClarificationSchema = z
     type: z.literal('clarification_required'),
     taskId: Id,
     roundId: Id,
-    questions: z.array(z.string().min(1).max(500)).min(1).max(5)
+    questions: z.array(z.string().min(1)).min(1)
   })
   .strict();
 
@@ -1690,7 +1690,8 @@ export interface AgentTask {
    * 用 `!== false` 判，不要把缺省读成关（那等于给每个老任务悄悄改了行为）。
    */
   autoContinue?: boolean;
-  maxSteps: number;
+  /** 旧字段：不再参与步数判定；新任务不再写。 */
+  maxSteps?: number;
   timeoutMs: number;
   error?: string;
   summary?: string;
@@ -1913,7 +1914,8 @@ export const TaskGrantSchema = z
     worktreeDir: z.string().min(1).max(2000).optional(),
     allowedTools: z.array(z.enum(TOOL_NAMES)).min(1).max(TOOL_NAMES.length),
     expiresAt: z.number().int().positive(),
-    maxSteps: z.number().int().min(1).max(30),
+    /** 旧字段：保留读取兼容，不再限制步数。 */
+    maxSteps: z.number().int().min(1).optional(),
     grantVersion: z.number().int().min(1).optional(),
     /** 缺省 `mutating`：老计划、老脚本不带这个字段时按「只问写操作」处理。 */
     stepApproval: z.enum(STEP_APPROVAL_MODES).optional(),

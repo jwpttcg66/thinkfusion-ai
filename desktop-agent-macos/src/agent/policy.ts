@@ -71,6 +71,8 @@ export function assertGrant(grant: TaskGrant, tool: ToolName, stepCount: number)
     throw new Error('外部 CLI Agent 只能在“完全访问”权限下运行：它不会逐条经过 TaskGrant 审批');
   }
   if (!['read-only', 'workspace-write', 'danger-full-access'].includes(grant.permissionPreset)) throw new Error('未知权限模式');
-  if (stepCount < 1 || stepCount > grant.maxSteps || stepCount > 30) throw new Error('步骤数超过授权上限');
+  // 不设固定步数上限（2026-12-14 用户裁决）：只要求是正整数；权限、路径、
+  // 单次工具授权和取消仍然逐次生效。
+  if (!Number.isInteger(stepCount) || stepCount < 1) throw new Error('步骤数必须是从 1 开始的正整数');
   if (!Number.isFinite(grant.expiresAt) || Date.now() > grant.expiresAt) throw new Error('任务授权已过期');
 }

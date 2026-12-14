@@ -521,7 +521,6 @@ function bridgeSteps(
   return steps
     .map((step, position) => ({ step, index: position + 1 }))
     .filter(({ step }) => !onlyIds || onlyIds.has(step.id))
-    .slice(0, 20)
     .map(({ step, index }) => {
       const args = (step.args ?? {}) as Record<string, unknown>;
       const target = typeof args.path === 'string'
@@ -986,7 +985,6 @@ export class AgentOrchestrator {
         rootDir,
         allowedTools: [...allowedTools] as TaskGrant['allowedTools'],
         expiresAt: Date.now() + GRANT_TTL_MS,
-        maxSteps: Math.min(30, Math.max(1, task.maxSteps)),
         grantVersion: 1,
         stepApproval: this.deps.stepApproval?.() ?? approvalPolicyFor(input.permissionPreset).stepApproval
       };
@@ -1944,7 +1942,7 @@ export class AgentOrchestrator {
     const criteria = (task.goalContract?.criteria ?? [])
       .filter(item => item.status !== 'WAIVED')
       .map(item => item.description);
-    const steps = report.results.slice(0, 30).map(item => ({
+    const steps = report.results.map(item => ({
       id: item.stepId,
       tool: item.tool,
       args: (item.args ?? {}) as never,
@@ -2118,7 +2116,6 @@ export class AgentOrchestrator {
         rootDir,
         allowedTools: [...allowedToolsForPreset(task.permissionPreset)] as TaskGrant['allowedTools'],
         expiresAt: Date.now() + GRANT_TTL_MS,
-        maxSteps: 30,
         grantVersion: 1,
         stepApproval: requiresApproval
           ? 'every'
@@ -2769,8 +2766,7 @@ export class AgentOrchestrator {
     if (assessment.fit.fit !== 'MET') return null;
     const met = assessment.criteria
       .filter(item => item.status === 'MET')
-      .map(item => item.description)
-      .slice(0, 4);
+      .map(item => item.description);
     return {
       satisfied: true,
       reason: met.join('；') || '目标标准已满足',
@@ -3438,7 +3434,6 @@ export class AgentOrchestrator {
       rootDir,
       allowedTools: ['job.list', 'job.output', 'job.kill'],
       expiresAt: Date.now() + 60_000,
-      maxSteps: 1,
       grantVersion: 1
     };
     let jobs: JobMeta[];
@@ -5244,7 +5239,7 @@ export class AgentOrchestrator {
             ...goalAssessment.links
               .filter(link => link.verificationStatus === 'PASSED')
               .map(link => link.evidenceId)
-          ])].slice(0, 50),
+          ])],
           blockedCallCount: pendingGoalClosure.blockedCalls
         });
       } else {

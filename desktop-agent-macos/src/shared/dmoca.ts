@@ -453,15 +453,9 @@ export function decideParticipation(input: {
     return true;
   });
 
-  const capped = usable.slice(0, policy.maxParticipants);
-  for (const item of usable.slice(policy.maxParticipants)) {
-    excluded.push({
-      participantId: item.id,
-      reason: `${input.risk} 默认最多 ${String(policy.maxParticipants)} 人（预算克制）`
-    });
-  }
-
-  const participants = capped.map((item, index) => {
+  // 不按风险裁剪参与人数（2026-12-14 用户裁决）：可用成员全部进场，
+  // 角色按偏好循环分配；预算与取消仍由任务预算和用户决定。
+  const participants = usable.map((item, index) => {
     const roles: DmocaRole[] = index === 0
       ? [policy.preferredRoles[0] ?? 'lead']
       : [policy.preferredRoles[Math.min(index, policy.preferredRoles.length - 1)] ?? 'analyst'];
@@ -476,7 +470,7 @@ export function decideParticipation(input: {
   });
   // AGENTS.md §9.1（2026-11-29 用户裁决）：严格按用户给定的源做任务，不得为凑
   // 角色补源；可用源少于策略角色数时，无人承担的角色由主导源兼任并如实标注。
-  if (participants.length > 0 && capped.length < policy.preferredRoles.length) {
+  if (participants.length > 0 && participants.length < policy.preferredRoles.length) {
     const lead = participants[0];
     const taken = new Set(participants.flatMap(item => item.roles));
     const extra = policy.preferredRoles.filter(role => !taken.has(role));
@@ -505,7 +499,7 @@ export function decideParticipation(input: {
     excluded,
     debate: policy.debate,
     modelReview: policy.modelReview,
-    maxExtraModels: policy.maxExtraModels,
+    maxExtraModels: Math.max(0, participants.length - 1),
     reasons,
     userPinned: pinned,
     at

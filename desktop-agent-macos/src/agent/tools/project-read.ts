@@ -29,8 +29,9 @@ export const projectReadTools = {
     const root = await resolveGrantedPath(grant, args.path, false);
     const rootStat = await fs.stat(root);
     if (!rootStat.isDirectory()) throw new Error('读取目标必须是目录');
-    const maxDepth = Math.min(args.maxDepth ?? 4, 6);
-    const maxEntries = Math.min(args.maxEntries ?? 300, 500);
+    // 不给就用默认值；用户显式给多少就走多少，不再二次封顶。
+    const maxDepth = args.maxDepth ?? 4;
+    const maxEntries = args.maxEntries ?? 300;
     const entries: TreeEntry[] = [];
     let truncated = false;
 
@@ -67,17 +68,17 @@ export const projectReadTools = {
     const root = await resolveGrantedPath(grant, args.path ?? '.', false);
     const rootStat = await fs.stat(root);
     if (!rootStat.isDirectory()) throw new Error('搜索起点必须是目录');
-    const maxResults = Math.min(args.maxResults ?? 40, 100);
+    const maxResults = args.maxResults ?? 40;
     const needle = args.query.toLowerCase();
     const matches: Array<{ path: string; line: number; text: string }> = [];
     let filesRead = 0;
     let truncated = false;
 
     async function walk(dir: string, depth: number): Promise<void> {
-      if (truncated || depth > 5 || filesRead >= 400) return;
+      if (truncated) return;
       const listed = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
       for (const item of listed) {
-        if (matches.length >= maxResults || filesRead >= 400) { truncated = true; return; }
+        if (matches.length >= maxResults) { truncated = true; return; }
         const abs = path.join(dir, item.name);
         const rel = path.relative(root, abs).split(path.sep).join('/');
         if (IGNORED_FILES.test(item.name)) continue;
@@ -89,7 +90,8 @@ export const projectReadTools = {
           await walk(abs, depth + 1);
           continue;
         }
-        if (!stat.isFile() || !TEXT_EXT.test(item.name) || stat.size > 262144) continue;
+        // 单文件大小上限与 fs.readFile 的 8MB 内存保护一致，不再另设更小的值。
+        if (!stat.isFile() || !TEXT_EXT.test(item.name) || stat.size > 8 * 1024 * 1024) continue;
         let content: string;
         try {
           const buffer = await fs.readFile(abs);
@@ -121,17 +123,17 @@ export const projectReadTools = {
     const root = await resolveGrantedPath(grant, args.path ?? '.', false);
     const rootStat = await fs.stat(root);
     if (!rootStat.isDirectory()) throw new Error('查找起点必须是目录');
-    const maxResults = Math.min(args.maxResults ?? 80, 200);
+    const maxResults = args.maxResults ?? 80;
     const matcher = globToRegExp(args.pattern);
     const matches: Array<{ path: string; type: 'directory' | 'file'; bytes?: number }> = [];
     let scanned = 0;
     let truncated = false;
 
     async function walk(dir: string, depth: number): Promise<void> {
-      if (truncated || depth > 8 || scanned >= 4000) return;
+      if (truncated) return;
       const listed = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
       for (const item of listed) {
-        if (matches.length >= maxResults || scanned >= 4000) { truncated = true; return; }
+        if (matches.length >= maxResults) { truncated = true; return; }
         const abs = path.join(dir, item.name);
         const rel = path.relative(root, abs).split(path.sep).join('/');
         if (IGNORED_FILES.test(item.name)) continue;

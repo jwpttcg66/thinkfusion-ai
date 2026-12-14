@@ -146,7 +146,7 @@ export async function runDiagnostics(
 ): Promise<DiagnosticsResult> {
   const startedAt = Date.now();
   const cwd = args.path ? path.resolve(root, args.path) : root;
-  const maxItems = Math.max(1, Math.min(args.maxItems ?? 50, 200));
+  const maxItems = Math.max(args.maxItems ?? 50, 1);
   const timeoutMs = Math.max(1000, Math.min(args.timeoutMs ?? 120_000, 300_000));
   const tools: string[] = [];
   const skipped: DiagnosticsResult['skipped'] = [];
