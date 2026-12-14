@@ -480,6 +480,8 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   Trace 读取、diff hunk、目标理解条目等能力上限，并清掉不再使用的常量。
 - 保留内存/资源保护、输入格式校验、磁盘清理、权限与预算（报告里逐类说明）。
 - `test:no-count-caps` 5/5；全量 `verify` 通过；typecheck 通过。
+- 真机任务 `880a2589-…`：追加轮数 20 保持 20；`code.search` 返回 60 条（旧上限 50），
+  `hits.txt=60`；任务 completed/passed。
 - 报告：[leftover-caps-20261214](verification/reports/leftover-caps-20261214/README.md)。
 
 2026-12-11 运行中插入指令与原生写文件回读：
