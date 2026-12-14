@@ -64,7 +64,7 @@ export function retrieve(
   } = {}
 ): RetrievalResult {
   const mode = routeMode(query, options.mode);
-  const limit = Math.min(Math.max(options.limit ?? 12, 1), 50);
+  const limit = Math.max(options.limit ?? 12, 1);
   const items: RetrievalItem[] = [];
   const warnings: string[] = [];
   const sources = { graph: false, fullText: false, memory: false, vector: false };

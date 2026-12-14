@@ -74,7 +74,6 @@ export interface WorkflowValidation {
 }
 
 const NODE_KINDS: readonly WorkflowNodeKind[] = ['task', 'condition', 'loop', 'parallel', 'approval'];
-const LOOP_MAX = 10;
 
 function kindOf(node: WorkflowNode): WorkflowNodeKind {
   return node.kind ?? 'task';
@@ -121,8 +120,8 @@ export function validateWorkflow(
       }
       for (const value of [node.loop?.count, node.loop?.maxIterations]) {
         if (value === undefined) continue;
-        if (!Number.isInteger(value) || value < 1 || value > LOOP_MAX) {
-          errors.push(`循环节点 ${node.id} 的轮数必须在 1–${String(LOOP_MAX)} 之间`);
+        if (!Number.isInteger(value) || value < 1) {
+          errors.push(`循环节点 ${node.id} 的轮数必须是正整数`);
         }
       }
     }
@@ -351,10 +350,7 @@ export function resolveWorkflow(input: {
       continue;
     }
     if (kind === 'loop') {
-      const count = Math.min(
-        LOOP_MAX,
-        Math.max(1, Math.floor(node.loop?.count ?? node.loop?.maxIterations ?? 1))
-      );
+      const count = Math.max(1, Math.floor(node.loop?.count ?? node.loop?.maxIterations ?? 1));
       for (let index = 1; index <= count; index += 1) push(node, argsOf(node), index);
       if (count > 1) notes.push(`循环 ${id} 展开为 ${String(count)} 轮`);
       continue;

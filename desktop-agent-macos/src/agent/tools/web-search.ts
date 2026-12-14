@@ -25,7 +25,6 @@ import path from 'node:path';
 import {
   DEFAULT_SEARCH_RESULTS,
   FALLBACK_PROVIDER,
-  MAX_SEARCH_RESULTS,
   SEARCH_PROVIDER_LABEL,
   configuredProvider,
   type SearchHit,
@@ -114,7 +113,7 @@ export async function webSearch(args: SearchArgs, options: WebSearchDeps = {}): 
   if (!query) throw new Error('搜索词不能为空');
   if (query.length > 300) throw new Error('搜索词超过 300 字符，请缩短');
   const effective = args.site ? `${query} site:${args.site.trim()}` : query;
-  const limit = Math.min(Math.max(args.maxResults ?? DEFAULT_SEARCH_RESULTS, 1), MAX_SEARCH_RESULTS);
+  const limit = Math.max(args.maxResults ?? DEFAULT_SEARCH_RESULTS, 1);
 
   const attempts: WebSearchResult['attempts'] = [];
   const provider = configuredProvider(settings);

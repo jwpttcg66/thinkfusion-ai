@@ -1132,7 +1132,7 @@ export class CodeIndexStore {
   search(projectId: string, query: string, options: { limit?: number; filePatterns?: string[] } = {}): SearchHit[] {
     const generation = this.currentGeneration(projectId);
     if (generation === null) return [];
-    const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+    const limit = Math.max(options.limit ?? 20, 1);
     const patterns = options.filePatterns ?? [];
     const likeFilter = patterns.length > 0
       ? ` AND (${patterns.map(() => 'file_path LIKE ?').join(' OR ')})`

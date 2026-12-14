@@ -1,0 +1,10 @@
+{
+  "taskId": "880a2589-2653-4c99-9e9b-077a02594de6",
+  "status": "completed",
+  "acceptance": "passed",
+  "followUpRoundsBefore": null,
+  "followUpRoundsReread": 20,
+  "searchCalls": 1,
+  "maxItems": 60,
+  "hits": "60"
+}

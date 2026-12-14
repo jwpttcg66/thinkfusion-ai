@@ -272,7 +272,7 @@ export class CodeIndexService {
     // MEMORY 分支的数据源换成新库；`retrieval.ts` 仍是纯函数，不 import 记忆服务。
     const result = retrieve(this.store, projectId, query, {
       ...options,
-      memoryFacts: this.factsFor(projectId, query, Math.min(Math.max(options.limit ?? 12, 1), 50))
+      memoryFacts: this.factsFor(projectId, query, Math.max(options.limit ?? 12, 1))
     });
     const mode = routeMode(query, options.mode);
     if ((options.mode === undefined || options.mode === 'CODE' || options.mode === 'HYBRID') &&
@@ -280,7 +280,7 @@ export class CodeIndexService {
       try {
         const queryVector = (await this.deps.embedder.embed([query])).vectors[0] ?? [];
         if (queryVector.length > 0) {
-          const limit = Math.min(Math.max(options.limit ?? 12, 1), 50);
+          const limit = Math.max(options.limit ?? 12, 1);
           const scored = this.store.listVectors(projectId, 5000)
             .map(item => ({ item, score: cosine(queryVector, item.vector) }))
             .sort((a, b) => b.score - a.score)
@@ -309,7 +309,7 @@ export class CodeIndexService {
       const cgc = this.external?.cgc;
       if (cgc) {
         try {
-          const hits = await cgc.search(query, Math.min(options.limit ?? 8, 20));
+          const hits = await cgc.search(query, options.limit ?? 8);
           if (hits.length > 0) result.sources.graph = true;
           for (const hit of hits) {
             result.items.push({
@@ -332,7 +332,7 @@ export class CodeIndexService {
       const graphiti = this.external?.graphiti;
       if (graphiti) {
         try {
-          const hits = await graphiti.search(query, Math.min(options.limit ?? 8, 20));
+          const hits = await graphiti.search(query, options.limit ?? 8);
           if (hits.length > 0) result.sources.memory = true;
           for (const hit of hits) {
             result.items.push({

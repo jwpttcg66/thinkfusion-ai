@@ -20,7 +20,6 @@ import {
   dedupeAttachments,
   describeBytes,
   MAX_ATTACHMENT_BYTES,
-  MAX_ATTACHMENTS,
   type AttachmentText,
   type ConversationAttachment
 } from '../shared/attachments';
@@ -71,7 +70,7 @@ function looksBinary(buffer: Buffer): boolean {
  * 那通常是选错了文件（视频、安装包），偷偷只读前 4 MB 会让人以为整份都发了。
  */
 export function readAttachmentTexts(refs: readonly ConversationAttachment[]): AttachmentText[] {
-  const list = dedupeAttachments(refs).slice(0, MAX_ATTACHMENTS);
+  const list = dedupeAttachments(refs);
   const budget = attachmentCharBudget(list.length);
 
   return list.map(ref => {

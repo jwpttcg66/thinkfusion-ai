@@ -15,7 +15,6 @@ import { spawn } from 'node:child_process';
 import type { TaskGrant } from '../../shared/contracts';
 import { resolveGrantedPath } from '../policy';
 
-const MAX_ENTRIES = 5000;
 const ARCHIVE_EXT = ['.zip', '.tar.gz', '.tgz'];
 
 function assertMutable(grant: TaskGrant, action: string): void {

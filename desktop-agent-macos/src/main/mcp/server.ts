@@ -519,7 +519,7 @@ export class McpServerSession {
           caller,
           taskId,
           Number(parsed.searchParams.get('afterSequence') ?? 0) || 0,
-          Math.min(Number(parsed.searchParams.get('limit') ?? 200) || 200, 500)
+          Math.max(Number(parsed.searchParams.get('limit') ?? 200) || 200, 1)
         ));
       } else if (suffix === 'report') payload = this.options.runtime.getReport(caller, taskId);
       else if (suffix === 'deliverables') payload = this.options.runtime.listDeliverables(caller, taskId);

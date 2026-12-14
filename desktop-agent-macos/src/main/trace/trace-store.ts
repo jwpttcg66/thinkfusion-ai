@@ -75,7 +75,7 @@ export class TraceStore {
     options: { beforeSeq?: number; limit?: number } = {}
   ): { entries: TraceEntry[]; hasMore: boolean } {
     const all = this.readAll(conversationId);
-    const limit = Math.min(Math.max(options.limit ?? 500, 1), 2000);
+    const limit = Math.max(options.limit ?? 500, 1);
     const before = options.beforeSeq;
     const filtered = before === undefined ? all : all.filter(entry => entry.seq < before);
     const entries = filtered.slice(-limit);

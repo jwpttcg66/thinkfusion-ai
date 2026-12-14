@@ -397,7 +397,7 @@ export class RuntimeApi {
   }
 
   listTasks(caller: RuntimeCaller, filter: { status?: AgentTask['status']; workspaceRoot?: string; limit?: number } = {}): TaskSnapshot[] {
-    const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
+    const limit = Math.max(filter.limit ?? 50, 1);
     const tasks = this.deps.store.listTasks()
       .filter(task => this.canSeeTask(caller, task))
       .filter(task => (filter.status ? task.status === filter.status : true))
@@ -414,7 +414,7 @@ export class RuntimeApi {
       .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
     const oldest = bySequence.length > 0 ? (bySequence[0].sequence ?? 0) : null;
     const latest = bySequence.length > 0 ? (bySequence[bySequence.length - 1].sequence ?? 0) : 0;
-    const pageSize = Math.min(Math.max(limit, 1), 500);
+    const pageSize = Math.max(limit, 1);
     const events = bySequence.filter(event => (event.sequence ?? 0) > cursor).slice(0, pageSize);
     const nextCursor = events.length > 0 ? (events[events.length - 1].sequence ?? cursor) : Math.max(cursor, latest);
     return {
