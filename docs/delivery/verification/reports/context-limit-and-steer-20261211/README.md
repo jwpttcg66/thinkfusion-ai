@@ -66,4 +66,28 @@ model's maximum context length allows. Please reduce the length of the messages 
 
 ## 真机
 
-（待填）
+默认数据目录；`opencode-go:deepseek-v4.1-flash`；任务
+`12ff4733-3b00-466b-ab07-9c0d981f0173`：先让它读取 4000 行文本与一张 ~400KB 截图，
+在 `sleep 15` 期间插入新指令「不用数行数了：把 done 写进 steered.txt 并回读确认。」
+
+- **裁剪真实发生**：发送前日志分别为 `561667 → 10757`、`19761 → 17111` 字符；
+  这是实际会发出去的历史，而不是只估算摘要副本。
+- **插入指令立即生效**：`queueTaskInstruction` 返回 `interrupting=true`，
+  `task.instruction.queued` 事件同样标记；指令只被消费一次（`consumed=1`）。
+- **同一任务**：没有新建任务；第 2 轮 `inputType=user_continue`，请求原文就是新指令。
+- **主对话绘制**：点开任务后 DOM 里出现用户消息
+  「不用数行数了：把 done 写进 steered.txt 并回读确认。」，并显示
+  「已收到你的新指令：中止当前模型回合，按这句重新执行」。
+- **真实结果**：`steered.txt` 内容为 `done`；任务 `completed / passed`。
+  已经派发的 `sleep` 真实结算，所以旧要求也可能写完 `count.txt`（内容为真实行数 4000）；
+  这不是被中止后重新执行的，而是中止点之前已经开始的工具。
+- 唯一未通过的是验收脚本自己对字符串的比较（`done\n` vs `done`），事实已写入
+  `result.json`，不是产品行为不符。
+  证据：[result.json](../../evidence/context-limit-and-steer-20261211/result.json)。
+
+## 边界
+
+- CLI 源端独立执行没有可观测的交接点：插入的指令在轮次边界消费，能力事件会说明。
+- 中止发生在模型回合之间：正在执行的工具会真实结算，不会被假装没发生。
+- 远端上下文重试由单元测试覆盖（脚本化 400 原文 → 压缩 → 重试成功）；真机这次因为
+  发送前裁剪已经避免了 400。

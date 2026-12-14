@@ -435,6 +435,9 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   随后同任务按新指令开下一轮；CLI 源端独立执行仍按轮次边界。
 - 主对话立即绘制用户新指令及其执行方式（中止当前回合 / 轮末执行 / 被替换）。
 - 回归：native-task-runner 8、task-fault、native-task-production 11；全量 `verify` 通过。
+- 真机任务 `12ff4733-…`：发送前历史 `561667 → 10757`、`19761 → 17111` 字符；
+  插入指令 `interrupting=true`、只消费一次、同一任务；主对话画出用户消息；
+  `steered.txt=done`；任务 completed/passed。
 - 报告：[context-limit-and-steer-20261211](verification/reports/context-limit-and-steer-20261211/README.md)。
 
 2026-12-11 运行中插入指令与原生写文件回读：
