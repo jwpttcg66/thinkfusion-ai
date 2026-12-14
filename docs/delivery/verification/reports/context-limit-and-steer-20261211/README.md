@@ -85,6 +85,12 @@ model's maximum context length allows. Please reduce the length of the messages 
   `result.json`，不是产品行为不符。
   证据：[result.json](../../evidence/context-limit-and-steer-20261211/result.json)。
 
+合入 `main` 之后又按同一脚本在合并后的代码上跑了一次（默认数据目录、同一来源）：
+任务 `158048a9-b3ca-4c28-8004-6d8628aa96e9`，`completed / passed`；
+发送前裁剪 `662538 → 17236`、`31415 → 19802` 字符；插入指令 `interrupting=true`、
+只消费一次、同一任务、第 2 轮原文就是新指令；主对话画出用户消息；`steered.txt=done`。
+证据：[context-limit-and-steer-main-20261212](../../evidence/context-limit-and-steer-main-20261212/result.json)。
+
 ## 边界
 
 - CLI 源端独立执行没有可观测的交接点：插入的指令在轮次边界消费，能力事件会说明。
