@@ -102,12 +102,13 @@ scripts	desktop-agent-macos/scripts/check-appearance.mjs	163	literal	/'appearanc
 scripts	desktop-agent-macos/scripts/check-appearance.mjs	164	literal	/nativeTheme\.themeSource/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-appearance.mjs	165	literal	/setZoomFactor\(appearance\.zoom\)/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-appearance.mjs	166	literal	/\[data-color-scheme='dark'\]/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-appearance.mjs	167	literal	/\[data-theme='high-contrast'\]/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-appearance.mjs	168	literal	/\[data-reduced-motion='on'\]/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-appearance.mjs	169	literal	/--font-code/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-appearance.mjs	170	literal	/useAppearance/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-appearance.mjs	171	literal	/fontStack\(appearance, 'terminal'\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-appearance.mjs	172	literal	/useAppearance/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	177	dynamic	/new RegExp(selector)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	179	literal	/\[data-theme='high-contrast'\]/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	180	literal	/\[data-reduced-motion='on'\]/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	181	literal	/--font-code/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	182	literal	/useAppearance/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	183	literal	/fontStack\(appearance, 'terminal'\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-appearance.mjs	184	literal	/useAppearance/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-approval-policy.mjs	45	literal	/不阻塞自动批准/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-approval-policy.mjs	46	literal	/人工确认/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-approval-policy.mjs	52	literal	/人工确认/		no	keep	测试/工具脚本：登记即可	done

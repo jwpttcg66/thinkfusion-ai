@@ -9217,3 +9217,138 @@ select.settings-name-input {
 .wb-raw, .raw-exec-log, .trace-context { margin-top: 10px; }
 .wb-raw > summary, .raw-exec-log > summary, .trace-context > summary { cursor: pointer; font-weight: 600; padding: 10px 12px; }
 .delivery-gaps { margin: 4px 0 8px; padding-left: 18px; }
+
+/* ── 深色外观：左侧目录区（工作区 / 任务 / 分组 / 搜索） ─────────────
+   侧栏原来写死了浅色渐变与浅色文字，切到深色只改了 :root 变量，
+   目录区仍是白底深字，看起来像「黑色没生效」。这里逐项给出深色值，
+   浅色外观一个字都不改。 */
+[data-color-scheme='dark'] .sidebar {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(120, 140, 200, 0.14) 0, rgba(120, 140, 200, 0) 38%),
+    linear-gradient(180deg, #171a21 0%, #12151c 100%);
+  border-right-color: var(--line);
+}
+[data-color-scheme='dark'] .sidebar .side-section .actions {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: none;
+}
+[data-color-scheme='dark'] .side-icon { color: var(--text-2); }
+[data-color-scheme='dark'] .side-icon:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+  box-shadow: none;
+}
+[data-color-scheme='dark'] .side-icon.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(157, 177, 255, 0.18);
+}
+[data-color-scheme='dark'] .task-scroll { scrollbar-color: #3a4150 transparent; }
+[data-color-scheme='dark'] .task-item { color: var(--text); }
+[data-color-scheme='dark'] .task-item:hover { background: rgba(255, 255, 255, 0.06); }
+[data-color-scheme='dark'] .task-item.active {
+  background: var(--accent-soft);
+  color: #c7d2ff;
+  box-shadow: inset 0 0 0 1px rgba(157, 177, 255, 0.16);
+}
+[data-color-scheme='dark'] .task-time { color: var(--text-3); }
+[data-color-scheme='dark'] .task-folder { color: var(--text-3); }
+[data-color-scheme='dark'] .task-folder:hover {
+  background: rgba(157, 177, 255, 0.12);
+  color: var(--accent);
+}
+[data-color-scheme='dark'] .task-delete {
+  color: var(--danger);
+  background: var(--bg);
+  border-color: #5a2a2a;
+}
+[data-color-scheme='dark'] .task-dot {
+  background: #5a606b;
+  box-shadow: 0 0 0 2px var(--bg-side);
+}
+[data-color-scheme='dark'] .task-item.active .task-dot { box-shadow: 0 0 0 2px rgba(157, 177, 255, 0.25); }
+[data-color-scheme='dark'] .side-section-title { color: var(--text-3); }
+[data-color-scheme='dark'] .side-count {
+  background: var(--bg-active);
+  color: var(--text-2);
+}
+[data-color-scheme='dark'] .workspace-search {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+}
+[data-color-scheme='dark'] .workspace-search:focus {
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 3px rgba(157, 177, 255, 0.14);
+}
+[data-color-scheme='dark'] .ws-group + .ws-group { border-top-color: var(--line); }
+[data-color-scheme='dark'] .ws-row { color: var(--text-2); }
+[data-color-scheme='dark'] .ws-row:hover { background: rgba(255, 255, 255, 0.05); }
+[data-color-scheme='dark'] .ws-row.active {
+  background: var(--accent-soft);
+  color: #c7d2ff;
+  box-shadow: inset 0 0 0 1px rgba(157, 177, 255, 0.16);
+}
+[data-color-scheme='dark'] .ws-caret,
+[data-color-scheme='dark'] .ws-folder { color: var(--text-3); }
+[data-color-scheme='dark'] .ws-row.active .ws-folder { color: var(--accent); }
+[data-color-scheme='dark'] .ws-count {
+  background: var(--bg-active);
+  color: var(--text-2);
+}
+[data-color-scheme='dark'] .ws-row.active .ws-count {
+  background: rgba(157, 177, 255, 0.18);
+  color: var(--accent);
+}
+[data-color-scheme='dark'] .ws-more { color: var(--text-3); }
+[data-color-scheme='dark'] .ws-more:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+[data-color-scheme='dark'] .ws-folder-list { border-left-color: var(--line); }
+[data-color-scheme='dark'] .folder-row { color: var(--text-2); }
+[data-color-scheme='dark'] .folder-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+[data-color-scheme='dark'] .folder-row.active {
+  background: var(--accent-soft);
+  color: #c7d2ff;
+  box-shadow: inset 0 0 0 1px rgba(157, 177, 255, 0.14);
+}
+[data-color-scheme='dark'] .folder-icon { color: var(--text-3); }
+[data-color-scheme='dark'] .folder-row.active .folder-icon { color: var(--accent); }
+[data-color-scheme='dark'] .folder-count {
+  background: var(--bg-active);
+  color: var(--text-2);
+}
+[data-color-scheme='dark'] .folder-row.active .folder-count {
+  background: rgba(157, 177, 255, 0.15);
+  color: var(--accent);
+}
+[data-color-scheme='dark'] .folder-more { color: var(--text-3); }
+[data-color-scheme='dark'] .folder-more:hover { background: rgba(255, 255, 255, 0.08); }
+[data-color-scheme='dark'] .folder-dot {
+  background: var(--text-3);
+  box-shadow: 0 0 0 2px var(--bg-side);
+}
+[data-color-scheme='dark'] .folder-unfiled { color: var(--text-3); }
+[data-color-scheme='dark'] .folder-rename input,
+[data-color-scheme='dark'] .folder-create input {
+  background: var(--bg);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+[data-color-scheme='dark'] .side-menu-heading { color: var(--text-3); }
+[data-color-scheme='dark'] .side-menu-item.selected {
+  background: var(--accent-soft);
+  color: #c7d2ff;
+}
+[data-color-scheme='dark'] .menu-folder-dot { background: var(--text-3); }
+[data-color-scheme='dark'] .ws-error { color: var(--danger); }
+[data-color-scheme='dark'] .ws-empty { color: var(--text-3); }
+[data-color-scheme='dark'] .ws-empty::before { background: var(--text-3); }
+[data-color-scheme='dark'] .side-foot { border-color: var(--line); }
+[data-color-scheme='dark'] .side-menu-item.danger { color: var(--danger); }
+[data-color-scheme='dark'] .routing-btn:hover:not(:disabled) { border-color: var(--line-strong); }

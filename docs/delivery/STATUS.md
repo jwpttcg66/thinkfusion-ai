@@ -440,6 +440,17 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `steered.txt=done`；任务 completed/passed。
 - 报告：[context-limit-and-steer-20261211](verification/reports/context-limit-and-steer-20261211/README.md)。
 
+2026-12-12 外观深色：左侧目录区：
+- 目录区原来写死浅色渐变与浅色文字，深色只改 :root 变量，所以看起来没生效；
+  现按深色外观逐项覆盖（侧栏、任务行、选中、分组、计数、搜索、文件夹、菜单），
+  浅色规则不变。
+- `useAppearance` 修竞态：matchMedia 回调不再用旧 latest 把深色覆盖回浅色；
+  先订阅再读取。
+- `test:appearance` 增加深色目录区断言；全量 `verify` 通过。
+- 真机计算样式对照：侧栏 `rgb(247,248,250)` → `rgb(23,26,33)`，任务文字
+  `rgb(31,32,35)` → `rgb(230,232,238)`。
+- 报告：[sidebar-dark-20261212](verification/reports/sidebar-dark-20261212/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，
