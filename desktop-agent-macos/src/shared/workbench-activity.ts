@@ -498,6 +498,22 @@ export function buildTrajectory(
         ...(roundId ? { roundId } : {})
       });
     }
+    if (type === 'analysis.card.created') {
+      const card = (item.payload.card ?? {}) as { cardId?: string; conclusion?: string; openItems?: string[]; sources?: string[] };
+      nodes.push({
+        kind: 'marker',
+        at: item.occurredAt,
+        key: `analysis-card:${eventIdSafe(item)}`,
+        eventId: item.eventId,
+        label: `分析卡片 · ${card.conclusion ?? '无结论'}`,
+        detail: [
+          ...(card.openItems?.length ? [`未确认 ${String(card.openItems.length)} 项`] : []),
+          ...(card.sources?.length ? [`来源 ${card.sources.join('、')}`] : [])
+        ].join('；'),
+        tone: (card.openItems?.length ?? 0) > 0 ? 'warn' : 'info',
+        ...(roundId ? { roundId } : {})
+      });
+    }
     if (type === 'task.completed' || type === 'task.failed' || type === 'task.cancelled') {
       nodes.push({
         kind: 'marker',
@@ -533,6 +549,12 @@ export function firstNodeOfRound(nodes: readonly TrajectoryNode[], roundId: stri
     if (node.kind === 'tool') return node.tool.roundId === roundId;
     return node.roundId === roundId;
   }) ?? null;
+}
+
+function eventIdSafe(item: ObservabilityEvent): string {
+  return String(item.payload.card && typeof item.payload.card === 'object'
+    ? (item.payload.card as { cardId?: string }).cardId ?? item.eventId
+    : item.eventId);
 }
 
 export function nodeRoundId(node: TrajectoryNode): string | null {

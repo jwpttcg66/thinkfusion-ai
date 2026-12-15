@@ -117,6 +117,8 @@ export type NoteSubtype =
   | 'goal_understanding'
   /** 长任务可重入：阶段实例与转移记录；主对话与诊断共用同一份顺序。 */
   | 'stage'
+  /** 问题分析卡片：结论、带证据的发现与未确认项。 */
+  | 'analysis_card'
   /** 用户明确换任务主源：影响后续轮次，必须在时间线留一条。 */
   | 'source'
   | 'clarification'
@@ -1775,6 +1777,29 @@ export function buildTaskConversation(
             : '',
           event.accepted ? '' : `拒绝原因：${event.code ?? '未提供'}`
         ].filter(Boolean).join('\n')
+      });
+      continue;
+    }
+
+    if (event.type === 'analysis.card.created') {
+      const card = event.card;
+      push({
+        kind: 'note',
+        key: `analysis-card-${card.cardId}-${String(event.at)}`,
+        subtype: 'analysis_card',
+        at: event.at,
+        roundId: event.roundId ?? currentRoundId,
+        roundNumber: roundNumber(event.roundId ?? currentRoundId),
+        tone: card.openItems.length > 0 ? 'warn' : 'info',
+        text: `分析卡片 · ${card.conclusion}`,
+        detail: [
+          ...(card.findings.length > 0
+            ? ['发现：', ...card.findings.map(item => `- ${item.text}（${item.evidenceRefs.join('、') || '无证据引用'}）`)]
+            : []),
+          ...(card.openItems.length > 0 ? ['未确认：', ...card.openItems.map(item => `- ${item}`)] : []),
+          ...(card.sources.length > 0 ? [`来源：${card.sources.join('、')}`] : []),
+          `卡片：${card.cardId}`
+        ].join('\n')
       });
       continue;
     }

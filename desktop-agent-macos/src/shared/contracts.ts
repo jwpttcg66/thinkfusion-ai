@@ -1571,6 +1571,8 @@ export interface AgentTask {
    * 只读核对或等待用户，不靠内存队列猜。
    */
   nativeActions?: import('./native-action').NativeActionRecord[];
+  /** 问题分析产出的知识卡片；只读产物，不参与任务状态或验收。 */
+  analysisCards?: import('./analysis-card').AnalysisCard[];
   /** CLI/Provider 自己声明的原生会话 id；只作关联，不跨任务共享。 */
   nativeSessionId?: string;
   /**
@@ -2813,6 +2815,13 @@ export type AgentEvent = AgentEventBase &
         evidenceVersion?: string;
         transitionCount: number;
         note: string;
+      }
+    /** 问题分析产出的卡片：可从主对话、轨迹和输出页查看同一张。 */
+    | {
+        type: 'analysis.card.created';
+        taskId: string;
+        roundId?: string;
+        card: import('./analysis-card').AnalysisCard;
       }
     | {
         type: 'stage.proposal.decided';

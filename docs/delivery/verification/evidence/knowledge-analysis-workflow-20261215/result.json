@@ -1,40 +1,53 @@
 {
+  "cardUi": {
+    "cardId": "card:261d5e5d",
+    "buttons": [
+      "展开",
+      "引用到输入"
+    ],
+    "expanded": true,
+    "findingsVisible": true,
+    "sourcesVisible": true,
+    "referenced": true,
+    "composerHasCard": true,
+    "composerValue": "【引用分析卡片 card:261d5e5d】\n问题：研究一下 Redis 连接池耗尽常见原因，并给出排查要点。\n结论：连接池耗尽的本质是：**池中无可用连接，借连接的线程开始等待或超时**。它不一定是 Redis 连接数打满，常见是连接被长时间占用、借还失衡、池容量/并发不匹配，或阻塞/订阅类命令占住了池连接。\n\n## 一、常见原因\n\n| 类别 | 典型场景 | 关键特征 |\n|---|---|-"
+  },
   "plain": {
-    "conversationId": "30d8a5c3-65cb-4de3-85a1-0b3872fdc167",
+    "conversationId": "c5528ec4-323d-4cc7-b354-70b66bd13995",
     "status": "answered",
     "taskId": null,
     "routing": "answer"
   },
   "analysis": {
-    "conversationId": "b6e74748-5d1f-4dee-9b3d-60f15cba6be9",
+    "conversationId": "fa6bc6ce-f0d4-4e7b-a6d7-e1b1ade18af6",
     "status": "answered",
     "routing": "answer",
     "card": {
-      "cardId": "card:6b273d05",
+      "cardId": "card:261d5e5d",
       "question": "研究一下 Redis 连接池耗尽常见原因，并给出排查要点。",
-      "conclusion": "## 结论\n\nRedis 连接池耗尽，先不要直接认定是 Redis 慢。要区分三类问题：\n\n1. **应用侧连接池无可用连接**：池 `active≈maxTotal`、`idle≈0`、等待获取连接的线程/协程增多。\n2. **Redis 服务端连接数到上限**：`connected_clients≈maxclients`，新连接被拒绝。\n3. **建连失败/代理或网络限制**：池里连接数上不去，获取连接超时，但 Redis 侧连接数不高。\n\n最常见根因排序：**连接泄漏/借出未归还 → 持有连接过久或慢命令 → 并发容量不足 → 超时重试风暴 → 服务端 `maxclients`/代理限制 → 网络、DNS、TLS、故障转移导致建连慢 → 连接池配置或架构误用**。\n\n---\n\n## 一、常见原因\n\n### 1. 连接泄漏或未正确归还\n典型场景：\n\n- `getResource()` ",
+      "conclusion": "连接池耗尽的本质是：**池中无可用连接，借连接的线程开始等待或超时**。它不一定是 Redis 连接数打满，常见是连接被长时间占用、借还失衡、池容量/并发不匹配，或阻塞/订阅类命令占住了池连接。\n\n## 一、常见原因\n\n| 类别 | 典型场景 | 关键特征 |\n|---|---|---|\n| 连接泄漏 | 手动 `getResource/getConnection` 后异常路径未 `close`；Pipeline/Transaction 未关闭；异步回调未释放；Spring 中手动拿 `RedisConnection` 未释放 | `active` 持续上升不回落，`idle=0`，等待线程增多，流量下降后仍不恢复 |\n| 池容量不足 / 并发高 | `maxTotal` 太小；QPS/RT 上涨；每个请求多次借连接；多实例总连接数估算错误 | 峰值时 `active=maxTotal`、",
       "findings": 2,
       "openItems": 0,
       "sources": [
         "channel:opencode-go:deepseek-v4.1-flash"
       ],
       "ownership": {
-        "conversationId": "b6e74748-5d1f-4dee-9b3d-60f15cba6be9"
+        "conversationId": "fa6bc6ce-f0d4-4e7b-a6d7-e1b1ade18af6"
       }
     }
   },
   "followup": {
     "result": {
-      "conversationId": "b6e74748-5d1f-4dee-9b3d-60f15cba6be9",
+      "conversationId": "fa6bc6ce-f0d4-4e7b-a6d7-e1b1ade18af6",
       "title": "研究一下 Redis 连接池耗尽常见原因，并给出排查要点。",
       "intent": "workspace",
-      "intentReason": "模型判定：要求修改工程内README标题",
+      "intentReason": "模型判定：要求修改文件标题，属改动交付",
       "status": "awaiting_user",
       "channels": [
         "opencode-go:deepseek-v4.1-flash"
       ],
-      "createdAt": 1797305089546,
-      "updatedAt": 1797305206933,
+      "createdAt": 1797307340268,
+      "updatedAt": 1797307452826,
       "executionConfig": {
         "executionMode": "cloud",
         "fallbackEnabled": false,
@@ -52,7 +65,7 @@
         "workspaceMode": "engineering",
         "taskKind": "engineering_execution",
         "source": "model",
-        "reason": "模型判定：要求修改工程内README标题",
+        "reason": "模型判定：要求修改文件标题，属改动交付",
         "needsProject": true,
         "engineeringKind": "execution",
         "signals": [],
@@ -74,26 +87,60 @@
       "engineeringFileStats": [],
       "turnDecisions": [
         {
-          "at": 1797305093701,
+          "at": 1797307343948,
           "userText": "研究一下 Redis 连接池耗尽常见原因，并给出排查要点。",
           "workspaceMode": "knowledge",
           "taskKind": "answer",
           "source": "model",
-          "reason": "模型判定：通用技术知识问答，只读无改动",
+          "reason": "模型判定：通用技术知识问答，无需读工程",
           "readsProject": false
         },
         {
-          "at": 1797305206308,
+          "at": 1797307452234,
           "userText": "帮我修改 README.md 里的标题",
           "workspaceMode": "knowledge",
           "taskKind": "engineering_execution",
           "source": "model",
-          "reason": "模型判定：要求修改工程内README标题",
+          "reason": "模型判定：要求修改文件标题，属改动交付",
           "readsProject": true
         }
       ],
       "answered": [
         "opencode-go:deepseek-v4.1-flash"
+      ],
+      "analysisCards": [
+        {
+          "cardId": "card:261d5e5d",
+          "question": "研究一下 Redis 连接池耗尽常见原因，并给出排查要点。",
+          "findings": [
+            {
+              "text": "判定：日常问答（模型判定：通用技术知识问答，无需读工程）。\n\n模型输出：\n{\"kind\":\"analysis\",\"read_project\":false,\"plan_intent\":\"none\",\"plan_version\":null,\"reason\":\"通用技术知识问答，无需读工程\"}",
+              "evidenceRefs": [
+                "message:4783d490-c811-4c3c-9431-4ef58c71bd9a"
+              ],
+              "confirmed": true
+            },
+            {
+              "text": "连接池耗尽的本质是：**池中无可用连接，借连接的线程开始等待或超时**。它不一定是 Redis 连接数打满，常见是连接被长时间占用、借还失衡、池容量/并发不匹配，或阻塞/订阅类命令占住了池连接。\n\n## 一、常见原因\n\n| 类别 | 典型场景 | 关键特征 |\n|---|---|---|\n| 连接泄漏 | 手动 `getResource/getConnection` 后异常路径未 `close`；Pipeline/Transaction 未关闭；异步回调未释放；Spring 中手动拿 `RedisConnection` 未释放 | `active` 持续",
+              "evidenceRefs": [
+                "message:0d9755ff-79b3-4b60-8439-386cb334acce"
+              ],
+              "confirmed": true
+            }
+          ],
+          "conclusion": "连接池耗尽的本质是：**池中无可用连接，借连接的线程开始等待或超时**。它不一定是 Redis 连接数打满，常见是连接被长时间占用、借还失衡、池容量/并发不匹配，或阻塞/订阅类命令占住了池连接。\n\n## 一、常见原因\n\n| 类别 | 典型场景 | 关键特征 |\n|---|---|---|\n| 连接泄漏 | 手动 `getResource/getConnection` 后异常路径未 `close`；Pipeline/Transaction 未关闭；异步回调未释放；Spring 中手动拿 `RedisConnection` 未释放 | `active` 持续上升不回落，`idle=0`，等待线程增多，流量下降后仍不恢复 |\n| 池容量不足 / 并发高 | `maxTotal` 太小；QPS/RT 上涨；每个请求多次借连接；多实例总连接数估算错误 | 峰值时 `active=maxTotal`、",
+          "openItems": [],
+          "sources": [
+            "channel:opencode-go:deepseek-v4.1-flash"
+          ],
+          "ownership": {
+            "conversationId": "fa6bc6ce-f0d4-4e7b-a6d7-e1b1ade18af6"
+          },
+          "status": "active",
+          "fingerprint": "4b264ea4",
+          "createdAt": 1797307448630,
+          "updatedAt": 1797307448630
+        }
       ]
     },
     "routing": "engineering_execution",

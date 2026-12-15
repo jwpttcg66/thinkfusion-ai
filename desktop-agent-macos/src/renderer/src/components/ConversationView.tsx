@@ -491,8 +491,9 @@ export function ConversationView(props: {
                 // 进度条之后，读者看完过程再看到结论，而不是先读结论再读过程。
                 if (block.kind === 'synthesis') return null;
                 if (block.message.channelId === '__routing__') {
+                  // 仍带消息 id：卡片来源可以定位到这段判定说明。
                   return block.message.reasoning?.trim()
-                    ? <ChannelReasoning key={block.key} text={block.message.reasoning} />
+                    ? <div key={block.key} id={`parallel-msg-${block.message.messageId}`}><ChannelReasoning text={block.message.reasoning} /></div>
                     : null;
                 }
                 // 直接辩论落盘的那条消息：跟第一轮汇总同一张卡片、同一个抬头，
@@ -544,15 +545,17 @@ export function ConversationView(props: {
               {turn.blocks
                 .filter(block => block.kind === 'synthesis')
                 .map(block => (
-                  <SynthesisCard
-                    key={block.key}
-                    synthesis={block.message.synthesis!}
-                    reasoning={block.message.reasoning}
-                    debate={block.message.debate}
-                    labels={labels}
-                    opinionTags={opinionTags}
-                    suppressStructuredResult={props.suppressStructuredResult}
-                  />
+                  // 外层带消息 id：卡片来源可以精确滚到这里，而不是只能提示「不在视图」。
+                  <div key={block.key} id={`synthesis-msg-${block.message.messageId}`}>
+                    <SynthesisCard
+                      synthesis={block.message.synthesis!}
+                      reasoning={block.message.reasoning}
+                      debate={block.message.debate}
+                      labels={labels}
+                      opinionTags={opinionTags}
+                      suppressStructuredResult={props.suppressStructuredResult}
+                    />
+                  </div>
                 ))}
             </section>
           );
