@@ -9440,3 +9440,21 @@ select.settings-name-input {
 
 /* 从卡片来源定位到消息时的高亮；1.6 秒后自动消失。 */
 .is-located { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; transition: outline-color 200ms ease; }
+
+/* 主对话的显示范围：交互优先，过程可展开。 */
+.conversation-scope { display: inline-flex; gap: 2px; }
+.conversation-scope button {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.conversation-scope button:hover { color: var(--text); background: var(--bg-hover); }
+.conversation-scope button.is-active {
+  background: var(--bg-active);
+  color: var(--text);
+  font-weight: 600;
+}

@@ -307,6 +307,56 @@ export type ConversationEntry =
       tone: ConversationTone;
     });
 
+/** 主对话的展示范围：交互优先，或全部过程。 */
+export type ConversationScope = 'interaction' | 'all';
+
+/**
+ * 交互视图：只留用户要读、要回的东西。
+ *
+ * 真机反馈「主 UI 全是流程」：阶段、决策、轮次、工具步骤把真正的问答挤下去了。
+ * 这里只筛选**展示**，原始条目不删、不合并：
+ * - 你说的话、模型的回答、结论；
+ * - 需要你处理的事：澄清、通道故障、预算、分析卡片、里程碑；
+ * - 卡住的步骤（等待审批 / 失败）；
+ * - 系统旁注只在警示时保留。
+ * 过程细节仍在「轨迹 / 输出」页，完整可查。
+ */
+export function interactionEntries(
+  entries: readonly ConversationEntryView[]
+): ConversationEntryView[] {
+  const kept = entries.filter(entry => {
+    switch (entry.kind) {
+      case 'user':
+      case 'conclusion':
+        return true;
+      case 'member':
+        // 只留真正的回答：目标分析、计划生成、方案评审等调用属于过程。
+        return entry.purpose === undefined || entry.purpose === 'tool_loop';
+      case 'step':
+        return entry.card.status === 'waiting' || entry.card.status === 'failed';
+      case 'note':
+        // 系统旁注与里程碑只在警示时保留：普通进度属于过程，不是交互。
+        if (entry.subtype === 'system' || entry.subtype === 'milestone') return entry.tone === 'warn';
+        return entry.subtype === 'clarification'
+          || entry.subtype === 'fault'
+          || entry.subtype === 'budget'
+          || entry.subtype === 'analysis_card';
+      default:
+        // plan / debate / verification / review / bridge / agent 都是过程证据，
+        // 分别在轨迹或输出页展示。
+        return false;
+    }
+  });
+  // 同一句话反复出现（例如每轮都写「压缩已跳过」）只留最后一次：交互区要读得下去。
+  const lastNote = new Map<string, number>();
+  kept.forEach((entry, index) => {
+    if (entry.kind === 'note') lastNote.set(`${entry.subtype}:${entry.text}`, index);
+  });
+  return kept.filter((entry, index) =>
+    entry.kind !== 'note' || lastNote.get(`${entry.subtype}:${entry.text}`) === index
+  );
+}
+
 /**
  * 去掉 Markdown 代码围栏。
  *

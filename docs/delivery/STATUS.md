@@ -502,6 +502,16 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   engineering_execution 并等待选择项目。
 - 报告：[knowledge-analysis-workflow-20261215](verification/reports/knowledge-analysis-workflow-20261215/README.md)。
 
+2026-12-15 主对话以交互为主：
+- 主对话默认「交互」视图：只留用户消息、模型回答、结论、澄清/故障/预算/分析卡片/警示，
+  以及等待或失败的工具步骤；过程记录一键切到「全部过程」。
+- 同一句重复旁注只留最后一次；目标契约卡移到轨迹页。
+- 原始条目、参数、结果与日志全部保留，可在全部过程 / 轨迹 / 输出查看。
+- `test:task-conversation` 91/91；全量 `verify` 通过；typecheck 通过。
+- 真机：默认交互视图 0 条阶段流水、3 条工具步骤；全部过程 23 条工具步骤并含
+  stage/decision/goal_fit；目标卡只在轨迹页。
+- 报告：[interaction-ui-20261215](verification/reports/interaction-ui-20261215/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，
