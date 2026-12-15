@@ -2304,3 +2304,35 @@ test('正在执行的命令有流光，结束后恢复普通文字', () => {
   assert.match(reduceBody, /\.chat-step\.is-running \.chat-step-target/);
   assert.match(reduceBody, /animation: none/);
 });
+
+test('交互视图只留问答、结论和需要人处理的事；过程仍保留在全部视图', async () => {
+  const { interactionEntries } = await import('../out-test/shared/task-conversation.js');
+  const base = { id: 'x', key: 'x', at: 1, conversationStatus: 'completed' };
+  const entries = [
+    { ...base, kind: 'user', text: '你说的话' },
+    { ...base, kind: 'note', subtype: 'stage', text: '阶段', tone: 'info' },
+    { ...base, kind: 'note', subtype: 'decision', text: '决策', tone: 'info' },
+    { ...base, kind: 'note', subtype: 'clarification', text: '需要你补充', tone: 'warn' },
+    { ...base, kind: 'note', subtype: 'system', text: '普通系统提示', tone: 'muted' },
+    { ...base, kind: 'note', subtype: 'milestone', text: '普通里程碑', tone: 'info' },
+    { ...base, kind: 'note', subtype: 'milestone', text: '警示里程碑', tone: 'warn' },
+    { ...base, kind: 'note', subtype: 'milestone', text: '重复的警示', tone: 'warn' },
+    { ...base, kind: 'note', subtype: 'milestone', text: '重复的警示', tone: 'warn' },
+    { ...base, kind: 'note', subtype: 'system', text: '系统警示', tone: 'warn' },
+    { ...base, kind: 'member', memberId: 'm', label: 'm', status: 'completed', text: '回答', reasoning: '', reasoningSupported: false, durationMs: 1, error: null, protocol: null, purpose: 'tool_loop' },
+    { ...base, kind: 'member', memberId: 'm2', label: 'm2', status: 'completed', text: '计划生成', reasoning: '', reasoningSupported: false, durationMs: 1, error: null, protocol: null, purpose: 'planning' },
+    { ...base, kind: 'step', card: { stepId: 's1', tool: 'shell.run', status: 'completed' } },
+    { ...base, kind: 'step', card: { stepId: 's2', tool: 'fs.writeFile', status: 'waiting' } },
+    { ...base, kind: 'step', card: { stepId: 's3', tool: 'shell.run', status: 'failed' } },
+    { ...base, kind: 'verification', index: 1, verified: true, fullyVerified: true, reasons: [], changedFiles: 0, checks: {}, diagnostics: [], reportStatus: 'completed', completedSteps: 1, totalSteps: 1 },
+    { ...base, kind: 'conclusion', text: '最终结论', facts: [], tone: 'ok' }
+  ];
+  const shown = interactionEntries(entries);
+  const kinds = shown.map(entry => entry.kind === 'note' ? `note:${entry.subtype}` : entry.kind === 'member' ? `member:${entry.purpose}` : entry.kind === 'step' ? `step:${entry.card.status}` : entry.kind);
+  assert.deepEqual(kinds, [
+    'user', 'note:clarification', 'note:milestone', 'note:milestone', 'note:system', 'member:tool_loop', 'step:waiting', 'step:failed', 'conclusion'
+  ]);
+  assert.equal(shown.length < entries.length, true, '过程条目被收起而不是删除');
+  assert.equal(entries.length, 17, '原始条目一个不少');
+  assert.equal(shown.filter(entry => entry.kind === 'note' && entry.text === '重复的警示').length, 1, '重复旁注只留最后一次');
+});

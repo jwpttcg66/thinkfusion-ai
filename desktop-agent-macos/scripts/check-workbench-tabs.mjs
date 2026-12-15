@@ -167,9 +167,10 @@ test('主对话不被轨迹污染：对话页签渲染 TaskConversation，轨迹
   assert.ok(conversation >= 0, '对话页签要保留原来的目标卡与主对话');
   const conversationBlock = app.slice(conversation, conversation + 4000);
   assert.match(conversationBlock, /<TaskConversation/);
-  const trajectory = app.indexOf("workbenchTab === 'trajectory' && (\n              <>\n                <TaskTrajectory");
+  const trajectory = app.indexOf("workbenchTab === 'trajectory' && (");
   assert.ok(trajectory >= 0);
-  const trajectoryBlock = app.slice(trajectory, trajectory + 2000);
+  const trajectoryBlock = app.slice(trajectory, trajectory + 4000);
+  assert.match(trajectoryBlock, /<TaskTrajectory/);
   assert.doesNotMatch(trajectoryBlock, /<TaskConversation/);
 });
 

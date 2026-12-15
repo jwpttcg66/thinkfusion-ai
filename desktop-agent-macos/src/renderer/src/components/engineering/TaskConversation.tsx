@@ -15,6 +15,7 @@ import {
   agentRoleLabel,
   buildTaskConversation,
   currentReasoningKeys,
+  interactionEntries,
   liveElapsedText,
   memberBodyView,
   modelOutputParts,
@@ -28,6 +29,7 @@ import {
   verificationOutcomeText,
   type ConversationEntry,
   type ConversationEntryView,
+  type ConversationScope,
   type ConversationProtocol,
   type ConversationTone,
   type DiffSummary,
@@ -821,6 +823,13 @@ export function TaskConversation(props: {
     ),
     [settledEntries, acceptsLive, props.liveMembers, props.live]
   );
+  // 主对话默认只放交互；过程（阶段、决策、工具、评审）在轨迹/输出页。
+  const [scope, setScope] = useState<ConversationScope>('interaction');
+  const shownEntries = useMemo(
+    () => scope === 'interaction' ? interactionEntries(entries) : entries,
+    [entries, scope]
+  );
+  const hiddenCount = entries.length - shownEntries.length;
   const lastConclusion = [...entries].reverse().find(entry => entry.kind === 'conclusion');
   const openReasoning = useMemo(
     () => currentReasoningKeys(entries, props.task.status, props.events),
@@ -853,15 +862,43 @@ export function TaskConversation(props: {
 
   return (
     <section className="chat-feed-layout session-timeline" aria-label="任务对话" data-task-id={props.task.taskId}>
-      <header className="session-timeline-heading"><span>执行过程</span><span>{props.events.length} 条原始事件 · {toolCallCount} 次工具调用</span></header>
+      <header className="session-timeline-heading">
+        <div className="conversation-scope" role="tablist" aria-label="主对话显示范围">
+          <button
+            role="tab"
+            type="button"
+            aria-selected={scope === 'interaction'}
+            className={scope === 'interaction' ? 'is-active' : undefined}
+            onClick={() => setScope('interaction')}
+            title="只显示你说的话、模型回答、结论和需要你处理的事"
+          >
+            交互
+          </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={scope === 'all'}
+            className={scope === 'all' ? 'is-active' : undefined}
+            onClick={() => setScope('all')}
+            title="显示全部过程：阶段、决策、工具步骤、评审与验证"
+          >
+            全部过程
+          </button>
+        </div>
+        <span>
+          {scope === 'interaction'
+            ? `${shownEntries.length} 条交互${hiddenCount > 0 ? ` · ${hiddenCount} 条过程已收起` : ''}`
+            : `${props.events.length} 条原始事件 · ${toolCallCount} 次工具调用`}
+        </span>
+      </header>
       <section className="chat-feed" aria-label="任务对话">
-      {entries.length === 0 ? (
+      {shownEntries.length === 0 ? (
         <div className="chat-stream-placeholder" aria-live="polite">
           <b>这一轮还没有可展示的内容</b>
           <p className="muted">模型开始输出后，问题、回答、执行过程和结论都会按顺序出现在这里。</p>
         </div>
       ) : null}
-      {entries.map(entry => (
+      {shownEntries.map(entry => (
         <ConversationRow
           key={entry.id}
           entry={entry}

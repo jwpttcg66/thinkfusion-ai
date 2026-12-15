@@ -1,0 +1,70 @@
+{
+  "taskId": "eb110072-84d8-4763-a85d-58d9ecf3cb92",
+  "openedSidebarId": "830752c7-6698-40e8-8760-59f68725aa96",
+  "interaction": {
+    "buttons": [
+      {
+        "text": "交互",
+        "active": true
+      },
+      {
+        "text": "全部过程",
+        "active": false
+      }
+    ],
+    "notes": [
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone",
+      "milestone"
+    ],
+    "steps": 3
+  },
+  "all": {
+    "buttons": [
+      {
+        "text": "交互",
+        "active": false
+      },
+      {
+        "text": "全部过程",
+        "active": true
+      }
+    ],
+    "notes": [
+      "round",
+      "action",
+      "stage",
+      "goal_understanding",
+      "breakdown",
+      "milestone",
+      "stage",
+      "action",
+      "milestone",
+      "stage",
+      "stage",
+      "milestone",
+      "milestone",
+      "stage",
+      "stage",
+      "stage",
+      "milestone",
+      "decision",
+      "decision",
+      "goal_fit"
+    ],
+    "steps": 23
+  },
+  "goalCard": {
+    "conversationTab": false,
+    "trajectoryTab": true
+  }
+}
