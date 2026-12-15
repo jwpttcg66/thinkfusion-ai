@@ -513,15 +513,7 @@ export function routeTask(input: RouteInput): TaskRouting {
     };
   }
 
-  if (workspaceMode === 'knowledge') {
-    const intent = classifyIntent(text);
-    return {
-      workspaceMode,
-      taskKind: intent.kind,
-      reason: intent.reason,
-      source: 'rule'
-    };
-  }
+  // 空间字段只用于展示/兼容：本轮意图由同一套规则判断，知识空间不再另走旧分支。
 
   const classified = classifyEngineeringIntent(text);
   const needsProject = !input.hasProject;
@@ -559,6 +551,20 @@ export function routeTask(input: RouteInput): TaskRouting {
   if (classified.kind === 'analysis' && !classified.stages) {
     const need = needsProjectEvidence({ text, attachmentCount });
     if (!need.read) {
+      // 不读工程的普通问题：保留通用的研究/比较/提取意图（它们决定要不要
+      // 多通道研究与分析阶段），不因为进入工程空间就一律压成 answer。
+      const generic = classifyIntent(text);
+      if (generic.kind !== 'answer' && attachmentCount === 0) {
+        return {
+          workspaceMode,
+          taskKind: generic.kind,
+          reason: generic.reason,
+          source: 'rule',
+          engineeringKind: 'analysis',
+          signals: classified.signals,
+          needsProject: false
+        };
+      }
       return {
         workspaceMode,
         taskKind: 'answer',

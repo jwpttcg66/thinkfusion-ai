@@ -2390,11 +2390,11 @@ scripts	desktop-agent-macos/scripts/check-version-consistency.mjs	187	literal	/v
 scripts	desktop-agent-macos/scripts/check-web-orchestration.mjs	45	literal	/不是决策类问题/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-web-orchestration.mjs	72	literal	/点名/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-web-orchestration.mjs	83	literal	/以上是摘录/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-work-item.mjs	241	literal	/readFile|fetch\(|invoke\(/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-work-item.mjs	242	literal	/recommendation:\s*input\.analysis\.recommendation/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-work-item.mjs	247	literal	/routeTask\(/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-work-item.mjs	248	literal	/classifyIntent\(/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-work-item.mjs	251	literal	/修改|改成|\.(ts|tsx|js)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-work-item.mjs	243	literal	/readFile|fetch\(|invoke\(/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-work-item.mjs	244	literal	/recommendation:\s*input\.analysis\.recommendation/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-work-item.mjs	249	literal	/routeTask\(/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-work-item.mjs	250	literal	/classifyIntent\(/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-work-item.mjs	253	literal	/修改|改成|\.(ts|tsx|js)/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-workbench-tabs.mjs	103	literal	/需要修复/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-workbench-tabs.mjs	104	literal	/REPAIR/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-workbench-tabs.mjs	141	literal	/reports\/out\.json/		no	keep	测试/工具脚本：登记即可	done
@@ -2421,23 +2421,23 @@ scripts	desktop-agent-macos/scripts/check-workflow.mjs	135	literal	/until/		no	k
 scripts	desktop-agent-macos/scripts/check-workflow.mjs	150	literal	/串行执行/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-workflow.mjs	179	literal	/没有可识别/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-workspace.mjs	123	literal	/明确/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	161	literal	/普通问答|只读问答/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	189	literal	/普通问答|只读问答/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	193	literal	/附了 1 个文件/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	300	literal	/绝对路径/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	301	literal	/不能为空/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	317	literal	/不能是空的/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	320	literal	/已经不在了/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	330	literal	/已经不在了/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	380	literal	/同名目录/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	381	literal	/不能是空的/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	382	literal	/工作区已经不在了/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	386	literal	/不能是空的/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	431	literal	/fs\.(?:mkdir|mkdirSync)|mkdirSync\(/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	432	literal	/workspaceRoot\s*[:=]/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	438	literal	/只改侧栏归类/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	439	literal	/不会在磁盘上创建同名文件夹/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-workspace.mjs	440	literal	/folder-all|>\s*全部\s*</		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	169	literal	/普通问答|只读问答/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	197	literal	/普通问答|只读问答/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	201	literal	/附了 1 个文件/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	308	literal	/绝对路径/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	309	literal	/不能为空/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	325	literal	/不能是空的/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	328	literal	/已经不在了/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	338	literal	/已经不在了/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	388	literal	/同名目录/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	389	literal	/不能是空的/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	390	literal	/工作区已经不在了/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	394	literal	/不能是空的/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	439	literal	/fs\.(?:mkdir|mkdirSync)|mkdirSync\(/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	440	literal	/workspaceRoot\s*[:=]/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	446	literal	/只改侧栏归类/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	447	literal	/不会在磁盘上创建同名文件夹/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-workspace.mjs	448	literal	/folder-all|>\s*全部\s*</		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-worktree.mjs	63	literal	/changed/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-worktree.mjs	77	literal	/changed/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-worktree.mjs	97	literal	/未提交/		no	keep	测试/工具脚本：登记即可	done
@@ -2885,7 +2885,7 @@ desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	195	li
 desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	195	literal	/^\.\//	desktop-agent-macos/src/main/context/checkpoint/pause.ts,desktop-agent-macos/src/main/context/recovery/continuation.ts,desktop-agent-macos/src/main/context/recovery/task-recovery.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
 desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	202	literal	/^[A-Za-z]:\//	desktop-agent-macos/src/main/context/checkpoint/pause.ts,desktop-agent-macos/src/main/context/recovery/continuation.ts,desktop-agent-macos/src/main/context/recovery/task-recovery.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
 desktop-src	desktop-agent-macos/src/main/context/recovery/side-effects.ts	417	literal	/\\/g	desktop-agent-macos/src/main/context/checkpoint/pause.ts,desktop-agent-macos/src/main/context/recovery/continuation.ts,desktop-agent-macos/src/main/context/recovery/task-recovery.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
-desktop-src	desktop-agent-macos/src/main/conversation-runner.ts	1436	literal	/(第\s*[一二三四五六七八九十\d]+\s*版|按.{0,8}计划|就按这个|按这个做|开始实施|执行.{0,6}计划)/	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/main/conversation-runner.ts	1437	literal	/(第\s*[一二三四五六七八九十\d]+\s*版|按.{0,8}计划|就按这个|按这个做|开始实施|执行.{0,6}计划)/	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/debate/argument-graph.ts	391	literal	/\s+/g	desktop-agent-macos/src/main/debate/orchestrator.ts,desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/debate/claims.ts	170	literal	/(?:所谓\s*)?([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9_.+-]{0,14})\s*[，,]?\s*(?:是指|指的是|被定义为|定义为|指的就是)\s*([^。；;，,\n]{2,60})/g	desktop-agent-macos/src/main/debate/orchestrator.ts,desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/debate/claims.ts	171	literal	/[「“]([^」”]{2,16})[」”]\s*[，,]?\s*(?:在这里|此处|在这个问题里)?\s*[，,]?\s*(?:是指|指的是|指)\s*([^。；;，,\n]{2,60})/g	desktop-agent-macos/src/main/debate/orchestrator.ts,desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
@@ -3904,7 +3904,7 @@ desktop-src	desktop-agent-macos/src/shared/workspace.ts	372	literal	/[，,。；
 desktop-src	desktop-agent-macos/src/shared/workspace.ts	399	literal	/(分析|解释|说明|看一下|看看|读一下|梳理|理解|定位|排查|追查|评审|评估|审阅|review|为什么|为何|原因|原理|机制|调用链|调用关系|依赖|架构|结构|影响范围|性能瓶颈|代码走查)/i	desktop-agent-macos/src/agent/computer/bridge.ts,desktop-agent-macos/src/agent/computer/governance.ts,desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/shared/workspace.ts	408	literal	/(执行命令|运行命令|跑命令|截屏|截图|打开(?:应用|软件|程序)|启动(?:应用|软件|程序)|搜索(?:一下|下)?|搜一下|联网搜|查资料|跑(?:一段|这个|一下)?代码|运行代码|执行代码)/	desktop-agent-macos/src/agent/computer/bridge.ts,desktop-agent-macos/src/agent/computer/governance.ts,desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/shared/workspace.ts	411	literal	/(先.{0,12}(分析|看|排查|定位|评审).{0,12}(再|然后|之后|接着).{0,12}(改|修改|实现|修|重构|写))|(分析.{0,8}(后|完).{0,8}(再|然后)?(改|修改|实现|修))/	desktop-agent-macos/src/agent/computer/bridge.ts,desktop-agent-macos/src/agent/computer/governance.ts,desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
-desktop-src	desktop-agent-macos/src/shared/workspace.ts	616	literal	/工程|项目|仓库|代码|源码|模块|函数|接口|调用|依赖|目录|文件树|结构|架构|配置|实现|编译|测试|本机|workspace|repo\b/i	desktop-agent-macos/src/agent/computer/bridge.ts,desktop-agent-macos/src/agent/computer/governance.ts,desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts	yes	replace	决策关键路径的文本推断：改消费执行事实/模型验收结果	todo
+desktop-src	desktop-agent-macos/src/shared/workspace.ts	622	literal	/工程|项目|仓库|代码|源码|模块|函数|接口|调用|依赖|目录|文件树|结构|架构|配置|实现|编译|测试|本机|workspace|repo\b/i	desktop-agent-macos/src/agent/computer/bridge.ts,desktop-agent-macos/src/agent/computer/governance.ts,desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts	yes	replace	决策关键路径的文本推断：改消费执行事实/模型验收结果	todo
 other	docs/delivery/verification/evidence/plugins-page-20261211/smoke.mjs	14	literal	/\s+/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 other	docs/delivery/verification/evidence/plugins-page-20261211/smoke.mjs	16	literal	/\s+/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 other	docs/delivery/verification/evidence/plugins-page-20261211/smoke.mjs	28	literal	/^https?:\/\/localhost:\d+/		maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo

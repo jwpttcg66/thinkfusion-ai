@@ -34,6 +34,8 @@ export interface WorkItemAnalysis {
   /** 证据来源引用（knowledge / memory / code-index / web）；本层只声明字段，不采集。 */
   sources: readonly string[];
   recommendation: AnalysisRecommendation;
+  /** 问题分析产出的知识卡片；只读产物，不改变任务状态或验收。 */
+  cards?: readonly import('./analysis-card').AnalysisCard[];
 }
 
 export interface WorkItem {
@@ -158,6 +160,8 @@ export interface AnalysisProductInput {
   evidencePaths?: readonly string[];
   /** Synthesis 中 claim 的来源消息 id。 */
   claimMessageIds?: readonly string[];
+  /** 本轮生成/复用的知识卡片。 */
+  cards?: readonly import('./analysis-card').AnalysisCard[];
 }
 
 export function collectAnalysisProduct(input: AnalysisProductInput): WorkItemAnalysis | undefined {
@@ -176,6 +180,7 @@ export function collectAnalysisProduct(input: AnalysisProductInput): WorkItemAna
   return {
     needed: true,
     sources: [...sources].sort(),
-    recommendation: input.analysis.recommendation
+    recommendation: input.analysis.recommendation,
+    ...(input.cards && input.cards.length > 0 ? { cards: [...input.cards] } : {})
   };
 }

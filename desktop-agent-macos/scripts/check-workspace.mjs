@@ -123,12 +123,20 @@ test('同时出现只读词与改动词：不确定就问，不擅自进高权�
   assert.match(result.reason, /明确/);
 });
 
-test('知识空间仍然走旧的五类意图，老行为一个字节没改', () => {
+test('知识空间与工程空间用同一套分流规则', () => {
   assert.equal(routeTask({ text: '什么是连接池', workspaceMode: 'knowledge' }).taskKind, 'answer');
   assert.equal(routeTask({ text: '研究 Java 虚拟线程', workspaceMode: 'knowledge' }).taskKind, 'research');
   assert.equal(routeTask({ text: '对比 Envoy 和 Redis Proxy', workspaceMode: 'knowledge' }).taskKind, 'compare');
   assert.equal(routeTask({ text: '整理这个网页 https://example.com/a', workspaceMode: 'knowledge' }).taskKind, 'extract');
-  assert.equal(routeTask({ text: '帮我修改 README.md 里的标题', workspaceMode: 'knowledge' }).taskKind, 'workspace');
+  // 2026-12-15：明确要求改文件就是实施，与从哪个空间进入无关；没有项目时先问项目。
+  const change = routeTask({ text: '帮我修改 README.md 里的标题', workspaceMode: 'knowledge' });
+  assert.equal(change.taskKind, 'engineering_execution');
+  assert.equal(change.needsProject, true);
+  // 同一句话在两个空间得到同一个结论。
+  assert.equal(
+    routeTask({ text: '帮我修改 README.md 里的标题', workspaceMode: 'engineering' }).taskKind,
+    change.taskKind
+  );
 });
 
 test('工程空间没有项目目录：clarify，而不是让模型猜', () => {
