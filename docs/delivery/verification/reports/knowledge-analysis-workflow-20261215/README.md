@@ -54,11 +54,30 @@
 - 轨迹把它作为时间线标记（带未确认数和来源）；
 - 输出页列出全部卡片，可引用到输入。
 
+## 主链路真机（计划书第 7 节）
+
+默认数据目录；任务 `eb110072-84d8-4763-a85d-58d9ecf3cb92`（工作区
+`/tmp/knowledge-main-chain-ws`）原话要求：先写一个错误的 `add` 并跑失败测试，
+**必须先调用 `stage_propose` 回到 ANALYSIS**，再按分析改对并跑通测试。
+
+- 阶段真实顺序：目标理解 → 计划 → 执行 → **问题分析（触发：模型提出阶段调整）**
+  → 验证 → 执行（第 2 次）→ 验证 → 审核；
+- `stage.proposal.decided`：ANALYSIS 被采纳；
+- `analysis.card.created` 1 张，持久化到任务 1 张，归属
+  `taskId=eb110072-…`、`roundId=99a75b8b-…`、`projectId=/private/tmp/knowledge-main-chain-ws`；
+- 同一任务内完成（**1 轮、1 份报告**），没有因卡片新建任务；
+- 任务 `completed / passed`，`src/math.js` 最终为 `return a + b;`。
+
+证据：[result.json](../../evidence/knowledge-analysis-workflow-main-20261215/result.json)。
+
 ## 未完成 / 后续
 
-- 完整的主链路真机（执行 → 发现新事实 → 回分析 → 改计划 → 继续 → 验收）
-  仍按计划书第 7 节执行；本轮真机覆盖了统一分流、卡片生成、卡片界面与引用。
+- **旧 knowledge 会话**：默认数据目录当前没有 `workspaceMode=knowledge` 的历史会话，
+  这一项未覆盖。同一分流已用新建 knowledge 会话验证（普通问答不建任务；研究问题
+  生成卡片；同一会话里明确改文件判定 `engineering_execution` 并等待选择项目）。
 - 旧会话的批量卡片迁移不做：旧卡片按原样读取。
+- 计划书第 7 节的「安全与生命周期」「来源覆盖」两项沿用既有回归与更早的
+  阶段切换真机证据，本轮没有重复跑。
 
 ## 验证
 

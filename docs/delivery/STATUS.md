@@ -494,6 +494,10 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 卡片独立持久化（会话 analysisCards / 任务 analysisCards），界面可展开、查看证据、引用到输入；
   来源可定位到具体消息；工程的 analysis.card.created 进主对话、轨迹和输出页。
 - 全量 verify 通过；typecheck 通过。
+- 主链路真机任务 `eb110072-…`：执行中模型建议回到 ANALYSIS 并被采纳，卡片生成并归属
+  原任务，1 轮完成、验收通过，交付 `src/math.js`；没有因卡片新建任务。
+- 旧 knowledge 会话：当前默认数据目录没有这类历史数据，未覆盖（已用新建 knowledge
+  会话验证同一分流）。
 - 真机：普通问答不建任务；研究问题生成带来源与归属的卡片；同会话里改文件判定为
   engineering_execution 并等待选择项目。
 - 报告：[knowledge-analysis-workflow-20261215](verification/reports/knowledge-analysis-workflow-20261215/README.md)。
