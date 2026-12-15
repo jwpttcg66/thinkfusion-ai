@@ -1,0 +1,39 @@
+{
+  "mainChain": {
+    "taskId": "eb110072-84d8-4763-a85d-58d9ecf3cb92",
+    "status": "completed",
+    "acceptance": "passed",
+    "taskCount": 1,
+    "rounds": 1,
+    "reports": 1,
+    "firstReportRetained": true,
+    "stageEvents": [
+      "GOAL_UNDERSTANDING#1@1:INITIAL",
+      "PLANNING#1@1:INITIAL",
+      "IMPLEMENTATION#1@1:INTERNAL",
+      "ANALYSIS#1@1:MODEL_PROPOSAL",
+      "VERIFICATION#1@1:LOCAL_VERIFICATION",
+      "IMPLEMENTATION#2@1:LOCAL_VERIFICATION",
+      "VERIFICATION#2@1:ROUND_VERIFICATION",
+      "REVIEW#1@1:PLANNED_REVIEW"
+    ],
+    "proposalEvents": [
+      {
+        "stage": "ANALYSIS",
+        "accepted": true
+      }
+    ],
+    "cardCount": 1,
+    "persistedCards": 1,
+    "cardOwnership": {
+      "conversationId": "eb110072-84d8-4763-a85d-58d9ecf3cb92",
+      "taskId": "eb110072-84d8-4763-a85d-58d9ecf3cb92",
+      "runId": "eb110072-84d8-4763-a85d-58d9ecf3cb92",
+      "roundId": "99a75b8b-a9da-4ab4-a15d-35ed014b597b",
+      "stageInstance": 1,
+      "projectId": "/private/tmp/knowledge-main-chain-ws"
+    },
+    "math": "'use strict';\n\n// 实现：返回两数之和\nfunction add(a, b) {\n  return a + b;\n}\n\nmodule.exports = { add };\n"
+  },
+  "oldChain": null
+}
