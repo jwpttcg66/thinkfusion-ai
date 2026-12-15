@@ -27,7 +27,7 @@ import {
   type WorkspaceMode
 } from '../shared/workspace';
 import { collectAnalysisProduct, resolveWorkItem } from '../shared/work-item';
-import { buildAnalysisCard } from '../shared/analysis-card';
+import { buildAnalysisCard, mergeAnalysisCards } from '../shared/analysis-card';
 import { engineeringMaterial, type ProjectScan } from './engineering/project';
 import { createHash } from 'node:crypto';
 import { mainCapabilities } from './capabilities';
@@ -3819,7 +3819,8 @@ export class ConversationRunner {
     // 没有 Synthesis（单源直答）时，真实回答本身就是发现：引用它的消息 id，
     // 不把「分析还在进行」写进一张已经结束的卡片。
     const answerMessages = this.deps.store.listMessages(conversation.conversationId)
-      .filter(message => message.role === 'channel' || message.role === 'synthesis')
+      // 判定过程的 routing 消息不是回答，也不该成为卡片的「发现」。
+      .filter(message => (message.role === 'channel' && message.channelId !== '__routing__') || message.role === 'synthesis')
       .slice(-4);
     const fallbackFindings = answerMessages
       .filter(message => (message.text ?? '').trim().length > 0)
@@ -3882,6 +3883,10 @@ export class ConversationRunner {
           previous: previousCard
         })
       : null;
+    if (card) {
+      // 卡片独立持久化：后续轮次改写 analysis 时不会丢历史卡片。
+      conversation.analysisCards = mergeAnalysisCards(conversation.analysisCards ?? [], [card]);
+    }
     const analysisProduct = collectAnalysisProduct({
       analysis: conversation.analysis,
       answeredChannels: conversation.answered,

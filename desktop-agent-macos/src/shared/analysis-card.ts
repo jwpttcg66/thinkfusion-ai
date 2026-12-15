@@ -205,6 +205,118 @@ export function buildAnalysisCard(input: AnalysisCardInput): AnalysisCard {
   };
 }
 
+/**
+ * 一份执行报告 → 一张分析卡片。
+ *
+ * 只写报告里能核对的事实：发现 = 通过的检查与真实改动文件（各带引用）；
+ * 未确认 = 真正的验证缺口与未解决检查；结论 = 本轮验证通过与否。
+ */
+export function cardFromExecutionReport(input: {
+  report: {
+    roundId: string;
+    results: ReadonlyArray<{ tool: string; status: string; args?: unknown; result?: unknown; error?: string }>;
+    verification?: {
+      verified: boolean;
+      reasons: string[];
+      changedPaths?: string[];
+      checks?: {
+        compile?: { status: string; command?: string; exitCode?: number };
+        run?: { status: string; command?: string; exitCode?: number };
+        tests?: { status: string; command?: string; exitCode?: number };
+        diagnostics?: { status: string; errors: number; warnings: number };
+      };
+      unresolvedChecks?: Array<{ command?: string; reason?: string }>;
+    };
+    errors?: ReadonlyArray<{ code: string; message: string }>;
+  };
+  taskId: string;
+  conversationId: string;
+  runId?: string;
+  projectId?: string;
+  goalVersion?: number;
+  planVersion?: string;
+  stageInstance?: number;
+  at: number;
+  previous?: AnalysisCard | null;
+}): AnalysisCard | null {
+  const report = input.report;
+  const verification = report.verification;
+  const checks = verification?.checks;
+  const findings: AnalysisCardFinding[] = [];
+  for (const [label, check] of [
+    ['编译', checks?.compile],
+    ['运行', checks?.run],
+    ['测试', checks?.tests]
+  ] as Array<[string, { status: string; command?: string; exitCode?: number } | undefined]>) {
+    if (check?.status !== 'passed') continue;
+    findings.push({
+      text: `${label}通过${check.command ? `：${check.command}` : ''}`,
+      evidenceRefs: check.command
+        ? [`cmd:${check.command}#${String(check.exitCode ?? 'unknown')}`]
+        : [`check:${label}`],
+      confirmed: true
+    });
+  }
+  if (checks?.diagnostics?.status === 'passed') {
+    findings.push({
+      text: `诊断通过（${String(checks.diagnostics.errors)} error / ${String(checks.diagnostics.warnings)} warn）`,
+      evidenceRefs: ['check:diagnostics'],
+      confirmed: true
+    });
+  }
+  for (const changed of verification?.changedPaths ?? []) {
+    findings.push({ text: `改动 ${changed}`, evidenceRefs: [`file:${changed}`], confirmed: true });
+  }
+  const openItems = [
+    ...(verification?.reasons ?? []).filter(reason =>
+      !/无需验证|已由相同调用成功重试|已在执行结束后回读|来自运行前后 git status/.test(reason)
+    ),
+    ...(verification?.unresolvedChecks ?? []).map(check =>
+      `未通过检查：${check.command ?? '未记录命令'}${check.reason ? `（${check.reason}）` : ''}`
+    ),
+    ...(report.errors ?? []).map(error => `错误 ${error.code}：${error.message}`)
+  ];
+  if (findings.length === 0 && openItems.length === 0) return null;
+  const conclusion = verification
+    ? verification.verified
+      ? '本轮验证通过'
+      : '本轮验证未通过，仍有待核对项'
+    : '本轮没有记录验证结论';
+  return buildAnalysisCard({
+    question: '问题分析 · 本轮执行',
+    conclusion,
+    findings,
+    openItems,
+    sources: [...new Set(findings.flatMap(item => item.evidenceRefs))],
+    ownership: {
+      conversationId: input.conversationId,
+      taskId: input.taskId,
+      ...(input.runId ? { runId: input.runId } : {}),
+      roundId: report.roundId,
+      ...(input.stageInstance !== undefined ? { stageInstance: input.stageInstance } : {}),
+      ...(input.projectId ? { projectId: input.projectId } : {})
+    },
+    ...(input.goalVersion !== undefined ? { goalVersion: input.goalVersion } : {}),
+    ...(input.planVersion ? { planVersion: input.planVersion } : {}),
+    at: input.at,
+    previous: input.previous ?? null
+  });
+}
+
+/** 合并卡片：同一 cardId 只留最新；不同分析轮的卡片按发生顺序保留。 */
+export function mergeAnalysisCards(
+  existing: readonly AnalysisCard[],
+  incoming: readonly AnalysisCard[]
+): AnalysisCard[] {
+  const byId = new Map<string, AnalysisCard>();
+  for (const item of existing) byId.set(item.cardId, item);
+  for (const item of incoming) {
+    const previous = byId.get(item.cardId);
+    if (!previous || item.updatedAt >= previous.updatedAt) byId.set(item.cardId, item);
+  }
+  return [...byId.values()].sort((left, right) => left.createdAt - right.createdAt || left.cardId.localeCompare(right.cardId));
+}
+
 /** 引用到输入框只填材料；真正提交仍走正常入口。 */
 export function cardReferenceMaterial(card: AnalysisCard): string {
   const lines = [

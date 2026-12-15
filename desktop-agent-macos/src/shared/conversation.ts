@@ -255,6 +255,13 @@ export interface Conversation {
    */
   analysis?: import('./work-item').WorkItemAnalysis;
   /**
+   * 问题分析卡片（持久化的只读产物）。
+   *
+   * 与 `analysis` 分开：`analysis` 是这一轮的声明与来源，会被下一次分流重写；
+   * 卡片是历史产物，后续普通问答不能把它抹掉。
+   */
+  analysisCards?: import('./analysis-card').AnalysisCard[];
+  /**
    * 会话级计划产物：本轮明确「只做计划」时生成，完成后停止，不建任务。
    * `plan` 是最近一版；旧版本保留在 `planHistory` 并标 superseded。
    */

@@ -131,6 +131,7 @@ import {
   type StageProposalDecision,
   type StageTransitionTrigger
 } from '../shared/reentrant-stage';
+import { cardFromExecutionReport, mergeAnalysisCards } from '../shared/analysis-card';
 import {
   acceptanceEvidenceVersion,
   acceptanceSentence,
@@ -1753,6 +1754,45 @@ export class AgentOrchestrator {
     }
     this.deps.store.insertReport(report);
     this.recordCliSessions(taskId, report);
+    // 问题分析卡片：只从这份真实报告归纳发现与未确认项，带任务/轮次归属；
+    // 不改任务状态、目标或验收。同一张卡只留最新版本。
+    try {
+      const analysisCard = cardFromExecutionReport({
+        report: {
+          roundId,
+          results: stepResults,
+          verification,
+          errors: report.errors
+        },
+        taskId,
+        conversationId: task.conversationId ?? taskId,
+        runId: task.runId ?? taskId,
+        ...(task.workspaceRoot ? { projectId: task.workspaceRoot } : {}),
+        ...(typeof task.goalVersion === 'number' ? { goalVersion: task.goalVersion } : {}),
+        ...(report.planId ? { planVersion: report.planId } : {}),
+        stageInstance: Math.max(
+          1,
+          projectStageTransitions(this.deps.store.listEvents(taskId)).transitions
+            .filter(item => item.stage === 'ANALYSIS').length
+        ),
+        at: Date.now(),
+        previous: this.tasks.get(taskId).analysisCards?.at(-1) ?? null
+      });
+      if (analysisCard) {
+        this.tasks.patch(taskId, {
+          analysisCards: mergeAnalysisCards(this.tasks.get(taskId).analysisCards ?? [], [analysisCard])
+        });
+        this.deps.emit({
+          type: 'analysis.card.created',
+          at: Date.now(),
+          taskId,
+          roundId,
+          card: analysisCard
+        });
+      }
+    } catch {
+      // 卡片是旁路产物：生成失败不能改写已经完成的执行与验收。
+    }
     if (meta?.goalClosure) {
       // 这里只保存“模型循环内曾认定满足”的事实；真正对外发布要等报告落库、
       // 审核与整轮目标证据评估完成，避免把尚未交付的中间状态写成最终满足。

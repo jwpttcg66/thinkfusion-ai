@@ -15,6 +15,7 @@ import test from 'node:test';
 import { AgentStore } from '../out-test/main/store.js';
 import { TaskManager } from '../out-test/main/task-manager.js';
 import { AgentOrchestrator } from '../out-test/main/orchestrator.js';
+import { buildTaskConversation } from '../out-test/shared/task-conversation.js';
 import { MemoryService } from '../out-test/main/memory/service.js';
 import { setMemoryService } from '../out-test/main/memory/runtime.js';
 import {
@@ -890,4 +891,83 @@ test('远端上下文超限：同一会话内压缩历史后重试，不把任�
   assert.ok(events.some(event => event.type === 'context.event' && event.event === 'context.compaction.started'));
   assert.equal(store.listRounds(task.taskId).length, 1, '重试不新建轮次');
   assert.notEqual(current.status, 'failed', JSON.stringify({ status: current.status, error: current.error }));
+});
+
+test('问题分析卡片：报告落库后持久化到任务并进事件，主对话可读', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-native-analysis-card-'));
+  const workspace = path.join(dir, 'ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  const store = new AgentStore(path.join(dir, 'agent-store.json'));
+  const events = [];
+  const emit = event => {
+    events.push(event);
+    if (event.taskId) store.appendEvent({ ...event, eventId: event.eventId ?? `ev_${String(events.length)}`, runId: event.runId ?? event.taskId });
+  };
+  const tasks = new TaskManager(store, emit);
+  const adapter = {
+    siteLabel: 'scripted-card',
+    concurrent: true,
+    sourceType: 'cloud',
+    contextMeta: { providerId: 'scripted', modelId: 'm1' },
+    async getStatus() {
+      return { loggedIn: true, pageReady: true, generating: false };
+    },
+    async runToolSession(session) {
+      if (session.question.includes('执行前先核对理解')) {
+        return '{"goal":"写并回读 out.txt","deliverables":["out.txt"],"acceptance":["out.txt 内容为 ok"],"pending":[]}';
+      }
+      await session.execute('fs_writeFile', { path: 'out.txt', content: 'ok' }, 'w1');
+      await session.execute('fs_readFile', { path: 'out.txt' }, 'r1');
+      session.saveHistory([
+        { role: 'user', content: session.question },
+        { role: 'assistant', content: '完成' }
+      ]);
+      return '完成';
+    },
+    cancelWait() {}
+  };
+  const orchestrator = new AgentOrchestrator({
+    tasks,
+    store,
+    adapter: () => adapter,
+    emit,
+    dbPath: () => path.join(dir, 'agent-journal.json'),
+    runTool: async input => {
+      const file = path.join(input.grant.rootDir, String(input.args.path));
+      if (input.tool === 'fs.writeFile') {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, String(input.args.content), 'utf8');
+        return { ok: true, status: 'completed', verified: true, result: { path: input.args.path, bytes: 2 } };
+      }
+      if (input.tool === 'fs.readFile') {
+        const content = fs.readFileSync(file, 'utf8');
+        return { ok: true, status: 'completed', verified: true, result: { path: input.args.path, content, lines: 1 } };
+      }
+      return { ok: false, status: 'rejected', error: 'unsupported' };
+    }
+  });
+  const task = await orchestrator.submit({
+    prompt: '把 ok 写进 out.txt 并回读。',
+    permissionPreset: 'danger-full-access',
+    workspaceRoot: workspace,
+    planners: [{ id: 'scripted', label: 'scripted', adapter }]
+  });
+  const deadline = Date.now() + 8000;
+  let current = tasks.get(task.taskId);
+  while (!['completed', 'failed', 'cancelled', 'report_pending', 'blocked', 'interrupted'].includes(current.status)) {
+    if (Date.now() > deadline) throw new Error(`任务没有收敛：${current.status}`);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    current = tasks.get(task.taskId);
+  }
+  const created = events.find(event => event.type === 'analysis.card.created');
+  assert.ok(created, JSON.stringify(events.filter(event => event.type === 'log').map(event => event.message).slice(-5)));
+  assert.equal(created.card.ownership.taskId, task.taskId);
+  assert.equal(created.card.ownership.roundId, current.currentRoundId);
+  assert.ok(created.card.findings.some(item => item.text.includes('改动')), JSON.stringify(created.card.findings));
+  assert.equal(tasks.get(task.taskId).analysisCards?.length, 1, '卡片持久化到任务');
+  const conversation = buildTaskConversation(events, { prompt: '把 ok 写进 out.txt 并回读。', status: current.status });
+  const note = conversation.find(entry => entry.kind === 'note' && entry.subtype === 'analysis_card');
+  assert.ok(note, '主对话要能看到分析卡片');
+  assert.match(note.text, /分析卡片/);
+  assert.match(note.detail ?? '', /发现/);
 });

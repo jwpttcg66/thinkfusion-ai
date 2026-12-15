@@ -8,8 +8,10 @@ import test from 'node:test';
 import {
   analysisCardId,
   buildAnalysisCard,
+  cardFromExecutionReport,
   cardReferenceMaterial,
   cardReuseDecision,
+  mergeAnalysisCards,
   sourceStillValid
 } from '../out-test/shared/analysis-card.js';
 import { collectAnalysisProduct } from '../out-test/shared/work-item.js';
@@ -113,4 +115,61 @@ test('collectAnalysisProduct：卡片随分析产物回填，普通问答不返�
   assert.equal(product?.cards?.length, 1);
   assert.equal(product?.cards?.[0].cardId, card().cardId);
   assert.equal(collectAnalysisProduct({ analysis: undefined, cards: [card()] }), undefined);
+});
+
+
+test('执行报告 → 卡片：只写真实检查、改动与缺口，并带任务/轮次归属', () => {
+  const reportCard = cardFromExecutionReport({
+    report: {
+      roundId: 'round-9',
+      results: [],
+      verification: {
+        verified: false,
+        reasons: ['测试失败（npm test，退出码 1）', '本轮没有写操作，无需验证'],
+        changedPaths: ['src/a.ts'],
+        checks: {
+          compile: { status: 'passed', command: 'tsc --noEmit', exitCode: 0 },
+          run: { status: 'skipped' },
+          tests: { status: 'failed', command: 'npm test', exitCode: 1 },
+          diagnostics: { status: 'passed', errors: 0, warnings: 0 }
+        },
+        unresolvedChecks: [{ command: 'npm test', reason: '测试未通过' }]
+      },
+      errors: [{ code: 'TOOL_ERROR', message: '一步失败' }]
+    },
+    taskId: 'task-1',
+    conversationId: 'conv-1',
+    runId: 'run-1',
+    projectId: '/repo',
+    goalVersion: 2,
+    planVersion: 'plan-3',
+    stageInstance: 2,
+    at: 500
+  });
+  assert.ok(reportCard);
+  assert.deepEqual(
+    [reportCard.ownership.taskId, reportCard.ownership.runId, reportCard.ownership.roundId, reportCard.ownership.stageInstance],
+    ['task-1', 'run-1', 'round-9', 2]
+  );
+  assert.equal(reportCard.goalVersion, 2);
+  assert.equal(reportCard.planVersion, 'plan-3');
+  assert.ok(reportCard.findings.some(item => item.evidenceRefs.includes('cmd:tsc --noEmit#0')));
+  assert.ok(reportCard.findings.some(item => item.evidenceRefs.includes('file:src/a.ts')));
+  assert.ok(reportCard.openItems.some(item => item.includes('测试失败')));
+  assert.ok(!reportCard.openItems.some(item => item.includes('无需验证')), '事实说明不算缺口');
+  assert.match(reportCard.conclusion, /未通过/);
+});
+
+test('没有可写内容的报告不造卡片；同 id 卡片合并只留最新', () => {
+  assert.equal(cardFromExecutionReport({
+    report: { roundId: 'r', results: [], verification: { verified: true, reasons: ['本轮没有写操作，无需验证'] } },
+    taskId: 't', conversationId: 'c', at: 1
+  }), null);
+  const older = card({ at: 100 });
+  const newer = { ...older, updatedAt: 999, conclusion: '更新后的结论' };
+  const merged = mergeAnalysisCards([older], [newer]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].conclusion, '更新后的结论');
+  const other = card({ at: 200, question: '另一个问题' });
+  assert.equal(mergeAnalysisCards(merged, [other]).length, 2);
 });

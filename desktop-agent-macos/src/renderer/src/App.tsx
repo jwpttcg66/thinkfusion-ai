@@ -74,6 +74,8 @@ import { ParallelConversationRail } from './components/ParallelConversationRail'
 import { CollaborationResultPanel } from './components/CollaborationResultPanel';
 import { ArtifactLink } from './components/ArtifactLink';
 import { FilePreviewProvider, FilePreviewScope } from './components/FilePreview';
+import { AnalysisCards } from './components/AnalysisCards';
+import { cardReferenceMaterial } from '../../shared/analysis-card';
 import { MemoryTraceCard } from './components/MemoryTraceCard';
 import { FlowObservationPanel } from './components/engineering/FlowObservationPanel';
 import { TaskTrajectory } from './components/engineering/TaskTrajectory';
@@ -1701,6 +1703,12 @@ export default function App() {
    * 研究设置回到跨会话默认值：上一条会话临时改过的主导人 / 参与模型不该
    * 偷偷跟着新对话走，也不该退回代码里的出厂默认——用的是用户自己保存的那份。
    */
+  /** 卡片引用只填材料，不直接提交；提交仍走正常入口。 */
+  function referenceCard(card: import('../../shared/analysis-card').AnalysisCard) {
+    setPrompt(prev => [prev.trim(), cardReferenceMaterial(card)].filter(Boolean).join('\n\n'));
+    composerRef.current?.focus({ preventScroll: true });
+  }
+
   function startNewConversation() {
     setMentionedSource(null);
     setActiveConversationId(null);
@@ -3272,6 +3280,34 @@ export default function App() {
                 />
               </FilePreviewScope>
             )}
+            {showingConversation && activeConversation && conversationTab === 'chat' && (
+              <AnalysisCards
+                cards={activeConversation.analysisCards ?? activeConversation.analysis?.cards ?? []}
+                title="问题分析卡片"
+                onReference={referenceCard}
+                onLocateSource={ref => {
+                  // 只定位真实存在的消息节点；找不到就如实说，不假装跳过去了。
+                  const messageId = ref.startsWith('message:') ? ref.slice('message:'.length) : null;
+                  if (!messageId) {
+                    setNotice('这条来源不在当前视图；完整来源见卡片详情。');
+                    return;
+                  }
+                  setConversationTab('chat');
+                  window.requestAnimationFrame(() => {
+                    const node = document.getElementById(`user-msg-${messageId}`)
+                      ?? document.getElementById(`parallel-msg-${messageId}`)
+                      ?? document.getElementById(`synthesis-msg-${messageId}`);
+                    if (!node) {
+                      setNotice('这条来源的消息不在当前视图；完整来源见卡片详情。');
+                      return;
+                    }
+                    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    node.classList.add('is-located');
+                    window.setTimeout(() => node.classList.remove('is-located'), 1600);
+                  });
+                }}
+              />
+            )}
             {/* 进度改挂 dock 任务规划胶囊，正文里不再插 ProgressPanel。 */}
             {/* 结构化收口贴在对话流之后；进行中的流式阅读不被结果大卡压顶。 */}
             {showingConversation && activeConversation && conversationTab === 'chat' && conversationResult && (
@@ -3402,6 +3438,13 @@ export default function App() {
 
             {activeTask && workbenchTab === 'output' && (
               <>
+            {activeTask.analysisCards && activeTask.analysisCards.length > 0 && (
+              <AnalysisCards
+                cards={activeTask.analysisCards}
+                title="问题分析卡片"
+                onReference={referenceCard}
+              />
+            )}
             {/* 对话页是时序流；「最终交付」只在输出页保留文件与检查明细。 */}
             {activeTask && workbenchTab === 'output'
               && (derived.verification || derived.review || derived.changes.length > 0

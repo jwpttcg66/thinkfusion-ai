@@ -491,6 +491,8 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 新增 analysis-card：稳定身份、会话/任务/轮次归属、带证据的发现、目标/计划版本、
   复用判定与引用材料；WorkItemAnalysis.cards 在收口时回填。
 - 卡片来自真实 Synthesis 或真实回答消息，不改变任务状态、目标、权限或验收。
+- 卡片独立持久化（会话 analysisCards / 任务 analysisCards），界面可展开、查看证据、引用到输入；
+  来源可定位到具体消息；工程的 analysis.card.created 进主对话、轨迹和输出页。
 - 全量 verify 通过；typecheck 通过。
 - 真机：普通问答不建任务；研究问题生成带来源与归属的卡片；同会话里改文件判定为
   engineering_execution 并等待选择项目。

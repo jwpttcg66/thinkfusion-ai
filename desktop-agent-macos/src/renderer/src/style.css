@@ -9416,3 +9416,27 @@ select.settings-name-input {
 [data-color-scheme='dark'] .side-foot { border-color: var(--line); }
 [data-color-scheme='dark'] .side-menu-item.danger { color: var(--danger); }
 [data-color-scheme='dark'] .routing-btn:hover:not(:disabled) { border-color: var(--line-strong); }
+
+
+/* 问题分析卡片：只读产物；证据引用是可点的来源，不是命令。 */
+.analysis-cards { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.analysis-cards-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.analysis-cards-head h3 { margin: 0; font-size: 14px; }
+.analysis-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
+.analysis-card.is-superseded, .analysis-card.is-refuted { opacity: 0.7; }
+.analysis-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.analysis-card-head b { font-size: 13px; }
+.analysis-card-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); white-space: pre-wrap; }
+.analysis-card-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.analysis-card-meta { margin-top: 6px; font-size: 11px; }
+.analysis-card h4 { margin: 10px 0 4px; font-size: 12px; }
+.analysis-card-findings, .analysis-card-open { margin: 0; padding-left: 18px; font-size: 12px; }
+.analysis-card-findings li { margin-bottom: 5px; }
+.analysis-card-findings p { margin: 0 0 3px; }
+.analysis-card-refs { display: flex; flex-wrap: wrap; gap: 4px; }
+.analysis-card-ref { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-hover); padding: 1px 6px; cursor: pointer; }
+.analysis-card-ref:disabled { cursor: default; opacity: 0.8; }
+.analysis-card-ref code { font-size: 10.5px; }
+
+/* 从卡片来源定位到消息时的高亮；1.6 秒后自动消失。 */
+.is-located { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; transition: outline-color 200ms ease; }
