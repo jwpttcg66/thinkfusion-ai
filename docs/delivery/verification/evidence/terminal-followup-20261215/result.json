@@ -1,0 +1,18 @@
+{
+  "oldTask": {
+    "taskId": "40ffbaac-8b98-44bb-baa0-9b436ccaf026",
+    "status": "completed",
+    "workspaceRoot": "/Users/yalla/Downloads"
+  },
+  "beforeCount": 4,
+  "afterCount": 5,
+  "closedNotice": "",
+  "created": {
+    "conversationId": "15d592b9-416b-422f-a48d-025560d1d042",
+    "title": "1 加 1 等于几？只回答一个数字。",
+    "workspaceRoot": "/Users/yalla/Downloads",
+    "workspaceMode": "engineering",
+    "status": "answered",
+    "routing": "answer"
+  }
+}

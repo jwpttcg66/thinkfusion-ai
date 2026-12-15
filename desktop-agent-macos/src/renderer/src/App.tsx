@@ -1822,21 +1822,30 @@ export default function App() {
     const followupConversation = activeConversation ?? conversations.find(item =>
       item.conversationId === activeTask?.conversationId && item.taskId === currentTaskId
     );
+    const currentTask = currentTaskId
+      ? activeTask ?? tasks.find(item => item.taskId === currentTaskId) ?? null
+      : null;
+    // 终态任务：不能把输入塞回一条已经结束的任务（会被拒绝），也不能悄悄丢掉。
+    // 有来源会话就在会话里追问；没有就按同一工作区新开一条，旧任务只作参考。
+    const terminalTask = Boolean(currentTask && routeTaskComposer(currentTask.status).kind === 'closed');
     const linkedTask = currentTaskId && followupConversation?.taskId === currentTaskId
       ? activeTask ?? tasks.find(item => item.taskId === currentTaskId)
       : null;
-    const terminalFollowup = linkedTask && routeTaskComposer(linkedTask.status).kind === 'closed';
-    if (currentTaskId && !terminalFollowup) {
+    const terminalFollowup = Boolean(terminalTask && followupConversation);
+    if (currentTaskId && !terminalTask) {
       await submitIntoTask(currentTaskId, text, attachmentPaths);
       return;
+    }
+    if (terminalTask && !followupConversation && currentTask) {
+      setNotice('这条任务已经结束：这一句会在同一工作区开始新一轮，旧任务的记录保留可查。');
     }
 
     // An open conversation that already answered takes the message as a
     // follow-up. The page keeps its own context, so the question goes out as
     // written — no re-statement of the framing.
-    if (followupConversation && (!followupConversation.taskId || terminalFollowup)) {
+    if (followupConversation && (!followupConversation.taskId || terminalTask)) {
       if (conversationBusy || submitting) return;
-      if (terminalFollowup && !activeConversation) {
+      if (terminalTask && !activeConversation) {
         activeConversationRef.current = followupConversation.conversationId;
         setActiveConversationId(followupConversation.conversationId);
       }
@@ -1889,7 +1898,10 @@ export default function App() {
       override: taskKindOverride,
       attachmentCount: attachmentPaths.length
     });
-    let root = workspace;
+    // 从终态任务里发下一句：沿用它的工作区与空间类型，用户不必再选一次。
+    const inheritedRoot = terminalTask ? currentTask?.workspaceRoot : undefined;
+    const inheritedMode = terminalTask && currentTask?.workspaceRoot ? 'engineering' as const : undefined;
+    let root = workspace || inheritedRoot || '';
     const needsDirectory = !modelRouting && (
       intent.kind === 'workspace' ||
       routingBeforeSubmit?.taskKind === 'engineering_execution' ||
@@ -1939,7 +1951,7 @@ export default function App() {
       updatedAt: now,
       executionConfig,
       ...(root ? { workspaceRoot: root } : {}),
-      ...(workspaceMode === 'engineering' ? { workspaceMode } : {})
+      ...((inheritedMode ?? workspaceMode) === 'engineering' ? { workspaceMode: inheritedMode ?? workspaceMode } : {})
     };
     pendingSubmit.current = { id: optimisticId, title: optimistic.title, previousId: activeConversationId };
     setConversations(prev => [optimistic, ...prev]);
@@ -1954,7 +1966,7 @@ export default function App() {
         workspaceRoot: root || undefined,
         permissionPreset: permission,
         executionConfig,
-        workspaceMode,
+        workspaceMode: inheritedMode ?? workspaceMode,
         // 会话归到当前工作区。没有工作区时不传，侧栏会把它放进「未分组」。
         ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
         ...(taskKindOverride ? { taskKindOverride } : {}),

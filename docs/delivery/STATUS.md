@@ -512,6 +512,13 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   stage/decision/goal_fit；目标卡只在轨迹页。
 - 报告：[interaction-ui-20261215](verification/reports/interaction-ui-20261215/README.md)。
 
+2026-12-15 终态任务里的输入：
+- 直接打开已完成/失败/已取消的任务页时，输入不再塞回旧任务被拒绝；
+  有来源会话就在会话里追问，没有就在同一工作区开始新一轮，旧任务保留。
+- `test:task-continue` 27/27；全量 `verify` 通过；typecheck 通过。
+- 真机：已完成任务里输入后会话 4→5，新会话沿用原工作区并正常回答，无拒绝提示。
+- 报告：[terminal-followup-20261215](verification/reports/terminal-followup-20261215/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

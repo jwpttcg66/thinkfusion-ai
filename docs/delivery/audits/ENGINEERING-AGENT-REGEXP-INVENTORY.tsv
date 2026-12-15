@@ -1933,6 +1933,11 @@ scripts	desktop-agent-macos/scripts/check-task-continue.mjs	440	literal	/通过�
 scripts	desktop-agent-macos/scripts/check-task-continue.mjs	449	literal	/1 条标准已授权豁免/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-continue.mjs	459	literal	/没有目标契约/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-continue.mjs	460	literal	/本轮没有写操作，没有检查项需要跑/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	479	literal	/const terminalTask = Boolean\(currentTask && routeTaskComposer\(currentTask\.status\)\.kind === 'closed'\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	480	literal	/if \(currentTaskId && !terminalTask\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	481	literal	/if \(currentTaskId && !terminalFollowup\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	482	literal	/const inheritedRoot = terminalTask \? currentTask\?\.workspaceRoot : undefined/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	483	literal	/workspaceMode: inheritedMode \?\? workspaceMode/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-conversation.mjs	112	literal	/重新核对执行证据/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-conversation.mjs	135	literal	/taskAcceptsLiveStream\(taskStatus\)/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-conversation.mjs	136	literal	/acceptsLive \? props\.liveMembers : \[\]/		no	keep	测试/工具脚本：登记即可	done
@@ -3375,10 +3380,10 @@ desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	186	literal	/```(?:json
 desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	695	literal	/\/+$/	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	719	literal	/embedding/i	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	740	literal	/embedding/i	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	3995	literal	/"type"\s*:\s*"plan"/	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4654	literal	/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4660	literal	/\\/g	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4660	literal	/"/g	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4007	literal	/"type"\s*:\s*"plan"/	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4666	literal	/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4672	literal	/\\/g	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/renderer/src/App.tsx	4672	literal	/"/g	desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx	787	literal	/完成|通过|已验证/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx	788	literal	/失败|取消/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/ContextMeter.tsx	7	literal	/\.0$/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/SettingsPanel.tsx,desktop-agent-macos/src/renderer/src/components/TaskInput.tsx,desktop-agent-macos/src/renderer/src/components/TaskPlanCapsule.tsx,desktop-agent-macos/src/renderer/src/components/UserMsgLocateRail.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
