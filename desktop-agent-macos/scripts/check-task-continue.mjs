@@ -471,3 +471,14 @@ test('源码守卫：重判定必须走这条纯函数，界面上也不得再�
   assert.ok(!body.includes("'执行完成，验证通过'"), '收尾文案不能绕过判据硬写');
   assert.ok(!app.includes('这一轮已有成功的构建 / 测试 / 运行断言'), '界面还在代替判定说没发生过的话');
 });
+
+
+test('终态任务里的输入不再塞回旧任务：按同一工作区开始新一轮', () => {
+  const app = read('src/renderer/src/App.tsx');
+  // 原来直接打开一条已完成任务时 linkedTask 为空，输入会被塞回旧任务并被拒绝。
+  assert.match(app, /const terminalTask = Boolean\(currentTask && routeTaskComposer\(currentTask\.status\)\.kind === 'closed'\)/);
+  assert.match(app, /if \(currentTaskId && !terminalTask\)/);
+  assert.doesNotMatch(app, /if \(currentTaskId && !terminalFollowup\)/, '旧逻辑会把终态任务的输入塞回旧任务');
+  assert.match(app, /const inheritedRoot = terminalTask \? currentTask\?\.workspaceRoot : undefined/);
+  assert.match(app, /workspaceMode: inheritedMode \?\? workspaceMode/);
+});
