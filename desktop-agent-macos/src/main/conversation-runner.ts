@@ -27,6 +27,7 @@ import {
   type WorkspaceMode
 } from '../shared/workspace';
 import { collectAnalysisProduct, resolveWorkItem } from '../shared/work-item';
+import { buildAnalysisCard } from '../shared/analysis-card';
 import { engineeringMaterial, type ProjectScan } from './engineering/project';
 import { createHash } from 'node:crypto';
 import { mainCapabilities } from './capabilities';
@@ -798,9 +799,9 @@ export class ConversationRunner {
         : input.turnSource
       : undefined;
     const effectiveConfig = turnSource ? applyTurnSource(executionConfig, turnSource) : executionConfig;
-    const automaticModelRouting = workspaceMode === 'engineering' &&
-      !input.taskKindOverride && effectiveConfig.executionMode !== 'web';
-    const engineeringRule = workspaceMode === 'engineering' && !automaticModelRouting
+    // 本轮意图统一由模型判定（或用户显式选择），不再由 workspaceMode 决定是否分流。
+    const automaticModelRouting = !input.taskKindOverride;
+    const engineeringRule = !automaticModelRouting
       ? routeTask({
           text,
           workspaceMode,
@@ -897,7 +898,7 @@ export class ConversationRunner {
         reason: routing.reason,
         meta: { code: routing.taskKind }
       });
-    } else if (workspaceMode === 'engineering') {
+    } else {
       const directRule = engineeringRule;
       if (directRule?.taskKind === 'answer') {
         routing = directRule;
@@ -918,14 +919,8 @@ export class ConversationRunner {
           ?? executionConfig.selectedCloudModels?.[0]
           ?? executionConfig.selectedCliAgents?.[0]
           ?? (executionConfig.executionMode === 'local' ? '本地模型' : '已选云端模型');
-        // 非网页档只留「工程判定」卡本身：卡的 reasoning 已经写明准备询问谁，
-        // 再叠一条系统提示只会把同一次判定说两遍。网页档仍保留规则判定提示。
-        if (executionConfig.executionMode === 'web') {
-          this.addMessage(conversation, {
-            role: 'system',
-            text: '正在按规则判定是否转入工程工作空间…'
-          });
-        }
+        // 只留「工程判定」卡本身：卡的 reasoning 已经写明准备询问谁，
+        // 再叠一条系统提示只会把同一次判定说两遍。
         // 先挂卡再 await：即使模型还在握手，界面也立刻有「工程判定」可读。
         this.deps.emit({
           type: 'answer.delta',
@@ -1114,7 +1109,9 @@ export class ConversationRunner {
     // The one branch that leaves this file. Everything about it — approval,
     // grants, the runtime — is the executor's business, and the conversation
     // just records that it happened.
-    if (intent.kind === 'workspace' && workspaceMode === 'knowledge') {
+    // 没有分流结果时，工作区操作仍可转交；有分流结果时一律按分流结论走，
+    // 不再因为「来自知识空间」而提前转交。
+    if (intent.kind === 'workspace' && !routing) {
       return handoff('这是一次工作区操作');
     }
 
@@ -1144,6 +1141,10 @@ export class ConversationRunner {
         attachmentCount: attachments.length,
         modelReadsProject: routing.readsProject
       });
+      // 要读工程却没有绑定项目：先请用户选，不去扫一个不存在的目录。
+      if (read.read && !input.workspaceRoot) {
+        return this.awaitUser(conversation, '这次需要读取工程目录，但会话还没有绑定项目。请先点输入框上的「选择项目」，再重新提问。');
+      }
       if (!read.read) {
         // 旧证据必须清掉：材料里写着「本轮真实读取」，拿上一轮的文件冒充这一轮
         // 是最坏的谎。这一问的附件正文仍会作为材料进执行阶段。
@@ -1678,8 +1679,20 @@ export class ConversationRunner {
    * 刻意不在这里重扫目录：证据是提问那一刻读到的版本，带 sha256；到执行
    * 阶段再读一次，文件可能已经变了，汇总里就会混进两个版本的行号。
    */
+  /**
+   * 本轮是不是工程性质的回合：看分流结果与真实证据，不看历史空间字段。
+   * 空间字段只用于旧会话展示与数据归属。
+   */
+  private isEngineeringTurn(conversation: Conversation): boolean {
+    const kind = conversation.routing?.taskKind;
+    return conversation.workspaceMode === 'engineering'
+      || kind === 'engineering_analysis'
+      || kind === 'engineering_execution'
+      || Boolean(conversation.engineeringEvidence?.length)
+      || Boolean(conversation.engineeringAnalysis);
+  }
+
   private engineeringMaterialFor(conversation: Conversation): string | null {
-    if (conversation.workspaceMode !== 'engineering') return null;
     const evidence = conversation.engineeringEvidence;
     if (!evidence || evidence.length === 0) return null;
     return engineeringMaterial({
@@ -1950,11 +1963,11 @@ export class ConversationRunner {
       meta: this.traceMetaFor(conversation)
     });
 
-    // V2.1：工程会话的追问沿用创建时的空间与项目，不允许临时换目录。
-    // 与首问相同：必须先做预判分流（云端/本地问模型；网页走规则），再决定是否转交。
+    // 追问和首问同一套分流：按本轮意图、来源与项目绑定决定，不再看旧的空间字段。
+    // 终态任务的追问是新的一轮，旧任务只作为引用。
     let decisionRouting: TaskRouting | undefined;
     let decisionRecorded = false;
-    if (conversation.workspaceMode === 'engineering') {
+    {
       const baseFollowConfig = normalizeExecutionConfig(conversation.executionConfig);
       const followConfig = validatedTurnSource ? applyTurnSource(baseFollowConfig, validatedTurnSource) : baseFollowConfig;
       let routing: TaskRouting;
@@ -2135,9 +2148,10 @@ export class ConversationRunner {
           }
         }
       }
-    } else if (taskKindOverride === 'plan') {
-      // 旧知识会话也能在本轮显式切成只做计划。以前只有工程会话会重算
-      // routing，知识追问里的「计划」会被上一轮 routing 悄悄吞掉。
+    }
+    if (taskKindOverride === 'plan' && !decisionRecorded) {
+      // 本轮显式「只做计划」：不论来自哪个空间都重算 routing，
+      // 不被上一轮 routing 悄悄吞掉。
       const routing = routeTask({
         text: question,
         workspaceMode: conversation.workspaceMode,
@@ -2202,7 +2216,9 @@ export class ConversationRunner {
       followup: true,
       ...(validatedTurnSource ? { turnSource: validatedTurnSource } : {}),
       ...(skillIds && skillIds.length > 0 ? { skillIds: [...skillIds] } : {}),
-      ...(conversation.workspaceMode === 'engineering' || taskKindOverride === 'plan'
+      ...(conversation.workspaceMode === 'engineering'
+        || taskKindOverride === 'plan'
+        || decisionRouting?.taskKind === 'engineering_analysis'
         ? { plainQuestion: question, attachmentMaterial: buildAttachmentMaterial(attachments) }
         : {})
     }).catch(error =>
@@ -2385,7 +2401,7 @@ export class ConversationRunner {
   private async recordShadowPlan(conversation: Conversation, question: string, pool: SubAgentPool): Promise<void> {
     try {
       const workspace: 'knowledge' | 'engineering' | 'general' =
-        conversation.workspaceMode === 'engineering'
+        this.isEngineeringTurn(conversation)
           ? 'engineering'
           : conversation.workspaceMode === 'knowledge'
             ? 'knowledge'
@@ -2421,7 +2437,7 @@ export class ConversationRunner {
       !singleModel &&
       this.deps.collaborationMode?.() === 'active' &&
       this.deps.activeRunner &&
-      conversation.workspaceMode !== 'engineering'
+      !this.isEngineeringTurn(conversation)
     ) {
       await this.runActive(conversation, question, pool);
       return;
@@ -3796,6 +3812,76 @@ export class ConversationRunner {
    * 主导汇总的那条路径里做，否则普通知识问答会永远显示「没有来源」。
    */
   private finalizeAnalysis(conversation: Conversation, synthesis?: Synthesis | null): void {
+    // 卡片是分析产物：只引用已有消息/页面/文件证据，不修改任务状态或验收。
+    // 来自工程任务时记下任务与轮次归属，便于从卡片回到原任务。
+    const task = conversation.taskId ? this.deps.store.getTask(conversation.taskId) : null;
+    const previousCard = conversation.analysis?.cards?.[0] ?? null;
+    // 没有 Synthesis（单源直答）时，真实回答本身就是发现：引用它的消息 id，
+    // 不把「分析还在进行」写进一张已经结束的卡片。
+    const answerMessages = this.deps.store.listMessages(conversation.conversationId)
+      .filter(message => message.role === 'channel' || message.role === 'synthesis')
+      .slice(-4);
+    const fallbackFindings = answerMessages
+      .filter(message => (message.text ?? '').trim().length > 0)
+      .map(message => ({
+        text: message.text.trim().slice(0, 280),
+        evidenceRefs: [`message:${message.messageId}`],
+        confirmed: true
+      }));
+    const findings = synthesis
+      ? [
+          ...synthesis.consensus.map(claim => ({
+            text: claim.text,
+            evidenceRefs: claim.sources.map(source => `message:${source.messageId}`),
+            confirmed: claim.sources.length > 0
+          })),
+          ...synthesis.unique.map(claim => ({
+            text: claim.text,
+            evidenceRefs: claim.sources.map(source => `message:${source.messageId}`),
+            confirmed: claim.sources.length > 0
+          }))
+        ]
+      : fallbackFindings;
+    const openItems = synthesis
+      ? [
+          ...synthesis.disputed.map(item => `分歧：${item.topic}（${item.pivot}）`),
+          ...synthesis.gaps.map(item => `待补：${item.topic}${item.why ? `（${item.why}）` : ''}`)
+        ]
+      : [];
+    const sources = [
+      ...(conversation.answered ?? []).map(channel => `channel:${channel}`),
+      ...(conversation.pageEvidence?.url ? [`page:${conversation.pageEvidence.url}`] : []),
+      ...(conversation.engineeringEvidence ?? []).map(item => `file:${item.path}:${String(item.line)}`)
+    ];
+    const card = conversation.analysis?.needed
+      ? buildAnalysisCard({
+          question: conversation.title,
+          conclusion: synthesis?.finalOpinion
+            ?? synthesis?.recommendation
+            ?? (answerMessages.at(-1)?.text.trim().slice(0, 400))
+            ?? (findings.length > 0 ? findings[0].text : '本轮没有形成结论。'),
+          findings,
+          openItems,
+          sources,
+          ownership: {
+            conversationId: conversation.conversationId,
+            ...(task
+              ? {
+                  taskId: task.taskId,
+                  ...(task.runId ? { runId: task.runId } : {}),
+                  ...(task.currentRoundId ? { roundId: task.currentRoundId } : {}),
+                  ...(conversation.workspaceRoot ? { projectId: conversation.workspaceRoot } : {})
+                }
+              : conversation.workspaceRoot
+                ? { projectId: conversation.workspaceRoot }
+                : {})
+          },
+          ...(task && typeof task.goalVersion === 'number' ? { goalVersion: task.goalVersion } : {}),
+          ...(task?.currentPlanId ? { planVersion: task.currentPlanId } : {}),
+          at: Date.now(),
+          previous: previousCard
+        })
+      : null;
     const analysisProduct = collectAnalysisProduct({
       analysis: conversation.analysis,
       answeredChannels: conversation.answered,
@@ -3804,7 +3890,8 @@ export class ConversationRunner {
       claimMessageIds: synthesis
         ? [...synthesis.consensus, ...synthesis.unique]
             .flatMap(claim => claim.sources.map(source => source.messageId))
-        : undefined
+        : undefined,
+      ...(card ? { cards: [card] } : {})
     });
     if (analysisProduct) conversation.analysis = analysisProduct;
   }

@@ -484,6 +484,18 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   `hits.txt=60`；任务 completed/passed。
 - 报告：[leftover-caps-20261214](verification/reports/leftover-caps-20261214/README.md)。
 
+2026-12-15 知识卡片与长任务分析一体化：
+- routeTask 去掉「知识空间走旧五类意图」分支，两个空间同一套规则；首问与追问都不再由
+  workspaceMode 决定是否进入模型分流，转交只按分流结论。
+- 工程材料读取与执行链选择改用本轮分流结果和真实证据；历史字段只作展示/归属/兼容。
+- 新增 analysis-card：稳定身份、会话/任务/轮次归属、带证据的发现、目标/计划版本、
+  复用判定与引用材料；WorkItemAnalysis.cards 在收口时回填。
+- 卡片来自真实 Synthesis 或真实回答消息，不改变任务状态、目标、权限或验收。
+- 全量 verify 通过；typecheck 通过。
+- 真机：普通问答不建任务；研究问题生成带来源与归属的卡片；同会话里改文件判定为
+  engineering_execution 并等待选择项目。
+- 报告：[knowledge-analysis-workflow-20261215](verification/reports/knowledge-analysis-workflow-20261215/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

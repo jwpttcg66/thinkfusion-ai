@@ -10,20 +10,22 @@ import { collectAnalysisProduct, resolveWorkItem } from '../out-test/shared/work
 
 // --- 知识空间五类意图：一律 answer，不进 Runtime -------------------------------
 
-test('知识空间五类意图都直接交付答案，不建实施', () => {
+test('知识空间同样按本轮意图分流：问答/研究直接答，明确改文件才进实施', () => {
+  // 2026-12-15：空间字段不再决定业务分流。普通问题仍是 answer，研究/比较/提取
+  // 保留原意图；明确要求改文件则按实施处理（需要项目时由入口询问）。
   const cases = [
-    ['你好，你是谁', 'answer'],
-    ['研究一下 Redis 连接数', 'research'],
-    ['比较 React 和 Vue', 'compare'],
-    ['整理这个网页 https://example.com/a', 'extract'],
-    ['帮我改一下这个文件', 'workspace']
+    ['你好，你是谁', 'answer', 'answer'],
+    ['研究一下 Redis 连接数', 'research', 'answer'],
+    ['比较 React 和 Vue', 'compare', 'answer'],
+    ['整理这个网页 https://example.com/a', 'extract', 'answer'],
+    ['帮我改一下这个文件', 'workspace', 'implementation', 'engineering_execution']
   ];
-  for (const [text, intent] of cases) {
+  for (const [text, intent, deliverable, route] of cases) {
     const item = resolveWorkItem({ text, workspaceMode: 'knowledge' });
     assert.equal(item.workspaceMode, 'knowledge', text);
     assert.equal(item.intent, intent, `${text} → intent`);
-    assert.equal(item.deliverable, 'answer', `${text} → 不进实施`);
-    assert.equal(item.routing.taskKind, intent, `${text} → 路由逐字透传`);
+    assert.equal(item.deliverable, deliverable, `${text} → deliverable`);
+    assert.equal(item.routing.taskKind, route ?? intent, `${text} → 路由`);
   }
 });
 
