@@ -75,6 +75,11 @@ scripts	desktop-agent-macos/scripts/check-agentic-search.mjs	80	literal	/Agentic
 scripts	desktop-agent-macos/scripts/check-agentic-search.mjs	115	dynamic	/new RegExp(`^tc_${context.searchId}_agent-a_1$`)/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-agentic-search.mjs	123	literal	/非法/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-agentic-search.mjs	125	literal	/非法/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-analysis-card.mjs	90	literal	/目标版本/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-analysis-card.mjs	104	literal	/引用分析卡片/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-analysis-card.mjs	105	literal	/问题：为什么连接池会耗尽/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-analysis-card.mjs	106	literal	/证据：file:src\/pool\.ts:42/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-analysis-card.mjs	107	literal	/未确认：/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-analysis.mjs	130	literal	/【结构概览】/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-analysis.mjs	131	literal	/【调用点】/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-analysis.mjs	133	literal	/定义：src\/index\.ts:5/		no	keep	测试/工具脚本：登记即可	done
@@ -3419,6 +3424,8 @@ desktop-src	desktop-agent-macos/src/renderer/src/components/engineering/ModelOut
 desktop-src	desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx	309	literal	/轮评审\s*·\s*(表态|质疑|回应)/u	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx	513	literal	/[\\/]/u	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx	604	literal	/[\\/]/u	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
+desktop-src	desktop-agent-macos/src/shared/analysis-card.ts	102	literal	/:\d+$/	desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts,desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
+desktop-src	desktop-agent-macos/src/shared/analysis-card.ts	104	literal	/:\d+$/	desktop-agent-macos/src/agent/computer/service.ts,desktop-agent-macos/src/agent/computer/types.ts,desktop-agent-macos/src/agent/effective-args.ts,desktop-agent-macos/src/agent/index.ts,desktop-agent-macos/src/agent/local-plugins.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/shared/artifact-freshness.ts	40	literal	/^\.\//	desktop-agent-macos/src/main/engineering/artifact-hashes.ts,desktop-agent-macos/src/main/engineering/goal-contract-runtime.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
 desktop-src	desktop-agent-macos/src/shared/artifact-freshness.ts	53	literal	/\/+/g	desktop-agent-macos/src/main/engineering/artifact-hashes.ts,desktop-agent-macos/src/main/engineering/goal-contract-runtime.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
 desktop-src	desktop-agent-macos/src/shared/artifact-freshness.ts	57	literal	/\/+/g	desktop-agent-macos/src/main/engineering/artifact-hashes.ts,desktop-agent-macos/src/main/engineering/goal-contract-runtime.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
