@@ -116,3 +116,27 @@ export interface PluginView extends Omit<PluginRecord, 'current' | 'versions'> {
   skills: Array<{ id: string; name: string; version: string; enabled: boolean }>;
   preferences: PluginPreferenceView[];
 }
+
+/**
+ * 把一次真实 MCP 调用归属到启用插件。
+ *
+ * 只按插件清单里声明的 connection id 匹配；停用、卸载或没声明这条连接的插件
+ * 都不算参与。找不到就返回 null，让调用方保留普通 MCP 调用事实，不猜归属。
+ */
+export function pluginForMcpConnection(
+  plugins: readonly PluginRecord[],
+  serverId: string,
+  tool?: string
+): PluginRecord | null {
+  if (!serverId) return null;
+  const connected = plugins.filter(plugin =>
+    plugin.enabled &&
+    !plugin.uninstalled &&
+    (plugin.current.manifest.connections ?? []).some(connection => connection.id === serverId)
+  );
+  if (!tool) return connected.length === 1 ? connected[0] : null;
+  const matched = connected.filter(plugin =>
+    (plugin.current.manifest.permissions.mcpTools ?? []).includes(tool)
+  );
+  return matched.length === 1 ? matched[0] : null;
+}

@@ -27,6 +27,7 @@ import type {
 import type { TaskMemberStream } from './task-stream';
 import { buildTimeline, type StepCard } from './execution-timeline';
 import { contextEventView } from './context';
+import { contextComponentMarker } from './context-component-events';
 import { artifactPaths, diagnosticsOfReport, verificationIsComplete, type TaskView } from './task-view';
 import { pruneAggregateDirectories } from './deliverable-paths';
 import { continueExitText } from './task-continue';
@@ -96,6 +97,9 @@ export type ConversationStatus = 'pending' | 'running' | 'completed' | 'failed' 
 export type NoteSubtype =
   | 'round'
   | 'context'
+  /** 技能 / 插件真实参与本轮；与通用上下文压缩旁注分开。 */
+  | 'skill'
+  | 'plugin'
   | 'breakdown'
   | 'context_request'
   | 'context_package'
@@ -964,6 +968,22 @@ export function buildTaskConversation(
   for (const event of ordered) {
     eventIndex += 1;
     lastAt = event.at;
+    if (event.type === 'context.skill.loaded' || event.type === 'context.plugin.used') {
+      const marker = contextComponentMarker(event, `context-${event.contextEventId}`);
+      const roundId = event.roundId ?? currentRoundId;
+      push({
+        kind: 'note',
+        key: marker.key,
+        subtype: marker.component,
+        at: event.at,
+        roundId,
+        roundNumber: roundNumber(roundId),
+        tone: marker.tone,
+        text: marker.title,
+        detail: marker.detail
+      });
+      continue;
+    }
     if (event.type === 'review.ready') lastReviewPassed = !event.needsFix;
     if ('stepId' in event) {
       const key = `${event.stepId}:${event.at}`;
@@ -3049,7 +3069,8 @@ export function shouldShowLandmarkRail(landmarks: readonly StreamLandmark[]): bo
 export function noteEmphasisOf(subtype: NoteSubtype | undefined): 'focus' | 'aside' {
   const aside: readonly NoteSubtype[] = [
     'round', 'context', 'breakdown', 'context_request', 'context_package',
-    'participation', 'decision', 'action', 'goal_fit', 'system', 'stage'
+    'participation', 'decision', 'action', 'goal_fit', 'system', 'stage',
+    'skill', 'plugin'
   ];
   return subtype && aside.includes(subtype) ? 'aside' : 'focus';
 }

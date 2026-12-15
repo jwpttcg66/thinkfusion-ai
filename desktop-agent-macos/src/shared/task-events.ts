@@ -1,6 +1,7 @@
 /** 统一任务事件契约的兼容层：旧 AgentEvent 逐步补齐，不要求一次改完所有 emit。 */
 import type { AgentEvent, TaskEventPhase } from './contracts';
 import type { ConversationEvent } from './conversation';
+import { isContextComponentType } from './context-component-events';
 import { lifecycleOfConversation, type LifecyclePhase } from './task-lifecycle';
 
 export interface TaskEventEnvelope {
@@ -50,6 +51,8 @@ export function phaseOfEvent(event: AgentEvent['type'] | AgentEvent): TaskEventP
     case 'step.completed':
     case 'step.failed': return 'execution';
     case 'report.ready': return 'verification';
+    case 'context.skill.loaded':
+    case 'context.plugin.used': return 'understanding';
     case 'review.ready':
     case 'review.disposition': return 'review';
     case 'task.completed': return 'delivery';
@@ -176,6 +179,8 @@ export function conversationEventToTaskEvent(
       ? 'terminal'
       : event.type === 'debate.progress'
         ? 'review'
+        : isContextComponentType(event.type)
+          ? 'understanding'
         : event.type === 'answer.delta'
           ? 'delivery'
           : event.type === 'message.added'

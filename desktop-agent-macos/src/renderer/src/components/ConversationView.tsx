@@ -13,6 +13,14 @@ import type { DebateView } from '../../../shared/contracts';
 import { routingLabel, workspaceLabel } from '../../../shared/workspace';
 import { projectRunView, type RunView } from '../../../shared/task-view';
 import type { TaskEventEnvelope } from '../../../shared/task-events';
+import {
+  contextComponentMarker,
+  isContextComponentEvent,
+  isContextComponentType,
+  type ContextComponentEvent,
+  type ContextComponentMarker
+} from '../../../shared/context-component-events';
+import { mergeConversationTimeline } from '../../../shared/conversation-timeline';
 import { AutoFollowPre } from './AutoFollowPre';
 import { MarkdownBody } from './MarkdownBody';
 import { ConversationPlanCard } from './ConversationPlanCard';
@@ -108,14 +116,28 @@ export function ConversationView(props: {
   onResetSourceSessions?: () => void;
 }) {
   const { conversation, messages } = props;
-  const [runView, setRunView] = useState<RunView | null>(null);
+  const [runEvents, setRunEvents] = useState<TaskEventEnvelope[] | null>(null);
+  const [liveContextEvents, setLiveContextEvents] = useState<ContextComponentEvent[]>([]);
   useEffect(() => {
     let alive = true;
     window.agentAPI.getConversationRunEvents(conversation.conversationId)
-      .then((events: TaskEventEnvelope[]) => { if (alive) setRunView(projectRunView(events)); })
-      .catch(() => { if (alive) setRunView(null); });
+      .then((events: TaskEventEnvelope[]) => { if (alive) setRunEvents(events); })
+      .catch(() => { if (alive) setRunEvents(null); });
     return () => { alive = false; };
   }, [conversation.conversationId]);
+  useEffect(() => {
+    setLiveContextEvents([]);
+    return window.agentAPI.onConversationEvent(event => {
+      if (!isContextComponentEvent(event)) return;
+      if (event.conversationId !== conversation.conversationId) return;
+      setLiveContextEvents(previous =>
+        previous.some(item => item.contextEventId === event.contextEventId)
+          ? previous
+          : [...previous, event]
+      );
+    });
+  }, [conversation.conversationId]);
+  const runView = runEvents ? projectRunView(runEvents) : null;
   const synthesis = [...messages].reverse().find(message => message.synthesis)?.synthesis ?? null;
   /**
    * id -> display name, from the health record the main process already sends.
@@ -130,7 +152,21 @@ export function ConversationView(props: {
   // 每一轮问的通道都一样，但「这一轮谁答完了」只属于那一轮。以前这条状态条
   // 只挂在会话头部：第二轮开始后它还留在第一轮的位置，往上滚出去几屏——正在
   // 等谁、谁已经答完，界面上就看不见了。所以按轮次分组，每轮各带一条。
-  const turns = groupTurns(messages);
+  const contextMarkers = React.useMemo(() => {
+    const byId = new Map<string, ContextComponentMarker>();
+    for (const event of runEvents ?? []) {
+      if (!isContextComponentType(event.type)) continue;
+      if (!isContextComponentEvent(event.payload)) continue;
+      const marker = contextComponentMarker(event.payload, `run-${event.eventId}`);
+      byId.set(marker.dedupeKey, marker);
+    }
+    for (const event of liveContextEvents) {
+      const marker = contextComponentMarker(event);
+      byId.set(marker.dedupeKey, marker);
+    }
+    return [...byId.values()].sort((left, right) => left.at - right.at);
+  }, [liveContextEvents, runEvents]);
+  const turns = groupTurns(messages, contextMarkers);
   const routingDelta = props.deltas?.__routing__;
   const lastAnsweredMessage = props.showAnswerStatus && conversation.status === 'answered'
     ? [...messages].reverse().find(message => message.role === 'channel' && message.channelId !== '__routing__' && message.text.trim())
@@ -448,6 +484,9 @@ export function ConversationView(props: {
                     ? null
                     : <ChannelGrid key={block.key} messages={block.messages} labels={labels} onQuote={props.onQuote} completedMessageId={lastAnsweredMessage?.messageId} />;
                 }
+                if (block.kind === 'context') {
+                  return <ContextActivity key={block.key} marker={block.marker} />;
+                }
                 // 综合结论固定放在这一轮的最下面：它要压在所有回答和第二轮
                 // 进度条之后，读者看完过程再看到结论，而不是先读结论再读过程。
                 if (block.kind === 'synthesis') return null;
@@ -548,6 +587,26 @@ function answerRoundPhases(
   return out;
 }
 
+/** 主对话里的技能/插件参与记录：与任务对话共用同一份事件措辞。 */
+function ContextActivity({ marker }: { marker: ContextComponentMarker }) {
+  return (
+    <aside
+      className={`conv-context is-${marker.component} tone-${marker.tone}`}
+      data-context-event={marker.dedupeKey}
+      aria-label={marker.component === 'skill' ? '技能参与' : '插件参与'}
+    >
+      <div className="conv-context-head">
+        <span className="conv-context-badge">{marker.component === 'skill' ? '技能' : '插件'}</span>
+        <span className="conv-context-title">{marker.title}</span>
+      </div>
+      <details className="conv-context-detail">
+        <summary>查看来源与关联</summary>
+        <pre>{marker.detail}</pre>
+      </details>
+    </aside>
+  );
+}
+
 /**
  * 把消息切成「轮」。
  *
@@ -557,13 +616,17 @@ function answerRoundPhases(
  *
  * 没有用户消息的前导块（老会话、系统提示）单独成一轮，原样显示，不丢内容。
  */
-function groupTurns(messages: ConversationMessage[]): Array<{
+function groupTurns(
+  messages: ConversationMessage[],
+  contextMarkers: readonly ContextComponentMarker[] = []
+): Array<{
   key: string;
   user?: ConversationMessage;
   blocks: Array<
     | { kind: 'answers'; key: string; messages: ConversationMessage[] }
     | { kind: 'synthesis'; key: string; message: ConversationMessage }
     | { kind: 'system'; key: string; message: ConversationMessage }
+    | { kind: 'context'; key: string; marker: ContextComponentMarker }
   >;
 }> {
   const turns: Array<{
@@ -573,12 +636,25 @@ function groupTurns(messages: ConversationMessage[]): Array<{
       | { kind: 'answers'; key: string; messages: ConversationMessage[] }
       | { kind: 'synthesis'; key: string; message: ConversationMessage }
       | { kind: 'system'; key: string; message: ConversationMessage }
+      | { kind: 'context'; key: string; marker: ContextComponentMarker }
     >;
   }> = [];
 
   // 按时间排一遍：落盘顺序不一定等于发生顺序（并行回答是「谁先完成谁先写」），
-  // 重开旧会话时更要保证时间轴是从早到晚。
-  for (const message of [...messages].sort((left, right) => left.at - right.at)) {
+  // 技能/插件旁注也按发生时间插进同一轮。同一毫秒时先放用户问题，再放参与
+  // 记录，最后放回答，避免旁注跑到提问上方。
+  for (const item of mergeConversationTimeline(messages, contextMarkers)) {
+    if (item.kind === 'context') {
+      if (turns.length === 0) turns.push({ key: 'turn-leading', blocks: [] });
+      const turn = turns[turns.length - 1];
+      turn.blocks.push({
+        kind: 'context',
+        key: `context-${item.marker.key}`,
+        marker: item.marker
+      });
+      continue;
+    }
+    const message = item.message;
     if (message.role === 'user') {
       turns.push({ key: `turn-${message.messageId}`, user: message, blocks: [] });
       continue;

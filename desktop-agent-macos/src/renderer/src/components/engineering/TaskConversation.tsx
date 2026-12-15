@@ -764,7 +764,10 @@ const ConversationRow = React.memo(function ConversationRow(props: {
   }
   const emphasis = noteEmphasisOf(entry.kind === 'note' ? entry.subtype : undefined);
   return wrapAnchor(entry.key, (
-    <div className={`chat-note is-${emphasis} ${ToneClass(entry.tone)}`}>
+    <div
+      className={`chat-note is-${emphasis} ${ToneClass(entry.tone)}`}
+      data-note-subtype={entry.kind === 'note' ? entry.subtype : undefined}
+    >
       {emphasis === 'focus' && <span className="chat-stream-badge">重点</span>}
       <span className="chat-note-text">{entry.text}</span>
       {entry.detail && (

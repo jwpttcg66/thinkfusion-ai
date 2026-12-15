@@ -4080,6 +4080,70 @@ body:has(.file-preview-pane) :is(.page-bar, .terminal-pane, .page-detached) {
   border-radius: 6px;
 }
 
+/* 技能/插件参与是主对话的时间线事实，不是设置状态。样式比回答轻，
+   但保留可展开的来源、版本与关联 id。 */
+.conv-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-side) 82%, transparent);
+}
+.conv-context.tone-error {
+  border-left-color: var(--danger);
+}
+.conv-context.tone-warn {
+  border-left-color: var(--warn);
+}
+.conv-context-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.conv-context-badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.conv-context.is-plugin .conv-context-badge {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  color: var(--accent);
+}
+.conv-context-title {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.conv-context.tone-error .conv-context-title {
+  color: var(--danger);
+}
+.conv-context-detail summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.conv-context-detail pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* 底部实时区：只许这里变。中上部已落盘内容不插卡、不跳秒。 */
 .conv-live-bottom {
   display: flex;

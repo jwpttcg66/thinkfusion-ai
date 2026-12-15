@@ -52,6 +52,7 @@ import { RuntimeApi, desktopCaller, type RuntimeOrigin, type RuntimeSubmitInput 
 import { McpClientManager } from './mcp/client-manager';
 import { McpSocketServer } from './mcp/socket-server';
 import { OPENIDEA_MCP_ID, OPENIDEA_MCP_PRESET } from '../shared/mcp-presets';
+import { pluginForMcpConnection } from '../shared/plugins';
 import { DefaultContextManager } from './context/manager';
 import type { ContextCheckpoint, ContextHistoryItem, ContextOwner } from '../shared/context';
 import type { SubAgent, SubAgentAnswer, SubAgentTask } from './agents/types';
@@ -354,6 +355,12 @@ import {
 } from './expertise';
 
 let win: BrowserWindow | null = null;
+
+/** 窗口关闭时在途流仍可能触发广播；销毁后的 webContents 不能再 send。 */
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  win.webContents.send(channel, payload);
+}
 
 /**
  * 附件读取的执行入口，由 `registerIpc` 在拿到能力上下文之后接上。
@@ -1778,7 +1785,7 @@ function contextManagerFor(): DefaultContextManager | null {
           event: enriched
         }, { store: cps, archive, journal: store });
         // Journal 已原子写入指针+事件；这里只补一次渲染进程广播，不重复落库。
-        win?.webContents.send('agent:event', enriched);
+        sendToRenderer('agent:event', enriched);
         return { checkpointId, retainedEventIds: input.retainedEventIds, eventPersisted: true };
       }
     },
@@ -1877,9 +1884,47 @@ function emit(raw: AgentEvent) {
   } catch {
     /* Persisting events must never break the running task. */
   }
-  win?.webContents.send('agent:event', enriched);
+  sendToRenderer('agent:event', enriched);
+  if (enriched.type === 'step.started') emitPluginMcpUsage(enriched);
   // TDL：步骤生命周期 → work.task.status（有种子才写；CAS 失败由投影跳过坏事件）。
   emitTdlFollowupFromStep(enriched);
+}
+
+/**
+ * MCP 工具真正开始调用时，才把「插件参与」写进主对话。
+ *
+ * 插件可能同时声明技能与连接；只有 serverId 能唯一落到启用插件的连接清单时
+ * 才发事件。查不到归属就不猜，普通 MCP 调用仍由 `step.started` 如实展示。
+ */
+function emitPluginMcpUsage(event: Extract<AgentEvent, { type: 'step.started' }>): void {
+  if (event.tool !== 'mcp.call' && event.tool !== 'mcp.read') return;
+  const args = event.args;
+  const serverId = typeof args?.serverId === 'string' ? args.serverId : '';
+  const tool = typeof args?.tool === 'string' ? args.tool : '';
+  if (!serverId || !tool) return;
+  const plugin = pluginForMcpConnection(pluginStore?.list() ?? [], serverId, tool);
+  if (!plugin) return;
+  const task = store?.getTask(event.taskId);
+  emit({
+    type: 'context.plugin.used',
+    contextEventId: randomUUID(),
+    at: Date.now(),
+    taskId: event.taskId,
+    ...(task?.conversationId ? { conversationId: task.conversationId } : {}),
+    ...(event.runId ? { runId: event.runId } : {}),
+    ...(event.roundId ? { roundId: event.roundId } : {}),
+    ...(event.stepId ? { stepId: event.stepId } : {}),
+    ...(event.callId ? { callId: event.callId } : {}),
+    status: 'used',
+    plugin: {
+      id: plugin.id,
+      name: plugin.name,
+      version: plugin.current.version,
+      connectionId: serverId,
+      tool
+    },
+    detail: `已发起 MCP 工具调用：${serverId} / ${tool}`
+  });
 }
 
 function emitTdlFollowupFromStep(raw: AgentEvent): void {
@@ -1992,11 +2037,11 @@ function emitSubtaskCycleFollowup(raw: AgentEvent): void {
 }
 
 function emitDeepSeek(event: DeepSeekEvent) {
-  win?.webContents.send('deepseek:event', event);
+  sendToRenderer('deepseek:event', event);
 }
 
 function emitConversation(event: ConversationEvent) {
-  win?.webContents.send('conversation:event', event);
+  sendToRenderer('conversation:event', event);
   // 参与记录额外落一份 JSONL：会话事件原本只走 IPC，真机验收时没有任何
   // 可读面能证明「这一轮到底发了什么参与记录」。只记这一种事件，量很小。
   if (event.type === 'model.participation.observed') {
@@ -2584,7 +2629,7 @@ function sourcesState(): SourcesState {
 }
 
 function emitSources() {
-  win?.webContents.send('sources:changed', sourcesState());
+  sendToRenderer('sources:changed', sourcesState());
 }
 
 /** Replace the live list with the file's contents. Never mutates in place. */
@@ -2890,7 +2935,7 @@ function pageState(): PageState {
 }
 
 function emitPageState() {
-  win?.webContents.send('page:changed', pageState());
+  sendToRenderer('page:changed', pageState());
 }
 
 /**
@@ -4987,7 +5032,7 @@ function isMissingTerminal(error: unknown): boolean {
     // the row on screen until the window is reloaded.
     // 回收计数跟着走：任务事件已随删除清掉，这条一次性事件是「磁盘上少了什么」
     // 唯一的落点，不报就只能说"删了"。
-    win?.webContents.send('agent:event', { type: 'task.deleted', taskId: id, at: Date.now(), cleanup });
+    sendToRenderer('agent:event', { type: 'task.deleted', taskId: id, at: Date.now(), cleanup });
     return cleanup;
   });
 
@@ -7567,13 +7612,37 @@ app.whenReady().then(async () => {
     // E2：任务创建时冻结技能版本；执行时只读冻结版本，缺失就如实少加载。
     resolveSkills: (ids, workspaceRoot) => skillStore.resolveForTask(ids, workspaceRoot),
     workspaces: () => workspaceList?.all() ?? [],
-    skillContext: task => {
+    skillContext: (task, context) => {
       const system: string[] = [];
       const missing: string[] = [];
       for (const skill of task.selectedSkills ?? []) {
         const read = skillStore.readForTask(skill);
+        const plugin = skill.pluginId ? pluginStore.get(skill.pluginId) : null;
+        const skillRef = {
+          id: skill.id,
+          name: skill.name,
+          version: skill.version,
+          source: skill.scope === 'project' ? '项目级技能' : '用户级技能',
+          sourceKind: skill.sourceKind,
+          ...(skill.pluginId ? { pluginId: skill.pluginId } : {}),
+          ...(plugin?.name ? { pluginName: plugin.name } : {}),
+          ...(skill.pluginVersion ? { pluginVersion: skill.pluginVersion } : {}),
+          trigger: '任务创建时冻结，本轮读取技能副本'
+        };
         if (!read.ok) {
           missing.push(read.reason);
+          emit({
+            type: 'context.skill.loaded',
+            contextEventId: randomUUID(),
+            at: Date.now(),
+            taskId: task.taskId,
+            ...(task.conversationId ? { conversationId: task.conversationId } : {}),
+            ...(context?.runId ? { runId: context.runId } : {}),
+            ...(context?.roundId ? { roundId: context.roundId } : {}),
+            status: 'failed',
+            skill: skillRef,
+            detail: read.reason
+          });
           continue;
         }
         const source = skill.scope
@@ -7593,11 +7662,19 @@ app.whenReady().then(async () => {
           read.body
         );
         emit({
-          type: 'log',
+          type: 'context.skill.loaded',
+          contextEventId: randomUUID(),
           at: Date.now(),
           taskId: task.taskId,
-          level: 'info',
-          message: `本轮加载技能：${skill.name} v${skill.version}（${skill.id}，${source}）`
+          ...(task.conversationId ? { conversationId: task.conversationId } : {}),
+          ...(context?.runId ? { runId: context.runId } : {}),
+          ...(context?.roundId ? { roundId: context.roundId } : {}),
+          status: 'loaded',
+          skill: skillRef,
+          detail: [
+            `来源：${source}`,
+            read.truncated ? '技能正文超长，已截断注入' : ''
+          ].filter(Boolean).join('\n')
         });
         if (read.truncated) missing.push(`技能「${skill.name}」正文超长，已截断注入`);
       }
