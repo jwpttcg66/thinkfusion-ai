@@ -352,9 +352,50 @@ export function interactionEntries(
   kept.forEach((entry, index) => {
     if (entry.kind === 'note') lastNote.set(`${entry.subtype}:${entry.text}`, index);
   });
-  return kept.filter((entry, index) =>
+  const deduped = kept.filter((entry, index) =>
     entry.kind !== 'note' || lastNote.get(`${entry.subtype}:${entry.text}`) === index
   );
+  /**
+   * 同一轮同一成员的连续工具循环思考合成一段。
+   *
+   * 一次原生工具循环每个模型回合都是一条 member：交互区里就是一面
+   * 「模型思考 · N 字符」的墙，而且被拆成很多段（真机 2026-12-16）。
+   * 这里只合并展示：reasoning / 正文按真实顺序拼接，位置取第一次出现的时间；
+   * 「全部过程」仍是逐调用的原始条目。
+   */
+  type MemberView = Extract<ConversationEntryView, { kind: 'member' }>;
+  const merged = new Map<string, MemberView>();
+  const firstIndex = new Map<string, number>();
+  const out: ConversationEntryView[] = [];
+  for (const entry of deduped) {
+    if (entry.kind !== 'member' || entry.purpose !== 'tool_loop') {
+      out.push(entry);
+      continue;
+    }
+    const key = `${entry.roundId ?? ''}::${entry.memberId}`;
+    const memberEntry = entry as MemberView;
+    const previous = merged.get(key);
+    if (!previous) {
+      merged.set(key, memberEntry);
+      firstIndex.set(key, out.length);
+      out.push(entry);
+      continue;
+    }
+    const join = (left: string, right: string) => [left.trim(), right.trim()].filter(Boolean).join('\n\n');
+    const next: MemberView = {
+      ...previous,
+      reasoning: join(previous.reasoning, entry.reasoning),
+      text: join(previous.text, entry.text),
+      status: memberEntry.status,
+      durationMs: previous.durationMs === null && memberEntry.durationMs === null
+        ? null
+        : (previous.durationMs ?? 0) + (memberEntry.durationMs ?? 0),
+      error: memberEntry.error ?? previous.error
+    };
+    merged.set(key, next);
+    out[firstIndex.get(key)!] = next;
+  }
+  return out;
 }
 
 /**

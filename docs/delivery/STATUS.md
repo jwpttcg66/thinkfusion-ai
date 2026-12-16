@@ -528,6 +528,13 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
   无终态拒绝提示，会话数不变。
 - 报告：[reopen-task-20261216](verification/reports/reopen-task-20261216/README.md)。
 
+2026-12-16 主对话思考过程合并：
+- 交互视图把同一轮同一成员的多次工具循环思考合成一段（内容按真实顺序拼接、
+  位置取首次出现时间、状态取最后结果）；全部过程仍逐条；原始条目不删。
+- `test:task-conversation` 92/92；全量 `verify` 通过；typecheck 通过。
+- 真机任务 b19eb578：修复前首轮 11 条连续思考块，修复后整任务 7 条（每轮一段）。
+- 报告：[thinking-merge-20261216](verification/reports/thinking-merge-20261216/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

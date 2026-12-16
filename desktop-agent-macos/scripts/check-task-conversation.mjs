@@ -2336,3 +2336,24 @@ test('交互视图只留问答、结论和需要人处理的事；过程仍保�
   assert.equal(entries.length, 17, '原始条目一个不少');
   assert.equal(shown.filter(entry => entry.kind === 'note' && entry.text === '重复的警示').length, 1, '重复旁注只留最后一次');
 });
+
+test('交互视图把同一轮同一成员的多次工具循环思考合成一段，过程视图仍逐条', async () => {
+  const { interactionEntries } = await import('../out-test/shared/task-conversation.js');
+  const base = { id: 'x', key: 'x', at: 1, conversationStatus: 'completed', roundId: 'r1', roundNumber: 1, memberId: 'm1', label: 'm1', status: 'completed', text: '', reasoningSupported: true, durationMs: 10, error: null, protocol: null, purpose: 'tool_loop' };
+  const entries = [
+    { ...base, key: 'a', at: 10, reasoning: '第一段', text: '' },
+    { ...base, key: 'b', at: 20, reasoning: '第二段', text: '第一段正文' },
+    { ...base, key: 'c', at: 30, reasoning: '第三段', text: '第二段正文', status: 'failed', error: '最后失败' },
+    { ...base, key: 'd', at: 40, roundId: 'r2', reasoning: '另一轮' },
+    { ...base, key: 'e', at: 50, memberId: 'm2', reasoning: '另一个成员' }
+  ].map(entry => ({ ...entry, kind: 'member' }));
+  const shown = interactionEntries(entries);
+  const loops = shown.filter(entry => entry.kind === 'member');
+  assert.equal(loops.length, 3, 'r1/m1 合成一条，r2 与 m2 各自保留');
+  assert.equal(loops[0].at, 10, '位置取第一次出现的时间，保持时间流');
+  assert.equal(loops[0].reasoning, '第一段\n\n第二段\n\n第三段');
+  assert.equal(loops[0].text, '第一段正文\n\n第二段正文');
+  assert.equal(loops[0].status, 'failed');
+  assert.equal(loops[0].error, '最后失败');
+  assert.equal(entries.length, 5, '原始条目一个不少');
+});
