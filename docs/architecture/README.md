@@ -28,7 +28,7 @@ V1 领域设计快照见 [`../archive/architecture/v3-domain-v1/`](../archive/RE
 | 文档 | 唯一职责 |
 | --- | --- |
 | [V3-DYNAMIC-MULTI-MODEL-ORCHESTRATION.md](V3-DYNAMIC-MULTI-MODEL-ORCHESTRATION.md) | DMOCA 目标模型与贡献投影 |
-| [MULTI-MODEL-PROTOCOL.md](MULTI-MODEL-PROTOCOL.md) | 多模型协议（MMP）：L0 来源描述到 L4 互操作边界的分层契约、外部协议映射、方案取舍与分阶段落地 |
+| [MULTI-MODEL-PROTOCOL.md](MULTI-MODEL-PROTOCOL.md) | 多模型协议（MMP）：Access 来源描述到 Interop 互操作边界的分层契约、数据边界、外部协议映射、方案取舍与分阶段落地 |
 | [V3-GOAL-DRIVEN-ITERATIVE-ENGINEERING.md](V3-GOAL-DRIVEN-ITERATIVE-ENGINEERING.md) | Goal/Cycle 工程协作方向 |
 | [V3-GOAL-TDL-ECO-ARCHITECTURE.md](V3-GOAL-TDL-ECO-ARCHITECTURE.md) | Goal、TDL、ECO 的组合方向 |
 | [V3-TASK-DECOMPOSITION-LAYER.md](V3-TASK-DECOMPOSITION-LAYER.md) | Work/WorkTask 分解和进度投影 |
