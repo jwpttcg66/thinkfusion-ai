@@ -21,18 +21,18 @@ ThinkFusion 的模型来源、参与决策和贡献快照都已经在代码里�
 | 层 | 现有事实 | 位置 |
 | --- | --- | --- |
 | 本地 / 云端 / 网页 Provider | `ModelProvider`：`capabilities()` / `listModels()` / `health()` / `generate()` / `toolTurn?()` / `stream?()` / `streamChunks?()` / `cancel(requestId)` | `desktop-agent-macos/src/main/providers/types.ts` |
-| 网页页面 | `BrowserAdapter`：`status()` / `ask(AdapterAsk)` / `newConversation?()` / `deleteConversation?()` / `cancel(requestId)` / `cancelAll?()` | `desktop-agent-macos/src/main/adapters/browser/types.ts` |
+| 网页页面 | `ProviderSubAgent` over `BrowserAdapter`：`status()` / `ask(AdapterAsk)` / `newConversation?()` / `deleteConversation?()` / `cancel(requestId)` / `cancelAll?()` | `desktop-agent-macos/src/main/agents/provider-agent.ts`、`src/main/adapters/browser/types.ts` |
 | 参与者与规划接口 | `SubAgent`：`ask` / `askStream?` / `runToolSession?` / `health` / `cancel` / `cancelAll?` / `newConversation?` / `deleteConversation?`；`PlanningAdapter`：`sendMessage` / `waitForAnswer` / `getStatus` / `newConversation` / `cancelWait` / `callMeta?` / `runToolSession?` / `nativeExecutionReady?` | `src/main/agents/types.ts`、`src/main/adapters/browser/page-driver.ts` |
 | CLI 软件源 | `ToolSession` + `CliDelegationRequest/View` + 源端执行事实 | `src/shared/tool-session.ts`、`src/shared/cli-delegation.ts`、ADR 0021 |
 | 调用账本 | `task.model.call.started` / `task.model.call.finished`（`callId`、`requestId`、`purpose`、`sourceType`、`providerId`、`modelId`、`participantId`、`usage`、`status`） | `src/shared/contracts.ts` |
 | 轮次流 | `round.started` / `round.delta` / `round.answer` / `round.peer` | 同上 |
 | 参与与贡献 | `model.participation.selected`、`model.decision.snapshot`；DMOCA 的 `ParticipationDecision` / `ModelRunView` / `ContributionArtifactView` / `ContributionSnapshotView` / `DecisionSnapshotView` | `src/shared/dmoca.ts` |
 
-一个具体的例证：`SubAgentAnswer` 直接 `extends AdapterAnswer`（网页层类型），而 `PlanningAdapter` 定义在 `adapters/browser/page-driver.ts` 里，却由 `ProviderPlanningAdapter` 与 `SubAgentPlanningAdapter` 实现。浏览器层的类型成了所有来源的公共父类型，这不是命名问题，是没有共享协议层的直接结果。
+已经有一个共同参与者接口 `SubAgent`（`src/main/agents/types.ts:156`），三个来源家族都挂在它下面：网页是 `ProviderSubAgent`，本地 / 云端是 `ProviderBackedSubAgent`，CLI 是 `CliAnswerAgent`。缺口不在「没有共同接口」，而在它仍然很薄：`SubAgentAnswer` 继承网页层的 `AdapterAnswer`，`PlanningAdapter` 定义在 `adapters/browser/page-driver.ts` 里，能力、失败与贡献语义散在各自实现和事件里。
 
 这些事实各自都是正确的，但缺一份**跨来源的统一契约**，于是：
 
-1. **能力声明分散。** 流式、取消语义、usage、工具调用分别写在 `ProviderCapabilities`、页面适配器的方法有无、CLI 能力验证记录里；编排层要判断「这个源能不能做这件事」时，只能分别问。
+1. **能力声明分散。** 同一件事至少有五套说法：`ProviderCapabilities`（streaming / cancellation / toolCalling）、`AgentCapabilities` + `CapabilityId`（reasoning / knowledge / code-read…）、`CliCapabilityName` / `CliNativeCapabilityName`（native-execution / events / cancel / session-resume / isolation）、DMOCA 的 `ModelCapabilityView.capabilities`、网页站点的 `ProviderProfile` 选择器能力。编排层要判断「这个源能不能做这件事」时，只能分别问；`ProviderToolCapabilities` 甚至只有声明、没有引用。
 2. **同一个回答被多次表达。** 一次成员回答同时出现在 `round.delta`（流式）、`round.peer`（生命周期与全文）、`task.model.call.finished`（用量与状态）、DMOCA 投影（贡献版本）里。字段没有统一的关联骨架，靠 `roundId` / `memberId` / `callId` 各自约定。
 3. **失败语义不统一。** 网页是 `give-up`（不等了，但页面还在生成），Provider 可能是 `abort` 或超时，CLI 是进程退出。三者都进同一个界面，却没有人用同一套词说清楚「这是失败、这是部分、这是未知」。
 4. **外部协议没有内部对应物。** [Runtime/MCP 规划](V4-RUNTIME-MCP-ROADMAP.md)已经决定对外用 MCP、未来接 A2A，但内部模型交互没有一份协议可以和它们逐字段对照；接入时容易把外部协议的状态机直接带进核心。
@@ -175,12 +175,14 @@ interface Material {
 规则：
 
 - `correlation` 由应用分配；模型输出不能改写它。现有 `task.model.call.started` 已经记录了其中的 `callId` / `requestId` / `purpose` / `sourceType` / `providerId` / `modelId` / `participantId`，这一层只是把同一身份显式化。
+- 现有 `SubAgentTask` 已经带有 `question` / `stage` / `requestId` / `timeoutMs` / `signal` / `context` / `system` / `memory` / `dispute`（`src/main/agents/types.ts:73`）；MMP 在这些字段上补 `correlation`、能力投影与**实际送达形式**，不另造一套请求。
 - `input.question` 是用户原话。`materials` 是数据，逐条标来源；不得写成「你的职责是……」「请指出……」这类指令（§6.1）。
 - `constraints.tools` 是模型能看到的全部工具面；模型不能通过在正文里写工具名来扩大它。
 - **按源投影**：
   - 网页：只给 `question` + 数据材料；不给 `system`、工具、`ContractInput`；工程空间角色只能是 `answerer`。
   - 本地 / 云端 Provider：规划时可收 `ContractInput`（`desktop-agent/v1` 请求），问答时收原话。
-  - CLI：`ToolSession` 是这一层的 CLI 特化；任务级授权是 `CliDelegation`，不是每次工具回调（ADR 0021）。
+  - CLI：`ToolSession` 是这一层的 CLI 特化；任务级授权是 `CliDelegation`，不是每次工具回调（ADR 0021）。CLI 目前把 `system + context` 拼进提示词文本（`cli-answer-agent.ts:578-579`），协议记录**实际送达形式**，不假装它有独立的 system 通道。
+- `ContractInput` / `QuestionerInput` 目前只有类型定义，没有运行时生产者 / 消费者（`src/main/collaboration/domain/types.ts:263-283`）。MMP 把它们当**目标契约**，不声称已经接线。
 
 ### 4.3 L1：`ModelResponse`
 
@@ -222,6 +224,7 @@ type ContentBlock =
 规则：
 
 - 状态是**单次调用**的终态；`partial` 永不升级为 `completed`。
+- 现有 `SubAgentAnswer` 已经携带 `usage` / `providerId` / `modelId` / `finishReason` / `truncated` / `reasoning` / `sessionId` / `systemHash`（`src/main/agents/types.ts:120`）；MMP 的目标是把它从网页层 `AdapterAnswer` 解耦，并补齐 `status` / `failure` / `requestId` 的终态语义。
 - 没有 reasoning 就是没有，界面写「未提供」，不生成假推理。
 - `usage` 未知记 `null`，费用未知不显示 0。
 - 响应是不可信数据：`tool_call` 必须先对照已授予工具校验；`plan` 块只是文本，必须走既有计划解析、审批与 `TaskGrant`。
@@ -360,7 +363,7 @@ interface DecisionBinding {
 | 流式 | `round.delta`：`streamId`、`modelCallId`、`mode:'snapshot'\|'delta'`、`providerId`、`modelId` |
 | 主导回答 | `round.answer`：`modelCallId`、`purpose`、`goalVersion` |
 | 成员回答 | `round.peer`：`memberId`、`status`、`text`、`reasoning`、`usage`、`providerId`、`modelId`、`purpose` |
-| 参与决策 | `model.participation.selected`（含 `ecoGate`、`blockedRoles`、`excluded`） |
+| 参与决策 | 工程侧 `model.participation.selected`（含 `ecoGate`、`blockedRoles`、`excluded`；契约已存在，当前无生产发出点）；会话侧 `model.participation.observed`（已由 `conversation-runner` 发出） |
 | 决策 | `model.decision.snapshot`（`DecisionSnapshotView`） |
 | 轮次 | `round.started`（`roundId`、`roundNumber`、`inputType`） |
 
@@ -468,7 +471,9 @@ interface DecisionBinding {
 
 **测试入口：** 新增 `test:mmp-projection` 与 `test:mmp-conformance`；回归继续跑
 `test:dmoca`、`test:cli-answer`、`test:single-model`、`test:planning-source-gate`、
-`test:task-members`、`test:debate-*`。
+`test:task-members`、`test:debate-*`，以及来源与账本相关的 `test:providers`、`test:adapter`、
+`test:model-call-accounting`、`test:task-stream`、`test:observability`、
+`test:collaboration-participants`、`test:lead-assignment`、`test:model-route`。
 
 **真机验收（按 AGENTS §10）：** 默认数据目录，一次通用多源提问 + 一次工程任务；核对事件流与界面显示的参与者、贡献版本、失败成员和决策引用一致；网页没有被塞入 system / 工具；没有跨源兜底。本设计本身不改运行行为，真机验收属于后续实现阶段，不能拿本文当已验证。
 
