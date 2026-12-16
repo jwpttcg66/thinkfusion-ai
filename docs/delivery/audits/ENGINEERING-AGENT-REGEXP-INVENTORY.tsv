@@ -1894,50 +1894,51 @@ scripts	desktop-agent-macos/scripts/check-task-budget.mjs	248	literal	/budget_ex
 scripts	desktop-agent-macos/scripts/check-task-budget.mjs	252	literal	/setTaskBudget\(/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-budget.mjs	253	literal	/未记账/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-continue.mjs	90	literal	/^…另有 8 条没列出$/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	119	literal	/中止当前模型回合|本轮结束后/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	138	literal	/验证待你决定/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	140	literal	/验证待你决定/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	141	literal	/按你的设置停/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	142	literal	/继续下一轮|无人值守续轮/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	182	literal	/buildReportPrompt/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	187	literal	/question: this\.questionWithConfirmedGoal\((?:task|this\.tasks\.get\(taskId\)), instruction\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	188	literal	/prepareNativeAction\(\{/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	189	literal	/launchNativeAction\(taskId, prepared\.action\.actionId\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	190	literal	/type: 'plan'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	232	literal	/开轮前状态：report_pending/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	233	literal	/门禁：轮数 2\/20/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	234	literal	/shell\.run command=go test \.\/\.\.\.（失败）/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	258	literal	/重做计划与手段/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	259	literal	/目标标准「测试通过」仍未满足/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	260	literal	/轮数 1\/20/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	261	literal	/无人值守续轮/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	270	literal	/停在「等待你继续」/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	280	literal	/decideCycleAction/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	281	literal	/continueAfterReport/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	293	literal	/inputType: 'user_prompt' \| 'execution_report' \| 'clarification_answer' \| 'plan_repair' \| 'user_continue'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	321	literal	/this\.tasks\.transition\(taskId, 'planning'\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	325	literal	/queuedNativeRounds/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	326	literal	/this\.busy\.has\(input\.taskId\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	337	literal	/ipcMain\.handle\('task:set-auto-continue'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	338	literal	/SetTaskAutoContinueSchema\.parse/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	339	literal	/setTaskAutoContinue: /		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	346	literal	/autoContinue\?: boolean;/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	355	literal	/ipcMain\.handle\('task:continue-round'/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	356	literal	/ContinueTaskRoundSchema\.parse/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	357	literal	/continueWithUserInstruction: /		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	408	literal	/1 条强制标准/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	409	literal	/未验证/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	421	literal	/未达成（未满足、未验证）/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	428	literal	/判不出来/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	440	literal	/通过的检查：测试、诊断/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	449	literal	/1 条标准已授权豁免/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	459	literal	/没有目标契约/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	460	literal	/本轮没有写操作，没有检查项需要跑/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	479	literal	/const terminalTask = Boolean\(currentTask && routeTaskComposer\(currentTask\.status\)\.kind === 'closed'\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	480	literal	/if \(currentTaskId && !terminalTask\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	481	literal	/if \(currentTaskId && !terminalFollowup\)/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	482	literal	/const inheritedRoot = terminalTask \? currentTask\?\.workspaceRoot : undefined/		no	keep	测试/工具脚本：登记即可	done
-scripts	desktop-agent-macos/scripts/check-task-continue.mjs	483	literal	/workspaceMode: inheritedMode \?\? workspaceMode/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	124	literal	/中止当前模型回合|本轮结束后/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	143	literal	/验证待你决定/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	145	literal	/验证待你决定/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	146	literal	/按你的设置停/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	147	literal	/继续下一轮|无人值守续轮/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	187	literal	/buildReportPrompt/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	192	literal	/question: this\.questionWithConfirmedGoal\((?:task|this\.tasks\.get\(taskId\)), instruction\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	193	literal	/prepareNativeAction\(\{/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	194	literal	/launchNativeAction\(taskId, prepared\.action\.actionId\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	195	literal	/type: 'plan'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	237	literal	/开轮前状态：report_pending/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	238	literal	/门禁：轮数 2\/20/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	239	literal	/shell\.run command=go test \.\/\.\.\.（失败）/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	263	literal	/重做计划与手段/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	264	literal	/目标标准「测试通过」仍未满足/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	265	literal	/轮数 1\/20/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	266	literal	/无人值守续轮/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	275	literal	/停在「等待你继续」/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	285	literal	/decideCycleAction/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	286	literal	/continueAfterReport/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	291	literal	/this\.tasks\.transition\(taskId, 'awaiting_next_round'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	298	literal	/inputType: 'user_prompt' \| 'execution_report' \| 'clarification_answer' \| 'plan_repair' \| 'user_continue'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	326	literal	/this\.tasks\.transition\(taskId, 'planning'\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	330	literal	/queuedNativeRounds/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	331	literal	/this\.busy\.has\(input\.taskId\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	342	literal	/ipcMain\.handle\('task:set-auto-continue'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	343	literal	/SetTaskAutoContinueSchema\.parse/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	344	literal	/setTaskAutoContinue: /		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	351	literal	/autoContinue\?: boolean;/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	360	literal	/ipcMain\.handle\('task:continue-round'/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	361	literal	/ContinueTaskRoundSchema\.parse/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	362	literal	/continueWithUserInstruction: /		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	413	literal	/1 条强制标准/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	414	literal	/未验证/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	426	literal	/未达成（未满足、未验证）/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	433	literal	/判不出来/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	445	literal	/通过的检查：测试、诊断/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	454	literal	/1 条标准已授权豁免/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	464	literal	/没有目标契约/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	465	literal	/本轮没有写操作，没有检查项需要跑/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	484	literal	/const terminalTask = Boolean\(currentTask && routeTaskComposer\(currentTask\.status\)\.kind === 'closed'\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	485	literal	/if \(currentTaskId && !terminalTask\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	486	literal	/if \(currentTaskId && !terminalFollowup\)/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	487	literal	/const inheritedRoot = terminalTask \? currentTask\?\.workspaceRoot : undefined/		no	keep	测试/工具脚本：登记即可	done
+scripts	desktop-agent-macos/scripts/check-task-continue.mjs	488	literal	/workspaceMode: inheritedMode \?\? workspaceMode/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-conversation.mjs	112	literal	/重新核对执行证据/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-conversation.mjs	135	literal	/taskAcceptsLiveStream\(taskStatus\)/		no	keep	测试/工具脚本：登记即可	done
 scripts	desktop-agent-macos/scripts/check-task-conversation.mjs	136	literal	/acceptsLive \? props\.liveMembers : \[\]/		no	keep	测试/工具脚本：登记即可	done
@@ -3254,11 +3255,11 @@ desktop-src	desktop-agent-macos/src/main/memory/store.ts	1014	literal	/[\s\u3000
 desktop-src	desktop-agent-macos/src/main/memory/store.ts	1015	literal	/[，。！？、；：""''（）()\[\]【】<>《》,.!?;:'"]/g	desktop-agent-macos/src/main/agents/registry.ts,desktop-agent-macos/src/main/code-index/service.ts,desktop-agent-macos/src/main/conversation-runner.ts,desktop-agent-macos/src/main/execution/execution-pool.ts,desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/main/orchestrator.ts	1698	literal	/截图|截屏|屏幕截图|screenshot/i	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/main/orchestrator.ts	1701	literal	/截图|截屏|屏幕截图|screenshot/i	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
-desktop-src	desktop-agent-macos/src/main/orchestrator.ts	2853	literal	/\s+/g	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
-desktop-src	desktop-agent-macos/src/main/orchestrator.ts	4680	literal	/\\/g	desktop-agent-macos/src/main/index.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
-desktop-src	desktop-agent-macos/src/main/orchestrator.ts	4680	literal	/^\.?\//	desktop-agent-macos/src/main/index.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
-desktop-src	desktop-agent-macos/src/main/orchestrator.ts	5053	literal	/\s+/g	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
-desktop-src	desktop-agent-macos/src/main/orchestrator.ts	5122	literal	/\s+/g	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
+desktop-src	desktop-agent-macos/src/main/orchestrator.ts	2856	literal	/\s+/g	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
+desktop-src	desktop-agent-macos/src/main/orchestrator.ts	4683	literal	/\\/g	desktop-agent-macos/src/main/index.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
+desktop-src	desktop-agent-macos/src/main/orchestrator.ts	4683	literal	/^\.?\//	desktop-agent-macos/src/main/index.ts	yes	keep	决策路径中的路径/格式处理：保留并核对归属边界	todo
+desktop-src	desktop-agent-macos/src/main/orchestrator.ts	5056	literal	/\s+/g	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
+desktop-src	desktop-agent-macos/src/main/orchestrator.ts	5125	literal	/\s+/g	desktop-agent-macos/src/main/index.ts	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/main/plugins/idea-preference.ts	30	literal	/(java|符号|定义|引用|调用链|调用关系|类|方法|模块|接口|实现|工程结构)/i	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/plugins/idea-preference.ts	31	literal	/(使用|用|走|通过|调用|优先).{0,12}(idea|intellij|mcp)/gi	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/main/plugins/idea-preference.ts	32	literal	/(使用|用|走|通过|调用|优先).{0,12}(jdt|jdtls|lsp|语言服务|本地代码|代码搜索|内置工具)/gi	desktop-agent-macos/src/main/index.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
@@ -3784,7 +3785,7 @@ desktop-src	desktop-agent-macos/src/shared/synthesizer.ts	479	literal	/^[a-z]/	d
 desktop-src	desktop-agent-macos/src/shared/synthesizer.ts	522	literal	/\s+/g	desktop-agent-macos/src/main/collaboration/runner.ts,desktop-agent-macos/src/main/conversation-runner.ts,desktop-agent-macos/src/main/debate/argument-graph.ts,desktop-agent-macos/src/main/debate/claim-evidence-links.ts,desktop-agent-macos/src/main/debate/claims.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/shared/synthesizer.ts	522	literal	/[。．.!！?？]+$/	desktop-agent-macos/src/main/collaboration/runner.ts,desktop-agent-macos/src/main/conversation-runner.ts,desktop-agent-macos/src/main/debate/argument-graph.ts,desktop-agent-macos/src/main/debate/claim-evidence-links.ts,desktop-agent-macos/src/main/debate/claims.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/shared/synthesizer.ts	695	literal	/[。！？.!?）)」』"]$/	desktop-agent-macos/src/main/collaboration/runner.ts,desktop-agent-macos/src/main/conversation-runner.ts,desktop-agent-macos/src/main/debate/argument-graph.ts,desktop-agent-macos/src/main/debate/claim-evidence-links.ts,desktop-agent-macos/src/main/debate/claims.ts	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
-desktop-src	desktop-agent-macos/src/shared/task-continue.ts	225	literal	/\s+/g	desktop-agent-macos/src/main/conversation-runner.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts,desktop-agent-macos/src/main/task-manager.ts,desktop-agent-macos/src/renderer/src/App.tsx	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
+desktop-src	desktop-agent-macos/src/shared/task-continue.ts	240	literal	/\s+/g	desktop-agent-macos/src/main/conversation-runner.ts,desktop-agent-macos/src/main/index.ts,desktop-agent-macos/src/main/orchestrator.ts,desktop-agent-macos/src/main/task-manager.ts,desktop-agent-macos/src/renderer/src/App.tsx	yes	keep-review	决策路径中未归类：逐条确认是否影响终态	todo
 desktop-src	desktop-agent-macos/src/shared/task-conversation.ts	368	literal	/^```[A-Za-z0-9_-]*\s*\r?\n([\s\S]*?)\r?\n?```$/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx,desktop-agent-macos/src/renderer/src/components/engineering/FlowObservationPanel.tsx,desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/shared/task-conversation.ts	384	literal	/```([A-Za-z0-9_-]*)[ \t]*\r?\n/g	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx,desktop-agent-macos/src/renderer/src/components/engineering/FlowObservationPanel.tsx,desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
 desktop-src	desktop-agent-macos/src/shared/task-conversation.ts	391	literal	/"protocol"\s*:\s*"desktop-agent\/v1"/	desktop-agent-macos/src/renderer/src/App.tsx,desktop-agent-macos/src/renderer/src/components/CollaborationResultPanel.tsx,desktop-agent-macos/src/renderer/src/components/engineering/FlowObservationPanel.tsx,desktop-agent-macos/src/renderer/src/components/engineering/TaskConversation.tsx,desktop-agent-macos/src/renderer/src/main.tsx	maybe	keep-review	未归类的文本匹配：逐条确认消费者	todo
