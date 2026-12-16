@@ -23,5 +23,6 @@
 | 0019 | [单次工具循环硬替换模型执行协议](0019-native-tool-loop-hard-replacement.md) | Accepted（原生主链已接入；来源覆盖与验证范围见 STATUS） |
 | 0020 | [分离执行结束、验收通过与接受风险](0020-flow-verification-closure.md) | Proposed（流程验证收口设计，未声明实施） |
 | 0021 | [CLI 软件源采用源端独立执行](0021-cli-source-native-execution.md) | Proposed（设计已定，授权边界已裁决为方案 A；代码未实现） |
+| 0022 | [多模型协议：内部分层契约，外部标准只在边界适配](0022-multi-model-protocol.md) | Proposed（设计已定；代码未实现） |
 
 更早的 Gate 0 材料见 git 提交历史。
