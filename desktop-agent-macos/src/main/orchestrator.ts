@@ -2612,7 +2612,7 @@ export class AgentOrchestrator {
     }
     if (!isContinueRoundAllowed(task.status)) {
       throw new Error(
-        `任务当前状态为 ${task.status}，只有「已完成待确认」或「停在下一轮开始前」的任务能要求再来一轮` +
+        `任务当前状态为 ${task.status}，只有「已完成待确认」「停在下一轮开始前」或已结束（完成/失败）的任务能要求再来一轮` +
         (task.status === 'budget_exhausted' ? '；预算已用尽，请先在预算卡「追加并继续」' : '')
       );
     }
@@ -2628,7 +2628,10 @@ export class AgentOrchestrator {
     this.retireOpenNativeActions(taskId, '用户要求再来一轮，旧动作不再派发');
 
     // 状态表里没有自环：已经停在 awaiting_next_round（无人值守关着）时不能再走一次同名迁移。
-    if (fromStatus !== 'awaiting_next_round') this.tasks.transition(taskId, 'awaiting_next_round');
+    // 已结束的任务重新打开时清掉上一轮的终态说明与验收结论：它们是上一轮的，不是这一轮的。
+    if (fromStatus !== 'awaiting_next_round') {
+      this.tasks.transition(taskId, 'awaiting_next_round', { error: undefined, acceptance: undefined });
+    }
     this.tasks.transition(taskId, 'planning');
     const instructionId = randomUUID();
     const prepared = this.tasks.prepareNativeAction({

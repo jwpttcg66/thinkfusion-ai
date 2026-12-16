@@ -519,6 +519,15 @@ P0-A～P0-R、P1-02 模型调用/Token 记账、通道选择门禁、P0-01 普�
 - 真机：已完成任务里输入后会话 4→5，新会话沿用原工作区并正常回答，无拒绝提示。
 - 报告：[terminal-followup-20261215](verification/reports/terminal-followup-20261215/README.md)。
 
+2026-12-16 完成后在同一任务里继续：
+- completed / failed 可以回到下一轮再进 planning，追加聊天在原任务/原对话里继续；
+  cancelled 不自动复活。
+- 重新打开时清掉上一轮的 error 与 acceptance，旧动作按既有规则结算/取代。
+- `test:task-continue` 27/27；全量 `verify` 通过；typecheck 通过。
+- 真机任务 `35408d40-…`：2 轮 → 输入新指令 → 3 轮，原文就是指令，任务再次完成，
+  无终态拒绝提示，会话数不变。
+- 报告：[reopen-task-20261216](verification/reports/reopen-task-20261216/README.md)。
+
 2026-12-11 运行中插入指令与原生写文件回读：
 - 任务在 `created / planning / executing / verifying` 时输入框保持可写；这一句落
   `pendingInstruction`（同一任务只留最后一条），本轮收口后作为下一轮要求执行，

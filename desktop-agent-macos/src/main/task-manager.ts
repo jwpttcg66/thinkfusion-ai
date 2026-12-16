@@ -60,8 +60,10 @@ const ALLOWED: Record<TaskStatus, TaskStatus[]> = {
   // （`interrupted -> budget_exhausted` / `blocked` 本来就是允许的）。
   budget_exhausted: ['planning', 'plan_ready', 'awaiting_clarification', 'awaiting_approval', 'executing', 'verifying', 'report_pending', 'awaiting_next_round', 'interrupted', 'blocked', 'failed', 'cancelled'],
   blocked: ['planning', 'plan_ready', 'awaiting_clarification', 'awaiting_approval', 'executing', 'verifying', 'report_pending', 'awaiting_next_round', 'interrupted', 'budget_exhausted', 'failed', 'cancelled'],
-  completed: [],
-  failed: [],
+  // 完成后可以追加聊天，在同一个任务里继续：先回到“下一轮开始前”，再进 planning。
+  // 已取消的任务不自动复活，用户要接着做就新开对话。
+  completed: ['awaiting_next_round'],
+  failed: ['awaiting_next_round'],
   cancelled: []
 };
 

@@ -1,0 +1,18 @@
+{
+  "taskId": "35408d40-cedc-4a01-b837-987475cca184",
+  "before": {
+    "status": "completed",
+    "rounds": 2
+  },
+  "after": {
+    "status": "completed",
+    "rounds": 3,
+    "lastRoundText": "继续：1 加 1 等于几？只回答一个数字。",
+    "lastRoundNumber": 3
+  },
+  "closedNotice": "",
+  "conversations": {
+    "before": 5,
+    "after": 5
+  }
+}

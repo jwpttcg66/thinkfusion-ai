@@ -92,12 +92,15 @@ test('meansOfRound：封顶后如实说明还有多少条没列，不装作列�
 
 // ---------------------------------------------------------------- 可介入的状态
 
-test('只有「待确认的交付」和「停在轮次开始前」能要求再来一轮', () => {
+test('待确认、下一轮前、已完成/失败都能在同一任务里再来一轮；取消不复活', () => {
   assert.equal(isContinueRoundAllowed('report_pending'), true);
   // M3-4c 关掉无人值守后的落点：判定说要开下一轮，等人点。
   assert.equal(isContinueRoundAllowed('awaiting_next_round'), true);
+  // 2026-12-16：完成后追加聊天，在同一任务里继续。
+  assert.equal(isContinueRoundAllowed('completed'), true);
+  assert.equal(isContinueRoundAllowed('failed'), true);
   // 别的状态各有出口（继续任务 / 追加并继续），正在跑的状态插一轮会两条线抢同一个工作区。
-  for (const status of ['planning', 'executing', 'verifying', 'paused', 'interrupted', 'budget_exhausted', 'completed', 'failed', 'cancelled', 'blocked', 'created']) {
+  for (const status of ['planning', 'executing', 'verifying', 'paused', 'interrupted', 'budget_exhausted', 'cancelled', 'blocked', 'created']) {
     assert.equal(isContinueRoundAllowed(status), false, `${status} 不该有这条出口`);
   }
 });
@@ -107,6 +110,8 @@ test('任务页主输入框按状态接到已有入口，不能静默新建任�
   // 两个任务、两条会话。可继续的状态必须接回原任务。
   assert.deepEqual(routeTaskComposer('report_pending'), { kind: 'continue-round' });
   assert.deepEqual(routeTaskComposer('awaiting_next_round'), { kind: 'continue-round' });
+  assert.deepEqual(routeTaskComposer('completed'), { kind: 'continue-round' }, '完成后可以追加聊天');
+  assert.deepEqual(routeTaskComposer('failed'), { kind: 'continue-round' }, '失败后可以在原任务里再试');
   for (const status of ['paused', 'interrupted', 'blocked']) {
     assert.deepEqual(routeTaskComposer(status), { kind: 'resume-with-instruction' }, `${status} 要按人的方案接回原任务`);
   }
@@ -124,7 +129,7 @@ test('任务页主输入框按状态接到已有入口，不能静默新建任�
   }
 
   // 不能继续的状态必须明说，且提示里要写明「没有新建任务」。
-  for (const status of ['budget_exhausted', 'plan_ready', 'awaiting_approval', 'completed', 'failed', 'cancelled']) {
+  for (const status of ['budget_exhausted', 'plan_ready', 'awaiting_approval', 'cancelled']) {
     const route = routeTaskComposer(status);
     assert.notEqual(route.kind, 'continue-round', `${status} 不能开新一轮`);
     assert.ok(route.message.includes('没有新建任务'), `${status} 的提示要说清这次没有偷偷新建任务`);
@@ -283,7 +288,7 @@ test('主进程：这条入口不重跑判定，但要过预算门禁', () => {
   assert.ok(body.includes("inputType: 'user_continue'"), '轮次要单独记一类：人工介入的轮数必须数得出来');
   assert.ok(body.includes('instruction,') && body.includes('means,'), '指令与上一轮清单要进事件，事后能核对');
   assert.ok(body.includes("type: 'task.round.user_continue'"), '要发事件，否则事后无法核对用户那条指令去没进去');
-  assert.ok(body.includes("this.tasks.transition(taskId, 'awaiting_next_round')"), '待确认交付要经这两条边接回 planning');
+  assert.match(body, /this\.tasks\.transition\(taskId, 'awaiting_next_round'/, '待确认交付要经这两条边接回 planning');
   assert.ok(body.includes("this.tasks.transition(taskId, 'planning')"), '没有这条边开不出轮（状态表里没有 report_pending → planning）');
   assert.ok(body.includes('isContinueRoundAllowed(task.status)'), '状态不合规要当场拒，不能悄悄改状态');
 });

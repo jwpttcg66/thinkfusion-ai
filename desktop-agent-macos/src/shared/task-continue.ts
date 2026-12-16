@@ -22,7 +22,18 @@ import type { CriterionStatus, GoalContractFit } from './goal-contract';
  * （「继续任务」「追加并继续」），把同一颗按钮摊到七个状态上等于没有出口约束；而
  * `planning` / `executing` 正在跑，这时候插一轮只会两条线抢同一个工作区。
  */
-export const CONTINUE_ROUND_STATUSES: readonly AgentTask['status'][] = ['report_pending', 'awaiting_next_round'];
+/**
+ * 可以要求再开一轮的状态。
+ *
+ * `completed` / `failed` 也在这里：任务结束后用户仍可以追加聊天，在同一任务
+ * 里继续（2026-12-16 用户裁决）。`cancelled` 不在此列：取消是明确的停止。
+ */
+export const CONTINUE_ROUND_STATUSES: readonly AgentTask['status'][] = [
+  'report_pending',
+  'awaiting_next_round',
+  'completed',
+  'failed'
+];
 
 export function isContinueRoundAllowed(status: AgentTask['status']): boolean {
   return CONTINUE_ROUND_STATUSES.includes(status);
@@ -87,11 +98,15 @@ export function routeTaskComposer(status: AgentTask['status']): TaskComposerRout
       message: '任务正在等你确认计划；请先确认或拒绝这份计划，再输入下一条要求。本次输入没有提交，也没有新建任务。'
     };
   }
-  if (status === 'completed' || status === 'failed' || status === 'cancelled') {
+  if (status === 'cancelled') {
     return {
       kind: 'closed',
-      message: '这个任务已经结束（完成 / 失败 / 已取消）。本次输入没有提交，也没有新建任务；要继续同一件事请点「新对话」重新授权。'
+      message: '这个任务已取消。本次输入没有提交，也没有新建任务；要继续同一件事请点「新对话」或直接发送开始新一轮。'
     };
+  }
+  if (status === 'completed' || status === 'failed') {
+    // 正常不会到这里（它们已在 CONTINUE_ROUND_STATUSES 里），保留兜底但不锁死。
+    return { kind: 'continue-round' };
   }
   return {
     kind: 'busy',
