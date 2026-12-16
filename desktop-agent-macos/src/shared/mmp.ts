@@ -21,14 +21,16 @@ import type {
   ModelCallUsage
 } from './contracts';
 import type { PrivacyMode } from './conversation';
+import type { PageCitation } from './evidence';
 import type {
   AlignmentStatus,
   ContributionArtifactView,
+  ContributionSnapshotView,
   DecisionSnapshotView,
   DmocaRole,
   ParticipationDecision
 } from './dmoca';
-import { projectDmocaFromEvents } from './dmoca';
+import { assertDecisionSnapshotIntegrity, projectDmocaFromEvents } from './dmoca';
 
 export const MMP_PROTOCOL_VERSION = 1 as const;
 
@@ -178,6 +180,7 @@ export interface ModelResponse {
     systemHash?: string;
     finishReason?: string;
     truncated?: boolean;
+    citations?: PageCitation[];
     threadUrl?: string;
   };
 }
@@ -230,6 +233,132 @@ export function mapCallStatus(status: ModelCallStatus | undefined): ModelRespons
     case 'interrupted':
       return 'outcome_unknown';
   }
+}
+
+/**
+ * 来源回答归一化所需的最小事实集。
+ *
+ * 网页 `AdapterAnswer`、`SubAgentAnswer`、Provider `ModelResponse` 都带有其中
+ * 大部分字段；各适配器把自己的对象传进来，不要求它们共享同一个类。
+ */
+export interface AnswerFacts {
+  text: string;
+  receivedAt: number;
+  participantId: string;
+  sourceKind: SourceKind;
+  requestId: string;
+  callId?: string;
+  providerId?: string;
+  modelId?: string;
+  reasoning?: string;
+  usage?: ModelCallUsage | null;
+  finishReason?: string;
+  truncated?: boolean;
+  citations?: PageCitation[];
+  threadUrl?: string;
+  systemHash?: string;
+  /** 来源明确报告的终态；没有就按失败字段与正文推断。 */
+  status?: ModelResponseStatus;
+  failure?: { code: string; detail: string; retryable?: boolean };
+  startedAt?: number;
+}
+
+/**
+ * 任意来源的回答事实 → 统一响应。
+ *
+ * 推断规则只使用可核对的事实：有失败字段就是失败，有正文才算完成，
+ * 空正文不编造。来源自己报告的终态优先，不被推断改写。
+ */
+export function responseFromAnswerFacts(facts: AnswerFacts): ModelResponse {
+  const content: ContentBlock[] = [];
+  if (facts.text.trim().length > 0) content.push({ type: 'text', text: facts.text });
+  if (facts.reasoning && facts.reasoning.length > 0) {
+    content.push({ type: 'reasoning', text: facts.reasoning });
+  }
+  const status: ModelResponseStatus = facts.status
+    ?? (facts.failure ? 'failed' : facts.text.trim().length > 0 ? 'completed' : 'failed');
+  const evidence = {
+    ...(facts.systemHash ? { systemHash: facts.systemHash } : {}),
+    ...(facts.finishReason ? { finishReason: facts.finishReason } : {}),
+    ...(facts.truncated !== undefined ? { truncated: facts.truncated } : {}),
+    ...(facts.citations && facts.citations.length > 0 ? { citations: facts.citations } : {}),
+    ...(facts.threadUrl ? { threadUrl: facts.threadUrl } : {})
+  };
+  return {
+    requestId: facts.requestId,
+    ...(facts.callId ? { callId: facts.callId } : {}),
+    participantId: facts.participantId,
+    status,
+    content,
+    usage: facts.usage ?? null,
+    ...(facts.failure ? { failure: facts.failure } : {}),
+    startedAt: facts.startedAt ?? facts.receivedAt,
+    finishedAt: facts.receivedAt,
+    source: {
+      kind: facts.sourceKind,
+      ...(facts.providerId ? { providerId: facts.providerId } : {}),
+      ...(facts.modelId ? { modelId: facts.modelId } : {})
+    },
+    ...(Object.keys(evidence).length > 0 ? { evidence } : {})
+  };
+}
+
+/** CLI 的进程事实；只描述结果，不读 CLI 的自述。 */
+export interface CliFacts {
+  text: string;
+  finishedAt: number;
+  durationMs: number;
+  exitCode: number | null;
+  timedOut: boolean;
+  cancelled: boolean;
+  requestId: string;
+  participantId: string;
+  callId?: string;
+  providerId?: string;
+  modelId?: string;
+  usage?: ModelCallUsage | null;
+  stderrTail?: string;
+}
+
+/**
+ * CLI 进程事实 → 统一响应。
+ *
+ * 没有退出码也按失败处理：无法证明成功的命令不能算完成。
+ * CLI 自己打印「已完成」不改变这里的状态。
+ */
+export function responseFromCliFacts(facts: CliFacts): ModelResponse {
+  const status: ModelResponseStatus = facts.timedOut
+    ? 'timed_out'
+    : facts.cancelled
+      ? 'cancelled'
+      : facts.exitCode !== 0
+        ? 'failed'
+        : facts.text.trim().length > 0
+          ? 'completed'
+          : 'failed';
+  const detail = facts.timedOut
+    ? 'CLI 调用超时'
+    : facts.cancelled
+      ? 'CLI 调用已取消'
+      : facts.exitCode !== 0
+        ? `CLI 退出码 ${String(facts.exitCode)}${facts.stderrTail ? `：${facts.stderrTail.slice(0, 200)}` : ''}`
+        : 'CLI 正常退出但没有正文';
+  return {
+    requestId: facts.requestId,
+    ...(facts.callId ? { callId: facts.callId } : {}),
+    participantId: facts.participantId,
+    status,
+    content: facts.text.trim().length > 0 ? [{ type: 'text', text: facts.text }] : [],
+    usage: facts.usage ?? null,
+    ...(status !== 'completed' ? { failure: { code: status, detail } } : {}),
+    startedAt: Math.max(0, facts.finishedAt - Math.max(0, facts.durationMs)),
+    finishedAt: facts.finishedAt,
+    source: {
+      kind: 'cli',
+      ...(facts.providerId ? { providerId: facts.providerId } : {}),
+      ...(facts.modelId ? { modelId: facts.modelId } : {})
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +501,74 @@ export function materialEgressAllowed(
     }
   }
   return { ok: true, reason: `允许送往 ${target.kind}` };
+}
+
+// ---------------------------------------------------------------------------
+// 决策绑定
+// ---------------------------------------------------------------------------
+
+export interface DecisionBindingInput {
+  decision: DecisionSnapshotView;
+  participationDecisionId: string;
+  goalId?: string;
+  goalVersion?: number;
+  cycleId?: string;
+  workTaskId?: string;
+  taskRevision?: number;
+  ecoContextVersion?: number;
+  contributionSnapshot?: ContributionSnapshotView | null;
+  evidenceRefs?: readonly string[];
+}
+
+/** 把决策与它依赖的版本显式绑在一起；不发明没有来源的版本号。 */
+export function buildDecisionBinding(input: DecisionBindingInput): DecisionBinding {
+  const snapshotId = input.contributionSnapshot?.snapshotId
+    ?? input.decision.contributionSnapshotId;
+  return {
+    ...(input.goalId ? { goalId: input.goalId } : {}),
+    ...(input.goalVersion !== undefined ? { goalVersion: input.goalVersion } : {}),
+    ...(input.cycleId ? { cycleId: input.cycleId } : {}),
+    ...(input.workTaskId ? { workTaskId: input.workTaskId } : {}),
+    ...(input.taskRevision !== undefined ? { taskRevision: input.taskRevision } : {}),
+    ...(input.ecoContextVersion !== undefined ? { ecoContextVersion: input.ecoContextVersion } : {}),
+    ...(snapshotId ? { contributionSnapshotId: snapshotId } : {}),
+    participationDecisionId: input.participationDecisionId,
+    evidenceRefs: [...new Set(input.evidenceRefs ?? [])],
+    mmpVersion: 1
+  };
+}
+
+/**
+ * 绑定完整性核对：不自动修数据，只报问题。
+ *
+ * 复用 `assertDecisionSnapshotIntegrity` 的版本钉住检查，再核对绑定自身的
+ * 引用是否自洽（快照 id 一致、有版本必须有对应 id）。
+ */
+export function checkDecisionBinding(input: {
+  decision: DecisionSnapshotView;
+  binding: DecisionBinding;
+  artifacts: readonly ContributionArtifactView[];
+}): { ok: boolean; issues: string[] } {
+  const issues = [...assertDecisionSnapshotIntegrity(input.decision, input.artifacts).issues];
+  if (!input.binding.participationDecisionId.trim()) {
+    issues.push('绑定没有参与决策 id');
+  }
+  if (input.binding.mmpVersion !== 1) {
+    issues.push(`未知的 MMP 版本：${String(input.binding.mmpVersion)}`);
+  }
+  if (input.binding.contributionSnapshotId
+    && input.binding.contributionSnapshotId !== input.decision.contributionSnapshotId) {
+    issues.push(
+      `绑定的贡献快照 ${input.binding.contributionSnapshotId} 与决策的 ${input.decision.contributionSnapshotId} 不一致`
+    );
+  }
+  if (input.binding.goalVersion !== undefined && !input.binding.goalId) {
+    issues.push('有 goalVersion 但没有 goalId');
+  }
+  if (input.binding.taskRevision !== undefined && !input.binding.workTaskId) {
+    issues.push('有 taskRevision 但没有 workTaskId');
+  }
+  return { ok: issues.length === 0, issues };
 }
 
 // ---------------------------------------------------------------------------

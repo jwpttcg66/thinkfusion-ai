@@ -17,10 +17,15 @@ import test from 'node:test';
 
 import {
   alignmentForParticipants,
+  buildDecisionBinding,
+  checkDecisionBinding,
   mapCallStatus,
   materialEgressAllowed,
-  projectMmpTaskView
+  projectMmpTaskView,
+  responseFromAnswerFacts,
+  responseFromCliFacts
 } from '../out-test/shared/mmp.js';
+import { snapshotFromExchanges } from '../out-test/shared/dmoca.js';
 
 const roundStarted = (taskId, roundId = 'r1', at = 1) => ({
   type: 'round.started',
@@ -305,4 +310,136 @@ test('共享层不依赖主进程：mmp.ts 不得 import src/main', () => {
   assert.doesNotMatch(source, /from\s+['"][^'"]*\/main\//, 'mmp.ts 不能 import main');
   assert.doesNotMatch(source, /from\s+['"]\.\.\/main/, 'mmp.ts 不能 import ../main');
   assert.match(source, /ModelCallUsage/, '共享用量视图应来自 contracts');
+});
+
+// ---------------------------------------------------------------------------
+// P2：Invoke 归一化（任意来源 → 同一响应契约）
+// ---------------------------------------------------------------------------
+
+test('回答归一化：网页/本地/云端产出同一形状，正文与推理分开，引用只在 evidence', () => {
+  const base = {
+    receivedAt: 100,
+    participantId: 'p1',
+    requestId: 'req-1',
+    callId: 'c1',
+    providerId: 'prov',
+    modelId: 'm',
+    reasoning: '想法',
+    usage: { inputTokens: 3, outputTokens: 2 },
+    citations: [{ url: 'https://example.com', title: '来源' }],
+    threadUrl: 'https://example.com/t',
+    finishReason: 'stop'
+  };
+  for (const kind of ['web', 'local', 'cloud']) {
+    const res = responseFromAnswerFacts({ ...base, sourceKind: kind, text: '回答' });
+    assert.equal(res.status, 'completed');
+    assert.deepEqual(res.content.map(block => block.type), ['text', 'reasoning']);
+    assert.equal(res.source.kind, kind);
+    assert.equal(res.usage.inputTokens, 3);
+    assert.equal(res.evidence.citations.length, 1);
+    assert.equal(res.evidence.threadUrl, 'https://example.com/t');
+    assert.equal(res.callId, 'c1');
+    assert.equal(res.requestId, 'req-1');
+  }
+});
+
+test('回答归一化：空正文记失败，不编造内容；未知用量是 null', () => {
+  const empty = responseFromAnswerFacts({
+    text: '   ',
+    receivedAt: 1,
+    participantId: 'p',
+    sourceKind: 'web',
+    requestId: 'r'
+  });
+  assert.equal(empty.status, 'failed');
+  assert.deepEqual(empty.content, []);
+  assert.equal(empty.usage, null);
+});
+
+test('回答归一化：来源报告的终态优先于推断', () => {
+  const partial = responseFromAnswerFacts({
+    text: '半截', receivedAt: 1, participantId: 'p', sourceKind: 'cloud', requestId: 'r', status: 'partial'
+  });
+  assert.equal(partial.status, 'partial');
+
+  const failed = responseFromAnswerFacts({
+    text: '有字但页面掉了',
+    receivedAt: 1,
+    participantId: 'p',
+    sourceKind: 'web',
+    requestId: 'r',
+    failure: { code: 'page_unavailable', detail: '登录态失效' }
+  });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.failure.code, 'page_unavailable');
+});
+
+test('CLI 归一化：超时/取消/退出码/无正文各自如实，耗时反推开始时间', () => {
+  const cli = extra => responseFromCliFacts({
+    text: '',
+    finishedAt: 1000,
+    durationMs: 400,
+    exitCode: 0,
+    timedOut: false,
+    cancelled: false,
+    requestId: 'q',
+    participantId: 'cli:qoder',
+    ...extra
+  });
+  const ok = cli({ text: '完成' });
+  assert.equal(ok.status, 'completed');
+  assert.equal(ok.startedAt, 600);
+  assert.equal(ok.finishedAt, 1000);
+  assert.equal(cli({ timedOut: true }).status, 'timed_out');
+  assert.equal(cli({ cancelled: true }).status, 'cancelled');
+  const exited = cli({ exitCode: 1, stderrTail: 'boom' });
+  assert.equal(exited.status, 'failed');
+  assert.match(exited.failure.detail, /boom/);
+  assert.equal(cli({ exitCode: null }).status, 'failed', '没有退出码不能算成功');
+  assert.equal(cli({}).status, 'failed', '正常退出但没有正文也不能算完成');
+});
+
+// ---------------------------------------------------------------------------
+// P3：决策与版本绑定
+// ---------------------------------------------------------------------------
+
+test('决策绑定：引用同一份快照时完整，快照/版本不自洽时报出来', () => {
+  const result = snapshotFromExchanges({
+    workId: 'w1',
+    participants: ['a', 'b'],
+    exchanges: [{ author: 'a', kind: 'analysis', text: 'ok', roundIndex: 0 }],
+    conclusion: 'c',
+    at: 10
+  });
+  const binding = buildDecisionBinding({
+    decision: result.decision,
+    participationDecisionId: 'pd:1',
+    goalId: 'g1',
+    goalVersion: 2,
+    workTaskId: 'wt1',
+    taskRevision: 3,
+    contributionSnapshot: result.snapshot,
+    evidenceRefs: ['ev:1', 'ev:1']
+  });
+  assert.deepEqual(binding.evidenceRefs, ['ev:1']);
+  assert.equal(binding.contributionSnapshotId, result.snapshot.snapshotId);
+
+  const ok = checkDecisionBinding({ decision: result.decision, binding, artifacts: result.artifacts });
+  assert.equal(ok.ok, true, ok.issues.join('; '));
+
+  const bad = checkDecisionBinding({
+    decision: result.decision,
+    binding: { ...binding, contributionSnapshotId: 'cs:nope', goalVersion: 9, goalId: undefined },
+    artifacts: result.artifacts
+  });
+  assert.equal(bad.ok, false);
+  assert.match(bad.issues.join(), /快照/);
+  assert.match(bad.issues.join(), /goalVersion/);
+
+  const empty = checkDecisionBinding({
+    decision: result.decision,
+    binding: { ...binding, participationDecisionId: '  ' },
+    artifacts: result.artifacts
+  });
+  assert.match(empty.issues.join(), /参与决策 id/);
 });
