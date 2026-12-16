@@ -356,44 +356,34 @@ export function interactionEntries(
     entry.kind !== 'note' || lastNote.get(`${entry.subtype}:${entry.text}`) === index
   );
   /**
-   * 同一轮同一成员的连续工具循环思考合成一段。
+   * 同一次调用只画一遍，但不把不同调用混在一起。
    *
-   * 一次原生工具循环每个模型回合都是一条 member：交互区里就是一面
-   * 「模型思考 · N 字符」的墙，而且被拆成很多段（真机 2026-12-16）。
-   * 这里只合并展示：reasoning / 正文按真实顺序拼接，位置取第一次出现的时间；
-   * 「全部过程」仍是逐调用的原始条目。
+   * 每次思考（每个模型调用）单独一条：只有 roundId + memberId + callId 完全相同
+   * 的重复条目才合并，且只补空字段、不拼接两段推理。不同调用即使在同一轮也保留。
    */
-  type MemberView = Extract<ConversationEntryView, { kind: 'member' }>;
-  const merged = new Map<string, MemberView>();
-  const firstIndex = new Map<string, number>();
+  const seen = new Map<string, number>();
   const out: ConversationEntryView[] = [];
   for (const entry of deduped) {
-    if (entry.kind !== 'member' || entry.purpose !== 'tool_loop') {
+    if (entry.kind !== 'member' || !entry.callId) {
       out.push(entry);
       continue;
     }
-    const key = `${entry.roundId ?? ''}::${entry.memberId}`;
-    const memberEntry = entry as MemberView;
-    const previous = merged.get(key);
-    if (!previous) {
-      merged.set(key, memberEntry);
-      firstIndex.set(key, out.length);
+    const key = `${entry.roundId ?? ''}::${entry.memberId}::${entry.callId}`;
+    const index = seen.get(key);
+    if (index === undefined) {
+      seen.set(key, out.length);
       out.push(entry);
       continue;
     }
-    const join = (left: string, right: string) => [left.trim(), right.trim()].filter(Boolean).join('\n\n');
-    const next: MemberView = {
+    const previous = out[index] as Extract<ConversationEntryView, { kind: 'member' }>;
+    out[index] = {
       ...previous,
-      reasoning: join(previous.reasoning, entry.reasoning),
-      text: join(previous.text, entry.text),
-      status: memberEntry.status,
-      durationMs: previous.durationMs === null && memberEntry.durationMs === null
-        ? null
-        : (previous.durationMs ?? 0) + (memberEntry.durationMs ?? 0),
-      error: memberEntry.error ?? previous.error
+      reasoning: previous.reasoning.length >= entry.reasoning.length ? previous.reasoning : entry.reasoning,
+      text: previous.text.length >= entry.text.length ? previous.text : entry.text,
+      status: entry.status,
+      durationMs: entry.durationMs ?? previous.durationMs,
+      error: entry.error ?? previous.error
     };
-    merged.set(key, next);
-    out[firstIndex.get(key)!] = next;
   }
   return out;
 }
