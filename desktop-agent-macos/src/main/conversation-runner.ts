@@ -7,6 +7,8 @@ import type { Conversation, ConversationDeleteOutcome, ConversationEvent, Conver
 import { composeQuestionWithReferences, describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
 import { isSingleModelProfile } from '../shared/execution-policy';
 import { isConversationActive } from '../shared/session-progress';
+import { debatersFor, ownershipOf } from './debate/ownership';
+import { turnRouteOf } from '../shared/turn-route';
 import {
   buildConversationPlanPrompt,
   formatConversationPlan,
@@ -107,53 +109,6 @@ import type { JudgeVerdict } from './judge/types';
 import { applyRoutingVerdict, type RoutingPlanContext, type RoutingVerdict } from './research/routing-classifier';
 import type { TraceRecorder } from './trace/trace-recorder';
 import { errorCodeOf, type TraceMeta, type TraceSource, type TraceStatus } from '../shared/trace';
-
-/**
- * 归属规则（2026-11-06 用户裁决）：本地主导只用本地模型、网页主导只用网页、
- * 云端主导只用远程 API；混合先综合决定采用哪一种，再严格只用那一类。
- *
- * 返回的是**实际**归属方式，不是界面上选的那一档。理由要落进主导人说明，
- * 用户能回答「这一轮到底用了谁」。
- */
-function ownershipOf(
-  config: ConversationExecutionConfig,
-  answers: ReadonlyArray<{ channelId: string }>,
-  executorIds: ReadonlySet<string>,
-  sourceOf: (agentId: string) => 'web' | 'local' | 'cloud' | undefined
-): { mode: 'local' | 'cloud'; reason: string } {
-  const explicit = config.leadAgentId;
-  if (explicit) {
-    // 先看来源再看「它答过没有」：CLI 也进 answers，先判 answers 会把点名的
-    // CLI 主导算成网页主导。CLI 归云端一类，理由里写清是哪一种。
-    const source = sourceOf(explicit);
-    if (source === 'cloud') return { mode: 'cloud', reason: '你指定了云端模型（或 CLI）主导' };
-    if (source === 'local') return { mode: 'local', reason: '你指定了本地模型主导' };
-    // 网页只能是来源之一，不能主导（2026-12-14 用户裁决）：按执行档继续挑模型。
-  }
-  if (config.executionMode === 'hybrid') {
-    const ids = [...executorIds];
-    if (ids.some(id => sourceOf(id) === 'cloud')) {
-      return { mode: 'cloud', reason: '混合：检测到可用远程 API 成员，优先用云端，不占本机算力' };
-    }
-    if (ids.some(id => sourceOf(id) === 'local')) {
-      return { mode: 'local', reason: '混合：没有可用云端，但有本地模型' };
-    }
-    return { mode: 'cloud', reason: '混合：没有可用的本地/云端模型；网页只能作为来源，不能主导' };
-  }
-  const mode = config.executionMode === 'local' ? 'local' : 'cloud';
-  return { mode, reason: `执行模式指定${mode === 'local' ? '本地模型主导' : '云端模型主导'}` };
-}
-
-/** 归属方式对应的辩手名单。网页方式只留网页，其余按成员来源过滤。 */
-function debatersFor(
-  mode: 'local' | 'cloud',
-  _answers: ReadonlyArray<{ channelId: string }>,
-  executorIds: ReadonlySet<string>,
-  sourceOf: (agentId: string) => 'web' | 'local' | 'cloud' | undefined
-): string[] {
-  // 网页只能是来源，不进辩手/主导池。
-  return [...executorIds].filter(id => sourceOf(id) === mode);
-}
 
 /**
  * 工程空间这一轮拿到的东西：多 agent 的回答，以及这一场的编排计划。
@@ -1261,9 +1216,11 @@ export class ConversationRunner {
     const intent = this.engineeringIntentFor(routing, text);
     conversation.intent = intent.kind;
     conversation.intentReason = intent.reason;
-    conversation.deliverable = routing.taskKind === 'plan' ? 'plan'
-      : routing.taskKind === 'engineering_execution' || routing.stages?.includes('execution') ? 'implementation'
-      : 'answer';
+    conversation.deliverable = turnRouteOf({
+      workspaceMode: conversation.workspaceMode,
+      intent: intent.kind,
+      routing
+    }).deliverable;
     const needsAnalysis = routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify' ||
       intent.kind === 'compare' || intent.kind === 'extract' ||
       (routing.taskKind === 'answer' && intent.kind === 'research');
@@ -1677,10 +1634,12 @@ export class ConversationRunner {
    * 空间字段只用于旧会话展示与数据归属。
    */
   private isEngineeringTurn(conversation: Conversation): boolean {
-    const kind = conversation.routing?.taskKind;
-    return conversation.workspaceMode === 'engineering'
-      || kind === 'engineering_analysis'
-      || kind === 'engineering_execution'
+    return turnRouteOf({
+      workspaceMode: conversation.workspaceMode,
+      intent: conversation.intent,
+      intentReason: conversation.intentReason,
+      routing: conversation.routing
+    }).engineering
       || Boolean(conversation.engineeringEvidence?.length)
       || Boolean(conversation.engineeringAnalysis);
   }
