@@ -90,7 +90,7 @@ test('失败后空轮：本轮未复验，任务级仍保留失败项', () => {
   assert.ok(acceptance.conditions.some(item => item.id === 'unresolved-checks' && item.status === 'failed'));
 });
 
-test('无关检查通过不能解除：换一条同工具脚本通过，旧条件仍失败', () => {
+test('同类检查更晚通过会覆盖更早失败（已知取舍：可能放过无关检查）', () => {
   const unrelated = step({
     stepId: 'py-other',
     status: 'completed',
@@ -103,9 +103,12 @@ test('无关检查通过不能解除：换一条同工具脚本通过，旧条�
     currentRoundId: 'round-2'
   });
   assert.equal(verification.checks.run.status, 'passed');
-  assert.equal(verification.unresolvedChecks.length, 1);
-  assert.equal(verification.verified, false);
-  assert.equal(assessExecutionCompletion([unrelated], verification).status, 'partial');
+  // 2026-12-09 真机裁决：修复轮很少原样重复上一条命令，只按条件键匹配会
+  // 把已通过的测试永远留成缺口。代价是无关的同工具脚本也可能解除旧失败；
+  // 这里如实钉住当前规则，不假装它是精确匹配。
+  assert.equal(verification.unresolvedChecks.length, 0);
+  assert.equal(verification.verified, true);
+  assert.equal(assessExecutionCompletion([unrelated], verification).status, 'completed');
 });
 
 test('同条件复验成功：修正数据后同一段代码跑过，解除阻塞', () => {

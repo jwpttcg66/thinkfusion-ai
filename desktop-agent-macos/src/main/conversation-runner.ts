@@ -6,6 +6,9 @@ import type { ContextSkillRef } from '../shared/context-component-events';
 import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ConversationReference, ConversationTurnDecision, ExecutionMode, Synthesis, TurnSource } from '../shared/conversation';
 import { composeQuestionWithReferences, describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
 import { isSingleModelProfile } from '../shared/execution-policy';
+import { isConversationActive } from '../shared/session-progress';
+import { debatersFor, ownershipOf } from './debate/ownership';
+import { turnRouteOf } from '../shared/turn-route';
 import {
   buildConversationPlanPrompt,
   formatConversationPlan,
@@ -106,53 +109,6 @@ import type { JudgeVerdict } from './judge/types';
 import { applyRoutingVerdict, type RoutingPlanContext, type RoutingVerdict } from './research/routing-classifier';
 import type { TraceRecorder } from './trace/trace-recorder';
 import { errorCodeOf, type TraceMeta, type TraceSource, type TraceStatus } from '../shared/trace';
-
-/**
- * 归属规则（2026-11-06 用户裁决）：本地主导只用本地模型、网页主导只用网页、
- * 云端主导只用远程 API；混合先综合决定采用哪一种，再严格只用那一类。
- *
- * 返回的是**实际**归属方式，不是界面上选的那一档。理由要落进主导人说明，
- * 用户能回答「这一轮到底用了谁」。
- */
-function ownershipOf(
-  config: ConversationExecutionConfig,
-  answers: ReadonlyArray<{ channelId: string }>,
-  executorIds: ReadonlySet<string>,
-  sourceOf: (agentId: string) => 'web' | 'local' | 'cloud' | undefined
-): { mode: 'local' | 'cloud'; reason: string } {
-  const explicit = config.leadAgentId;
-  if (explicit) {
-    // 先看来源再看「它答过没有」：CLI 也进 answers，先判 answers 会把点名的
-    // CLI 主导算成网页主导。CLI 归云端一类，理由里写清是哪一种。
-    const source = sourceOf(explicit);
-    if (source === 'cloud') return { mode: 'cloud', reason: '你指定了云端模型（或 CLI）主导' };
-    if (source === 'local') return { mode: 'local', reason: '你指定了本地模型主导' };
-    // 网页只能是来源之一，不能主导（2026-12-14 用户裁决）：按执行档继续挑模型。
-  }
-  if (config.executionMode === 'hybrid') {
-    const ids = [...executorIds];
-    if (ids.some(id => sourceOf(id) === 'cloud')) {
-      return { mode: 'cloud', reason: '混合：检测到可用远程 API 成员，优先用云端，不占本机算力' };
-    }
-    if (ids.some(id => sourceOf(id) === 'local')) {
-      return { mode: 'local', reason: '混合：没有可用云端，但有本地模型' };
-    }
-    return { mode: 'cloud', reason: '混合：没有可用的本地/云端模型；网页只能作为来源，不能主导' };
-  }
-  const mode = config.executionMode === 'local' ? 'local' : 'cloud';
-  return { mode, reason: `执行模式指定${mode === 'local' ? '本地模型主导' : '云端模型主导'}` };
-}
-
-/** 归属方式对应的辩手名单。网页方式只留网页，其余按成员来源过滤。 */
-function debatersFor(
-  mode: 'local' | 'cloud',
-  _answers: ReadonlyArray<{ channelId: string }>,
-  executorIds: ReadonlySet<string>,
-  sourceOf: (agentId: string) => 'web' | 'local' | 'cloud' | undefined
-): string[] {
-  // 网页只能是来源，不进辩手/主导池。
-  return [...executorIds].filter(id => sourceOf(id) === mode);
-}
 
 /**
  * 工程空间这一轮拿到的东西：多 agent 的回答，以及这一场的编排计划。
@@ -471,14 +427,6 @@ const TITLE_CHARS = 42;
  * 「思考中」 is not.
  */
 const TURN_BUDGET_MS = 5 * 60_000;
-
-/** Statuses that mean a turn is running — i.e. the ones a crash can strand. */
-const IN_FLIGHT_STATUSES = new Set<Conversation['status']>([
-  'thinking',
-  'collecting',
-  'comparing',
-  'synthesizing'
-]);
 
 /**
  * Runs one conversation: route it, hand it to the Master Agent, record what came back.
@@ -1264,13 +1212,16 @@ export class ConversationRunner {
   }
 
   private applyEngineeringRouting(conversation: Conversation, routing: TaskRouting, text: string): void {
+    const previousIntent = conversation.intent;
     conversation.routing = routing;
     const intent = this.engineeringIntentFor(routing, text);
     conversation.intent = intent.kind;
     conversation.intentReason = intent.reason;
-    conversation.deliverable = routing.taskKind === 'plan' ? 'plan'
-      : routing.taskKind === 'engineering_execution' || routing.stages?.includes('execution') ? 'implementation'
-      : 'answer';
+    conversation.deliverable = turnRouteOf({
+      workspaceMode: conversation.workspaceMode,
+      intent: intent.kind,
+      routing
+    }).deliverable;
     const needsAnalysis = routing.taskKind === 'engineering_analysis' || routing.taskKind === 'clarify' ||
       intent.kind === 'compare' || intent.kind === 'extract' ||
       (routing.taskKind === 'answer' && intent.kind === 'research');
@@ -1280,6 +1231,10 @@ export class ConversationRunner {
     if (intent.kind === 'extract') {
       if (conversation.extractUrl !== intent.url) conversation.pageEvidence = undefined;
       conversation.extractUrl = intent.url;
+    } else if (routing.taskKind === 'plan' && previousIntent === 'extract' && conversation.pageEvidence) {
+      // 「基于这个页面只做计划」：页面正文已经是这一轮的依据，不能因为
+      // 路由改写成 plan 就把它清掉，否则计划只能凭空写。
+      conversation.intent = 'extract';
     } else {
       conversation.extractUrl = undefined;
       conversation.pageEvidence = undefined;
@@ -1684,10 +1639,12 @@ export class ConversationRunner {
    * 空间字段只用于旧会话展示与数据归属。
    */
   private isEngineeringTurn(conversation: Conversation): boolean {
-    const kind = conversation.routing?.taskKind;
-    return conversation.workspaceMode === 'engineering'
-      || kind === 'engineering_analysis'
-      || kind === 'engineering_execution'
+    return turnRouteOf({
+      workspaceMode: conversation.workspaceMode,
+      intent: conversation.intent,
+      intentReason: conversation.intentReason,
+      routing: conversation.routing
+    }).engineering
       || Boolean(conversation.engineeringEvidence?.length)
       || Boolean(conversation.engineeringAnalysis);
   }
@@ -1882,7 +1839,14 @@ export class ConversationRunner {
     const conversation = this.deps.store.getConversation(conversationId);
     if (!conversation) throw new Error('对话不存在');
     const previousTask = conversation.taskId ? this.deps.store.getTask(conversation.taskId) : null;
-    const terminalFollowup = previousTask && routeTaskComposer(previousTask.status).kind === 'closed';
+    // 终态任务的追问是新的一轮，不是旧任务的续轮。`completed` / `failed`
+    // 在 task-continue 里属于「可以继续」，但那是给任务输入框用的；会话里的
+    // 追问要解除旧绑定、按新轮次跑（STATUS：终态任务里的输入不再塞回旧任务）。
+    const terminalFollowup = previousTask
+      ? routeTaskComposer(previousTask.status).kind === 'closed' ||
+        previousTask.status === 'completed' ||
+        previousTask.status === 'failed'
+      : false;
     if (conversation.taskId && !terminalFollowup) {
       throw new Error('这是一次工作区任务，请到左侧任务里继续');
     }
@@ -2261,17 +2225,56 @@ export class ConversationRunner {
    * Now the adapter is asked to drop every pending wait it has for that agent.
    */
   cancel(conversationId: string): void {
+    const conversation = this.deps.store.getConversation(conversationId);
+    if (!conversation) {
+      // Nothing to write back to, but a late answer must still not land in a
+      // turn the user already gave up on.
+      this.cancelled.add(conversationId);
+      this.release(conversationId);
+      return;
+    }
+    this.stopTurn(conversation, { kind: 'user' });
+  }
+
+  /**
+   * The one place a turn is stopped, whether by the user or by the watchdog.
+   *
+   * Both paths used to repeat the same four actions (flag, release, cancel the
+   * pages, write a status) and then differ in what they wrote. Keeping them
+   * together is what makes 「点了停止，卡片又转起来」 impossible to reintroduce:
+   * there is only one writer for the stopped state.
+   */
+  private stopTurn(
+    conversation: Conversation,
+    reason: { kind: 'user' } | { kind: 'timeout'; budget: number; hard: boolean }
+  ): void {
+    const conversationId = conversation.conversationId;
+    // A timeout that arrives after the turn already ended must not resurrect it.
+    if (reason.kind === 'timeout' && !this.running.has(conversationId)) return;
+
     this.cancelled.add(conversationId);
     this.release(conversationId);
-    const conversation = this.deps.store.getConversation(conversationId);
-    for (const agentId of conversation?.channels ?? []) {
-      this.cancelOne(agentId);
+    for (const agentId of conversation.channels) this.cancelOne(agentId);
+
+    if (reason.kind === 'user') {
+      conversation.status = 'cancelled';
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      this.traceFor(conversationId)?.endTurn({ status: 'cancelled', reason: '用户停止等待' });
+      return;
     }
-    if (!conversation) return;
-    conversation.status = 'cancelled';
-    conversation.updatedAt = Date.now();
-    this.save(conversation);
-    this.traceFor(conversationId)?.endTurn({ status: 'cancelled', reason: '用户停止等待' });
+
+    const waiting = conversation.channels.map(id => this.labelOf(id)).join('、');
+    const spent = reason.budget >= 60_000
+      ? `${String(Math.round(reason.budget / 60_000))} 分钟`
+      : `${String(Math.max(1, Math.round(reason.budget / 1000)))} 秒`;
+    this.fail(
+      conversation,
+      new Error(
+        `${reason.hard ? `整轮超过 ${spent}还没有结束` : `超过 ${spent}没有任何进展`}${waiting ? `（${waiting}）` : ''}。` +
+          '页面可能卡住了：点「停止等待」后重新加载那一页再问。'
+      )
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -2288,7 +2291,7 @@ export class ConversationRunner {
   reconcile(): number {
     let changed = 0;
     for (const conversation of this.deps.store.listConversations()) {
-      if (!IN_FLIGHT_STATUSES.has(conversation.status)) continue;
+      if (!isConversationActive(conversation.status)) continue;
       conversation.status = 'failed';
       conversation.error = '上一轮在应用退出前没有结束，已标记为中断。重新发一次即可。';
       conversation.updatedAt = Date.now();
@@ -2321,28 +2324,7 @@ export class ConversationRunner {
    * after the fact.
    */
   private abandon(conversation: Conversation, budget = this.budgetMs, hard = false): void {
-    const conversationId = conversation.conversationId;
-    if (!this.running.has(conversationId)) return;
-
-    this.cancelled.add(conversationId);
-    this.release(conversationId);
-    for (const agentId of conversation.channels) {
-      this.cancelOne(agentId);
-    }
-
-    const waiting = conversation.channels
-      .map(id => this.labelOf(id))
-      .join('、');
-    const spent = budget >= 60_000
-      ? `${String(Math.round(budget / 60_000))} 分钟`
-      : `${String(Math.max(1, Math.round(budget / 1000)))} 秒`;
-    this.fail(
-      conversation,
-      new Error(
-        `${hard ? `整轮超过 ${spent}还没有结束` : `超过 ${spent}没有任何进展`}${waiting ? `（${waiting}）` : ''}。` +
-          '页面可能卡住了：点「停止等待」后重新加载那一页再问。'
-      )
-    );
+    this.stopTurn(conversation, { kind: 'timeout', budget, hard });
   }
 
   /**
@@ -3461,7 +3443,14 @@ export class ConversationRunner {
       return;
     }
     // P0：普通问答直接选一个回答源，不进工程编排、方案评审或多模型汇总。
-    if (conversation.routing?.taskKind === 'answer') {
+    // 但「普通问答」指的是知识意图本身也是普通直答（answer / extract）：
+    // 工程预判说「这句不需要读工程」不等于把研究/比较降成单源直答。
+    // 两套判定各管一件事，先取交集再走直达；否则「帮我分析 Redis 连接数」
+    // 会只问一个通道，多模型研究消失。
+    if (
+      conversation.routing?.taskKind === 'answer' &&
+      (conversation.intent === 'answer' || conversation.intent === 'extract')
+    ) {
       await this.answerOrdinary(conversation, question, options, pool, sink);
       return;
     }
@@ -3902,6 +3891,108 @@ export class ConversationRunner {
   }
 
   /**
+   * 回答收齐时的参与记录：谁答了、风险几档、为什么。
+   *
+   * 只描述，不裁剪派发；裁剪在辩论阶段按证据另做。
+   */
+  private observeAnswerParticipants(
+    conversation: Conversation,
+    answers: ReadonlyArray<{ channelId: string; label: string; text: string }>
+  ): void {
+    const participants = answers
+      .filter(answer => answer.text.trim())
+      .map(answer => ({
+        participantId: answer.channelId,
+        kind: this.ownershipSourceOf(answer.channelId) ?? 'web'
+      }));
+    if (participants.length === 0) return;
+    this.deps.emit({
+      type: 'model.participation.observed',
+      at: Date.now(),
+      conversationId: conversation.conversationId,
+      stage: 'answers',
+      risk: participants.length > 1 ? 'L1' : 'L0',
+      decisionId: `obs:${conversation.conversationId}:${String(Date.now())}`,
+      maxExtraModels: 0,
+      participants,
+      excluded: [],
+      reasons: ['回答收齐即记录；辩论阶段再按证据裁剪'],
+      note: `本轮 ${String(participants.length)} 路回答`
+    });
+    this.traceFor(conversation.conversationId)?.note(
+      `参与记录（回答收齐）：${participants.map(item => item.participantId).join('、') || '无'}`
+    );
+  }
+
+  /**
+   * 决策快照（P1-03）：钉住每个人的确定版本。
+   *
+   * 与工程评审同一套规则：同一模型改口后，必须回答得出「最终结论引用的是哪一稿」。
+   */
+  private emitDecisionSnapshot(input: {
+    conversation: Conversation;
+    lead: ExecutionStageResult['lead'];
+    answers: ReadonlyArray<{ channelId: string; label: string; text: string }>;
+    summaryText: string | null;
+    verdictText: string | null;
+    debate: Awaited<ReturnType<NonNullable<ConversationDeps['runDebate']>>> | null;
+    topics: readonly string[];
+  }): void {
+    const { conversation, lead, answers, summaryText, verdictText, debate, topics } = input;
+    const conclusion = (verdictText ?? summaryText ?? '').trim();
+    if (!conclusion) return;
+    const exchanges = [
+      { author: lead.agentId, text: summaryText ?? '', roundIndex: 0, kind: 'summary' },
+      ...(debate
+        ? debate.rounds.flatMap(round =>
+            round.messages.map(message => ({
+              author: message.agentId ?? message.author,
+              text: message.text,
+              roundIndex: round.index + 1,
+              kind: message.kind
+            }))
+          )
+        : []),
+      ...(verdictText
+        ? [{ author: lead.agentId, text: verdictText, roundIndex: 999, kind: 'verdict' }]
+        : [])
+    ].filter(item => item.text.trim().length > 0);
+    const recorded = conversationDecisionSnapshot({
+      workId: conversation.conversationId,
+      stage: topics.length > 0 ? 'debate' : 'summary',
+      lead: { participantId: lead.agentId, text: summaryText ?? '' },
+      peers: answers
+        .filter(answer => answer.channelId !== lead.agentId)
+        .map(answer => ({
+          participantId: answer.channelId,
+          text: answer.text,
+          status: answer.text.trim() ? 'answered' as const : 'failed' as const
+        })),
+      exchanges,
+      conclusion,
+      completed: true
+    });
+    if (recorded.decision) {
+      this.deps.emit({
+        type: 'model.decision.snapshot',
+        at: Date.now(),
+        conversationId: conversation.conversationId,
+        stage: topics.length > 0 ? 'debate' : 'summary',
+        decision: recorded.decision,
+        snapshot: recorded.snapshot,
+        artifacts: recorded.artifacts,
+        integrity: recorded.integrity,
+        singleModel: recorded.singleModel
+      });
+    }
+    if (!recorded.integrity.ok) {
+      this.traceFor(conversation.conversationId)?.note(
+        `决策快照校验未通过：${recorded.integrity.issues.join('；')}`
+      );
+    }
+  }
+
+  /**
    * 执行阶段：主导人的三步。
    *
    * 1. 汇总——读完全部网页回答，写【结论/一致/分歧/存疑】，并点出【辩题】；
@@ -3950,32 +4041,7 @@ export class ConversationRunner {
     }));
     // 参与记录在这里落：回答一收齐就成立，不依赖后面有没有汇总/辩论。
     // 只有一路回答时执行阶段会提前返回，但「这一轮谁参与了」仍然要可核对。
-    {
-      const participants = answers
-        .filter(answer => answer.text.trim())
-        .map(answer => ({
-          participantId: answer.channelId,
-          kind: this.ownershipSourceOf(answer.channelId) ?? 'web'
-        }));
-      if (participants.length > 0) {
-        this.deps.emit({
-          type: 'model.participation.observed',
-          at: Date.now(),
-          conversationId: conversation.conversationId,
-          stage: 'answers',
-          risk: participants.length > 1 ? 'L1' : 'L0',
-          decisionId: `obs:${conversation.conversationId}:${String(Date.now())}`,
-          maxExtraModels: 0,
-          participants,
-          excluded: [],
-          reasons: ['回答收齐即记录；辩论阶段再按证据裁剪'],
-          note: `本轮 ${String(participants.length)} 路回答`
-        });
-      }
-      trace?.note(
-        `参与记录（回答收齐）：${participants.map(item => item.participantId).join('、') || '无'}`
-      );
-    }
+    this.observeAnswerParticipants(conversation, answers);
 
     // 知识空间：一份回答没有可汇总的分歧，也没有可辩的对象，跳过执行阶段。
     // 工程编排：哪怕只有一个可用成员也照常开（同一模型自辩），不再因
@@ -4374,60 +4440,7 @@ export class ConversationRunner {
     }
 
     // —— 第四步：决策快照（P1-03）——————————————
-    // 与工程评审同一套规则：决策必须钉住每个人的确定版本。会话里以前只有
-    // 「谁参与过」的描述，同一模型改口后无法回答「最终结论引用的是哪一稿」。
-    {
-      const conclusion = (verdictText ?? summaryText ?? '').trim();
-      if (conclusion) {
-        const exchanges = [
-          { author: lead.agentId, text: summaryText ?? '', roundIndex: 0, kind: 'summary' },
-          ...(debate
-            ? debate.rounds.flatMap(round =>
-                round.messages.map(message => ({
-                  author: message.agentId ?? message.author,
-                  text: message.text,
-                  roundIndex: round.index + 1,
-                  kind: message.kind
-                }))
-              )
-            : []),
-          ...(verdictText
-            ? [{ author: lead.agentId, text: verdictText, roundIndex: 999, kind: 'verdict' }]
-            : [])
-        ].filter(item => item.text.trim().length > 0);
-        const recorded = conversationDecisionSnapshot({
-          workId: conversation.conversationId,
-          stage: topics.length > 0 ? 'debate' : 'summary',
-          lead: { participantId: lead.agentId, text: summaryText ?? '' },
-          peers: answers
-            .filter(answer => answer.channelId !== lead.agentId)
-            .map(answer => ({
-              participantId: answer.channelId,
-              text: answer.text,
-              status: answer.text.trim() ? 'answered' as const : 'failed' as const
-            })),
-          exchanges,
-          conclusion,
-          completed: true
-        });
-        if (recorded.decision) {
-          this.deps.emit({
-            type: 'model.decision.snapshot',
-            at: Date.now(),
-            conversationId: conversation.conversationId,
-            stage: topics.length > 0 ? 'debate' : 'summary',
-            decision: recorded.decision,
-            snapshot: recorded.snapshot,
-            artifacts: recorded.artifacts,
-            integrity: recorded.integrity,
-            singleModel: recorded.singleModel
-          });
-        }
-        if (!recorded.integrity.ok) {
-          trace?.note(`决策快照校验未通过：${recorded.integrity.issues.join('；')}`);
-        }
-      }
-    }
+    this.emitDecisionSnapshot({ conversation, lead, answers, summaryText, verdictText, debate, topics });
 
     return {
       lead,

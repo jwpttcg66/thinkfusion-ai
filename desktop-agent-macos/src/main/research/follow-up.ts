@@ -22,9 +22,6 @@ import type { ConversationExecutionConfig } from '../../shared/conversation';
 /** 一轮追加研究最坏要多久：再问一遍所有网页 + 主导人更新一次汇总。 */
 export const FOLLOW_UP_ROUND_BUDGET_MS = 3 * 60_000;
 
-/** 每一轮最多补几个缺口。三条以上会被拼成一段长问句，页面答得反而更散。 */
-export const MAX_FOLLOW_UP_ITEMS = 3;
-
 /** 整个会话的追加研究轮数（0 = 单轮）。 */
 export function followUpBudget(config?: ConversationExecutionConfig | null): number {
   const raw = Number(config?.followUpRounds ?? 0);

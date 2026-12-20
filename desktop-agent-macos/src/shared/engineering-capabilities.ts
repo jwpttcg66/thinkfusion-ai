@@ -227,7 +227,7 @@ export const ENGINEERING_CAPABILITIES: readonly EngineeringCapability[] = [
     id: 'platform.extend',
     family: 'platform.extend',
     goal: '说清运行时还能装什么、有什么；不安装未知第三方包。',
-    tools: ['plugin.inspect', 'CAPABILITY_CATALOG', 'capabilities.*'],
+    tools: ['plugin.inspect', 'CAPABILITY_CATALOG', 'capabilities.*', 'mcp.read', 'mcp.call'],
     preconditions: ['当前能力清单与开关状态', '用户对安装的明确授权'],
     outputs: ['能力/插件清单', '开关状态', '缺失能力的明确说明'],
     antiPatterns: ['运行时下载第三方插件', '把未安装能力显示成可用', '静默安装 MCP 服务'],

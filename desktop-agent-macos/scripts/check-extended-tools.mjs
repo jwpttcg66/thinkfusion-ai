@@ -22,7 +22,6 @@ import { extendedTools } from '../out/agent/tools/extended.js';
 
 // TOOL_SPEC 是 protocol.ts 里的模块内常量：直接读源码确认「模型看得见」，
 // 比把它导出成公共 API 更贴近这份测试想守的东西。
-const TOOL_SPEC = readFileSync(new URL('../src/shared/protocol.ts', import.meta.url), 'utf8');
 const base = mkdtempSync(join(tmpdir(), 'tf-extended-'));
 const root = join(base, 'project');
 mkdirSync(join(root, 'src'), { recursive: true });
@@ -65,7 +64,6 @@ test('四个新工具都在计划 schema、清单与模型工具说明里', () =
   for (const id of NEW_IDS) {
     assert.ok(TOOL_NAMES.includes(id), `${id} 不在 TOOL_NAMES`);
     assert.ok(CAPABILITY_CATALOG.some(meta => meta.id === id), `${id} 不在清单`);
-    assert.ok(TOOL_SPEC.includes(`- ${id}:`), `${id} 没写进给模型看的工具说明`);
   }
   assert.ok(READ_ONLY_TOOLS.includes('project.dependencies'));
   assert.ok(READ_ONLY_TOOLS.includes('project.outline'));

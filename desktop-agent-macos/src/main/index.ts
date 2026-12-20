@@ -80,6 +80,7 @@ import {
   resolveMemoryIdentity
 } from './memory/project-root';
 import { buildExecutionHistory } from '../shared/execution-history';
+import { isConversationActive } from '../shared/session-progress';
 import { projectContextState } from '../shared/context-state';
 import { setMemoryService } from './memory/runtime';
 import type { CandidateStatusFilter, ListRecordsQuery, RecordPatch, RememberInput } from './memory/types';
@@ -2240,7 +2241,7 @@ function watchDebateInConversation(debateId: string, conversationId: string): vo
     emitConversation({ type: 'message.added', at: message.at, message });
     // 辩论跑着的时候用户可能又追问了：那条链路的状态优先，别把「正在回答」
     // 改成「已回答」。只有已经结束的会话才补成 answered。
-    const busy = ['thinking', 'collecting', 'comparing', 'synthesizing'].includes(conversation.status);
+    const busy = isConversationActive(conversation.status);
     const next: Conversation = {
       ...conversation,
       status: busy ? conversation.status : 'answered',
@@ -5944,7 +5945,7 @@ function isMissingTerminal(error: unknown): boolean {
     let conversation = requestedId ? store.getConversation(requestedId) : null;
     // 正在回答的会话不接辩论：两条流同时往一个会话里写，界面上分不清哪句是
     // 哪一轮，结束后还会互相覆盖状态。
-    if (conversation && ['thinking', 'collecting', 'comparing', 'synthesizing'].includes(conversation.status)) {
+    if (conversation && isConversationActive(conversation.status)) {
       throw new Error('这条会话还在回答，等它结束后再发起辩论');
     }
     // 同一会话里同时跑两场辩论：两条时间线会往同一份轨迹里交叉写，界面上

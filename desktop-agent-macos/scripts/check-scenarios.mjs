@@ -53,8 +53,10 @@ const local = new ProviderBackedSubAgent(provider('local', 'ollama'), 'local-tes
 const cloud = new ProviderBackedSubAgent(provider('cloud', 'openai'), 'gpt-4o-mini');
 const extra = [local, cloud];
 const expectedAnswers = {
-  web: ['chatgpt', 'kimi'],
-  hybrid: ['chatgpt', 'kimi'],
+  // 网页主导已退役：旧 web 读成云端；网页只有显式勾选时才回答。
+  web: [cloud.id],
+  // 混合档第一手只收显式勾选的网页来源与 CLI；模型是执行阶段成员。
+  hybrid: [],
   local: [local.id],
   cloud: [cloud.id]
 };
@@ -77,8 +79,8 @@ for (const mode of ['web', 'local', 'cloud', 'hybrid']) {
 }
 
 test('场景 老配置归位：处理动作四档按行为就近映射到主导人', () => {
-  assert.equal(normalizeExecutionConfig({ executionMode: 'direct' }).executionMode, 'web');
-  assert.equal(normalizeExecutionConfig({ executionMode: 'lead' }).executionMode, 'web');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'direct' }).executionMode, 'cloud');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'lead' }).executionMode, 'cloud');
   assert.equal(normalizeExecutionConfig({ executionMode: 'summary' }).executionMode, 'local');
   assert.equal(normalizeExecutionConfig({ executionMode: 'auto' }).executionMode, 'hybrid');
 });

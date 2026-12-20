@@ -12,6 +12,7 @@ import type {
   SourcesState
 } from '../../shared/contracts';
 import { EMPTY_TASK_VIEW, applyTaskViewEvent, projectTaskView, verificationIsComplete, type TaskView } from '../../shared/task-view';
+import { isConversationActive } from '../../shared/session-progress';
 import { projectContextState } from '../../shared/context-state';
 import type { SkillRecord } from '../../shared/skills';
 import { buildConclusion } from '../../shared/task-conversation';
@@ -914,7 +915,7 @@ export default function App() {
   }, [prompt, workspaceMode, workspace, taskKindOverride, attachments.length, executionConfig.executionMode]);
   const conversationBusy =
     activeConversation !== null &&
-    ['thinking', 'collecting', 'comparing', 'synthesizing'].includes(activeConversation.status);
+    isConversationActive(activeConversation.status);
 
   const busy = activeTask ? ACTIVE_STATUSES.includes(activeTask.status) : false;
   /**

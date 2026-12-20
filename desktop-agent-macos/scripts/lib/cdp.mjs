@@ -23,7 +23,13 @@ export async function listTargets() {
 
 /** The app's own renderer — the window, not the embedded page. */
 export function findAppTarget(targets) {
-  return targets.find(target => target.type === 'page' && target.url.startsWith('file:')) ?? null;
+  // 打包版是 file:，开发模式（npm run dev / dev:local）由 vite 提供，
+  // 地址是 http://localhost:<port>。两者都是应用自己的渲染进程。
+  return targets.find(
+    target =>
+      target.type === 'page' &&
+      (target.url.startsWith('file:') || target.url.startsWith('http://localhost:'))
+  ) ?? null;
 }
 
 /** The embedded DeepSeek page. */

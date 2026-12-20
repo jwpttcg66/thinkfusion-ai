@@ -60,12 +60,12 @@ test('大文件按 offset/limit 分页：行号从 1 开始，content 不带前�
   assert.equal(result.numbered, '1500\tline-1500\n1501\tline-1501');
 });
 
-test('不传 limit 时默认 2000 行，不会把整份 3000 行塞回来', async () => {
+test('不传 limit 时读到文件末尾，不按固定行数截断', async () => {
   const result = await filesystemTools.readFile(grant, { path: 'big.txt' });
   assert.equal(result.startLine, 1);
-  assert.equal(result.endLine, 2000);
-  assert.equal(result.truncated, true);
-  assert.equal(result.content.replace(/\n$/, '').split('\n').length, 2000);
+  assert.equal(result.endLine, 3000);
+  assert.equal(result.truncated, false);
+  assert.equal(result.content.replace(/\n$/, '').split('\n').length, 3000);
 });
 
 test('分页读两次的 sha256 一致：expectedHash 不会被窗口改变', async () => {
@@ -139,7 +139,7 @@ test('fs.writeFile 内容不同：完全权限原子覆盖，工作区写档拒�
   writeFileSync(join(root, 'conflict2.txt'), 'original\n');
   await assert.rejects(
     () => filesystemTools.writeFile(wsGrant, { path: 'conflict2.txt', content: 'different\n' }),
-    /EEXIST/
+    /目标文件已存在且内容不同/
   );
   assert.equal(readFileSync(join(root, 'conflict2.txt'), 'utf8'), 'original\n');
 });

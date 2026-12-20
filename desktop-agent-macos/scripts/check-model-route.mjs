@@ -17,11 +17,12 @@ const all = {
   cloud: ['openai:gpt-4o-mini']
 };
 
-test('网页主导 / 混合：回答者仍是网页通道', () => {
-  for (const mode of ['web', 'hybrid']) {
-    const route = routeModels({ taskKind: 'answer', executionMode: mode, available: all });
-    assert.deepEqual(route.answerers, all.web, `${mode} 模式改变了网页回答者`);
-  }
+test('旧 web 档按模型主导读；混合档同时列出本地与云端', () => {
+  const web = routeModels({ taskKind: 'answer', executionMode: 'web', available: all });
+  assert.equal(web.mode, 'cloud', '网页主导已退役');
+  assert.deepEqual(web.answerers, all.cloud);
+  const hybrid = routeModels({ taskKind: 'answer', executionMode: 'hybrid', available: all });
+  assert.deepEqual(hybrid.answerers, [...all.cloud, ...all.local]);
 });
 
 test('本地 / 云端主导：回答者就是对应模型，不问网页', () => {
@@ -36,17 +37,19 @@ test('本地 / 云端主导：回答者就是对应模型，不问网页', () =>
 test('用户点名只用某几条通道时，只问那几条', () => {
   const route = routeModels({
     taskKind: 'research',
-    executionMode: 'web',
-    available: all,
-    selectedWebChannels: ['gemini', 'kimi']
+    executionMode: 'hybrid',
+    available: { web: all.web, local: [], cloud: all.cloud },
+    selectedWebChannels: ['gemini', 'kimi'],
+    selectedCloudModels: [],
+    selectedCliAgents: []
   });
   assert.deepEqual(route.answerers, ['gemini']);
 });
 
-test('网页主导由网页通道汇总，本地模型只当辩手/评审', () => {
-  const route = routeModels({ taskKind: 'compare', executionMode: 'web', available: all });
-  assert.equal(route.mode, 'web');
-  assert.deepEqual(route.synthesizers, all.web);
+test('模型主导由模型汇总，网页只回答不进汇总名单', () => {
+  const route = routeModels({ taskKind: 'compare', executionMode: 'hybrid', available: all });
+  assert.equal(route.mode, 'cloud');
+  assert.deepEqual(route.synthesizers, all.cloud);
   assert.deepEqual(route.executors, [...all.local, ...all.cloud]);
 });
 
@@ -120,15 +123,16 @@ test('混合模式：短结论走本地，工程实施走云端', () => {
   assert.equal(research.mode, 'cloud');
 });
 
-test('混合模式没有 API 成员时降级为网页主导，不假装有结论', () => {
+test('混合模式没有 API 成员时如实说明，不把网页升成主导', () => {
   const route = routeModels({
     taskKind: 'compare',
     executionMode: 'hybrid',
     available: { web: all.web, local: [], cloud: [] }
   });
-  assert.equal(route.mode, 'web');
-  assert.match(route.degraded, /混合主导.*网页主导/);
-  assert.match(route.reason, /没有可用 API 模型/);
+  assert.equal(route.mode, 'hybrid');
+  assert.deepEqual(route.synthesizers, []);
+  assert.match(route.reason, /网页来源只能参与回答，不能主导或汇总/);
+  assert.equal(route.degraded, undefined);
 });
 
 test('用户点名主导人时直接采信，不再自动挑', () => {
@@ -143,8 +147,8 @@ test('用户点名主导人时直接采信，不再自动挑', () => {
 });
 
 test('调用量估算是「回答者 + 一次汇总」，方便看清成本', () => {
-  const route = routeModels({ taskKind: 'research', executionMode: 'web', available: all });
-  assert.equal(route.estimatedCalls, all.web.length + 1);
+  const route = routeModels({ taskKind: 'research', executionMode: 'cloud', available: all });
+  assert.equal(route.estimatedCalls, route.answerers.length + 1);
 });
 
 test('没有任何通道时如实说明这一轮无法回答', () => {
@@ -154,7 +158,7 @@ test('没有任何通道时如实说明这一轮无法回答', () => {
     available: { web: [], local: [], cloud: [] }
   });
   assert.deepEqual(route.answerers, []);
-  assert.match(route.reason, /没有可用的网页通道/);
+  assert.match(route.reason, /没有可用的回答来源/);
 });
 
 test('旧意图名收敛：workspace 按工程实施算，clarify 按分析算', () => {

@@ -6,17 +6,16 @@
  * 主导回答的是：**这一场由哪一类成员执行**，汇总、交锋、最终意见全归它：
  *
  * - local   只用本地模型（Ollama），不调云端、不用网页当辩手。
- * - web     只用网页通道，**不引入本地 / 云端模型**。
- * - cloud   只用远程 API 模型。
+ * - cloud   只用远程 API 模型（CLI 软件源归这一类）。
  * - hybrid  先综合决定采用上面哪一种方式，再严格只用那一类，不混用。
+ * - web     已退役：网页只能作为来源，读到旧值时归入 hybrid。
  *
  * 只有一个可用成员时也照常开，由它分饰质疑与修正（自辩），如实写进
  * warnings，不再拿「辩手不足两位」当理由跳过整场。
  *
  * 网页通道之间互相看不到，且提问链路硬规则不变（用户原话原样发页面、不套
- * 角色行与引导语）。所以 web 方式的交锋由 orchestrator 把材料**拼进一条用户
- * 消息**递进页面；`webOnly` 标记的是「材料只能走 question，不发 context /
- * system」，不再是「只在第一轮发言」。
+ * 角色行与引导语）。网页不参加辩论，只作为第一轮回答的来源；辩论里的材料
+ * 由 orchestrator 递进本地 / 云端模型的消息。
  *
  * 详见 docs/spec/DEBATE_LEAD_MODES.md 开头「归属规则」节。
  */
@@ -24,7 +23,6 @@ import type { DebateMessageKind, DebateRole, DebateStrategy } from './types';
 import { strategyProfile } from './strategies';
 
 export type DebateLeadMode = 'local' | 'web' | 'cloud' | 'hybrid';
-/** 归属方式：真正决定「用哪一类成员」的那三种，hybrid 会先收敛到这里。 */
 /** 归属方式：真正决定「用哪一类成员」的两种；hybrid / 旧 web 先收敛到这里。 */
 export type OwnershipMode = 'local' | 'cloud';
 
@@ -81,7 +79,7 @@ export interface LeadPlan {
   debaters: string[];
   /** 全部参与成员，有序。 */
   participants: string[];
-  /** 材料只能拼进 question 的网页成员：不发 context / system。 */
+  /** 旧字段：网页主导退役后恒为空，保留是为了读回旧记录。 */
   webOnly: string[];
   reason: string;
   /** 如实写出的限制，例如同一模型兼任多角色。 */
@@ -104,7 +102,7 @@ export interface LeadInput {
 
 const MODE_LABEL: Record<DebateLeadMode, string> = {
   local: '本地主导',
-  web: '网页主导',
+  web: '网页主导（已退役）',
   cloud: '云端主导',
   hybrid: '混合'
 };

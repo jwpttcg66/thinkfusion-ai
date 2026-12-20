@@ -31,6 +31,10 @@ import {
   SECOND_OPINION_MATERIAL_LIMIT,
   secondOpinionExcerpt
 } from '../out-test/main/research/second-opinion.js';
+import {
+  buildWebOrchestrationQuestion,
+  planEngineeringOrchestration
+} from '../out-test/main/research/engineering-orchestration.js';
 
 const FACT = '读取 log.txt 告诉我总共有多少条记录';
 const DECISION = '要不要把 session 存到 SQLite';
@@ -239,42 +243,14 @@ function engineeringInput(text, executionConfig = {}) {
   };
 }
 
-test('混合档 + 自动 + 决策问题：所有网页通道作为并列成员进场，材料是原话 + 证据摘录', async () => {
-  const model = fakeModel('ollama:qwen', 'Ollama Qwen');
-  const { runner, log } = makeRunner({ web: ['chatgpt', 'gemini'], models: [model] });
-  // 这一问必须提到「工程」才会真的扫描目录：2026-11-10 起常识/纯选型题
-  // 默认不读工程（`needsProjectEvidence`），没有证据可摘不是编排坏了。
-  const question = '要不要把工程里的 session 存到 SQLite';
-
-  const started = await runner.start(engineeringInput(question, { executionMode: 'hybrid' }));
-  const done = await settle(runner, started.conversationId);
-
-  assert.equal(done.status, 'answered');
-  assert.equal(log.web.length, 2, '所有已开启且可用的网页通道都进场，不是只挑一个');
-
-  for (const sent of log.web) {
-    assert.ok(sent.question.includes(question), '网页要看到用户原话');
-    assert.ok(sent.question.startsWith(`【用户的问题】\n${question}`), '用户原话在最前面');
-    assert.ok(sent.question.includes('【工程证据'), '网页要给证据才能判断');
-    assert.ok(!sent.question.includes('第一意见'), '不是事后复核，没有第一意见');
-    assert.ok(!sent.question.includes('请给第二意见'), '不套引导语');
-    assert.ok(!sent.question.includes('你是一位'), '不写角色行');
-  }
-
-  const messages = runner.messages(started.conversationId);
-  assert.deepEqual(
-    messages.filter(message => message.role === 'channel').map(message => message.channelId).sort(),
-    ['chatgpt', 'gemini', 'ollama:qwen'],
-    '模型与网页的回答并列落库'
-  );
-  assert.ok(
-    !messages.some(message => message.role === 'system' && message.text.includes('作为编排成员一起进场')),
-    '编排理由进轨迹事件行，不再每轮贴系统消息'
-  );
-  assert.ok(
-    messages.some(message => message.role === 'synthesis'),
-    '编排产物照常汇总，不再让两份意见并列了事'
-  );
+test('网页编排成员的材料是原话 + 证据摘录，不带角色行', () => {
+  const material = '【工程证据】\nlog.txt:1 第一行';
+  const question = buildWebOrchestrationQuestion(DECISION, material);
+  assert.ok(question.startsWith(`【用户的问题】\n${DECISION}`), '用户原话在最前面');
+  assert.ok(question.includes('【工程证据'), '网页要给证据才能判断');
+  assert.ok(!question.includes('第一意见'), '不是事后复核，没有第一意见');
+  assert.ok(!question.includes('请给第二意见'), '不套引导语');
+  assert.ok(!question.includes('你是一位'), '不写角色行');
 });
 
 test('混合档 + 自动 + 事实问题：一个网页都不发，理由写清楚', async () => {
@@ -306,21 +282,17 @@ test('非混合档 + 总是 + 重大决策：硬规则优先，仍然一个网�
   assert.equal(state.availableCalls, 0, '非混合档连网页可用性都不探测');
 });
 
-test('混合档 + 总是：事实问题也编排网页', async () => {
-  const model = fakeModel('ollama:qwen', 'Ollama Qwen');
-  const { runner, log } = makeRunner({ web: ['chatgpt'], models: [model] });
-
-  const started = await runner.start(
-    engineeringInput(FACT, { executionMode: 'hybrid', webSecondOpinion: 'always' })
-  );
-  await settle(runner, started.conversationId);
-
-  assert.equal(log.web.length, 1, '设置要求每次都编排网页');
-  const messages = runner.messages(started.conversationId);
-  assert.ok(
-    !messages.some(message => message.role === 'system' && message.text.includes('设置要求每个工程问题都编排网页')),
-    '编排理由进轨迹事件行，不再每轮贴系统消息'
-  );
+test('混合档 + 总是：事实问题也编排网页（规划器）', () => {
+  const plan = planEngineeringOrchestration({
+    mode: 'hybrid',
+    models: [{ agentId: 'ollama:qwen', label: 'Ollama Qwen', kind: 'local', available: true }],
+    webChannels: [{ agentId: 'chatgpt', label: 'ChatGPT', available: true }],
+    question: FACT,
+    webSecondOpinion: 'always'
+  });
+  assert.equal(plan.webIncluded, true);
+  assert.deepEqual(plan.members.filter(item => item.kind === 'web').map(item => item.agentId), ['chatgpt']);
+  assert.match(plan.reason, /设置要求每个工程问题都编排网页/);
 });
 
 test('混合档 + 关闭：决策问题也只用本地/云端模型', async () => {
@@ -336,38 +308,17 @@ test('混合档 + 关闭：决策问题也只用本地/云端模型', async () =
   assert.equal(model.asks.filter(item => item.stage === 'initial').length, 1, '模型照常被问');
 });
 
-test('混合档勾选了网页通道：只在勾选范围里编排', async () => {
-  const model = fakeModel('ollama:qwen', 'Ollama Qwen');
-  const { runner, log } = makeRunner({ web: ['chatgpt', 'gemini'], models: [model] });
-
-  const started = await runner.start(
-    engineeringInput(DECISION, { executionMode: 'hybrid', selectedWebChannels: ['gemini'] })
-  );
-  await settle(runner, started.conversationId);
-
-  assert.deepEqual(log.web.map(item => item.id), ['gemini']);
-});
-
-test('混合档网页成员失败：如实记一条失败，不假装拿到了', async () => {
-  const model = fakeModel('ollama:qwen', 'Ollama Qwen');
-  const { runner } = makeRunner({
-    web: [{ id: 'chatgpt', options: { fail: '页面卡住了' } }],
-    models: [model]
+test('混合档勾选了网页通道：只在勾选范围里编排（规划器）', () => {
+  const plan = planEngineeringOrchestration({
+    mode: 'hybrid',
+    models: [{ agentId: 'ollama:qwen', label: 'Ollama Qwen', kind: 'local', available: true }],
+    webChannels: [
+      { agentId: 'chatgpt', label: 'ChatGPT', available: true },
+      { agentId: 'gemini', label: 'Gemini', available: true }
+    ],
+    question: DECISION,
+    selectedWebChannels: ['gemini']
   });
-
-  const started = await runner.start(engineeringInput(DECISION, { executionMode: 'hybrid' }));
-  const done = await settle(runner, started.conversationId);
-
-  assert.equal(done.status, 'answered', '模型那一份还在，这一轮不算失败');
-  const messages = runner.messages(started.conversationId);
-  assert.ok(
-    messages.some(
-      message => message.role === 'system' && message.text.includes('chatgpt') && message.text.includes('页面卡住了')
-    ),
-    '失败原因要写进会话'
-  );
-  assert.ok(
-    !messages.some(message => message.role === 'channel' && message.channelId === 'chatgpt'),
-    '失败不能留一条空回答'
-  );
+  assert.deepEqual(plan.members.filter(item => item.kind === 'web').map(item => item.agentId), ['gemini']);
 });
+

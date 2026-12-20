@@ -13,7 +13,7 @@ import {
 } from '../out-test/shared/cli-software-source.js';
 import { CliAgentSoftwareSourceSchema } from '../out-test/shared/schemas.js';
 import { configureCliAgents, listCliAgents, setCliSoftwareSource } from '../out-test/main/cli-agents.js';
-import { capabilityFingerprint, findCapabilityRecord, resolveHeadless } from '../out-test/main/cli-capabilities.js';
+import { capabilityFingerprint, findCapabilityRecord, listCapabilityRecords, resolveHeadless } from '../out-test/main/cli-capabilities.js';
 
 const MANUAL = { kind: 'manual', value: '' };
 
@@ -174,33 +174,29 @@ test('换命令名会改参数指纹，旧能力记录不再匹配 -> headless �
   const tmp = tempUserData();
   try {
     configureCliAgents({ userDataDir: tmp.dir });
-    // 与 DEFAULTS 里 qoder 的参数一致：种子记录必须命中，才能证明「换命令名」
-    // 造成的降级不是因为测试自己写错了指纹。
-    const base = {
-      command: 'qoder',
-      args: ['-p', '{task}', '--output-format', 'json'],
-      permissionArgs: ['--permission-mode', 'accept_edits'],
-      interactiveArgs: []
-    };
+    // 用真实出厂配置和种子记录：手抄一份 args 会在默认参数改动后失真，
+    // 那时红的是测试自己，不是「换命令名导致降级」这条规则。
+    const base = listCliAgents().find(item => item.id === 'qoder');
+    assert.ok(base, 'qoder 有出厂默认配置');
+    const seed = listCapabilityRecords().find(item => item.cliId === 'qoder' && item.capability === 'headless');
+    assert.ok(seed, '种子记录存在');
     const changed = { ...base, command: '/opt/homebrew/bin/qoder-2' };
     const fingerprint = capabilityFingerprint(base);
+    assert.equal(fingerprint, seed.fingerprint, '出厂默认参数应命中种子记录');
     assert.notEqual(capabilityFingerprint(changed), fingerprint);
-    assert.ok(
-      findCapabilityRecord({ cliId: 'qoder', capability: 'headless', version: '1.1.89', fingerprint }),
-      '默认参数应该命中种子记录'
-    );
+    assert.ok(findCapabilityRecord({ cliId: 'qoder', capability: 'headless', version: seed.version, fingerprint }));
     assert.equal(
       findCapabilityRecord({
         cliId: 'qoder',
         capability: 'headless',
-        version: '1.1.89',
+        version: seed.version,
         fingerprint: capabilityFingerprint(changed)
       }),
       null,
       '换了命令名就不该再命中旧记录'
     );
     assert.equal(
-      resolveHeadless({ ...changed, id: 'qoder', label: 'Qoder', headless: 'verified', enabled: true }, '1.1.89'),
+      resolveHeadless({ ...changed, id: 'qoder', label: 'Qoder', headless: 'verified', enabled: true }, seed.version),
       'unverified'
     );
   } finally {

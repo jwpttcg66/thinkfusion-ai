@@ -176,8 +176,8 @@ test('两次输出都不是 JSON：也换人，不是直接退回规则版', asy
     }
   });
 
-  // j1 会问两次（解析失败重试一次），然后换 j2。
-  assert.deepEqual(asked, ['j1', 'j1', 'j2']);
+  // j1 一次不可解析就换 j2，不再要求它重写。
+  assert.deepEqual(asked, ['j1', 'j2']);
   assert.equal(verdict.backend, 'model');
   assert.equal(verdict.judgeAgentId, 'j2');
   assert.match(verdict.judgeReselection.attempts[0].reason, /JSON/);

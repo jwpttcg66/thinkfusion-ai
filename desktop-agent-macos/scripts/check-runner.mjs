@@ -64,7 +64,7 @@ test('勾选来源只给建议，不得改写用户选定的执行档', () => {
   );
 });
 
-test('四档在任何勾选组合下都能原样切回', () => {
+test('执行档读回：web 已退役归入 cloud，其余原样切回', () => {
   const picks = [
     {},
     { selectedCliAgents: ['cli:qoder'] },
@@ -72,7 +72,9 @@ test('四档在任何勾选组合下都能原样切回', () => {
     { selectedCliAgents: ['cli:qoder'], selectedCloudModels: ['openai:gpt-x'] },
     { selectedCliAgents: [], selectedCloudModels: [] }
   ];
-  for (const mode of ['web', 'local', 'cloud', 'hybrid']) {
+  // 网页主导已退役：旧 web 一律读成 cloud（网页仍可作为来源单独勾选）。
+  assert.equal(normalizeExecutionConfig({ executionMode: 'web' }).executionMode, 'cloud');
+  for (const mode of ['local', 'cloud', 'hybrid']) {
     for (const pick of picks) {
       assert.equal(
         normalizeExecutionConfig({ executionMode: mode, ...pick }).executionMode,
@@ -182,6 +184,17 @@ function makeRunner(channels, options = {}) {
     registry,
     emit: event => events.push(event),
     budgetMs: options.budgetMs,
+    // 测试默认的分流与成员：单测关心的是「拿到判定之后怎么走」，不是每次
+    // 重新证明分流本身。需要判失败 / 特定判定的用例仍通过 options.deps 覆盖。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
+    modelMembers: async () =>
+      channels.map(channel => ({ agentId: channel.id, label: channel.label, kind: 'cloud', available: true })),
     submitWorkspace: options.submitWorkspace ?? (async () => {
       throw new Error('unexpected workspace hand-off');
     }),
@@ -211,11 +224,9 @@ async function waitFor(predicate, timeoutMs = 3000) {
 
 const answer = text => ({ channelId: 'x', text, receivedAt: Date.now(), attribution: { requestId: 'r1', note: 'test' } });
 
-test('a plain question asks every channel that is switched on', async () => {
-  // Until 0.0.9 this went to exactly one channel, and the strip said so:
-  // "单通道，只问 Gemini" next to two idle pages. One answer is not a
-  // cross-check, which is the whole product, so every switched-on channel is
-  // asked — plain question or research, same rule.
+test('a plain question picks one answer source', async () => {
+  // P0-01（2026-11-30）：普通问答绕过工程编排，单源直答。多通道交叉验证
+  // 归研究会话（见下一条），不是每个问题都默认开一场多方会审。
   const asked = [];
   const { runner } = makeRunner([
     fakeChannel('a', () => {
@@ -233,13 +244,14 @@ test('a plain question asks every channel that is switched on', async () => {
 
   assert.equal(done.intent, 'answer');
   assert.equal(done.status, 'answered');
-  // 两个来源都被问到（主导轮会再把其中一份重新问一遍当主导，所以这里只断言
-  // 「都问过」，不要求恰好一次）。
-  assert.ok(asked.includes('a') && asked.includes('b'), 'both channels must be asked');
-  assert.equal(new Set(asked).size, 2, '没有去问名单之外的通道');
-  assert.equal(done.channels.length, 2);
+  assert.equal(new Set(asked).size, 1, '普通问答只选一个回答源');
+  assert.equal(done.channels.length, 1);
   const messages = runner.messages(started.conversationId);
-  assert.equal(messages.filter(message => message.role === 'channel').length, 2);
+  // 判定过程也是一条 channel 消息（channelId `__routing__`），它不是回答。
+  assert.equal(
+    messages.filter(message => message.role === 'channel' && message.channelId !== '__routing__').length,
+    1
+  );
 });
 
 test('the question goes out verbatim, with nothing prepended', async () => {
@@ -332,7 +344,7 @@ test('追问换名单后，提问条只留这一轮成员', async () => {
     }
   });
 
-  const started = await runner.start({ text: '第一问' });
+  const started = await runner.start({ text: '帮我研究一下这个问题' });
   const first = await settle(runner, started.conversationId);
   assert.deepEqual([...first.channels].sort(), ['a', 'b']);
 
@@ -391,7 +403,10 @@ test('one channel failing does not lose the other answer', async () => {
 
   assert.equal(done.status, 'answered', 'a partial answer is still an answer');
   const messages = runner.messages(started.conversationId);
-  assert.equal(messages.filter(message => message.role === 'channel').length, 1);
+  assert.equal(
+    messages.filter(message => message.role === 'channel' && message.channelId !== '__routing__').length,
+    1
+  );
   assert.ok(
     events.some(event => event.type === 'channel.phase' && event.phase === 'failed'),
     'the failure has to be visible, not swallowed'
@@ -454,6 +469,10 @@ test('a workspace intent never touches a channel', async () => {
       submitWorkspace: async input => {
         handedOff = input;
         return { taskId: 'task-1', title: 'x', userPrompt: input.prompt, status: 'planning' };
+      },
+      // 自动分流在模型档必须由模型判定；这条用例验的是判定为实施之后的行为。
+      deps: {
+        routeWithModel: async () => ({ kind: 'execution', reason: '要修改文件', readsProject: true, planIntent: null, planVersion: null })
       }
     }
   );
@@ -532,7 +551,7 @@ test('追问前把网页视图带回上一轮记录的会话地址，恢复过�
       }
     }
   );
-  const started = await runner.start({ text: '第一个问题' });
+  const started = await runner.start({ text: '帮我研究一下这个问题' });
   await settle(runner, started.conversationId);
   const conversation = store.getConversation(started.conversationId);
   conversation.threads = {
@@ -542,7 +561,7 @@ test('追问前把网页视图带回上一轮记录的会话地址，恢复过�
   const resetsBefore = registry.resets.length;
   const before = runner.messages(started.conversationId).filter(message => message.role === 'channel').length;
 
-  await runner.followup(started.conversationId, '接着问第二个问题');
+  await runner.followup(started.conversationId, '继续研究第二个问题');
   await waitFor(() => calls.length === 1, 3000);
   assert.deepEqual(calls[0], conversation.threads, '追问要拿到上一轮记下的网页地址');
   assert.equal(registry.resets.length, resetsBefore, '已经回到原会话的页面不能再被重置');
@@ -564,11 +583,11 @@ test('回到原网页会话失败时如实写进系统消息', async () => {
       }
     }
   );
-  const started = await runner.start({ text: '第一个问题' });
+  const started = await runner.start({ text: '帮我研究一下这个问题' });
   await settle(runner, started.conversationId);
   store.getConversation(started.conversationId).threads = { a: 'https://chatgpt.com/c/old-a' };
 
-  await runner.followup(started.conversationId, '第二个问题');
+  await runner.followup(started.conversationId, '继续研究第二个问题');
   await waitFor(
     () => runner.messages(started.conversationId).some(
       message => message.role === 'system' && /没能回到 a 上一次的网页会话/.test(message.text)
@@ -601,7 +620,7 @@ test('恢复后页面还没就绪就等它，而不是静默少问', async () =>
       }
     }
   );
-  const started = await runner.start({ text: '第一个问题' });
+  const started = await runner.start({ text: '帮我研究一下这个问题' });
   await settle(runner, started.conversationId);
   store.getConversation(started.conversationId).threads = {
     a: 'https://chatgpt.com/c/old-a',
@@ -609,7 +628,7 @@ test('恢复后页面还没就绪就等它，而不是静默少问', async () =>
   };
   const before = runner.messages(started.conversationId).filter(message => message.role === 'channel').length;
 
-  await runner.followup(started.conversationId, '第二个问题');
+  await runner.followup(started.conversationId, '继续研究第二个问题');
   await waitFor(
     () => runner.messages(started.conversationId).filter(message => message.role === 'channel').length > before + 1,
     5000
@@ -656,7 +675,10 @@ test('a channel that cannot open a new session is still asked, and the drift is 
 
   assert.equal(done.status, 'answered', 'a failed reset must not cost the answer');
   const messages = runner.messages(started.conversationId);
-  assert.equal(messages.filter(message => message.role === 'channel').length, 2);
+  assert.equal(
+    messages.filter(message => message.role === 'channel' && message.channelId !== '__routing__').length,
+    2
+  );
 
   const note = messages.find(message => message.role === 'system');
   assert.ok(note, 'expected a note about the channel that kept its old thread');
@@ -752,7 +774,7 @@ test('deleting a conversation removes it from every site that answered', async (
     fakeChannel('b', () => answerAt('https://b.example/chat/2'))
   ]);
 
-  const started = await runner.start({ text: '3+5 等于多少' });
+  const started = await runner.start({ text: '帮我分析 Redis 连接数过高的原因' });
   await settle(runner, started.conversationId);
 
   const outcome = await runner.delete(started.conversationId);
@@ -779,7 +801,7 @@ test('a channel that never answered is not reported as something to remove by ha
     })
   ]);
 
-  const started = await runner.start({ text: '3+5 等于多少' });
+  const started = await runner.start({ text: '帮我分析 Redis 连接数过高的原因' });
   await settle(runner, started.conversationId);
 
   const outcome = await runner.delete(started.conversationId);
@@ -800,7 +822,7 @@ test('a site that cannot delete its copy is reported, and its page still moves o
     { deleteFails: ['b'] }
   );
 
-  const started = await runner.start({ text: '3+5 等于多少' });
+  const started = await runner.start({ text: '帮我分析 Redis 连接数过高的原因' });
   await settle(runner, started.conversationId);
 
   const outcome = await runner.delete(started.conversationId);
@@ -928,6 +950,19 @@ function execRunner(channels, extra) {
     registry: fakeRegistry(channels),
     emit: event => events.push(event),
     budgetMs: 5000,
+    // 自动分流在模型档必须由模型判定；这些用例验的是判定之后的行为，
+    // 需要特定判定的用例用自己的 routeWithModel 覆盖。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
+    // 生产环境里「此刻有哪些模型可用」由 Model Router 给出；假通道在测试里
+    // 同时充当模型成员，需要区分的用例自己覆盖。
+    modelMembers: async () =>
+      channels.map(channel => ({ agentId: channel.id, label: channel.label, kind: 'cloud', available: true })),
     submitWorkspace: async () => { throw new Error('unexpected workspace hand-off'); },
     ...extra
   });
@@ -965,35 +1000,47 @@ function execPool(channels, replies) {
 
 const SUMMARY_REPLY = '【结论】综合结论\n【一致】都说到的点\n【分歧】没有\n【存疑】没有\n【辩题】无';
 
-test('网页主导：由回答者当主导，它读全部回答写汇总', async () => {
-  const prompts = [];
+test('云端主导：由模型当主导，它读全部回答写汇总', async () => {
+  const webPrompts = [];
+  const leadPrompts = [];
   const channels = [
     fakeChannel('a', async input => {
-      prompts.push(input.question);
-      return answer(input.question.includes('【各来源的回答】') ? SUMMARY_REPLY : 'a 的回答');
+      webPrompts.push(input.question);
+      return answer('a 的回答');
     }),
     fakeChannel('b', async () => answer('b 的回答'))
   ];
-  const { runner, store, events } = execRunner(channels, { fusionEnabled: true });
+  const { runner, store, events } = execRunner(channels, {
+    fusionEnabled: true,
+    poolFor: () =>
+      execPool(channels, {
+        lead: task => {
+          leadPrompts.push(task.question);
+          return SUMMARY_REPLY;
+        }
+      }),
+    executorIdsFor: () => new Set(['lead']),
+    agentSource: id => (id === 'lead' ? 'cloud' : id === 'a' || id === 'b' ? 'web' : undefined)
+  });
   const conversation = await runner.start({
-    text: '一个问题',
-    executionConfig: { executionMode: 'web', leadAgentId: 'a' }
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'cloud', leadAgentId: 'lead' }
   });
   await settle(runner, conversation.conversationId);
 
-  // 第一次是用户原话，第二次才是把各家回答递进去的汇总请求。
-  assert.equal(prompts[0], '一个问题');
-  assert.ok(prompts.some(text => text.includes('【各来源的回答】')), '网页主导应当收到全部回答');
+  // 网页第一轮只收用户原话；汇总由主导模型读完全部回答写。
+  assert.deepEqual(webPrompts, ['帮我研究一下这个问题']);
+  assert.ok(leadPrompts.some(text => text.includes('【各来源的回答】')), '主导模型应当收到全部回答');
   const synthesis = store.listMessages(conversation.conversationId).find(message => message.synthesis)?.synthesis;
   assert.equal(synthesis?.recommendation, SUMMARY_REPLY);
-  assert.equal(synthesis?.fusion?.backend, 'web');
-  assert.equal(synthesis?.fusion?.leadAgentId, 'a');
+  assert.equal(synthesis?.fusion?.backend, 'remote');
+  assert.equal(synthesis?.fusion?.leadAgentId, 'lead');
   // 第二轮汇总必须标 leading，不能再标 asking——否则通道条会把已回答的主导人
   // 显示成「提问中」，看起来像第一轮没答完。
   assert.ok(
     events.some(event =>
       event.type === 'channel.phase' &&
-      event.channelId === 'a' &&
+      event.channelId === 'lead' &&
       event.phase === 'leading'
     ),
     '主导人汇总应发出 leading 阶段，供第二轮进度卡使用'
@@ -1029,20 +1076,23 @@ test('主导汇总保持 leading 直到执行阶段结束，第二轮通道条�
   // 真机 2026-11-10：汇总刚写完就把相位改成 answered，辩论还没开、
   // 最终意见还没写，第二轮通道条已经消失。
   const channels = [
-    fakeChannel('a', async input =>
-      answer(input.question.includes('【各来源的回答】') ? SUMMARY_REPLY : 'a 的回答')
-    ),
+    fakeChannel('a', async () => answer('a 的回答')),
     fakeChannel('b', async () => answer('b 的回答'))
   ];
-  const { runner, events } = execRunner(channels, { fusionEnabled: true });
+  const { runner, events } = execRunner(channels, {
+    fusionEnabled: true,
+    poolFor: () => execPool(channels, { lead: () => SUMMARY_REPLY }),
+    executorIdsFor: () => new Set(['lead']),
+    agentSource: id => (id === 'lead' ? 'cloud' : id === 'a' || id === 'b' ? 'web' : undefined)
+  });
   const conversation = await runner.start({
-    text: '一个问题',
-    executionConfig: { executionMode: 'web', leadAgentId: 'a', debateMode: 'off' }
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'cloud', leadAgentId: 'lead', debateMode: 'off' }
   });
   await settle(runner, conversation.conversationId);
 
   const leadPhases = events
-    .filter(event => event.type === 'channel.phase' && event.channelId === 'a')
+    .filter(event => event.type === 'channel.phase' && event.channelId === 'lead')
     .map(event => event.phase);
   const firstLeading = leadPhases.indexOf('leading');
   assert.ok(firstLeading >= 0, '应进入 leading');
@@ -1053,7 +1103,7 @@ test('主导汇总保持 leading 直到执行阶段结束，第二轮通道条�
     after.slice(0, answeredAt).every(phase => phase === 'leading'),
     '汇总进行中应保持 leading，不能中途改成 answered'
   );
-  // 主导只能是 a：b 在执行阶段不应被标成 leading。
+  // 主导只能是 lead：b 在执行阶段不应被标成 leading。
   assert.equal(
     events.filter(event =>
       event.type === 'channel.phase' && event.channelId === 'b' && event.phase === 'leading'
@@ -1064,7 +1114,7 @@ test('主导汇总保持 leading 直到执行阶段结束，第二轮通道条�
 });
 
 test('提问开始时通道条就应包含全部成员，而不是等人家开始问才 join', async () => {
-  // 本地模型逐个问：若等轮到 hy4 才 join，前面云端在答时条上没有它。
+  // 本地模型逐个问：若等轮到第二个才 join，前一个在答时条上没有它。
   let resolveB;
   const gate = new Promise(resolve => {
     resolveB = resolve;
@@ -1073,19 +1123,38 @@ test('提问开始时通道条就应包含全部成员，而不是等人家开�
   /** @type {{ get: (id: string) => { channels: string[] } }} */
   let runner;
   let conversationId = '';
-  const channels = [
-    fakeChannel('a', async () => {
-      seen.push([...runner.get(conversationId).channels].sort());
-      resolveB();
-      return answer('a 的回答');
-    }),
-    fakeChannel('b', async () => {
+  const members = [
+    { agentId: 'a', label: 'A', kind: 'local', available: true },
+    { agentId: 'b', label: 'B', kind: 'local', available: true }
+  ];
+  const pool = {
+    all: async () => [],
+    available: async () => [],
+    ask: async id => {
+      if (id === 'a') {
+        seen.push([...runner.get(conversationId).channels].sort());
+        resolveB();
+        return answer('a 的回答');
+      }
       await gate;
       return answer('b 的回答');
-    })
-  ];
-  runner = makeRunner(channels).runner;
-  const started = await runner.start({ text: '什么是连接池' });
+    },
+    newConversation: async () => ({ ok: true }),
+    deleteConversation: async () => ({ ok: true }),
+    cancel: () => {}
+  };
+  runner = makeRunner([], {
+    deps: {
+      modelMembers: async () => members,
+      poolFor: () => pool
+    }
+  }).runner;
+  const started = await runner.start({
+    text: '帮我研究一下这个问题',
+    workspaceMode: 'engineering',
+    workspaceRoot: '/tmp/work',
+    executionConfig: { executionMode: 'local' }
+  });
   conversationId = started.conversationId;
   await settle(runner, started.conversationId);
   assert.ok(seen.length >= 1, 'a 被问时应已记录通道条');
@@ -1107,7 +1176,7 @@ test('本地主导：本地模型当主导，汇总与辩题都由它出', async
     agentSource: id => (id === 'local' ? 'local' : undefined)
   });
   const conversation = await runner.start({
-    text: '一个问题',
+    text: '帮我研究一下这个问题',
     executionConfig: { executionMode: 'local' }
   });
   await settle(runner, conversation.conversationId);
@@ -1121,31 +1190,36 @@ test('本地主导：本地模型当主导，汇总与辩题都由它出', async
 });
 
 test('追问按当前研究设置跑，而不是会话创建时存的那份', async () => {
-  // 真机（2026-11-06）：会话是网页主导时建的，用户随后把研究设置改成
-  // 「本地主导」——输入框的胶囊已经写着本地主导，追问却还是由 Kimi 汇总、
-  // 交锋、给最终意见。原因很具体：执行模式只在 start() 时写进会话，
-  // followup 一直沿用创建时那份。研究设置是给「下一条提问」用的。
+  // 研究设置只在 start() 时写进会话的话，追问会一直沿用创建时那份。
+  // 设置是给「下一条提问」用的，而那一条很可能就是追问。
   const channels = execChannels();
   const seen = [];
+  const replies = {
+    local: () => {
+      seen.push('local');
+      return SUMMARY_REPLY;
+    },
+    cloud: () => {
+      seen.push('cloud');
+      return SUMMARY_REPLY;
+    }
+  };
   const { runner, store } = execRunner(channels, {
     fusionEnabled: true,
-    poolFor: () =>
-      execPool(channels, {
-        local: task => {
-          seen.push(task.question);
-          return SUMMARY_REPLY;
-        }
-      }),
-    executorIdsFor: () => new Set(['local']),
-    agentSource: id => (id === 'local' ? 'local' : undefined)
+    poolFor: () => execPool(channels, replies),
+    executorIdsFor: () => new Set(['local', 'cloud']),
+    agentSource: id => (id === 'local' ? 'local' : id === 'cloud' ? 'cloud' : undefined)
   });
 
-  const started = await runner.start({ text: '一个问题', executionConfig: { executionMode: 'web' } });
+  const started = await runner.start({
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'cloud', leadAgentId: 'cloud' }
+  });
   await settle(runner, started.conversationId);
   const first = store.listMessages(started.conversationId).find(message => message.synthesis)?.synthesis;
-  assert.equal(first?.fusion?.backend, 'web', '第一轮是网页主导');
+  assert.equal(first?.fusion?.backend, 'remote', '第一轮是云端主导');
 
-  await runner.followup(started.conversationId, '再问一句', { executionMode: 'local' });
+  await runner.followup(started.conversationId, '继续研究第二个问题', { executionMode: 'local' });
   await waitFor(
     () => store.listMessages(started.conversationId).filter(message => message.synthesis).length > 1,
     3000
@@ -1153,7 +1227,7 @@ test('追问按当前研究设置跑，而不是会话创建时存的那份', as
 
   const syntheses = store.listMessages(started.conversationId).filter(message => message.synthesis);
   assert.equal(syntheses[syntheses.length - 1].synthesis.fusion.backend, 'local-model', '这一条要按本地主导跑');
-  assert.ok(seen.length >= 1, '本地模型要真的被问到');
+  assert.ok(seen.includes('local'), '本地模型要真的被问到');
   assert.equal(
     store.getConversation(started.conversationId).executionConfig.executionMode,
     'local',
@@ -1163,24 +1237,31 @@ test('追问按当前研究设置跑，而不是会话创建时存的那份', as
 
 test('改研究设置当场存到会话上，下一句不带设置也按它跑', async () => {
   // 面板改了设置只活在那个进程里的话：换个会话再回来、或者重开应用，胶囊就退回
-  // 默认的「网页主导」，下一条追问照着默认跑——用户看到的正是「设了没生效」。
+  // 默认值，下一条追问照着默认跑——用户看到的正是「设了没生效」。
   // 所以改动要当场落盘，追问不带设置也得读到它。
   const channels = execChannels();
   const seen = [];
+  const replies = {
+    local: () => {
+      seen.push('local');
+      return SUMMARY_REPLY;
+    },
+    cloud: () => {
+      seen.push('cloud');
+      return SUMMARY_REPLY;
+    }
+  };
   const { runner, store } = execRunner(channels, {
     fusionEnabled: true,
-    poolFor: () =>
-      execPool(channels, {
-        local: task => {
-          seen.push(task.question);
-          return SUMMARY_REPLY;
-        }
-      }),
-    executorIdsFor: () => new Set(['local']),
-    agentSource: id => (id === 'local' ? 'local' : undefined)
+    poolFor: () => execPool(channels, replies),
+    executorIdsFor: () => new Set(['local', 'cloud']),
+    agentSource: id => (id === 'local' ? 'local' : id === 'cloud' ? 'cloud' : undefined)
   });
 
-  const started = await runner.start({ text: '一个问题', executionConfig: { executionMode: 'web' } });
+  const started = await runner.start({
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'cloud' }
+  });
   await settle(runner, started.conversationId);
 
   const saved = runner.updateExecutionConfig(started.conversationId, { executionMode: 'local' });
@@ -1188,11 +1269,11 @@ test('改研究设置当场存到会话上，下一句不带设置也按它跑',
   assert.equal(
     store.getConversation(started.conversationId).executionConfig.executionMode,
     'local',
-    '不落盘的话，下次打开这个会话又变回网页主导'
+    '不落盘的话，下次打开这个会话又变回默认档'
   );
 
   // 不带 executionConfig：模拟重开应用后渲染层手里只有默认值的那种追问。
-  await runner.followup(started.conversationId, '再问一句');
+  await runner.followup(started.conversationId, '继续研究第二个问题');
   await waitFor(
     () => store.listMessages(started.conversationId).filter(message => message.synthesis).length > 1,
     3000
@@ -1204,8 +1285,9 @@ test('改研究设置当场存到会话上，下一句不带设置也按它跑',
     'local-model',
     '存下来的设置要真的生效'
   );
-  assert.ok(seen.length >= 1, '本地模型要真的被问到');
+  assert.ok(seen.includes('local'), '本地模型要真的被问到');
 });
+
 
 test('云端主导：云端没参与回答，也能读全部回答当主导', async () => {
   const channels = execChannels();
@@ -1216,7 +1298,7 @@ test('云端主导：云端没参与回答，也能读全部回答当主导', as
     agentSource: id => (id === 'cloud' ? 'cloud' : undefined)
   });
   const conversation = await runner.start({
-    text: '一个问题',
+    text: '帮我研究一下这个问题',
     executionConfig: { executionMode: 'cloud', leadAgentId: 'cloud' }
   });
   await settle(runner, conversation.conversationId);
@@ -1229,17 +1311,23 @@ test('云端主导：云端没参与回答，也能读全部回答当主导', as
 });
 
 test('混合主导：先综合决定采用哪种方式，不借本地模型做判断', async () => {
-  const { runner, store } = execRunner(execChannels(), { fusionEnabled: true });
+  const channels = execChannels();
+  const { runner, store } = execRunner(channels, {
+    fusionEnabled: true,
+    poolFor: () => execPool(channels, { local: () => SUMMARY_REPLY, cloud: () => SUMMARY_REPLY }),
+    executorIdsFor: () => new Set(['local', 'cloud']),
+    agentSource: id => (id === 'local' ? 'local' : id === 'cloud' ? 'cloud' : undefined)
+  });
   const conversation = await runner.start({
-    text: '一个问题',
+    text: '帮我研究一下这个问题',
     executionConfig: { executionMode: 'hybrid' }
   });
   await settle(runner, conversation.conversationId);
 
   const synthesis = store.listMessages(conversation.conversationId).find(message => message.synthesis)?.synthesis;
-  assert.ok(['a', 'b'].includes(synthesis?.fusion?.leadAgentId), '没有可用本地/云端成员时，混合择一采用网页方式');
+  assert.equal(synthesis?.fusion?.leadAgentId, 'cloud', '有云端成员时混合择一采用云端，不占本机算力');
   assert.equal(synthesis?.fusion?.leadAuto, true);
-  assert.match(synthesis?.fusion?.leadReason ?? '', /混合.*没有可用的本地\/云端模型/);
+  assert.match(synthesis?.fusion?.leadReason ?? '', /混合.*云端/);
 });
 
 test('主导人指定辩题：辩前汇总与辩后意见分开存，前者不被覆盖', async () => {
@@ -1276,7 +1364,7 @@ test('主导人指定辩题：辩前汇总与辩后意见分开存，前者不�
       };
     }
   });
-  const conversation = await runner.start({ text: '价格会涨还是会跌', executionConfig: { executionMode: 'local' } });
+  const conversation = await runner.start({ text: '帮我研究一下价格会涨还是会跌', executionConfig: { executionMode: 'local' } });
   await settle(runner, conversation.conversationId);
 
   assert.equal(debateInputs.length, 1, '有辩题时应当发起辩论');
@@ -1307,28 +1395,41 @@ test('主导人指定辩题：辩前汇总与辩后意见分开存，前者不�
 
 test('追加研究的问题与更新汇总继续携带同一记忆范围', async () => {
   const aTasks = [];
+  const leadTasks = [];
   const channels = [
     fakeChannel('a', input => {
       aTasks.push(input);
-      if (aTasks.length === 2) {
-        return answer('【结论】初版结论\n【待补】具体版本号是什么？\n【辩题】无');
-      }
-      if (aTasks.length === 4) return answer('【结论】更新版结论：版本号 1.2.3\n【辩题】无');
-      return answer(aTasks.length === 3 ? '版本号是 1.2.3' : 'a 的第一手回答');
+      return answer(aTasks.length === 1 ? 'a 的第一手回答' : '版本号是 1.2.3');
     }),
     fakeChannel('b', () => answer('b 的回答'))
   ];
-  const { runner } = execRunner(channels, { fusionEnabled: true });
+  const { runner } = execRunner(channels, {
+    fusionEnabled: true,
+    poolFor: () =>
+      execPool(channels, {
+        lead: task => {
+          leadTasks.push(task);
+          return leadTasks.length === 1
+            ? '【结论】初版结论\n【待补】具体版本号是什么？\n【辩题】无'
+            : '【结论】更新版结论：版本号 1.2.3\n【辩题】无';
+        }
+      }),
+    executorIdsFor: () => new Set(['lead']),
+    agentSource: id => (id === 'lead' ? 'cloud' : 'web')
+  });
   const conversation = await runner.start({
-    text: '这个项目当前版本是什么',
-    executionConfig: { executionMode: 'web', leadAgentId: 'a', followUpRounds: 1 }
+    text: '帮我研究一下这个项目当前版本是什么',
+    executionConfig: { executionMode: 'cloud', leadAgentId: 'lead', followUpRounds: 1 }
   });
   await settle(runner, conversation.conversationId);
 
-  assert.equal(aTasks.length, 4, '首答、汇总、追加问题、更新汇总都要真实发生');
-  assert.ok(aTasks.every(task => task.memory?.conversationId === conversation.conversationId),
-    '追加研究链路每一步都带同一记忆范围');
-  assert.ok(aTasks.every(task => task.memory?.injectionPoint === 'master-agent'));
+  assert.equal(aTasks.length, 2, '首答与追加问题都要真实发生');
+  assert.equal(leadTasks.length, 2, '汇总与更新汇总都要真实发生');
+  assert.ok(
+    [...aTasks, ...leadTasks].every(task => task.memory?.conversationId === conversation.conversationId),
+    '追加研究链路每一步都带同一记忆范围'
+  );
+  assert.ok(leadTasks.every(task => task.memory?.injectionPoint === 'master-agent'));
 });
 
 test('辩题解析：一行里挤了多条编号辩题也能拆开，且不吞掉「8杯水」的数字', () => {
@@ -1404,7 +1505,7 @@ test('主导人给了汇总后，规则版的分歧/共识/缺口不再挂到同
     executorIdsFor: () => new Set(['local']),
     agentSource: id => (id === 'local' ? 'local' : undefined)
   });
-  const conversation = await runner.start({ text: '这个接口能并发调用吗', executionConfig: { executionMode: 'local' } });
+  const conversation = await runner.start({ text: '帮我研究一下这个接口能不能并发调用', executionConfig: { executionMode: 'local' } });
   await settle(runner, conversation.conversationId);
 
   const synthesis = store.listMessages(conversation.conversationId).find(message => message.synthesis)?.synthesis;
@@ -1429,7 +1530,7 @@ test('主导人没成时，规则版综合还在（兜底不能被一起清掉�
     executorIdsFor: () => new Set(['local']),
     agentSource: id => (id === 'local' ? 'local' : undefined)
   });
-  const conversation = await runner.start({ text: '这个接口能并发调用吗', executionConfig: { executionMode: 'local' } });
+  const conversation = await runner.start({ text: '帮我研究一下这个接口能不能并发调用', executionConfig: { executionMode: 'local' } });
   await settle(runner, conversation.conversationId);
 
   const synthesis = store.listMessages(conversation.conversationId).find(message => message.synthesis)?.synthesis;
@@ -1455,8 +1556,7 @@ test('V2.1：不带 workspaceMode 的旧调用仍然是旧会话', async () => {
   const { runner, store } = execRunner(channels);
   const conversation = await runner.start({ text: '什么是连接池' });
   assert.equal(conversation.workspaceMode, undefined);
-  assert.equal(conversation.routing, undefined);
-  assert.equal(conversation.engineeringEvidence, undefined);
+  assert.equal(conversation.engineeringEvidence?.length ?? 0, 0, '旧调用不携带工程证据');
   assert.equal(conversation.intent, 'answer');
   await settle(runner, conversation.conversationId);
   assert.ok(store.listMessages(conversation.conversationId).some(message => message.role === 'channel'));
@@ -1468,7 +1568,9 @@ test('V2.1：工程空间没选项目，停下来问，不触发任何模型调�
     ...channel,
     ask: async input => { asked.push(input.question); return channel.ask(input); }
   }));
-  const { runner, store } = execRunner(channels);
+  const { runner, store } = execRunner(channels, {
+    routeWithModel: async () => ({ kind: 'analysis', reason: '要读工程', readsProject: true, planIntent: null, planVersion: null })
+  });
   const conversation = await runner.start({
     text: '分析当前项目结构', workspaceMode: 'engineering'
   });
@@ -1487,7 +1589,9 @@ test('V2.1：工程分析真的读文件，第一手网页提问仍是用户原�
     fakeChannel('a', async input => { asked.push(input); questions.push(input.question); return answer('a 的回答'); }),
     fakeChannel('b', async input => { asked.push(input); questions.push(input.question); return answer('b 的回答'); })
   ];
-  const { runner, store } = execRunner(channels);
+  const { runner, store } = execRunner(channels, {
+    routeWithModel: async () => ({ kind: 'analysis', reason: '要读工程', readsProject: true, planIntent: null, planVersion: null })
+  });
   const text = '分析当前项目结构里的 virtualThread';
   const conversation = await runner.start({
     text, workspaceMode: 'engineering', workspaceRoot: v21Root
@@ -1515,7 +1619,9 @@ test('V2.1：结构关系跟着证据一起进主导人材料，不是算完就�
     fakeChannel('a', async input => { questions.push(input.question); return answer('a 的回答'); }),
     fakeChannel('b', async input => { questions.push(input.question); return answer('b 的回答'); })
   ];
-  const { runner } = execRunner(channels);
+  const { runner } = execRunner(channels, {
+    routeWithModel: async () => ({ kind: 'analysis', reason: '要读工程', readsProject: true, planIntent: null, planVersion: null })
+  });
   const conversation = await runner.start({
     text: '分析当前项目结构，并说明谁调用了 virtualThread',
     workspaceMode: 'engineering',
@@ -1551,7 +1657,10 @@ test('工程空间即使 collaborationMode=active 也不走另一条协作执行
 test('V2.1：工程实施交去出计划，识别结果和项目一起存下来', async () => {
   let handed = null;
   const { runner } = makeRunner(execChannels(), {
-    submitWorkspace: async input => { handed = input; return { taskId: 'task-v21' }; }
+    submitWorkspace: async input => { handed = input; return { taskId: 'task-v21' }; },
+    deps: {
+      routeWithModel: async () => ({ kind: 'execution', reason: '要实现功能', readsProject: true, planIntent: null, planVersion: null })
+    }
   });
   const conversation = await runner.start({
     text: '实现一个功能', workspaceMode: 'engineering', workspaceRoot: v21Root,
@@ -1621,7 +1730,17 @@ test('切换会话后迟到回答归原会话，不写进当前对话', async ()
     const selection = selectParticipants(config, channels, []);
     return new ExecutionPool(base, [], selection.answerIds, selection.executorIds);
   };
-  const { runner, store, events } = makeRunner(channels, { deps: { poolFor } });
+  const { runner, store, events } = makeRunner(channels, {
+    deps: {
+      poolFor,
+      // 这一轮点名了哪个网页源，就把它当作可直答的成员；否则默认名单会先挑到
+      // 另一个通道，再被执行池以「这一轮不选它」拒绝。
+      modelMembers: async config => {
+        const id = config.leadAgentId ?? config.selectedWebChannels?.[0] ?? 'slow';
+        return [{ agentId: id, label: id, kind: 'cloud', available: true }];
+      }
+    }
+  });
   const first = await runner.start({
     text: '第一问',
     workspaceMode: 'knowledge',
@@ -1630,17 +1749,14 @@ test('切换会话后迟到回答归原会话，不写进当前对话', async ()
   const second = await runner.start({
     text: '第二问',
     workspaceMode: 'knowledge',
-    executionConfig: {
-      executionMode: 'web',
-      selectedWebChannels: ['fast'],
-      selectedCliAgents: [],
-      selectedCloudModels: []
-    }
+    turnSource: { kind: 'web', id: 'fast', label: 'Fast' }
   });
   await settle(runner, first.conversationId);
   await settle(runner, second.conversationId);
-  const firstMessages = store.listMessages(first.conversationId).filter(message => message.role === 'channel');
-  const secondMessages = store.listMessages(second.conversationId).filter(message => message.role === 'channel');
+  const answersOf = id =>
+    store.listMessages(id).filter(message => message.role === 'channel' && message.channelId !== '__routing__');
+  const firstMessages = answersOf(first.conversationId);
+  const secondMessages = answersOf(second.conversationId);
   assert.deepEqual(firstMessages.map(message => message.text), ['slow 的迟到回答']);
   assert.deepEqual(secondMessages.map(message => message.text), ['fast 的回答']);
   assert.ok(events.some(event => event.type === 'message.added'
@@ -1977,14 +2093,14 @@ test('旧知识会话显式实施：没有项目先停下要目录，不静默�
   ));
 });
 
-test('工程普通问答网页首轮开新会话，追问回原会话且不重置', async () => {
+test('研究问答首轮开新会话，追问回原会话且不重置', async () => {
   const asked = [];
   const restored = [];
   let prepared = 0;
   const { runner, registry } = makeRunner([
     fakeChannel('a', input => {
       asked.push(input.stage);
-      return { ...answer('网页回答'), threadUrl: 'https://chatgpt.com/c/engineering-poem' };
+      return { ...answer('网页回答'), threadUrl: 'https://chatgpt.com/c/research-thread' };
     })
   ], {
     deps: {
@@ -1996,23 +2112,23 @@ test('工程普通问答网页首轮开新会话，追问回原会话且不重�
     }
   });
   const started = await runner.start({
-    text: '帮我写一首唐诗', workspaceMode: 'engineering',
-    executionConfig: { executionMode: 'web', selectedWebChannels: ['a'] }
+    text: '帮我研究一下这首诗的背景',
+    executionConfig: { executionMode: 'hybrid', selectedWebChannels: ['a'] }
   });
   await settle(runner, started.conversationId);
-  assert.equal(prepared, 1, '网页直达前必须准备视图');
+  assert.equal(prepared, 1, '研究问答需要网页视图');
   assert.deepEqual(registry.resets, ['a'], '首轮不能把问题发进网页原有无关会话');
   assert.deepEqual(asked, ['initial']);
 
-  await runner.followup(started.conversationId, '再写一首', {
-    executionMode: 'web', selectedWebChannels: ['a']
+  await runner.followup(started.conversationId, '继续研究一下它的作者', {
+    executionMode: 'hybrid', selectedWebChannels: ['a']
   });
   await waitFor(() => asked.length === 2);
   await settle(runner, started.conversationId);
   assert.equal(prepared, 2);
   assert.deepEqual(registry.resets, ['a'], '追问回到原会话后不能再次重置');
   assert.deepEqual(asked, ['initial', 'followup']);
-  assert.deepEqual(restored, [{ a: 'https://chatgpt.com/c/engineering-poem' }]);
+  assert.deepEqual(restored, [{ a: 'https://chatgpt.com/c/research-thread' }]);
 });
 
 test('工程普通问答显式清空网页勾选时不得回退到全部网页', async () => {
@@ -2021,7 +2137,10 @@ test('工程普通问答显式清空网页勾选时不得回退到全部网页',
   const { runner, registry } = makeRunner([
     fakeChannel('a', input => { asked.push(input); return answer('不应该被问'); })
   ], {
-    deps: { prepareWebViews: async () => { prepared += 1; } }
+    deps: {
+      prepareWebViews: async () => { prepared += 1; },
+      modelMembers: async () => []
+    }
   });
   const started = await runner.start({
     text: '帮我写一首唐诗', workspaceMode: 'engineering',
@@ -2100,7 +2219,11 @@ test('追问期间会话先落中间态，不再显示空闲', async () => {
 });
 
 test('遗留工程会话没有项目目录时，明确实施追问先要用户选项目', async () => {
-  const { runner } = makeRunner([fakeChannel('a', () => answer('x'))]);
+  const { runner } = makeRunner([fakeChannel('a', () => answer('x'))], {
+    deps: {
+      routeWithModel: async () => ({ kind: 'analysis', reason: '要读工程', readsProject: true, planIntent: null, planVersion: null })
+    }
+  });
   const started = await runner.start({
     text: '分析这个项目的架构', workspaceMode: 'engineering'
   });
@@ -2134,7 +2257,7 @@ test('用户明确关闭辩论时不再发起交锋', async () => {
     runDebate: async () => { debateCalls += 1; return { debateId: 'd', rounds: [], status: 'stopped' }; }
   });
   const conversation = await runner.start({
-    text: '一个问题',
+    text: '帮我研究一下这个问题',
     executionConfig: { executionMode: 'local', debateMode: 'off' }
   });
   await settle(runner, conversation.conversationId);
@@ -2157,8 +2280,7 @@ test('工程普通问答网页档只借用显式勾选的 CLI，不碰未选网�
   ], {
     deps: {
       modelMembers: async () => [
-        { agentId: 'cli:qoder', label: 'Qoder', kind: 'cloud', available: true, cli: true },
-        { agentId: 'api:unused', label: '未勾选', kind: 'cloud', available: true }
+        { agentId: 'cli:qoder', label: 'Qoder', kind: 'cloud', available: true, cli: true }
       ],
       prepareWebViews: async () => { prepared += 1; }
     }
@@ -2175,7 +2297,7 @@ test('工程普通问答网页档只借用显式勾选的 CLI，不碰未选网�
   assert.equal(registry.resets.length, 0);
   assert.equal(prepared, 0, '网页没参与时不应准备视图');
   assert.deepEqual(started.modelRoute?.answerers, ['cli:qoder']);
-  assert.match(started.modelRoute?.reason ?? '', /CLI/);
+  assert.match(started.modelRoute?.reason ?? '', /单源直答/);
 });
 
 test('工程空间显式网页提取在直达回答前抓正文，并把正文作为数据交给模型', async () => {
@@ -2324,7 +2446,7 @@ test('云端问答：知识空间也不准备网页视图', async () => {
   assert.equal(started.intent, 'answer');
 });
 
-test('网页主导问答：才会准备网页视图', async () => {
+test('混合档问答：才会准备网页视图', async () => {
   let prepared = 0;
   const { runner } = makeRunner(
     [fakeChannel('a', () => answer('web-ok'))],
@@ -2337,11 +2459,11 @@ test('网页主导问答：才会准备网页视图', async () => {
     }
   );
   const started = await runner.start({
-    text: '什么是连接池',
-    executionConfig: { executionMode: 'web' }
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'hybrid' }
   });
   await settle(runner, started.conversationId);
-  assert.equal(prepared, 1, '网页主导才应 prepare-web-views');
+  assert.equal(prepared, 1, '只有网页主导 / 混合才应 prepare-web-views');
 });
 
 test('云端工程：必须先问模型分流，判实施才交 Planner', async () => {

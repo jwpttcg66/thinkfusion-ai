@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { nearSessionBottom, activeSessionMessage } from '../out-test/shared/session-scroll.js';
-import { sessionElapsed, sessionStatus } from '../out-test/shared/session-progress.js';
+import { sessionElapsed, sessionStatus, isConversationActive, isConversationWaiting, isConversationTerminal } from '../out-test/shared/session-progress.js';
 import { buildTaskConversation, modelOutputParts } from '../out-test/shared/task-conversation.js';
 import { buildParallelLanes, shouldShowParallelRail } from '../out-test/shared/parallel-lanes.js';
+import { debatersFor, ownershipOf } from '../out-test/main/debate/ownership.js';
+import { turnRouteOf } from '../out-test/shared/turn-route.js';
 
 const user = (id, at) => ({ role: 'user', conversationId: 'parallel-test', messageId: id, text: id, at });
 const answer = (id, channelId, at) => ({ role: 'channel', conversationId: 'parallel-test', messageId: id, channelId, text: '实际回答', at });
@@ -66,6 +68,35 @@ test('终态和暂停耗时固定在事实时间，恢复后才使用当前时�
   assert.equal(sessionElapsed(5000, 3500, 9000), 0);
 });
 
+test('会话状态的「进行中 / 等人 / 终态」只有一份判据', () => {
+  assert.equal(isConversationActive('thinking'), true);
+  assert.equal(isConversationActive('collecting'), true);
+  assert.equal(isConversationActive('synthesizing'), true);
+  // 历史值：当前没有代码会写它，但旧数据读回来时要按进行中处理。
+  assert.equal(isConversationActive('comparing'), true);
+  assert.equal(isConversationActive('awaiting_user'), false);
+  assert.equal(isConversationActive('answered'), false);
+
+  assert.equal(isConversationWaiting('awaiting_user'), true);
+  assert.equal(isConversationWaiting('thinking'), false);
+
+  assert.equal(isConversationTerminal('answered'), true);
+  assert.equal(isConversationTerminal('failed'), true);
+  assert.equal(isConversationTerminal('cancelled'), true);
+  assert.equal(isConversationTerminal('thinking'), false);
+
+  // 防回归：四处消费方不许再各写一份字面量名单。
+  const read = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
+  for (const file of [
+    'main/conversation-runner.ts',
+    'main/index.ts',
+    'renderer/src/App.tsx',
+    'renderer/src/components/ConversationView.tsx'
+  ]) {
+    assert.doesNotMatch(read(file), /\['thinking', 'collecting', 'comparing', 'synthesizing'\]/, file);
+  }
+});
+
 test('模型活动流保留真实调用关联，输出和 reasoning 不因展示重构丢失', () => {
   const entries = buildTaskConversation([
     { type: 'round.started', taskId: 't', roundId: 'r', at: 1 },
@@ -120,4 +151,55 @@ test('输入框允许用 @ 点名，保留底栏模型与 CLI 及任务换源入
   assert.match(app, /turnSource: mentionedSource/);
   assert.match(input, /aria-label="@ 候选"/);
   assert.match(app, /window\.agentAPI\.switchTaskSource\(/);
+});
+
+const executionConfig = patch => ({
+  executionMode: 'cloud',
+  fallbackEnabled: false,
+  privacyMode: 'allow-cloud',
+  ...patch
+});
+const sourceMap = map => id => map[id];
+
+test('执行阶段归属：一类方式只用一类成员，混合按规则择一', () => {
+  const src = sourceMap({ w: 'web', l: 'local', c: 'cloud', q: 'cli' });
+  // 显式点名
+  assert.equal(ownershipOf(executionConfig({ leadAgentId: 'l' }), [], new Set(), src).mode, 'local');
+  assert.equal(ownershipOf(executionConfig({ leadAgentId: 'c' }), [], new Set(), src).mode, 'cloud');
+  // CLI 归云端一类
+  assert.equal(ownershipOf(executionConfig({ leadAgentId: 'q' }), [], new Set(), src).mode, 'cloud');
+  // 网页不能主导：点了网页也按执行档继续挑模型
+  assert.equal(ownershipOf(executionConfig({ leadAgentId: 'w' }), [], new Set(), src).mode, 'cloud');
+  // 混合择一：云端优先，其次本地，都没有时云端兜底并说明网页不能主导
+  assert.equal(ownershipOf(executionConfig({ executionMode: 'hybrid' }), [], new Set(['l', 'c']), src).mode, 'cloud');
+  assert.equal(ownershipOf(executionConfig({ executionMode: 'hybrid' }), [], new Set(['l']), src).mode, 'local');
+  assert.match(
+    ownershipOf(executionConfig({ executionMode: 'hybrid' }), [], new Set(), src).reason,
+    /网页只能作为来源/
+  );
+  assert.equal(ownershipOf(executionConfig({ executionMode: 'local' }), [], new Set(), src).mode, 'local');
+});
+
+test('辩手名单只取与归属同类的成员，网页永不进场', () => {
+  const src = sourceMap({ w: 'web', l: 'local', c: 'cloud' });
+  assert.deepEqual(debatersFor('local', [], new Set(['w', 'l', 'c']), src), ['l']);
+  assert.deepEqual(debatersFor('cloud', [], new Set(['w', 'l', 'c']), src), ['c']);
+});
+
+test('一轮路由只有一个派生视图：工程判定、任务类型与交付形态同源', () => {
+  const routing = { taskKind: 'engineering_execution', source: 'model', reason: '要改文件', stages: ['execution'] };
+  const route = turnRouteOf({ workspaceMode: 'engineering', intent: 'workspace', routing });
+  assert.equal(route.engineering, true);
+  assert.equal(route.taskKind, 'engineering_execution');
+  assert.equal(route.deliverable, 'implementation');
+  assert.equal(route.source, 'model');
+  assert.equal(route.reason, '要改文件');
+
+  const plain = turnRouteOf({ intent: 'answer', intentReason: '默认问答' });
+  assert.equal(plain.engineering, false);
+  assert.equal(plain.taskKind, 'answer');
+  assert.equal(plain.deliverable, 'answer');
+
+  const plan = turnRouteOf({ intent: 'research', routing: { taskKind: 'plan', source: 'rule', reason: '只做计划' } });
+  assert.equal(plan.deliverable, 'plan');
 });

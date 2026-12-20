@@ -29,8 +29,6 @@ export interface AttachmentText extends ConversationAttachment {
   truncated: boolean;
 }
 
-/** 一次最多带几个。再多，网页输入框和模型上下文都装不下。 */
-
 /** 单个文件最多带多少字。 */
 export const MAX_ATTACHMENT_CHARS = 12_000;
 

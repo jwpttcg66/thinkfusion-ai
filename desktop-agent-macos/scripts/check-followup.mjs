@@ -63,10 +63,10 @@ test('站点粘在段末的「需要我继续查吗」不算缺口', () => {
   assert.deepEqual(parseFollowUps(summary), []);
 });
 
-test('多条缺口挤在同一行也能拆开，且最多取三条', () => {
-  const summary = '【待补】1. 具体数字是多少？2. 版本是哪个？3. 出处在哪里？4. 第四条不该被问';
+test('多条缺口挤在同一行也能全部拆开', () => {
+  const summary = '【待补】1. 具体数字是多少？2. 版本是哪个？3. 出处在哪里？4. 第四条也要问';
   const items = parseFollowUps(summary);
-  assert.equal(items.length, 3);
+  assert.equal(items.length, 4);
   assert.equal(items[0], '具体数字是多少？');
 });
 
@@ -86,11 +86,11 @@ test('一条缺口过长会被截断，不至于变成一整段话', () => {
   assert.ok(item.endsWith('…'));
 });
 
-test('预算默认 0，且被夹在 0–3', () => {
+test('预算默认 0，不设固定上限', () => {
   assert.equal(followUpBudget(undefined), 0);
   assert.equal(followUpBudget(normalizeExecutionConfig({})), 0);
   assert.equal(followUpBudget(normalizeExecutionConfig({ followUpRounds: 2 })), 2);
-  assert.equal(followUpBudget(normalizeExecutionConfig({ followUpRounds: 9 })), 3);
+  assert.equal(followUpBudget(normalizeExecutionConfig({ followUpRounds: 9 })), 9);
   assert.equal(followUpBudget(normalizeExecutionConfig({ followUpRounds: -1 })), 0);
   // 字符串也收（界面上的 select 值可能是字符串）
   assert.equal(followUpBudget(normalizeExecutionConfig({ followUpRounds: '2' })), 2);
@@ -216,6 +216,17 @@ function makeRunner(channels, deps = {}) {
       store,
       registry: fakeRegistry(channels, deps.registryOptions ?? {}),
       emit: () => {},
+      // 生产环境必有分流与成员清单；测试默认按只读问答处理，
+      // 关心特定判定的用例通过 deps 覆盖。
+      routeWithModel: async () => ({
+        kind: 'analysis',
+        reason: '测试默认：只读问答',
+        readsProject: false,
+        planIntent: null,
+        planVersion: null
+      }),
+      modelMembers: async () =>
+        channels.map(channel => ({ agentId: channel.id, label: channel.label, kind: 'cloud', available: true })),
       submitWorkspace: async () => {
         throw new Error('unexpected workspace hand-off');
       },
@@ -277,7 +288,7 @@ function scriptedChannel(id, log) {
 
 test('默认单轮：不会追加提问，也不会要求【待补】', async () => {
   const log = { asks: [] };
-  const { runner } = makeRunner([scriptedChannel('a', log), scriptedChannel('b', log)]);
+  const { runner } = makeRunner([scriptedChannel('a', log), scriptedChannel('b', log)], { executorIdsFor: () => new Set(['a']), agentSource: id => (id === 'a' ? 'cloud' : 'web') });
   const started = await runner.start({ text: '帮我看看 Redis 连接数过高的原因' });
   const done = await settle(runner, started.conversationId);
 
@@ -294,7 +305,7 @@ test('默认单轮：不会追加提问，也不会要求【待补】', async ()
 
 test('开一轮追加：缺口被原样问回所有网页通道，汇总更新成第二版', async () => {
   const log = { asks: [] };
-  const { runner } = makeRunner([scriptedChannel('a', log), scriptedChannel('b', log)]);
+  const { runner } = makeRunner([scriptedChannel('a', log), scriptedChannel('b', log)], { executorIdsFor: () => new Set(['a']), agentSource: id => (id === 'a' ? 'cloud' : 'web') });
   const started = await runner.start({
     text: '帮我看看 Redis 连接数过高的原因',
     executionConfig: { followUpRounds: 1 }
@@ -340,7 +351,7 @@ test('缺口重复出现时就停下，不会一轮轮问同一句', async () =>
     return { text: '第一轮回答。' };
   });
 
-  const { runner } = makeRunner([channel, channelB]);
+  const { runner } = makeRunner([channel, channelB], { executorIdsFor: () => new Set(['a']), agentSource: id => (id === 'a' ? 'cloud' : 'web') });
   const started = await runner.start({
     text: '帮我看看 Redis 连接数过高的原因',
     executionConfig: { followUpRounds: 3 }
@@ -372,7 +383,7 @@ test('没有【待补】就不追加，并说明原因', async () => {
     return { text: '第一轮回答。' };
   });
 
-  const { runner } = makeRunner([channel, channelB]);
+  const { runner } = makeRunner([channel, channelB], { executorIdsFor: () => new Set(['a']), agentSource: id => (id === 'a' ? 'cloud' : 'web') });
   const started = await runner.start({
     text: '帮我看看 Redis 连接数过高的原因',
     executionConfig: { followUpRounds: 2 }
@@ -401,7 +412,7 @@ test('追加阶段的通道全部失败时，结论停在上一版并写明', as
       return { text: '第一轮回答。' };
     });
 
-  const { runner } = makeRunner([make('a'), make('b')]);
+  const { runner } = makeRunner([make('a'), make('b')], { executorIdsFor: () => new Set(['a']), agentSource: id => (id === 'a' ? 'cloud' : 'web') });
   const started = await runner.start({
     text: '帮我看看 Redis 连接数过高的原因',
     executionConfig: { followUpRounds: 1 }

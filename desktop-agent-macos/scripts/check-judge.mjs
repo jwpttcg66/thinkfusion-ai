@@ -180,7 +180,7 @@ test('非法 questionType 被忽略，不影响裁决解析', async () => {
   assert.equal(verdict.undetermined, true);
 });
 
-test('第一次输出不是 JSON 时重试一次，第二次合法就采用', async () => {
+test('模型输出不是 JSON 时不再要求重写，直接退回规则版', async () => {
   let calls = 0;
   const engine = new JudgeEngine({
     judgeAgentId: 'judge-model',
@@ -192,10 +192,10 @@ test('第一次输出不是 JSON 时重试一次，第二次合法就采用', as
     }
   });
   const verdict = await engine.judge(state([message('a', '甲方案'), message('b', '乙方案')]));
-  assert.equal(calls, 2);
-  assert.equal(verdict.backend, 'model');
-  assert.equal(verdict.judgeAttempts, 2);
-  assert.equal(verdict.conclusion, '采用条件重试');
+  assert.equal(calls, 1, '不追加「只返回 JSON」的重写要求');
+  assert.equal(verdict.backend, 'rules');
+  assert.equal(verdict.judgeAttempts, 1);
+  assert.equal(verdict.conclusion, null);
 });
 
 test('兼任裁判必须明确标记 sharedWith', async () => {
@@ -219,7 +219,7 @@ test('模型输出不是 JSON 时退回规则版，并写明原因', async () =>
   });
   const verdict = await engine.judge(state([message('a', '甲方案'), message('b', '乙方案')]));
   assert.equal(verdict.backend, 'rules');
-  assert.equal(verdict.judgeAttempts, 2);
+  assert.equal(verdict.judgeAttempts, 1);
   assert.match(verdict.fallbackReason, /不是可解析的 JSON/);
 });
 

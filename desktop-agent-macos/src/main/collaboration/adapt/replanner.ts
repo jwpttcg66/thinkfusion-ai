@@ -1,5 +1,5 @@
 /**
- * P1-11 Replanner：缺口驱动，最多 2 次；不改旧 Plan。
+ * P1-11 Replanner：缺口驱动；不改旧 Plan。
  */
 import type { CollaborationState, Plan, TaskSpec } from '../domain/types';
 

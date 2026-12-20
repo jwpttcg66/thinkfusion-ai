@@ -93,7 +93,7 @@ test('配置收敛：非法策略/轮数退回默认，参与成员过滤非字�
     leadMode: 'hybrid', leadAgentId: undefined
   });
   assert.equal(normalizeDebateConfig({ strategy: 'nope' }).strategy, 'truth');
-  assert.equal(normalizeDebateConfig({ strategy: 'deep', maxRounds: 99 }).maxRounds, 3);
+  assert.equal(normalizeDebateConfig({ strategy: 'deep', maxRounds: 99 }).maxRounds, 99, '轮数不设固定上限');
   assert.deepEqual(normalizeDebateConfig({ participants: ['a', 3, null, 'b'] }).participants, ['a', 'b']);
 });
 

@@ -152,7 +152,7 @@ test('分类不一致：最高 60，不通过', async () => {
   assert.equal(result.passed, false);
 });
 
-test('第一次不是 JSON，第二次合法：重试一次后采用', async () => {
+test('第一次不是 JSON：不再要求重写，直接标 unavailable', async () => {
   const item = byId.get('float-equality');
   let calls = 0;
   const result = await assessStandardAnswer({
@@ -166,10 +166,10 @@ test('第一次不是 JSON，第二次合法：重试一次后采用', async () 
     },
     agentId: 'rubric-judge'
   });
-  assert.equal(calls, 2);
-  assert.equal(result.backend, 'model');
-  assert.equal(result.attempts, 2);
-  assert.equal(result.passed, true);
+  assert.equal(calls, 1, '不追加「只返回 JSON」的重写要求');
+  assert.equal(result.backend, 'unavailable');
+  assert.equal(result.attempts, 1);
+  assert.equal(result.passed, false);
 });
 
 test('模型输出不是 JSON：重试后仍失败，unavailable，不伪造分数', async () => {
@@ -183,7 +183,7 @@ test('模型输出不是 JSON：重试后仍失败，unavailable，不伪造分�
   assert.equal(result.backend, 'unavailable');
   assert.equal(result.score, null);
   assert.equal(result.modelScore, null);
-  assert.equal(result.attempts, 2);
+  assert.equal(result.attempts, 1);
   assert.equal(result.passed, false);
   assert.match(result.fallbackReason, /不是可解析的 JSON/);
 });

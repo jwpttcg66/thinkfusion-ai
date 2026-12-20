@@ -283,10 +283,20 @@ function terminalStatus(meta: JobMeta): JobStatus {
   return 'lost';
 }
 
+/**
+ * 退出事实正在从子进程监听器写回磁盘的作业 id。
+ *
+ * 进程组消失和退出码落盘之间有一个窗口：对账若在这时读到「组没了、退出码还是
+ * null」，就会把一个正常退出的快速命令记成 `lost`（并发跑全量测试时实测到）。
+ * 监听器负责清掉这个标记，对账看到标记就先不下结论。
+ */
+const exitPending = new Set<string>();
+
 async function reconcileMeta(meta: JobMeta): Promise<JobMeta> {
   if (meta.status === 'starting') {
     if (meta.pid === null && Date.now() - meta.startedAt < STARTING_GRACE_MS) return meta;
     if (!groupAlive(meta)) {
+      if (exitPending.has(meta.id)) return meta;
       return updateMeta(meta.taskId, meta.id, {
         status: 'lost',
         reconciledAt: Date.now()
@@ -299,6 +309,8 @@ async function reconcileMeta(meta: JobMeta): Promise<JobMeta> {
   }
   if (meta.status !== 'running') return meta;
   if (groupAlive(meta)) return meta;
+  // 退出码还在路上：先保持 running，下一次读盘就能拿到真实结果。
+  if (exitPending.has(meta.id)) return meta;
 
   const status = terminalStatus(meta);
   return updateMeta(meta.taskId, meta.id, {
@@ -388,6 +400,8 @@ export async function startJob(
   // 写入前就退出；先缓存事实，等 PID/PGID 落盘后再合并，不能漏掉退出码。
   const pid = child.pid ?? null;
   const pgid = pid;
+  // 从这里到退出事实落盘为止，对账不得把这条作业判成 lost。
+  exitPending.add(id);
   let exitFact: { code: number | null; signal: string | null; observedAt: number } | null = null;
   let errorFact: Error | null = null;
   let setupComplete = false;
@@ -398,15 +412,19 @@ export async function startJob(
       const current = await readMeta(grant.taskId, id);
       const stillActive = groupAlive({ ...current, pid, pgid });
       const stoppedAt = Date.now();
+      // killRequestedAt 先于信号发送写入，killDeliveredAt 在发送后写入。
+      // 只看后者会漏掉「退出事件正好挤在两者之间」的窗口，把被终止的作业
+      // 记成自然退出；前者已经说明这一轮是要收掉它。
+      const killed = current.killDeliveredAt != null || current.killRequestedAt != null;
       return updateMeta(grant.taskId, id, {
-        status: stillActive ? 'running' : (current.killDeliveredAt ? 'killed' : 'exited'),
+        status: stillActive ? 'running' : killed ? 'killed' : 'exited',
         exitCode: fact.code,
         exitSignal: fact.signal,
         leaderExitedAt: fact.observedAt,
         finishedAt: stillActive ? null : stoppedAt,
         reconciledAt: stoppedAt
       });
-    })();
+    })().finally(() => exitPending.delete(id));
     return persistPromise;
   };
 
@@ -415,7 +433,7 @@ export async function startJob(
       status: 'lost',
       sandboxReason: `${sandbox.reason}；子进程错误：${error.message}`,
       reconciledAt: Date.now()
-    });
+    }).finally(() => exitPending.delete(id));
     return persistPromise;
   };
 
