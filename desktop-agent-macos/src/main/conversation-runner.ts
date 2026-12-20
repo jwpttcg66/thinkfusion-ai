@@ -3891,6 +3891,108 @@ export class ConversationRunner {
   }
 
   /**
+   * 回答收齐时的参与记录：谁答了、风险几档、为什么。
+   *
+   * 只描述，不裁剪派发；裁剪在辩论阶段按证据另做。
+   */
+  private observeAnswerParticipants(
+    conversation: Conversation,
+    answers: ReadonlyArray<{ channelId: string; label: string; text: string }>
+  ): void {
+    const participants = answers
+      .filter(answer => answer.text.trim())
+      .map(answer => ({
+        participantId: answer.channelId,
+        kind: this.ownershipSourceOf(answer.channelId) ?? 'web'
+      }));
+    if (participants.length === 0) return;
+    this.deps.emit({
+      type: 'model.participation.observed',
+      at: Date.now(),
+      conversationId: conversation.conversationId,
+      stage: 'answers',
+      risk: participants.length > 1 ? 'L1' : 'L0',
+      decisionId: `obs:${conversation.conversationId}:${String(Date.now())}`,
+      maxExtraModels: 0,
+      participants,
+      excluded: [],
+      reasons: ['回答收齐即记录；辩论阶段再按证据裁剪'],
+      note: `本轮 ${String(participants.length)} 路回答`
+    });
+    this.traceFor(conversation.conversationId)?.note(
+      `参与记录（回答收齐）：${participants.map(item => item.participantId).join('、') || '无'}`
+    );
+  }
+
+  /**
+   * 决策快照（P1-03）：钉住每个人的确定版本。
+   *
+   * 与工程评审同一套规则：同一模型改口后，必须回答得出「最终结论引用的是哪一稿」。
+   */
+  private emitDecisionSnapshot(input: {
+    conversation: Conversation;
+    lead: ExecutionStageResult['lead'];
+    answers: ReadonlyArray<{ channelId: string; label: string; text: string }>;
+    summaryText: string | null;
+    verdictText: string | null;
+    debate: Awaited<ReturnType<NonNullable<ConversationDeps['runDebate']>>> | null;
+    topics: readonly string[];
+  }): void {
+    const { conversation, lead, answers, summaryText, verdictText, debate, topics } = input;
+    const conclusion = (verdictText ?? summaryText ?? '').trim();
+    if (!conclusion) return;
+    const exchanges = [
+      { author: lead.agentId, text: summaryText ?? '', roundIndex: 0, kind: 'summary' },
+      ...(debate
+        ? debate.rounds.flatMap(round =>
+            round.messages.map(message => ({
+              author: message.agentId ?? message.author,
+              text: message.text,
+              roundIndex: round.index + 1,
+              kind: message.kind
+            }))
+          )
+        : []),
+      ...(verdictText
+        ? [{ author: lead.agentId, text: verdictText, roundIndex: 999, kind: 'verdict' }]
+        : [])
+    ].filter(item => item.text.trim().length > 0);
+    const recorded = conversationDecisionSnapshot({
+      workId: conversation.conversationId,
+      stage: topics.length > 0 ? 'debate' : 'summary',
+      lead: { participantId: lead.agentId, text: summaryText ?? '' },
+      peers: answers
+        .filter(answer => answer.channelId !== lead.agentId)
+        .map(answer => ({
+          participantId: answer.channelId,
+          text: answer.text,
+          status: answer.text.trim() ? 'answered' as const : 'failed' as const
+        })),
+      exchanges,
+      conclusion,
+      completed: true
+    });
+    if (recorded.decision) {
+      this.deps.emit({
+        type: 'model.decision.snapshot',
+        at: Date.now(),
+        conversationId: conversation.conversationId,
+        stage: topics.length > 0 ? 'debate' : 'summary',
+        decision: recorded.decision,
+        snapshot: recorded.snapshot,
+        artifacts: recorded.artifacts,
+        integrity: recorded.integrity,
+        singleModel: recorded.singleModel
+      });
+    }
+    if (!recorded.integrity.ok) {
+      this.traceFor(conversation.conversationId)?.note(
+        `决策快照校验未通过：${recorded.integrity.issues.join('；')}`
+      );
+    }
+  }
+
+  /**
    * 执行阶段：主导人的三步。
    *
    * 1. 汇总——读完全部网页回答，写【结论/一致/分歧/存疑】，并点出【辩题】；
@@ -3939,32 +4041,7 @@ export class ConversationRunner {
     }));
     // 参与记录在这里落：回答一收齐就成立，不依赖后面有没有汇总/辩论。
     // 只有一路回答时执行阶段会提前返回，但「这一轮谁参与了」仍然要可核对。
-    {
-      const participants = answers
-        .filter(answer => answer.text.trim())
-        .map(answer => ({
-          participantId: answer.channelId,
-          kind: this.ownershipSourceOf(answer.channelId) ?? 'web'
-        }));
-      if (participants.length > 0) {
-        this.deps.emit({
-          type: 'model.participation.observed',
-          at: Date.now(),
-          conversationId: conversation.conversationId,
-          stage: 'answers',
-          risk: participants.length > 1 ? 'L1' : 'L0',
-          decisionId: `obs:${conversation.conversationId}:${String(Date.now())}`,
-          maxExtraModels: 0,
-          participants,
-          excluded: [],
-          reasons: ['回答收齐即记录；辩论阶段再按证据裁剪'],
-          note: `本轮 ${String(participants.length)} 路回答`
-        });
-      }
-      trace?.note(
-        `参与记录（回答收齐）：${participants.map(item => item.participantId).join('、') || '无'}`
-      );
-    }
+    this.observeAnswerParticipants(conversation, answers);
 
     // 知识空间：一份回答没有可汇总的分歧，也没有可辩的对象，跳过执行阶段。
     // 工程编排：哪怕只有一个可用成员也照常开（同一模型自辩），不再因
@@ -4363,60 +4440,7 @@ export class ConversationRunner {
     }
 
     // —— 第四步：决策快照（P1-03）——————————————
-    // 与工程评审同一套规则：决策必须钉住每个人的确定版本。会话里以前只有
-    // 「谁参与过」的描述，同一模型改口后无法回答「最终结论引用的是哪一稿」。
-    {
-      const conclusion = (verdictText ?? summaryText ?? '').trim();
-      if (conclusion) {
-        const exchanges = [
-          { author: lead.agentId, text: summaryText ?? '', roundIndex: 0, kind: 'summary' },
-          ...(debate
-            ? debate.rounds.flatMap(round =>
-                round.messages.map(message => ({
-                  author: message.agentId ?? message.author,
-                  text: message.text,
-                  roundIndex: round.index + 1,
-                  kind: message.kind
-                }))
-              )
-            : []),
-          ...(verdictText
-            ? [{ author: lead.agentId, text: verdictText, roundIndex: 999, kind: 'verdict' }]
-            : [])
-        ].filter(item => item.text.trim().length > 0);
-        const recorded = conversationDecisionSnapshot({
-          workId: conversation.conversationId,
-          stage: topics.length > 0 ? 'debate' : 'summary',
-          lead: { participantId: lead.agentId, text: summaryText ?? '' },
-          peers: answers
-            .filter(answer => answer.channelId !== lead.agentId)
-            .map(answer => ({
-              participantId: answer.channelId,
-              text: answer.text,
-              status: answer.text.trim() ? 'answered' as const : 'failed' as const
-            })),
-          exchanges,
-          conclusion,
-          completed: true
-        });
-        if (recorded.decision) {
-          this.deps.emit({
-            type: 'model.decision.snapshot',
-            at: Date.now(),
-            conversationId: conversation.conversationId,
-            stage: topics.length > 0 ? 'debate' : 'summary',
-            decision: recorded.decision,
-            snapshot: recorded.snapshot,
-            artifacts: recorded.artifacts,
-            integrity: recorded.integrity,
-            singleModel: recorded.singleModel
-          });
-        }
-        if (!recorded.integrity.ok) {
-          trace?.note(`决策快照校验未通过：${recorded.integrity.issues.join('；')}`);
-        }
-      }
-    }
+    this.emitDecisionSnapshot({ conversation, lead, answers, summaryText, verdictText, debate, topics });
 
     return {
       lead,
