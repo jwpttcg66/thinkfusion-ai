@@ -1,6 +1,6 @@
 # 恢复账本误报修复（2026-12-11）
 
-依据：[ADR 0020 流程验证收口](../../../adr/0020-flow-verification-closure.md)、
+依据：[ADR 0020 流程验证收口](../../../../adr/0020-flow-verification-closure.md)、
 评审建议「先做恢复与验收，再拆编排」。
 
 ## 复现（先写成回放用例）

@@ -2,7 +2,7 @@
 
 日期：2026-12-09
 状态：IMPLEMENTED / TESTED / VERIFIED（2026-12-09 真机，见
-[验收](../verification/reports/appearance-settings-20261209/README.md)）。实现与验收事实见 [STATUS.md](../../STATUS.md)。
+[验收](../../verification/reports/appearance-settings-20261209/README.md)）。实现与验收事实见 [STATUS.md](../../STATUS.md)。
 
 ## 1. 目标与现状
 

@@ -27,7 +27,7 @@
 | --- | --- |
 | 现行入口 | `src/main/execution/native-task-runner.ts`（工具循环）；`src/main/execution/tool-gateway.ts`（单次授权与版本）；`src/main/orchestrator.ts:835` `finishNativeExecution`；`:848` `verifyExecution`；`:851` `assessExecutionCompletion`；`:2525` `shouldOpenRepairRound`；`:2635` `decideCycleAction` |
 | 已实现行为 | 报告中保留真实参数/结果/退出码；检查跑在最后修改前会标 `stale`；代码改动四项检查；修复按未满足条件是否减少决定；无进展有界停止；取消/暂停后迟到工具不落盘 |
-| 已有证据 | [FV-02/03 真机矩阵](../flow-verification-final-qoder-20261204/README.md)；[FV-06 报告](../flow-verification-fv06-20261204/README.md)；[CLI 源端验收](../cli-native-execution-20261204/qoder-SUMMARY.md) |
+| 已有证据 | [FV-02/03 真机矩阵](../flow-verification-final-qoder-20261204/README.md)；[FV-06 报告](../flow-verification-fv06-20261204/README.md)；[CLI 源端验收](../../evidence/cli-native-execution-20261204/qoder-SUMMARY.md) |
 | 自动回归 | `check-verify`、`check-repair-loop`、`check-cycle-decision`、`check-unified-decision`、`check-tool-gateway`、`check-native-task-production`、`check-delivery-artifacts` |
 | 待覆盖 | 长任务多轮中「同一轮内多个失败项逐步减少」的真实样本；DeepSeek 应用执行路径下的修复轮；预算耗尽/人工暂停在长任务中的组合 |
 

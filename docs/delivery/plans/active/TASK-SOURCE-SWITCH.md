@@ -1,6 +1,6 @@
 # 任务中途手动换源任务书
 
-设计见 [任务中途手动换源设计](../../architecture/TASK-SOURCE-SWITCH-DESIGN.md)。
+设计见 [任务中途手动换源设计](../../../architecture/TASK-SOURCE-SWITCH-DESIGN.md)。
 
 ## 目标
 

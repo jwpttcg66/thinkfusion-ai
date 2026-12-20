@@ -2,7 +2,7 @@
 
 日期：2026-12-04。性质：第一阶段「自动档计划交接」真机报告。
 依据：[实施计划书](../../../plans/active/PLAN-HANDOFF.md)、
-[AGENTS.md §9](../../../../AGENTS.md)。
+[AGENTS.md §9](../../../../../AGENTS.md)。
 
 ## 结论
 

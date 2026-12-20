@@ -1,7 +1,7 @@
 # ThinkFusion 本地自动记忆实施计划书
 
 状态：IMPLEMENTED / TESTED / VERIFIED（2026-12-09 真机，见
-[验收](../verification/reports/local-auto-memory-20261209/README.md)）。当前实现与验收事实见 [STATUS.md](../../STATUS.md)。
+[验收](../../verification/reports/local-auto-memory-20261209/README.md)）。当前实现与验收事实见 [STATUS.md](../../STATUS.md)。
 
 2026-12-12 修订：移除固定注入条数/字符预算和人工评审语义；长期信息自动入库。
 注入只保留相关性阈值与模型上下文窗口的物理裁剪。存储仍是独立 SQLite，
