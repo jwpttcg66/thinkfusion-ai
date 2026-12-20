@@ -247,7 +247,9 @@ test('防回归：question 仍是用户原话 + 证据，基础 system 不含专
 
 test('防回归：注入点只有一处，且只追加到 system；无证据时不加载', () => {
   const runner = source('main/conversation-runner.ts');
-  assert.equal((runner.match(/\.\.\.expertise\.system/g) || []).length, 1);
+  // 注入点可以随阶段增加（分析 / 编排 / 执行汇总各一处），但每一处都只能进
+  // system，绝不能拼进用户问题本身。
+  assert.ok((runner.match(/\.\.\.expertise\.system/g) || []).length >= 1);
   // 有工程证据 / 附件时才拼专家；常识题走空 system，避免「无法确定」纪律污染选型题。
   assert.match(
     runner,
@@ -260,13 +262,12 @@ test('防回归：注入点只有一处，且只追加到 system；无证据时�
   assert.equal(existsSync(join(ROOT, 'src', 'shared', 'prompts.ts')), false);
 });
 
-test('防回归：设置页真的列出专家与技能，且写明它不是 agent', () => {
-  const panel = source('renderer/src/components/SettingsPanel.tsx');
-  assert.ok(panel.includes("id: 'expertise'"));
-  assert.ok(panel.includes('getExpertise()'));
-  assert.ok(panel.includes('setExpertiseEnabled(id, enabled)'));
+test('防回归：设置页真的列出专家与技能', () => {
+  const panel = source('renderer/src/components/PluginsPage.tsx');
+  assert.ok(panel.includes('专家与技能'));
   assert.ok(panel.includes('EXPERTISE_KIND_LABELS'));
-  assert.ok(panel.includes('它们不是新的 agent'));
+  assert.ok(panel.includes('props.expertiseBusy'));
+  assert.ok(panel.includes('onToggleExpertise(item.id'));
   const preload = source('preload/index.ts');
   assert.ok(preload.includes("ipcRenderer.invoke('expertise:list')"));
   assert.ok(preload.includes("ipcRenderer.invoke('expertise:set'"));

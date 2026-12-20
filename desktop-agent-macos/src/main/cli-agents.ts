@@ -313,10 +313,12 @@ function viewOf(config: CliAgentConfig): CliAgentView {
   const nativeReason = config.nativeExecution && nativeExecutionStatus !== 'verified'
     ? gate?.reason ?? '没有可用的权限档'
     : undefined;
-  const reason = !executable
-    ? `找不到可执行文件「${config.command}」`
-    : !config.enabled
-      ? '已在设置里关闭'
+  // 先看用户开关：已经关掉的来源不该再提示「找不到可执行文件」，
+  // 那会让人以为要装东西，而用户是主动关的。
+  const reason = !config.enabled
+    ? '已在设置里关闭'
+    : !executable
+      ? `找不到可执行文件「${config.command}」`
       : headless === 'unsupported'
         ? '不支持非交互执行'
         : headless === 'unverified'

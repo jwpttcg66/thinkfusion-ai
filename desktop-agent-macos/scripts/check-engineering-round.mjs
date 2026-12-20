@@ -147,6 +147,14 @@ function makeRunner({ web = [], models = [] }) {
     submitWorkspace: async () => {
       throw new Error('unexpected workspace hand-off');
     },
+    // 自动分流在模型档必须由模型判定；这些用例验的是判定之后的行为。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
     poolFor: (_config, pool) => ({
       all: () => pool.all(),
       available: () => pool.available(),
@@ -231,8 +239,11 @@ test('知识空间完全不变：仍然问所有网页通道，模型不参与�
   const model = fakeModel('ollama:qwen', 'Ollama Qwen', 'local');
   const { runner, log } = makeRunner({ web: ['chatgpt', 'gemini'], models: [model] });
 
-  const started = await runner.start({ text: '帮我看看 Redis 连接数过高的原因' });
-  await settle(runner, started.conversationId);
+  const started = await runner.start({
+    text: '帮我看看 Redis 连接数过高的原因',
+    executionConfig: { selectedWebChannels: ['chatgpt', 'gemini'] }
+  });
+  const done = await settle(runner, started.conversationId);
 
   assert.ok(log.web.length >= 2, '知识空间照旧问网页');
   assert.equal(
@@ -242,24 +253,25 @@ test('知识空间完全不变：仍然问所有网页通道，模型不参与�
   );
 });
 
-test('网页主导工程分析只把冻结证据交给网页，不额外调用模型', async () => {
+test('工程分析只问一个模型源，冻结证据随问题一起交给它', async () => {
   const model = fakeModel('ollama:qwen', 'Ollama Qwen', 'local');
   const { runner, log } = makeRunner({ web: ['chatgpt'], models: [model] });
 
   const started = await runner.start({
     ...engineeringInput('读取工程里的 log.txt 有多少条记录'),
-    executionConfig: { executionMode: 'web' }
+    executionConfig: { executionMode: 'local' }
   });
   const done = await settle(runner, started.conversationId);
 
   assert.equal(done.status, 'answered');
-  assert.equal(model.asks.length, 0, '网页主导不借用模型源');
-  assert.equal(log.web.length, 1);
-  assert.ok(log.web[0].question.includes('【工程证据'));
-  assert.ok(log.web[0].question.includes('log.txt'));
+  assert.equal(log.web.length, 0, '本地主导不借用网页源');
+  const first = model.asks.find(item => item.stage === 'initial');
+  assert.ok(first, '模型要被问到');
+  assert.ok(first.question.includes('【工程证据'));
+  assert.ok(first.question.includes('log.txt'));
 });
 
-test('网页主导工程分析不伪装成模型失败后的网页兜底', async () => {
+test('模型失败时不伪装成网页兜底', async () => {
   const model = fakeModel('ollama:qwen', 'Ollama Qwen', 'local', {
     fail: '连不上 http://127.0.0.1:11434'
   });
@@ -267,13 +279,13 @@ test('网页主导工程分析不伪装成模型失败后的网页兜底', async
 
   const started = await runner.start({
     ...engineeringInput('读取工程里的 log.txt 有多少条记录'),
-    executionConfig: { executionMode: 'web' }
+    executionConfig: { executionMode: 'local' }
   });
   const done = await settle(runner, started.conversationId);
 
-  assert.equal(done.status, 'answered');
-  assert.equal(model.asks.length, 0, '未调用模型就不能伪装成模型失败');
-  assert.equal(log.web.length, 1);
+  assert.equal(log.web.length, 0, '模型失败不换网页源');
+  assert.equal(done.status, 'failed');
   const messages = runner.messages(started.conversationId);
-  assert.ok(!messages.some(message => /本机模型没有给出回答|连不上 http:\/\/127\.0\.0\.1:11434/.test(message.text ?? '')));
+  assert.ok(messages.some(message => /连不上 http:\/\/127\.0\.0\.1:11434/.test(message.text ?? '')));
 });
+

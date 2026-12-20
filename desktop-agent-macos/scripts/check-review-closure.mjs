@@ -22,13 +22,14 @@ const rmReport = {
   results: [{ stepId: 's1', tool: 'fs.remove', status: 'completed', verified: true, args: { path: 'dist/old.jar' }, result: { removed: true } }]
 };
 
-test('评审只有“需修复”结论、没有问题项时不阻塞交付', async () => {
+test('评审只有“需修复”结论、没有问题项时按无效审核处理，不放行', async () => {
   const verdict = await reviewExecution(rmReport, rmPlan, {
     reviewer: 'model', ask: async () => '【结论】需修复'
   });
   assert.equal(verdict.modelReview?.model, true, '前置条件：这条评审真的发生了');
-  assert.equal(verdict.needsFix, false);
+  assert.equal(verdict.needsFix, true, '要审却没有可执行结论时不能当通过');
   assert.deepEqual(verdict.issues, []);
+  assert.match(verdict.verdict, /没有形成有效结论/);
 });
 
 test('评审给出具体问题时仍阻塞', async () => {
@@ -186,8 +187,8 @@ test('结论写需修复但没有可执行问题时，如实说明而不是假�
     ask: async () => '【结论】需修复'
   });
   assert.equal(verdict.modelReview?.model, true, '前置条件：这条评审真的发生了');
-  assert.equal(verdict.needsFix, false);
-  assert.match(verdict.verdict, /没有指出可执行的问题/);
+  assert.equal(verdict.needsFix, true, '要审却没有可执行结论时不能当通过');
+  assert.match(verdict.verdict, /没有形成有效结论/);
 });
 
 // ADR 0012 修订：执行后模型审核按风险触发，不再每条计划每轮固定多烧一次调用。

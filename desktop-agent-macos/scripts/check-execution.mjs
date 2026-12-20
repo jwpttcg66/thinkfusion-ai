@@ -55,27 +55,28 @@ const executors = selection => [...selection.executorIds].sort();
 
 // ---------------------------------------------------------------------------
 
-test('默认配置是 web / allow-cloud，云端参与默认空；老会话照这个读', () => {
+test('默认配置是 cloud / allow-cloud，云端参与默认空；老会话照这个读', () => {
   assert.deepEqual(DEFAULT_EXECUTION_CONFIG, {
-    executionMode: 'web',
+    executionMode: 'cloud',
     selectedCloudModels: [],
     fallbackEnabled: false,
     privacyMode: 'allow-cloud'
   });
   assert.deepEqual(normalizeExecutionConfig(), DEFAULT_EXECUTION_CONFIG);
   assert.deepEqual(normalizeExecutionConfig(null), DEFAULT_EXECUTION_CONFIG);
-  assert.equal(normalizeExecutionConfig({}).executionMode, 'web');
-  // 空对象是「老会话缺字段」：不能擅自填上 selectedCloudModels:[]，
-  // 否则原先「缺省 = 全部云端」会被收成「一个都不参与」。
+  // 空对象是「老会话缺字段」：不擅自填 selectedCloudModels，缺省仍表示全部云端。
+  assert.equal(normalizeExecutionConfig({}).executionMode, 'cloud');
   assert.equal('selectedCloudModels' in normalizeExecutionConfig({}), false);
 });
 
-test('四种主导人保持不变；短暂上线过的处理动作四档按行为归位', () => {
-  for (const mode of ['web', 'local', 'cloud', 'hybrid']) {
+test('三种主导人保持不变；web 与短暂上线过的处理动作按行为归位', () => {
+  for (const mode of ['local', 'cloud', 'hybrid']) {
     assert.equal(normalizeExecutionConfig({ executionMode: mode }).executionMode, mode);
   }
-  assert.equal(normalizeExecutionConfig({ executionMode: 'direct' }).executionMode, 'web');
-  assert.equal(normalizeExecutionConfig({ executionMode: 'lead' }).executionMode, 'web');
+  // 网页主导已退役：旧值一律读成云端主导。
+  assert.equal(normalizeExecutionConfig({ executionMode: 'web' }).executionMode, 'cloud');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'direct' }).executionMode, 'cloud');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'lead' }).executionMode, 'cloud');
   assert.equal(normalizeExecutionConfig({ executionMode: 'summary' }).executionMode, 'local');
   assert.equal(normalizeExecutionConfig({ executionMode: 'auto' }).executionMode, 'hybrid');
   // 回答必发网页，「仅本地」没有成立的前提；老配置带 local-only 也归一。
@@ -90,26 +91,27 @@ test('主导成员被持久化；给空串等于没设', () => {
 });
 
 test('IPC 传来的非法值一律退回默认，不进 undefined 分支', () => {
-  assert.equal(normalizeExecutionConfig({ executionMode: 'nonsense' }).executionMode, 'web');
+  assert.equal(normalizeExecutionConfig({ executionMode: 'nonsense' }).executionMode, 'cloud');
   const config = normalizeExecutionConfig({ selectedWebChannels: ['ok', 3, null] });
   assert.deepEqual(config.selectedWebChannels, ['ok']);
   assert.equal(config.fallbackEnabled, false);
 });
 
-test('网页主导：回答名单 = 网页通道；执行名单 = 本地 + 云端模型', () => {
-  const selection = selectParticipants({}, web, extra);
-  assert.deepEqual(answers(selection), ['chatgpt', 'kimi']);
+test('混合主导：回答名单 = 显式勾选的网页来源；执行名单 = 本地 + 云端模型', () => {
+  const selection = selectParticipants({ executionMode: 'hybrid', selectedWebChannels: ['chatgpt'] }, web, extra);
+  assert.deepEqual(answers(selection), ['chatgpt']);
   assert.deepEqual(executors(selection), ['ollama:local-test:7b', 'openai:gpt-4o-mini']);
   assert.ok(
     !selection.blocked.some(item => item.id === 'ollama:local-test:7b'),
     '本地模型不是回答者，但不该被挡在执行阶段之外——它能当主导人、能当辩手'
   );
+  assert.ok(selection.blocked.some(item => item.id === 'kimi'), '没勾选的网页不进这一轮');
 });
 
 test('云端主导：回答 = 勾选的云端模型，不问网页；点名主导人可补进名单', () => {
   const none = selectParticipants({ executionMode: 'cloud', selectedCloudModels: [] }, web, extra);
   assert.deepEqual(answers(none), []);
-  assert.ok(none.blocked.some(item => item.id === 'chatgpt' && /不问网页/.test(item.why)));
+  assert.ok(none.blocked.some(item => item.id === 'chatgpt' && /云端主导且没有在这一轮显式选中/.test(item.why)));
   const picked = selectParticipants(
     { executionMode: 'cloud', selectedCloudModels: ['openai:gpt-4o-mini'] },
     web,
@@ -129,11 +131,11 @@ test('云端主导：回答 = 勾选的云端模型，不问网页；点名主�
 test('本地主导：回答 = 本地模型，不问网页', () => {
   const selection = selectParticipants({ executionMode: 'local' }, web, extra);
   assert.deepEqual(answers(selection), ['ollama:local-test:7b']);
-  assert.ok(selection.blocked.some(item => item.id === 'chatgpt' && /不问网页/.test(item.why)));
+  assert.ok(selection.blocked.some(item => item.id === 'chatgpt' && /本地主导且没有在这一轮显式选中/.test(item.why)));
 });
 
 test('按选择裁名单，空数组表示「一个都不选」而不是「没指定」', () => {
-  const onlyChatgpt = selectParticipants({ selectedWebChannels: ['chatgpt'] }, web, extra);
+  const onlyChatgpt = selectParticipants({ executionMode: 'hybrid', selectedWebChannels: ['chatgpt'] }, web, extra);
   assert.deepEqual(answers(onlyChatgpt), ['chatgpt']);
   const noCloud = selectParticipants({ selectedCloudModels: [] }, web, extra);
   assert.deepEqual(executors(noCloud), ['ollama:local-test:7b'], '显式清空云端只清云端，本地仍在执行名单里');
@@ -199,6 +201,7 @@ test('runner 保存 executionConfig，并把它交给 poolFor', async () => {
     emit: () => {},
     submitWorkspace: async () => { throw new Error('not used'); },
     budgetMs: 40,
+    routeWithModel: async () => ({ kind: 'analysis', reason: '测试默认', readsProject: false, planIntent: null, planVersion: null }),
     poolFor: (config, pool) => { seen.push(config); return pool; }
   });
 
@@ -257,7 +260,7 @@ test('删除云端参与的会话，不提示「手动删除网页里的那份�
   assert.equal(calls.newChat, 0, '没有页面需要重置');
 });
 
-test('老会话没有 executionConfig 时，poolFor 收到的是默认 web', async () => {
+test('老会话没有 executionConfig 时，poolFor 收到的是默认 cloud', async () => {
   const conversations = new Map();
   const store = {
     listConversations: () => [...conversations.values()],
@@ -278,6 +281,7 @@ test('老会话没有 executionConfig 时，poolFor 收到的是默认 web', asy
     store, registry: base, emit: () => {},
     submitWorkspace: async () => { throw new Error('not used'); },
     budgetMs: 40,
+    routeWithModel: async () => ({ kind: 'analysis', reason: '测试默认', readsProject: false, planIntent: null, planVersion: null }),
     poolFor: config => { seen.push(config); return base; }
   });
   const created = await runner.start({ text: '你好' });
@@ -285,5 +289,5 @@ test('老会话没有 executionConfig 时，poolFor 收到的是默认 web', asy
   // 直接走 normalize，模拟从磁盘读出来的老对象。
   assert.deepEqual(normalizeExecutionConfig(created.executionConfig), DEFAULT_EXECUTION_CONFIG);
   await sleep(20);
-  assert.equal(seen[0].executionMode, 'web');
+  assert.equal(seen[0].executionMode, 'cloud');
 });

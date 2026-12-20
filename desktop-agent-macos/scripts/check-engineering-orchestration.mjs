@@ -319,6 +319,8 @@ function fakeRegistry(channels) {
   return {
     state,
     registry: {
+      // 真实注册表有同步的 list()：错误文案要靠它判断「一个网页源都没开」。
+      list: () => channels,
       all: async () => channels,
       available: async () => {
         state.availableCalls += 1;
@@ -349,6 +351,14 @@ function makeRunner({ web: webChannels = [], models = [], hooks = {} } = {}) {
     store,
     registry,
     emit: () => {},
+    // 自动分流在模型档必须由模型判定；这些用例验的是判定之后的行为。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
     submitWorkspace: async () => {
       throw new Error('unexpected workspace hand-off');
     },
@@ -525,15 +535,15 @@ test('混合档工程分析优先模型单源直答，不自动编排网页', as
   assert.equal(state.availableCalls, 0, '有模型直答时不为普通工程分析探网页');
 });
 
-test('混合档没有模型时才按本轮勾选退回单个网页源', async () => {
-  const { runner, log, state } = makeRunner({ web: ['chatgpt', 'gemini'], models: [] });
+test('混合档没有模型时如实失败，不把网页升成主导', async () => {
+  const { runner, log } = makeRunner({ web: ['chatgpt', 'gemini'], models: [] });
   const started = await runner.start(engineeringInput(FACT, {
     executionMode: 'hybrid', selectedWebChannels: ['gemini']
   }));
-  await settle(runner, started.conversationId);
-  assert.equal(state.availableCalls, 1);
-  assert.deepEqual(log.web.map(item => item.id), ['gemini']);
-  assert.ok(log.web[0].question.includes('【工程证据'));
+  const done = await settle(runner, started.conversationId);
+  assert.deepEqual(log.web.map(item => item.id), [], '没有模型时不把网页升成主导');
+  assert.equal(done.status, 'failed');
+  assert.match(done.error ?? '', /没有可用的回答源/);
 });
 
 test('工程分析选中源失败不静默换源，云端失败也不退回网页', async () => {

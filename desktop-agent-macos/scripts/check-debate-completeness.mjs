@@ -52,7 +52,7 @@ test('复核：没有缺口时 hasGap=false 且 missing 为空', async () => {
   assert.deepEqual(result.missing, []);
 });
 
-test('复核：第一次非 JSON，第二次合法则采用', async () => {
+test('复核：第一次非 JSON 就不再要求重写，标 unavailable', async () => {
   let calls = 0;
   const result = await reviewCompleteness({
     question: '这个方案可靠吗？',
@@ -63,9 +63,9 @@ test('复核：第一次非 JSON，第二次合法则采用', async () => {
     },
     agentId: 'reviewer'
   });
-  assert.equal(calls, 2);
-  assert.equal(result.attempts, 2);
-  assert.equal(result.backend, 'model');
+  assert.equal(calls, 1, '不追加「只返回 JSON」的重写要求');
+  assert.equal(result.attempts, 1);
+  assert.equal(result.backend, 'unavailable');
 });
 
 test('复核：两次都不是 JSON 时 unavailable，不伪造缺口', async () => {

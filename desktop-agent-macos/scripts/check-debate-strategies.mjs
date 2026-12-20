@@ -218,14 +218,16 @@ test('策略不改裁判口径：同一份证据换策略，结论一样', async
   assert.equal(truth, 'supported');
 });
 
-test('执行模式与辩论策略独立：四种模式 × 六种策略都能归一', () => {
-  for (const executionMode of ['web', 'local', 'cloud', 'hybrid']) {
+test('执行模式与辩论策略独立：三种模式 × 六种策略都能归一', () => {
+  for (const executionMode of ['local', 'cloud', 'hybrid']) {
     for (const debateStrategy of SELECTABLE_STRATEGIES) {
       const config = normalizeExecutionConfig({ executionMode, debateStrategy });
       assert.equal(config.executionMode, executionMode);
       assert.equal(config.debateStrategy, debateStrategy);
     }
   }
+  // 网页主导已退役：旧 web 读成 cloud，但辩论策略字段仍不受影响。
+  assert.equal(normalizeExecutionConfig({ executionMode: 'web' }).executionMode, 'cloud');
   // 旧会话没有这个字段：不补默认值，读出来就是 undefined，由调用方兜。
   assert.equal(normalizeExecutionConfig({ executionMode: 'web' }).debateStrategy, undefined);
   // 非法值不写进去，也不把其他字段带坏。
