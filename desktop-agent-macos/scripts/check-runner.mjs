@@ -64,7 +64,7 @@ test('勾选来源只给建议，不得改写用户选定的执行档', () => {
   );
 });
 
-test('四档在任何勾选组合下都能原样切回', () => {
+test('执行档读回：web 已退役归入 cloud，其余原样切回', () => {
   const picks = [
     {},
     { selectedCliAgents: ['cli:qoder'] },
@@ -72,7 +72,9 @@ test('四档在任何勾选组合下都能原样切回', () => {
     { selectedCliAgents: ['cli:qoder'], selectedCloudModels: ['openai:gpt-x'] },
     { selectedCliAgents: [], selectedCloudModels: [] }
   ];
-  for (const mode of ['web', 'local', 'cloud', 'hybrid']) {
+  // 网页主导已退役：旧 web 一律读成 cloud（网页仍可作为来源单独勾选）。
+  assert.equal(normalizeExecutionConfig({ executionMode: 'web' }).executionMode, 'cloud');
+  for (const mode of ['local', 'cloud', 'hybrid']) {
     for (const pick of picks) {
       assert.equal(
         normalizeExecutionConfig({ executionMode: mode, ...pick }).executionMode,
@@ -182,6 +184,17 @@ function makeRunner(channels, options = {}) {
     registry,
     emit: event => events.push(event),
     budgetMs: options.budgetMs,
+    // 测试默认的分流与成员：单测关心的是「拿到判定之后怎么走」，不是每次
+    // 重新证明分流本身。需要判失败 / 特定判定的用例仍通过 options.deps 覆盖。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
+    modelMembers: async () =>
+      channels.map(channel => ({ agentId: channel.id, label: channel.label, kind: 'cloud', available: true })),
     submitWorkspace: options.submitWorkspace ?? (async () => {
       throw new Error('unexpected workspace hand-off');
     }),
@@ -454,6 +467,10 @@ test('a workspace intent never touches a channel', async () => {
       submitWorkspace: async input => {
         handedOff = input;
         return { taskId: 'task-1', title: 'x', userPrompt: input.prompt, status: 'planning' };
+      },
+      // 自动分流在模型档必须由模型判定；这条用例验的是判定为实施之后的行为。
+      deps: {
+        routeWithModel: async () => ({ kind: 'execution', reason: '要修改文件', readsProject: true, planIntent: null, planVersion: null })
       }
     }
   );
@@ -752,7 +769,7 @@ test('deleting a conversation removes it from every site that answered', async (
     fakeChannel('b', () => answerAt('https://b.example/chat/2'))
   ]);
 
-  const started = await runner.start({ text: '3+5 等于多少' });
+  const started = await runner.start({ text: '帮我分析 Redis 连接数过高的原因' });
   await settle(runner, started.conversationId);
 
   const outcome = await runner.delete(started.conversationId);
@@ -779,7 +796,7 @@ test('a channel that never answered is not reported as something to remove by ha
     })
   ]);
 
-  const started = await runner.start({ text: '3+5 等于多少' });
+  const started = await runner.start({ text: '帮我分析 Redis 连接数过高的原因' });
   await settle(runner, started.conversationId);
 
   const outcome = await runner.delete(started.conversationId);
@@ -800,7 +817,7 @@ test('a site that cannot delete its copy is reported, and its page still moves o
     { deleteFails: ['b'] }
   );
 
-  const started = await runner.start({ text: '3+5 等于多少' });
+  const started = await runner.start({ text: '帮我分析 Redis 连接数过高的原因' });
   await settle(runner, started.conversationId);
 
   const outcome = await runner.delete(started.conversationId);
@@ -928,6 +945,15 @@ function execRunner(channels, extra) {
     registry: fakeRegistry(channels),
     emit: event => events.push(event),
     budgetMs: 5000,
+    // 自动分流在模型档必须由模型判定；这些用例验的是判定之后的行为，
+    // 需要特定判定的用例用自己的 routeWithModel 覆盖。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
     submitWorkspace: async () => { throw new Error('unexpected workspace hand-off'); },
     ...extra
   });
@@ -965,35 +991,47 @@ function execPool(channels, replies) {
 
 const SUMMARY_REPLY = '【结论】综合结论\n【一致】都说到的点\n【分歧】没有\n【存疑】没有\n【辩题】无';
 
-test('网页主导：由回答者当主导，它读全部回答写汇总', async () => {
-  const prompts = [];
+test('云端主导：由模型当主导，它读全部回答写汇总', async () => {
+  const webPrompts = [];
+  const leadPrompts = [];
   const channels = [
     fakeChannel('a', async input => {
-      prompts.push(input.question);
-      return answer(input.question.includes('【各来源的回答】') ? SUMMARY_REPLY : 'a 的回答');
+      webPrompts.push(input.question);
+      return answer('a 的回答');
     }),
     fakeChannel('b', async () => answer('b 的回答'))
   ];
-  const { runner, store, events } = execRunner(channels, { fusionEnabled: true });
+  const { runner, store, events } = execRunner(channels, {
+    fusionEnabled: true,
+    poolFor: () =>
+      execPool(channels, {
+        lead: task => {
+          leadPrompts.push(task.question);
+          return SUMMARY_REPLY;
+        }
+      }),
+    executorIdsFor: () => new Set(['lead']),
+    agentSource: id => (id === 'lead' ? 'cloud' : id === 'a' || id === 'b' ? 'web' : undefined)
+  });
   const conversation = await runner.start({
-    text: '一个问题',
-    executionConfig: { executionMode: 'web', leadAgentId: 'a' }
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'cloud', leadAgentId: 'lead' }
   });
   await settle(runner, conversation.conversationId);
 
-  // 第一次是用户原话，第二次才是把各家回答递进去的汇总请求。
-  assert.equal(prompts[0], '一个问题');
-  assert.ok(prompts.some(text => text.includes('【各来源的回答】')), '网页主导应当收到全部回答');
+  // 网页第一轮只收用户原话；汇总由主导模型读完全部回答写。
+  assert.deepEqual(webPrompts, ['帮我研究一下这个问题']);
+  assert.ok(leadPrompts.some(text => text.includes('【各来源的回答】')), '主导模型应当收到全部回答');
   const synthesis = store.listMessages(conversation.conversationId).find(message => message.synthesis)?.synthesis;
   assert.equal(synthesis?.recommendation, SUMMARY_REPLY);
-  assert.equal(synthesis?.fusion?.backend, 'web');
-  assert.equal(synthesis?.fusion?.leadAgentId, 'a');
+  assert.equal(synthesis?.fusion?.backend, 'remote');
+  assert.equal(synthesis?.fusion?.leadAgentId, 'lead');
   // 第二轮汇总必须标 leading，不能再标 asking——否则通道条会把已回答的主导人
   // 显示成「提问中」，看起来像第一轮没答完。
   assert.ok(
     events.some(event =>
       event.type === 'channel.phase' &&
-      event.channelId === 'a' &&
+      event.channelId === 'lead' &&
       event.phase === 'leading'
     ),
     '主导人汇总应发出 leading 阶段，供第二轮进度卡使用'
@@ -1029,20 +1067,23 @@ test('主导汇总保持 leading 直到执行阶段结束，第二轮通道条�
   // 真机 2026-11-10：汇总刚写完就把相位改成 answered，辩论还没开、
   // 最终意见还没写，第二轮通道条已经消失。
   const channels = [
-    fakeChannel('a', async input =>
-      answer(input.question.includes('【各来源的回答】') ? SUMMARY_REPLY : 'a 的回答')
-    ),
+    fakeChannel('a', async () => answer('a 的回答')),
     fakeChannel('b', async () => answer('b 的回答'))
   ];
-  const { runner, events } = execRunner(channels, { fusionEnabled: true });
+  const { runner, events } = execRunner(channels, {
+    fusionEnabled: true,
+    poolFor: () => execPool(channels, { lead: () => SUMMARY_REPLY }),
+    executorIdsFor: () => new Set(['lead']),
+    agentSource: id => (id === 'lead' ? 'cloud' : id === 'a' || id === 'b' ? 'web' : undefined)
+  });
   const conversation = await runner.start({
-    text: '一个问题',
-    executionConfig: { executionMode: 'web', leadAgentId: 'a', debateMode: 'off' }
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'cloud', leadAgentId: 'lead', debateMode: 'off' }
   });
   await settle(runner, conversation.conversationId);
 
   const leadPhases = events
-    .filter(event => event.type === 'channel.phase' && event.channelId === 'a')
+    .filter(event => event.type === 'channel.phase' && event.channelId === 'lead')
     .map(event => event.phase);
   const firstLeading = leadPhases.indexOf('leading');
   assert.ok(firstLeading >= 0, '应进入 leading');
@@ -1053,7 +1094,7 @@ test('主导汇总保持 leading 直到执行阶段结束，第二轮通道条�
     after.slice(0, answeredAt).every(phase => phase === 'leading'),
     '汇总进行中应保持 leading，不能中途改成 answered'
   );
-  // 主导只能是 a：b 在执行阶段不应被标成 leading。
+  // 主导只能是 lead：b 在执行阶段不应被标成 leading。
   assert.equal(
     events.filter(event =>
       event.type === 'channel.phase' && event.channelId === 'b' && event.phase === 'leading'
@@ -2324,7 +2365,7 @@ test('云端问答：知识空间也不准备网页视图', async () => {
   assert.equal(started.intent, 'answer');
 });
 
-test('网页主导问答：才会准备网页视图', async () => {
+test('混合档问答：才会准备网页视图', async () => {
   let prepared = 0;
   const { runner } = makeRunner(
     [fakeChannel('a', () => answer('web-ok'))],
@@ -2337,11 +2378,11 @@ test('网页主导问答：才会准备网页视图', async () => {
     }
   );
   const started = await runner.start({
-    text: '什么是连接池',
-    executionConfig: { executionMode: 'web' }
+    text: '帮我研究一下这个问题',
+    executionConfig: { executionMode: 'hybrid' }
   });
   await settle(runner, started.conversationId);
-  assert.equal(prepared, 1, '网页主导才应 prepare-web-views');
+  assert.equal(prepared, 1, '只有网页主导 / 混合才应 prepare-web-views');
 });
 
 test('云端工程：必须先问模型分流，判实施才交 Planner', async () => {

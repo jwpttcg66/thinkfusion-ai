@@ -3431,7 +3431,10 @@ export class ConversationRunner {
       return;
     }
     // P0：普通问答直接选一个回答源，不进工程编排、方案评审或多模型汇总。
-    if (conversation.routing?.taskKind === 'answer') {
+    // 但「普通问答」指的是知识意图本身也是 answer：工程预判说「这句不需要读
+    // 工程」不等于把研究/比较/提取降成单源直答。两套判定各管一件事，先取交集
+    // 再走直达；否则「帮我分析 Redis 连接数」会只问一个通道，多模型研究消失。
+    if (conversation.routing?.taskKind === 'answer' && conversation.intent === 'answer') {
       await this.answerOrdinary(conversation, question, options, pool, sink);
       return;
     }
