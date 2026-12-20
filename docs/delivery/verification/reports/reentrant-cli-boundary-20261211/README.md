@@ -1,6 +1,6 @@
 # 长任务可重入 · 边界收口：CLI 同轮切换能力（2026-12-11）
 
-关联计划：[REENTRANT-LONG-TASK.md](../../plans/active/REENTRANT-LONG-TASK.md)
+关联计划：[REENTRANT-LONG-TASK.md](../../../plans/active/REENTRANT-LONG-TASK.md)
 
 ## 做了什么
 

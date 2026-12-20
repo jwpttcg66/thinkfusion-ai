@@ -1,6 +1,6 @@
 # 长任务可重入 · 第三批：暂停恢复与派发对账（2026-12-11）
 
-计划书：[REENTRANT-LONG-TASK.md](../../plans/active/REENTRANT-LONG-TASK.md)
+计划书：[REENTRANT-LONG-TASK.md](../../../plans/active/REENTRANT-LONG-TASK.md)
 
 ## 做了什么
 

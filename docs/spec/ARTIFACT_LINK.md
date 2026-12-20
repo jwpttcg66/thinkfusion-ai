@@ -6,7 +6,7 @@
 
 目标物首先是**真实路径**。工作区内按相对路径展示，工作区外保留完整路径。
 
-2026-12-09 按[工程文件预览实施计划](../../delivery/plans/active/ENGINEERING-FILE-PREVIEW.md)恢复应用内只读预览：
+2026-12-09 按[工程文件预览实施计划](../delivery/plans/active/ENGINEERING-FILE-PREVIEW.md)恢复应用内只读预览：
 
 - 点击正文本地文件链接、工程证据、结论卡、协作结果、输出页和历史任务的目标物，打开右侧只读侧栏；
 - 支持源码、普通文本与 Markdown；Markdown 默认按排版渲染，可切到「源码」看行号与目标行高亮；

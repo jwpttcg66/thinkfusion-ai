@@ -1,6 +1,6 @@
 # 长任务可重入 · 第一批：阶段实例与转移记录（2026-12-11）
 
-计划书：[REENTRANT-LONG-TASK.md](../../plans/active/REENTRANT-LONG-TASK.md)
+计划书：[REENTRANT-LONG-TASK.md](../../../plans/active/REENTRANT-LONG-TASK.md)
 
 ## 做了什么
 

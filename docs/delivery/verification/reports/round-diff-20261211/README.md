@@ -1,6 +1,6 @@
 # 本轮工作区快照差与恢复判定（2026-12-11）
 
-依据：[ADR 0020 流程验证收口](../../../adr/0020-flow-verification-closure.md)、
+依据：[ADR 0020 流程验证收口](../../../../adr/0020-flow-verification-closure.md)、
 [恢复账本报告](../recovery-ledger-20261211/README.md)。
 
 ## 问题

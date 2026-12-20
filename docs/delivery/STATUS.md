@@ -677,7 +677,7 @@ pluginId/pluginVersion。支持启用/停用、升级、回退、卸载与权限
 `APPROVED-REAL`；`97702beb-…` 拒绝后文件未创建。暂停 `c9b4a428-…` 后无新动作，
 恢复完成且未重复写第一个文件。`canControl=true/canApprove=false` 客户端审批被拒、
 取消成功。`test:extensions-mcp` 12/12、`test:capabilities` 18/18、typecheck/build 通过。
-契约见 [Runtime API 与双向 MCP](architecture/V4-RUNTIME-API-CONTRACT.md)，验收见
+契约见 [Runtime API 与双向 MCP](../architecture/V4-RUNTIME-API-CONTRACT.md)，验收见
 [mcp-idea-approval-20261209](verification/reports/mcp-idea-approval-20261209/README.md)。
 IDEA 真机任务同时使用了 `fs.*` 只读工具；组合链路「外部提交 → 技能 → IDEA → 结果」
 见验收报告。E5、SSE/HTTP、声明式插件与项目级技能未实现。

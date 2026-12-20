@@ -1,7 +1,7 @@
 # ThinkFusion 工程文件预览实施计划书
 
 状态：IMPLEMENTED / TESTED / VERIFIED（2026-12-09 真机，见
-[验收](../verification/reports/engineering-file-preview-20261209/README.md)）。本文定义实现和验收范围，当前能力见 [STATUS.md](../../STATUS.md)。
+[验收](../../verification/reports/engineering-file-preview-20261209/README.md)）。本文定义实现和验收范围，当前能力见 [STATUS.md](../../STATUS.md)。
 
 ## 1. 目标与范围
 

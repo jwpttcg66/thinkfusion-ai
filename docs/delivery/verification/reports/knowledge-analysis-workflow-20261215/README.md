@@ -1,6 +1,6 @@
 # 知识卡片与长任务分析一体化（2026-12-15）
 
-计划书：[KNOWLEDGE-ANALYSIS-WORKFLOW.md](../../plans/active/KNOWLEDGE-ANALYSIS-WORKFLOW.md)
+计划书：[KNOWLEDGE-ANALYSIS-WORKFLOW.md](../../../plans/active/KNOWLEDGE-ANALYSIS-WORKFLOW.md)
 
 ## 已实施
 
