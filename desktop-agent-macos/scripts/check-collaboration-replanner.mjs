@@ -37,7 +37,7 @@ test('新 Plan 版本 +1，旧 Plan 进 history，新任务 pending', () => {
   assert.equal(next.replans.length, 1);
 });
 
-test('最多 2 次；重复 taskId 拒绝', () => {
+test('重复 taskId 拒绝；重规划次数不设固定上限', () => {
   let state = createCollaborationState(goal, plan, budget);
   state = transitionTask(state, 't1', 'assigned');
   state = transitionTask(state, 't1', 'running');
@@ -46,5 +46,6 @@ test('最多 2 次；重复 taskId 拒绝', () => {
   assert.throws(() => applyReplan(state, [task('t2')], 'acceptance_gap'), /重复任务/);
   state = applyReplan(state, [task('t3')], 'acceptance_gap');
   assert.equal(state.replans.length, 2);
-  assert.throws(() => applyReplan(state, [task('t4')], 'acceptance_gap'), /上限/);
+  state = applyReplan(state, [task('t4')], 'acceptance_gap');
+  assert.equal(state.replans.length, 3, '超过两次也不再拒绝');
 });

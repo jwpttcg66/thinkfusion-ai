@@ -1212,6 +1212,7 @@ export class ConversationRunner {
   }
 
   private applyEngineeringRouting(conversation: Conversation, routing: TaskRouting, text: string): void {
+    const previousIntent = conversation.intent;
     conversation.routing = routing;
     const intent = this.engineeringIntentFor(routing, text);
     conversation.intent = intent.kind;
@@ -1230,6 +1231,10 @@ export class ConversationRunner {
     if (intent.kind === 'extract') {
       if (conversation.extractUrl !== intent.url) conversation.pageEvidence = undefined;
       conversation.extractUrl = intent.url;
+    } else if (routing.taskKind === 'plan' && previousIntent === 'extract' && conversation.pageEvidence) {
+      // 「基于这个页面只做计划」：页面正文已经是这一轮的依据，不能因为
+      // 路由改写成 plan 就把它清掉，否则计划只能凭空写。
+      conversation.intent = 'extract';
     } else {
       conversation.extractUrl = undefined;
       conversation.pageEvidence = undefined;
@@ -1834,7 +1839,14 @@ export class ConversationRunner {
     const conversation = this.deps.store.getConversation(conversationId);
     if (!conversation) throw new Error('对话不存在');
     const previousTask = conversation.taskId ? this.deps.store.getTask(conversation.taskId) : null;
-    const terminalFollowup = previousTask && routeTaskComposer(previousTask.status).kind === 'closed';
+    // 终态任务的追问是新的一轮，不是旧任务的续轮。`completed` / `failed`
+    // 在 task-continue 里属于「可以继续」，但那是给任务输入框用的；会话里的
+    // 追问要解除旧绑定、按新轮次跑（STATUS：终态任务里的输入不再塞回旧任务）。
+    const terminalFollowup = previousTask
+      ? routeTaskComposer(previousTask.status).kind === 'closed' ||
+        previousTask.status === 'completed' ||
+        previousTask.status === 'failed'
+      : false;
     if (conversation.taskId && !terminalFollowup) {
       throw new Error('这是一次工作区任务，请到左侧任务里继续');
     }
@@ -3431,10 +3443,14 @@ export class ConversationRunner {
       return;
     }
     // P0：普通问答直接选一个回答源，不进工程编排、方案评审或多模型汇总。
-    // 但「普通问答」指的是知识意图本身也是 answer：工程预判说「这句不需要读
-    // 工程」不等于把研究/比较/提取降成单源直答。两套判定各管一件事，先取交集
-    // 再走直达；否则「帮我分析 Redis 连接数」会只问一个通道，多模型研究消失。
-    if (conversation.routing?.taskKind === 'answer' && conversation.intent === 'answer') {
+    // 但「普通问答」指的是知识意图本身也是普通直答（answer / extract）：
+    // 工程预判说「这句不需要读工程」不等于把研究/比较降成单源直答。
+    // 两套判定各管一件事，先取交集再走直达；否则「帮我分析 Redis 连接数」
+    // 会只问一个通道，多模型研究消失。
+    if (
+      conversation.routing?.taskKind === 'answer' &&
+      (conversation.intent === 'answer' || conversation.intent === 'extract')
+    ) {
       await this.answerOrdinary(conversation, question, options, pool, sink);
       return;
     }

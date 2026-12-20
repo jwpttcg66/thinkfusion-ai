@@ -113,7 +113,8 @@ test('同一路径只算一份，最多六份', () => {
     bytes: 1,
     addedAt: 0
   }));
-  assert.equal(dedupeAttachments(many).length, 6);
+  // 固定条数上限已取消；总量由每份字数预算与总字数上限约束。
+  assert.equal(dedupeAttachments(many).length, 9);
 });
 
 test('字数预算均分，夹在上下限之间', () => {
@@ -221,6 +222,15 @@ function makeRunner(onAsk) {
     registry,
     emit: () => undefined,
     budgetMs: 5_000,
+    // 生产环境必有分流与成员清单；这两个桩让普通问答能走到通道。
+    routeWithModel: async () => ({
+      kind: 'analysis',
+      reason: '测试默认：只读问答',
+      readsProject: false,
+      planIntent: null,
+      planVersion: null
+    }),
+    modelMembers: async () => [{ agentId: 'page-a', label: '页面 A', kind: 'cloud', available: true }],
     submitWorkspace: async () => {
       throw new Error('unexpected workspace hand-off');
     },

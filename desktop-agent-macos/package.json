@@ -36,7 +36,7 @@
     "test:peer-settle": "npm run test:native-task-lifecycle",
     "test:window-state": "npm run build:adapter && node --test scripts/check-window-state.mjs",
     "test:thread-navigation": "npm run build:test && node --test scripts/check-thread-navigation.mjs",
-    "test": "npm run build:agent && npm run build:test && node scripts/run-test-suite.mjs",
+    "test": "npm run build:agent && npm run build:adapter && npm run build:test && node scripts/run-test-suite.mjs",
     "prestart:debug": "node scripts/rename-dev-app.mjs",
     "start:debug": "env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS electron . --no-sandbox --disable-gpu --remote-debugging-port=9222",
     "check:layout": "node scripts/check-split.mjs && node scripts/check-app-layout.mjs",

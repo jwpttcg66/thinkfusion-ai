@@ -37,10 +37,15 @@ test('计划接受合法提问：问题 + 选项 + 超时', () => {
   assert.equal(parsed.success, true, parsed.success ? '' : parsed.error.message);
 });
 
-test('空问题和超过 6 个选项都被拒绝', () => {
+test('空问题被拒绝；选项数量不设固定上限', () => {
   assert.equal(PlanSchema.safeParse(plan({ question: '' })).success, false);
+  // 选项条数不再有 6 条上限；单条长度仍有展示上限。
   assert.equal(
     PlanSchema.safeParse(plan({ question: '选一个', options: ['1', '2', '3', '4', '5', '6', '7'] })).success,
+    true
+  );
+  assert.equal(
+    PlanSchema.safeParse(plan({ question: '选一个', options: ['x'.repeat(121)] })).success,
     false
   );
 });
