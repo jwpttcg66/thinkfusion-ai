@@ -6,6 +6,7 @@ import type { ContextSkillRef } from '../shared/context-component-events';
 import type { Conversation, ConversationDeleteOutcome, ConversationEvent, ConversationExecutionConfig, ConversationMessage, ConversationReference, ConversationTurnDecision, ExecutionMode, Synthesis, TurnSource } from '../shared/conversation';
 import { composeQuestionWithReferences, describeConversationParticipation, normalizeExecutionConfig } from '../shared/conversation';
 import { isSingleModelProfile } from '../shared/execution-policy';
+import { isConversationActive } from '../shared/session-progress';
 import {
   buildConversationPlanPrompt,
   formatConversationPlan,
@@ -471,14 +472,6 @@ const TITLE_CHARS = 42;
  * 「思考中」 is not.
  */
 const TURN_BUDGET_MS = 5 * 60_000;
-
-/** Statuses that mean a turn is running — i.e. the ones a crash can strand. */
-const IN_FLIGHT_STATUSES = new Set<Conversation['status']>([
-  'thinking',
-  'collecting',
-  'comparing',
-  'synthesizing'
-]);
 
 /**
  * Runs one conversation: route it, hand it to the Master Agent, record what came back.
@@ -2261,17 +2254,56 @@ export class ConversationRunner {
    * Now the adapter is asked to drop every pending wait it has for that agent.
    */
   cancel(conversationId: string): void {
+    const conversation = this.deps.store.getConversation(conversationId);
+    if (!conversation) {
+      // Nothing to write back to, but a late answer must still not land in a
+      // turn the user already gave up on.
+      this.cancelled.add(conversationId);
+      this.release(conversationId);
+      return;
+    }
+    this.stopTurn(conversation, { kind: 'user' });
+  }
+
+  /**
+   * The one place a turn is stopped, whether by the user or by the watchdog.
+   *
+   * Both paths used to repeat the same four actions (flag, release, cancel the
+   * pages, write a status) and then differ in what they wrote. Keeping them
+   * together is what makes 「点了停止，卡片又转起来」 impossible to reintroduce:
+   * there is only one writer for the stopped state.
+   */
+  private stopTurn(
+    conversation: Conversation,
+    reason: { kind: 'user' } | { kind: 'timeout'; budget: number; hard: boolean }
+  ): void {
+    const conversationId = conversation.conversationId;
+    // A timeout that arrives after the turn already ended must not resurrect it.
+    if (reason.kind === 'timeout' && !this.running.has(conversationId)) return;
+
     this.cancelled.add(conversationId);
     this.release(conversationId);
-    const conversation = this.deps.store.getConversation(conversationId);
-    for (const agentId of conversation?.channels ?? []) {
-      this.cancelOne(agentId);
+    for (const agentId of conversation.channels) this.cancelOne(agentId);
+
+    if (reason.kind === 'user') {
+      conversation.status = 'cancelled';
+      conversation.updatedAt = Date.now();
+      this.save(conversation);
+      this.traceFor(conversationId)?.endTurn({ status: 'cancelled', reason: '用户停止等待' });
+      return;
     }
-    if (!conversation) return;
-    conversation.status = 'cancelled';
-    conversation.updatedAt = Date.now();
-    this.save(conversation);
-    this.traceFor(conversationId)?.endTurn({ status: 'cancelled', reason: '用户停止等待' });
+
+    const waiting = conversation.channels.map(id => this.labelOf(id)).join('、');
+    const spent = reason.budget >= 60_000
+      ? `${String(Math.round(reason.budget / 60_000))} 分钟`
+      : `${String(Math.max(1, Math.round(reason.budget / 1000)))} 秒`;
+    this.fail(
+      conversation,
+      new Error(
+        `${reason.hard ? `整轮超过 ${spent}还没有结束` : `超过 ${spent}没有任何进展`}${waiting ? `（${waiting}）` : ''}。` +
+          '页面可能卡住了：点「停止等待」后重新加载那一页再问。'
+      )
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -2288,7 +2320,7 @@ export class ConversationRunner {
   reconcile(): number {
     let changed = 0;
     for (const conversation of this.deps.store.listConversations()) {
-      if (!IN_FLIGHT_STATUSES.has(conversation.status)) continue;
+      if (!isConversationActive(conversation.status)) continue;
       conversation.status = 'failed';
       conversation.error = '上一轮在应用退出前没有结束，已标记为中断。重新发一次即可。';
       conversation.updatedAt = Date.now();
@@ -2321,28 +2353,7 @@ export class ConversationRunner {
    * after the fact.
    */
   private abandon(conversation: Conversation, budget = this.budgetMs, hard = false): void {
-    const conversationId = conversation.conversationId;
-    if (!this.running.has(conversationId)) return;
-
-    this.cancelled.add(conversationId);
-    this.release(conversationId);
-    for (const agentId of conversation.channels) {
-      this.cancelOne(agentId);
-    }
-
-    const waiting = conversation.channels
-      .map(id => this.labelOf(id))
-      .join('、');
-    const spent = budget >= 60_000
-      ? `${String(Math.round(budget / 60_000))} 分钟`
-      : `${String(Math.max(1, Math.round(budget / 1000)))} 秒`;
-    this.fail(
-      conversation,
-      new Error(
-        `${hard ? `整轮超过 ${spent}还没有结束` : `超过 ${spent}没有任何进展`}${waiting ? `（${waiting}）` : ''}。` +
-          '页面可能卡住了：点「停止等待」后重新加载那一页再问。'
-      )
-    );
+    this.stopTurn(conversation, { kind: 'timeout', budget, hard });
   }
 
   /**

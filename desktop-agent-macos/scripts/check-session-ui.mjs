@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { nearSessionBottom, activeSessionMessage } from '../out-test/shared/session-scroll.js';
-import { sessionElapsed, sessionStatus } from '../out-test/shared/session-progress.js';
+import { sessionElapsed, sessionStatus, isConversationActive, isConversationWaiting, isConversationTerminal } from '../out-test/shared/session-progress.js';
 import { buildTaskConversation, modelOutputParts } from '../out-test/shared/task-conversation.js';
 import { buildParallelLanes, shouldShowParallelRail } from '../out-test/shared/parallel-lanes.js';
 
@@ -64,6 +64,35 @@ test('终态和暂停耗时固定在事实时间，恢复后才使用当前时�
   assert.equal(sessionElapsed(1000, null, 12000), 11000);
   assert.equal(sessionElapsed(null, 3500, 9000), null);
   assert.equal(sessionElapsed(5000, 3500, 9000), 0);
+});
+
+test('会话状态的「进行中 / 等人 / 终态」只有一份判据', () => {
+  assert.equal(isConversationActive('thinking'), true);
+  assert.equal(isConversationActive('collecting'), true);
+  assert.equal(isConversationActive('synthesizing'), true);
+  // 历史值：当前没有代码会写它，但旧数据读回来时要按进行中处理。
+  assert.equal(isConversationActive('comparing'), true);
+  assert.equal(isConversationActive('awaiting_user'), false);
+  assert.equal(isConversationActive('answered'), false);
+
+  assert.equal(isConversationWaiting('awaiting_user'), true);
+  assert.equal(isConversationWaiting('thinking'), false);
+
+  assert.equal(isConversationTerminal('answered'), true);
+  assert.equal(isConversationTerminal('failed'), true);
+  assert.equal(isConversationTerminal('cancelled'), true);
+  assert.equal(isConversationTerminal('thinking'), false);
+
+  // 防回归：四处消费方不许再各写一份字面量名单。
+  const read = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
+  for (const file of [
+    'main/conversation-runner.ts',
+    'main/index.ts',
+    'renderer/src/App.tsx',
+    'renderer/src/components/ConversationView.tsx'
+  ]) {
+    assert.doesNotMatch(read(file), /\['thinking', 'collecting', 'comparing', 'synthesizing'\]/, file);
+  }
 });
 
 test('模型活动流保留真实调用关联，输出和 reasoning 不因展示重构丢失', () => {

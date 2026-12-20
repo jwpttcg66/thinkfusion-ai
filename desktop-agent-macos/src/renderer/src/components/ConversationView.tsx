@@ -11,6 +11,7 @@ import {
 import { splitSummarySections } from '../../../shared/text';
 import type { DebateView } from '../../../shared/contracts';
 import { routingLabel, workspaceLabel } from '../../../shared/workspace';
+import { isConversationActive } from '../../../shared/session-progress';
 import { projectRunView, type RunView } from '../../../shared/task-view';
 import type { TaskEventEnvelope } from '../../../shared/task-events';
 import {
@@ -171,7 +172,6 @@ export function ConversationView(props: {
   const lastAnsweredMessage = props.showAnswerStatus && conversation.status === 'answered'
     ? [...messages].reverse().find(message => message.role === 'channel' && message.channelId !== '__routing__' && message.text.trim())
     : undefined;
-  const liveStatus: ReadonlyArray<Conversation['status']> = ['thinking', 'collecting', 'comparing', 'synthesizing'];
 
   // 新一轮在转录最下面。不把它带到眼前，「这一轮谁在答」还是得自己往下滚。  // 只在这一轮刚出现时对齐一次，之后回答流进来时不再动滚动位置——那会把
   // 正在往上读的人拽回来。
@@ -411,7 +411,7 @@ export function ConversationView(props: {
           const answered = new Set(answeredIds);
           // 只有最后一轮、并且这一轮还在跑，才用实时状态：更早的那几轮早就结束了，
           // 它们的「谁答完了」只能从自己的消息里数出来。
-          const live = turnIndex === turns.length - 1 && (props.busy || liveStatus.includes(conversation.status));
+          const live = turnIndex === turns.length - 1 && (props.busy || isConversationActive(conversation.status));
           // 提问条按轮看：进行中的一轮用 runner 这一轮的 `channels`；已经结束的
           // 轮次只认本轮消息里出现过的通道——否则上一轮问过、这一轮关掉的模型
           // 还会挂在条上，看起来像「保存后还在问」。
